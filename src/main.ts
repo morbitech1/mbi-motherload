@@ -493,8 +493,7 @@ function gateEntry(gate: Gate): Entry {
   if (gate.kind === 'outpost') return { prompt: 'go up to town', label: 'Town', icon: 'up' };
   const [only, ...others] = game.outposts;
   if (!only || others.length > 0) return { prompt: 'choose an outpost', label: 'Outposts', icon: 'down' };
-  const depth = `${formatInt(outpostMeters(only))} m`;
-  return { prompt: `go to your outpost at ${depth}`, label: `Outpost, ${depth}`, icon: 'down' };
+  return { prompt: `go to your outpost at ${formatInt(outpostMeters(only))} m`, label: 'Outpost', icon: 'down' };
 }
 
 const buildingEntry = (b: Building): Entry => ({ prompt: b.prompt, label: b.name, icon: 'door' });

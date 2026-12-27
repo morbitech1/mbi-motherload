@@ -1706,7 +1706,7 @@ describe('entering without the joypad', () => {
     tapOn(find('.enter'));
     pass(0.2);
     expect(game.rig.y).toBeLessThan(0);
-    expect(find('.enter').textContent).toBe('Outpost, 305 m');
+    expect(find('.enter').textContent).toBe('Outpost');
     tapOn(find('.enter'));
     expect(game.rig.y).toBeLessThan(0);
     pass(0.6);

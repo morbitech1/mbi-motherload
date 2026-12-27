@@ -97,13 +97,13 @@ export class Stick {
 
   /** Shows on the knob whether a tap enters something, and what. */
   offer(entry: Entry | null): void {
-    const label = entry?.label ?? '';
-    if (this.label.textContent === label && this.knob.title) return;
-    this.label.textContent = label;
+    const title = entry ? entry.prompt.charAt(0).toUpperCase() + entry.prompt.slice(1) : 'Nothing to enter here';
+    if (this.knob.title === title) return;
+    this.knob.title = title;
+    this.label.textContent = entry?.label ?? '';
     this.label.hidden = !entry;
     this.root.classList.toggle('ready', entry !== null);
     this.knob.replaceChildren(...(entry ? [controlIcon(entry.icon)] : []));
-    this.knob.title = entry ? entry.prompt.charAt(0).toUpperCase() + entry.prompt.slice(1) : 'Nothing to enter here';
   }
 
   private follow(e: PointerEvent): void {

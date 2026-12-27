@@ -435,7 +435,13 @@ describe('the middle of the joypad', () => {
     tapMiddle();
     play(0.2);
     expect(game.rig.y).toBeLessThan(0);
-    expect(label()).toBe('Outpost, 305 m');
+    expect(label()).toBe('Outpost');
+    const [built] = game.outposts.splice(0, 1, { x: 10, row: 70 });
+    play(0.1);
+    expect(find('.knob').title).toBe('Go to your outpost at 355 m');
+    if (built) game.outposts.splice(0, 1, built);
+    play(0.1);
+    expect(find('.knob').title).toBe('Go to your outpost at 305 m');
     tapMiddle({ after: 200 });
     expect(game.rig.y).toBeLessThan(0);
     tapMiddle({ after: 400 });
@@ -978,12 +984,19 @@ describe('the places of the controls', () => {
     expect(find('#toast').textContent).toContain('would block the way down');
   }
 
-  /** Shows the longest name at the joypad, by standing on the landing pad with one outpost as deep as they go. */
-  function offerOutpost(): void {
+  /** Shows the longest name at the joypad. That can be a building, or one outpost as deep as they go. */
+  function offerLongestName(): void {
     game.outposts.push({ x: 20, row: OUTPOST.maxRow });
-    Object.assign(game.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true });
-    play(0.1);
-    expect(label()).toContain('2,545 m');
+    const places = [WORLD.spawnX, ...BUILDINGS.map((b) => b.x + b.width / 2)];
+    const lengthAt = (x: number): number => {
+      Object.assign(game.rig, { x, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+      play(0.1);
+      return label()?.length ?? 0;
+    };
+    const lengths = places.map(lengthAt);
+    expect(lengths).not.toContain(0);
+    const longest = Math.max(...lengths);
+    expect(lengthAt(places[lengths.indexOf(longest)] ?? NaN)).toBe(longest);
   }
 
   /** The two buttons that take the place of the joypad once it has stepped back. The one to enter is above the other. */
@@ -1071,8 +1084,6 @@ describe('the places of the controls', () => {
   const PASSING = new Set(['#radio', '#toast', '#banner']);
   /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
   const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
-  /** Only the name of an outpost below 1,000 m is wider than the side of the screen. The rig is in the middle of town then. */
-  const WIDE_NAME = ['.enter on the rig', '.enter and #radio', '.enter and .hotbar'];
   const SCREENS = {
     sideways: [[844, 390], [812, 375], [667, 331], [640, 360]],
     upright: [[390, 844], [390, 664], [375, 812], [360, 640], [320, 568]],
@@ -1083,13 +1094,13 @@ describe('the places of the controls', () => {
       takeJobs();
       game.echoes = 123;
       refuseOutpost();
-      offerOutpost();
+      offerLongestName();
       document.body.classList.toggle('lefty', side === 'left');
       document.body.classList.toggle('joypad-away', control === 'small joypad');
       const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
       holdPhone(way);
       // Held upright, there is no room for a message and the red note side by side.
-      const beside = [...ALLOWED, ...WIDE_NAME, ...(way === 'upright' ? ['#radio and #toast'] : [])];
+      const beside = [...ALLOWED, ...(way === 'upright' ? ['#radio and #toast'] : [])];
       find('#toast').hidden = false;
       for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio'], ['#banner'], ['#banner', '#radio'], ['#banner', '.boss'], ['#banner', '.boss', '#radio']]) {
         for (const selector of ['#radio', '.boss', '#banner']) find(selector).hidden = !more.includes(selector);
