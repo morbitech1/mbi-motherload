@@ -220,13 +220,20 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   if (fight) Object.assign(g.keeper, fight);
 }
 
-function parseSeen(value: unknown, { deepestRow, seen }: Game): Uint8Array {
-  if (value === undefined) return seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
-  if (typeof value !== 'string') throw new SaveError('seen is not text');
-  const bits = base64ToBytes(value);
-  if (bits.length !== Math.ceil(seen.length / 8)) throw new SaveError('seen does not fit this version');
-  return unpackBits(bits, seen.length);
+/** The explored map in a save, or null when it is missing or damaged. */
+function readSeen(value: unknown, cells: number): Uint8Array | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const bits = base64ToBytes(value);
+    return bits.length === Math.ceil(cells / 8) ? unpackBits(bits, cells) : null;
+  } catch {
+    return null; // It is not base64.
+  }
 }
+
+/** No run is lost over its map. Without one, everything down to a bit below the deepest row counts as seen. */
+const parseSeen = (value: unknown, { deepestRow, seen }: Game): Uint8Array =>
+  readSeen(value, seen.length) ?? seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
 
 function parse(text: string): { game: Game; oldRules: boolean } {
   const data: unknown = JSON.parse(text);
