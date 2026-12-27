@@ -201,6 +201,7 @@ describe('keys and menus', () => {
     down('Space');
     play(0.8);
     window.dispatchEvent(new Event('blur'));
+    tap('Escape');
     play(0.6);
     expect(game.rig.vy).toBeGreaterThan(0);
   });

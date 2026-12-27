@@ -86,12 +86,19 @@ describe('losing the rig', () => {
     game.playTime = 3_600 + 120;
     lose();
     expect(text('.menu-body')).toContain('You hit the ground too fast');
+    expect(text('.menu-body')).toMatch(/cash, the equipment, and the cargo are gone.*echoes stay/i);
     expect(text('.stats')).toBe('Deepest point1,250 mTime played1 h 2 minEchoes kept9');
     expect(text('#screen')).not.toMatch(/save|load/i);
     expect(document.activeElement).toBe(button('perks'));
     click('perks');
     expect(menuTitle()).toBe('Permanent upgrades');
     expect(text('.menu-body')).toContain('9 echoes');
+  });
+
+  it('gives the time of a short run in seconds', () => {
+    game.playTime = 41.7;
+    lose();
+    expect(text('.stats')).toContain('Time played41 s');
   });
 
   it('leads to the permanent upgrades with echoes from an earlier run', () => {
@@ -230,8 +237,12 @@ describe('a run that has ended', () => {
     quitWith(7);
     endElsewhere();
     click('continue');
-    expect(currentGame().seed).not.toBe(game.seed);
-    expect(currentGame().echoes).toBe(0);
+    expect(menuTitle()).toBe('This run has ended');
+    expect(text('.menu-body')).toContain('It ended in another tab');
+    expect(hasSave(localStorage)).toBe(false);
+    tap('Enter');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(false);
   });
 
   it('does not show its ending in the next game', () => {

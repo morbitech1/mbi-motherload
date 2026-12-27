@@ -43,7 +43,8 @@ export function hash2(x: number, y: number, salt = 0): number {
 const cashFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const formatCash = (n: number): string => `$${cashFormat.format(Math.floor(n))}`;
 export const formatInt = (n: number): string => cashFormat.format(Math.round(n));
-export const formatTime = (seconds: number): string => `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;
+export const formatTime = (seconds: number): string =>
+  (seconds < 60 ? `${Math.floor(seconds)} s` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`);
 
 export function bytesToBase64(bytes: Uint8Array): string {
   let out = '';

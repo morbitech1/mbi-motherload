@@ -10,7 +10,7 @@ import { refreshBoard, type Job, type Marker } from './jobs';
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, type Charge, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { getCell, layFoundations, scatterEchoes, type World } from './world';
 
@@ -217,7 +217,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   if (fight) Object.assign(g.keeper, fight);
 }
 
-function parse(text: string): Game {
+function parse(text: string): { game: Game; oldRules: boolean } {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
@@ -244,8 +244,9 @@ function parse(text: string): Game {
   fillCounts(g.relics, list(data, 'relics').slice(0, RELICS.length));
 
   const rig = record(data, 'rig');
-  if (rig['y'] === undefined) {
-    // A save from when the game saved in town only.
+  const oldRules = rig['y'] === undefined;
+  if (oldRules) {
+    // Back then the game saved in town only.
     g.rig.x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
     g.rig.fuel = num(rig, 'fuel', 0, maxFuel(g));
     g.rig.hull = num(rig, 'hull', 1, maxHull(g));
@@ -289,26 +290,30 @@ function parse(text: string): Game {
     g.endingDue = data['endingDue'] === true;
   }
   if (data['rng'] !== undefined) g.rng.state = num(data, 'rng') >>> 0;
-  return g;
+  // The game never saves a lost rig. If such a save turns up anyway, the run ends at once.
+  if (g.rig.hull <= 0) wreck(g, 'fall');
+  return { game: g, oldRules };
 }
 
 export type LoadResult =
   | { readonly kind: 'none' }
-  | { readonly kind: 'loaded'; readonly game: Game }
+  /** `oldRules` is true for a save from when a lost rig could still come back. */
+  | { readonly kind: 'loaded'; readonly game: Game; readonly oldRules: boolean }
   | { readonly kind: 'broken'; readonly reason: string };
 
 export function loadGame(store: SaveStore): LoadResult {
   const text = store.getItem(KEY);
   if (text === null) return { kind: 'none' };
   try {
-    return { kind: 'loaded', game: parse(text) };
+    return { kind: 'loaded', ...parse(text) };
   } catch (error) {
     return { kind: 'broken', reason: error instanceof Error ? error.message : 'unreadable save' };
   }
 }
 
-/** Returns false if the browser refused to store the save, for example when storage is full or blocked. */
+/** Returns false for a lost run, or if the browser refused to store the save, for example when storage is full. */
 export function saveGame(store: SaveStore, g: Game): boolean {
+  if (g.status.kind !== 'active') return false;
   try {
     store.setItem(KEY, serialize(g));
     return true;

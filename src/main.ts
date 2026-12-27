@@ -142,12 +142,16 @@ function continueSaved(): void {
   dropEndedSave(store);
   const result = loadGame(store);
   switch (result.kind) {
-    case 'loaded':
+    case 'loaded': {
       begin(result.game);
+      const { rig, status } = game;
+      const waits = rig.grounded && rig.y <= 0 && rig.action.kind === 'free';
+      if (result.oldRules) showNewRule();
       // In the middle of a trip, the player gets to look around before the rig moves on.
-      if (Math.abs(game.rig.y + RIG.halfHeight) > 0.1) showPause();
+      else if (!waits && status.kind === 'active') showPause();
       return;
-    case 'none': startNew(); return;
+    }
+    case 'none': showEndedElsewhere(); return;
     case 'broken':
       openMenu(() => ({
         title: 'Save not readable',
@@ -163,6 +167,29 @@ function continueSaved(): void {
       return _exhaustive;
     }
   }
+}
+
+/** For a run from when a lost rig came back. The next save has the new format, so this shows once. */
+function showNewRule(): void {
+  openMenu(() => ({
+    title: 'New rule: a lost rig is gone', onClose: closeMenu,
+    body: [
+      h('p', {}, 'Losing the rig now ends the run for good. You can no longer go back to your last save. Only echoes stay.'),
+      h('p', {}, 'In return, the game saves at every step. You can close the page anywhere and go on from there later.'),
+      h('button', { class: 'wide primary', key: 'ok', onClick: closeMenu }, 'Go on'),
+    ],
+  }));
+}
+
+/** For a title that still offers a run after another tab has ended it. */
+function showEndedElsewhere(): void {
+  openMenu(() => ({
+    title: 'This run has ended', onClose: showTitle,
+    body: [
+      h('p', {}, 'It ended in another tab, and its echoes are stored.'),
+      h('button', { class: 'wide primary', key: 'title', onClick: showTitle }, 'Back to the title'),
+    ],
+  }));
 }
 
 function confirmNew(): void {
@@ -298,7 +325,7 @@ function showWreck(cause: WreckCause): void {
   openMenu(() => ({
     title: 'Rig lost',
     body: [
-      h('p', {}, `${WRECK_TEXT[cause]} This run is over.`),
+      h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       h('dl', { class: 'stats' },
         h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
         h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
@@ -495,7 +522,10 @@ function frame(now: number): void {
 }
 
 window.addEventListener('resize', () => scene.resize());
-/** The page may never come back once it is hidden, so this is the last sure moment to save. */
+/**
+ * The page may never come back once it is hidden, so this is the last sure moment to save. A window that only
+ * loses the focus stays in view, but the keys no longer reach the rig. Often several of these events come together.
+ */
 function leavePage(): void {
   if (phase !== 'playing') return;
   if (menu.isOpen) save();
@@ -503,6 +533,7 @@ function leavePage(): void {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
 window.addEventListener('pagehide', leavePage);
+window.addEventListener('blur', leavePage);
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
 window.addEventListener('pointerup', () => sound.start());
 

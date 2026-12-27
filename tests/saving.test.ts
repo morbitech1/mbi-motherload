@@ -119,13 +119,30 @@ describe('the run is also saved', () => {
     }
   });
 
-  it.each(['pagehide', 'visibilitychange'])('when the page goes away (%s)', (event) => {
+  it.each(['pagehide', 'visibilitychange', 'blur'])('when the page goes away or loses the focus (%s)', (event) => {
     play(0.3);
     expect(hasSave(localStorage)).toBe(false);
-    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    (event === 'pagehide' ? window : document).dispatchEvent(new Event(event));
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(event !== 'blur');
+    (event === 'visibilitychange' ? document : window).dispatchEvent(new Event(event));
     expect(contents(saved())).toEqual(contents(game));
     expect(menuTitle()).toBe('Paused');
+  });
+
+  it('with one pause menu when the browser reports all of that at once', () => {
+    const leave = (): void => {
+      window.dispatchEvent(new Event('blur'));
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+    };
+    leave();
+    tap('Escape');
+    expect(menuTitle()).toBeNull();
+    // A page inside the pause menu stays open too.
+    tap('Escape');
+    button('controls').click();
+    leave();
+    expect(menuTitle()).toBe('Controls');
   });
 
   it('when the page goes away while a menu is open', () => {
@@ -136,11 +153,43 @@ describe('the run is also saved', () => {
     expect(menuTitle()).toBe('Cargo bay');
   });
 
-  it('but not when the page goes away on the title', () => {
+  it.each(['pagehide', 'blur'])('but not when the page goes away on the title (%s)', (event) => {
     dropToTitle();
     localStorage.removeItem('gravelheart.save');
-    window.dispatchEvent(new Event('pagehide'));
+    window.dispatchEvent(new Event(event));
     expect(hasSave(localStorage)).toBe(false);
+    expect(menuTitle()).toBe('Gravelheart');
+  });
+});
+
+describe('the game does not pause', () => {
+  it('when a button over the game or in a menu gets or loses the focus', () => {
+    for (const tool of document.querySelectorAll<HTMLElement>('#hud button')) {
+      tool.focus();
+      tool.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      tool.blur();
+      play(FRAME);
+      expect(menuTitle(), tool.title).toBeNull();
+    }
+    enter('depot');
+    tap('Escape');
+    play(0.1);
+    expect(menuTitle()).toBeNull();
+  });
+
+  it('on a page that never had the focus', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    play(3);
+    expect(menuTitle()).toBeNull();
+  });
+
+  it('while the rig breaks apart', () => {
+    damageRig(game, 1_000, 'gas');
+    play(0.5);
+    window.dispatchEvent(new Event('blur'));
+    expect(menuTitle()).toBeNull();
+    play(2);
+    expect(menuTitle()).toBe('Rig lost');
   });
 });
 
@@ -189,6 +238,20 @@ describe('the pause menu', () => {
     expect(menuTitle()).toBeNull();
     expect(currentGame().rig.x).toBeCloseTo(6.5);
   });
+
+  const MOVING: readonly [name: string, act: () => void][] = [
+    ['just above the ground', () => { Object.assign(game.rig, { y: -RIG.halfHeight - 0.05, vy: 3, grounded: false }); }],
+    ['at the start of a dig', () => { Object.assign(game.rig, { x: 17.5, y: -RIG.halfHeight }); down('ArrowDown'); play(0.05); up('ArrowDown'); }],
+  ];
+
+  it.each(MOVING)('comes up when you go on %s', (_, act) => {
+    act();
+    expect(game.rig.y).toBeLessThan(-0.3);
+    saveGame(localStorage, game);
+    reload('kill');
+    button('continue').click();
+    expect(menuTitle()).toBe('Paused');
+  });
 });
 
 describe('a browser that refuses to store the run', () => {
@@ -226,6 +289,62 @@ describe('the ending', () => {
     expect(game.rig.y).toBeLessThan(0);
     // It comes once. Going back to the empty chamber later is no way to get home for free.
     expect(saved().endingDue).toBe(false);
+  });
+});
+
+describe('a run from before a lost rig was gone for good', () => {
+  function putOldSave(): void {
+    const data = JSON.parse(serialize(game));
+    data.rig = { x: 17.5, fuel: 5, hull: 12 };
+    localStorage.setItem('gravelheart.save', JSON.stringify(data));
+  }
+
+  it('says so once, before the rig moves', () => {
+    putOldSave();
+    reload('kill');
+    button('continue').click();
+    expect(menuTitle()).toBe('New rule: a lost rig is gone');
+    expect(text('.menu-body')).toMatch(/ends the run.*saves at every step/);
+    const { playTime } = currentGame();
+    play(2);
+    expect(currentGame().playTime).toBe(playTime);
+    tap('Enter');
+    expect(menuTitle()).toBeNull();
+    play(1.1);
+    reload('kill');
+    button('continue').click();
+    expect(menuTitle()).toBeNull();
+  });
+
+  it('is the only one that says so', () => {
+    Object.assign(game.rig, { x: 17.5, y: -RIG.halfHeight, grounded: true });
+    saveGame(localStorage, game);
+    reload('kill');
+    button('continue').click();
+    expect(menuTitle()).toBeNull();
+  });
+});
+
+describe('a lost run', () => {
+  it('is never saved', () => {
+    saveGame(localStorage, game);
+    game.cash = 9_999;
+    game.status = { kind: 'wrecked', cause: 'gas' };
+    expect(saveGame(localStorage, game)).toBe(false);
+    expect(saved().cash).not.toBe(9_999);
+  });
+
+  it('ends when a save of it turns up anyway', () => {
+    game.echoes = 4;
+    game.rig.hull = 0;
+    localStorage.setItem('gravelheart.save', serialize(game));
+    expect(saved().status.kind).toBe('wrecked');
+    reload('kill');
+    button('continue').click();
+    play(3);
+    expect(menuTitle()).toBe('Rig lost');
+    expect(hasSave(localStorage)).toBe(false);
+    expect(loadProfile(localStorage).echoes).toBe(4);
   });
 });
 

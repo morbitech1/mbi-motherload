@@ -163,7 +163,7 @@ describe('the joypad', () => {
 
   it.each([
     ['the phone interrupts the touch', () => thumb('pointercancel')],
-    ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
+    ['the window loses the focus', () => { window.dispatchEvent(new Event('blur')); lift(button('resume')); }],
     ['a key hides it', () => {
       down('ArrowLeft');
       find('.stick').getBoundingClientRect = () => new DOMRect();
