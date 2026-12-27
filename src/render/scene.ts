@@ -13,7 +13,7 @@ import type { Effects } from './fx';
 import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
-import { drawPointers, type Room } from './pointers';
+import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
@@ -157,18 +157,6 @@ export class Scene {
     return { x: (rig.x * tile - left) / this.ratio, y: (rig.y * tile - top) / this.ratio, tile: tile / this.ratio };
   }
 
-  /** Without the controls, or an arrow would lie under them. Held sideways, only messages lie at the bottom. */
-  private roomForArrows({ rig }: Game): Room {
-    const { left, top, tile } = this.corner();
-    const { sides, bottom } = coveredByControls();
-    return {
-      left: (left + sides * this.ratio) / tile - rig.x,
-      right: (left + this.canvas.width - sides * this.ratio) / tile - rig.x,
-      top: top / tile - rig.y,
-      bottom: (top + this.canvas.height - (sides > 0 ? 0 : bottom * this.ratio)) / tile - rig.y,
-    };
-  }
-
   private target(g: Game): [number, number] {
     const halfW = this.canvas.width / this.tile / 2;
     const halfH = this.canvas.height / this.tile / 2;
@@ -230,7 +218,7 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
-    if (!hideRig) drawPointers(ctx, g, text, this.roomForArrows(g), this.labelPlaces);
+    if (!hideRig) drawPointers(ctx, g, text, this.labelPlaces);
     fx.drawLabels(ctx, text);
 
     if (fx.flash > 0) {
