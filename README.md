@@ -35,7 +35,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps, and a gap nearby is quicker than cutting through.
 - The job board offers a delivery, a survey, and a gallery. They stay at depths you have already reached, and you collect the pay at the board.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way up.
 - The Keeper waits in the chamber at 2,600 m.
 
 ## Find your way around the code
