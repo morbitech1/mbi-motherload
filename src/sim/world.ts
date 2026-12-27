@@ -3,7 +3,7 @@ import { BUILDINGS } from '../data/buildings';
 import { ORES, RELICS } from '../data/ores';
 import { ROCKS } from '../data/rocks';
 import { clamp, makeRng, type Rng } from '../util';
-import { CELL, oreCell, relicCell, rockCell, tileOf } from './tiles';
+import { CELL, oreCell, relicCell, rockCell, tileOf, type Tile } from './tiles';
 
 export interface World {
   readonly width: number;
@@ -130,10 +130,8 @@ function layShelves(world: World, rng: Rng): void {
  * it turns one cell back into soil, so no world needs a better drill or a charge to finish.
  */
 export function openRoute(world: World): void {
-  const blocked = (x: number, y: number): boolean => {
-    const { kind } = tileOf(getCell(world, x, y));
-    return kind === 'rock' || kind === 'foundation' || kind === 'bedrock';
-  };
+  const kindAt = (x: number, y: number): Tile['kind'] => tileOf(getCell(world, x, y)).kind;
+  const blocked = (x: number, y: number): boolean => ['rock', 'foundation', 'bedrock'].includes(kindAt(x, y));
   let reached = new Set<number>();
   for (let x = 0; x < world.width; x++) if (!blocked(x, 0)) reached.add(x);
   for (let y = 1; y < world.soilRows; y++) {
@@ -141,8 +139,13 @@ export function openRoute(world: World): void {
     if (fallback !== undefined && [...reached].every((x) => blocked(x, y))) setCell(world, fallback, y, CELL.soil);
     const next = new Set<number>();
     for (const start of reached) {
-      for (let x = start; !blocked(x, y); x++) next.add(x);
-      for (let x = start; !blocked(x, y); x--) next.add(x);
+      for (const side of [-1, 1]) {
+        for (let x = start; !blocked(x, y); x += side) {
+          next.add(x);
+          // Over a hole the rig can fly on through open cells, but it has nothing to stand on to dig.
+          if (kindAt(x, y + 1) === 'empty' && kindAt(x + side, y) !== 'empty') break;
+        }
+      }
     }
     reached = next;
   }
