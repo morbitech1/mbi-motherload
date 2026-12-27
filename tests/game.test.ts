@@ -275,6 +275,30 @@ describe('radio', () => {
     expect(g.cash).toBe(250 + 1_500 + 6_000);
   });
 
+  it.each([4, 5])('pays everything in one visit far below the rows, with drill tier %i', (drill) => {
+    const g = plainGame();
+    g.cash = 0;
+    g.upgrades.drill = drill;
+    putInCell(g, 10, 475);
+    run(g, 0.1);
+    expect(g.cash).toBe(250 + 1_500 + 6_000 + 30_000 + 120_000);
+  });
+
+  it.each([
+    ['d320', 319],
+    ['d400', 399],
+    ['d470', 469],
+  ])('sends %s when the rig enters cell %i, and not one cell higher', (id, cell) => {
+    const g = plainGame();
+    g.upgrades.drill = 4;
+    putInCell(g, 10, cell - 1);
+    run(g, 0.1);
+    expect(g.radioLog).not.toContain(id);
+    putInCell(g, 10, cell);
+    run(g, 0.1);
+    expect(g.radioLog).toContain(id);
+  });
+
   it('does not send Quill down again after the ending', () => {
     const g = plainGame();
     g.keeper.mode = 'fallen';
