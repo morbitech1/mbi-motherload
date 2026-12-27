@@ -1002,9 +1002,11 @@ describe('the places of the controls', () => {
     play(0.1);
     // The ore only counts in one place, so the line first says where that is.
     expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
-    putInCell(game, 5, 518);
-    play(0.1);
-    expect(lines()[0]).toBe('Delivery right side, from 2,590 m');
+    for (const [x, row] of [[5, 518], [30, 100]] as const) {
+      putInCell(game, x, row);
+      play(0.1);
+      expect(lines()[0]).toBe('Delivery right side, from 2,590 m');
+    }
     putInCell(game, 30, 518);
     play(0.1);
     expect(lines()[0]).toBe('0/10 Cobalt thread, 0/6 Dusk quartz ');
