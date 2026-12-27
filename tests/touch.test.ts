@@ -13,7 +13,7 @@ import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
-import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
+import { coveredByControls, coveredForArrows, loadSide, usesTouch } from '../src/ui/touch';
 import { finishGear, finishJob, plainGame, putInCell } from './helpers';
 import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
 
@@ -1043,6 +1043,28 @@ describe('the places of the controls', () => {
     return boxes;
   }
 
+  it('match what arrows stay off on a computer, where only the items and the prompt are in their way', () => {
+    tap('ArrowLeft');
+    const covered = (x: number, y: number, grounded = true): number => {
+      Object.assign(game.rig, { x, y, grounded });
+      const { top, sides, bottom } = coveredForArrows(game);
+      expect([top, sides]).toEqual([0, 0]);
+      return bottom;
+    };
+    const prompt = px('.prompt', 'bottom') + lines(1, '.prompt');
+    const items = px('.hotbar', 'bottom') + px('.slot', 'height');
+    game.outposts.push({ x: 20, row: 60 });
+    expect(covered(20.5, 40.64)).toBe(0);
+    // Every building has a prompt, and so has an outpost.
+    for (const [x, y] of [[2, -RIG.halfHeight], [10, -RIG.halfHeight], [20.5, 60.64]] as const) {
+      expect(covered(x, y)).toBeGreaterThanOrEqual(prompt);
+      expect(covered(x, y)).toBeLessThan(prompt + 2);
+    }
+    expect(covered(10, -2, false)).toBe(0);
+    game.items.foam = 1;
+    expect([covered(20.5, 40.64), covered(10, -2, false)]).toEqual([items, items]);
+  });
+
   it('give each job one short line', () => {
     const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
     takeJobs();
@@ -1182,6 +1204,13 @@ describe('the places of the controls', () => {
             ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
           ]).filter((problem) => problem && !allowed.includes(problem));
           expect(wrong, seen).toEqual([]);
+
+          // There are no arrows in the Keeper fight, and the banner is short.
+          if (more.includes('.boss') || more.includes('#banner')) continue;
+          const edges = coveredForArrows(game);
+          const free = { left: edges.sides, right: width - edges.sides, top: edges.top, bottom: height - edges.bottom };
+          expect(boxes.filter(([name, place]) => name !== '#toast' && overlap(place, free) && !(name === '.gauges' && way === 'sideways')).map(([name]) => name), seen).toEqual([]);
+          expect(free.bottom - free.top, seen).toBeGreaterThan(height * 0.3);
         }
       }
       document.body.classList.remove('joypad-away');
