@@ -75,14 +75,14 @@ export function goalAmount(goal: GearGoal): number {
   }
 }
 
-/** Counts for the open job of a line. Returns true if that job just got done. */
-function countFor(g: Game, id: PartId, isHome: boolean): boolean {
+/** Counts for the open job of a line. `isNew` is for a job that just opened. Returns true if the job just got done. */
+function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean {
   const line = g.gear[id];
   const step = gearStep(g, id);
   if (!step || line.ready || tierNeeded(g, id) !== null) return false;
   const inRun = countsInRun(step.goal);
-  // Adding up all the light takes long, so that waits until the rig is in town.
-  if (step.goal.kind === 'light' ? g.trip.away : !inRun && !g.trip.away && !isHome) return false;
+  // Adding up all the light takes long, so that happens once a trip.
+  if (step.goal.kind === 'light' ? !isHome && !isNew : !inRun && !g.trip.away && !isHome) return false;
   const before = line.count;
   line.count = progress(g, step.goal);
   const amount = goalAmount(step.goal);
@@ -105,7 +105,7 @@ export function stepGear(g: Game): void {
   g.events.push({ kind: 'job', ready: true, text: `${text}. Collect at the board.` });
 }
 
-/** Forgets a trip whose rig is back in town without having gone there, and what the trip counted. */
+/** Forgets a trip whose rig stands in town without having come home, and what the trip counted. */
 export function loseTrip(g: Game): void {
   g.trip = newTrip();
   for (const id of PART_IDS) {
@@ -128,9 +128,13 @@ export function collectGear(g: Game, id: PartId): number {
   g.stats.jobPay += pay;
   if (step.item) g.items[step.item] += 1;
   g.gear[id] = newGearLine(line.step + 1);
-  // Rock cut earlier in the run counts at once.
-  countFor(g, id, false);
+  openGear(g, id);
   return pay;
+}
+
+/** For a job that the last pay or a new part has just opened. Rock and light from earlier in the run count at once. */
+export function openGear(g: Game, id: PartId): void {
+  countFor(g, id, false, true);
 }
 
 const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;

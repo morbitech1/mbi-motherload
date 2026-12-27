@@ -27,8 +27,8 @@ function stored(g: Game, change: (data: Record<string, unknown>) => void = () =>
   return loadGame({ getItem: () => JSON.stringify(data), setItem: () => undefined, removeItem: () => undefined });
 }
 
-function reload(g: Game): Game {
-  const result = stored(g);
+function reload(g: Game, change?: (data: Record<string, unknown>) => void): Game {
+  const result = stored(g, change);
   if (result.kind !== 'loaded') throw new Error(result.kind);
   return result.game;
 }
@@ -165,21 +165,30 @@ describe('a trip', () => {
     }
   });
 
-  it('survives a reload in town, and is lost in one that puts the rig back in town', () => {
+  it('goes on after a reload, and is lost only where the rig is in town without having come home', () => {
     const g = plainGame();
     visit(g, 16);
     g.cargo[0] = 3;
     damageRig(g, 2.5, 'fall');
     digRight(g, CELL.soil);
     expect(g.gear.tank.count).toBeGreaterThanOrEqual(15);
-    const lost = reload(g);
-    expect(lost.rig.y).toBeLessThan(0);
-    expect(lost.trip).toMatchObject({ away: false, deepest: 0, tiles: 0 });
-    expect(run(lost, 1).filter((e) => e.kind === 'job')).toEqual([]);
-    // The driver remembers what the lamp has shown.
-    const perTrip = PART_IDS.filter((id) => id !== 'lamp');
-    expect(perTrip.map((id) => lost.gear[id])).toEqual(perTrip.map(() => ({ step: 0, count: 0, ready: false })));
-    expect(lost.gear.lamp.count).toBeGreaterThan(50);
+    const later = reload(g);
+    expect(later.rig.y).toBeGreaterThan(0);
+    expect(later.trip).toEqual(g.trip);
+    expect(later.gear).toEqual(g.gear);
+    comeHome(later);
+    expect(later.gear.tank.ready).toBe(true);
+
+    const damaged = (data: Record<string, unknown>): void => { Object.assign(data['rig'] as object, { y: 180.5 }); };
+    // From when the game saved in town only.
+    const old = (data: Record<string, unknown>): void => { data['rig'] = { x: g.rig.x, fuel: 5, hull: 5 }; };
+    for (const change of [damaged, old]) {
+      const lost = reload(g, change);
+      expect(lost.rig.y).toBeLessThan(0);
+      expect(lost.trip).toMatchObject({ away: false, deepest: 0, tiles: 0 });
+      expect(run(lost, 1).filter((e) => e.kind === 'job')).toEqual([]);
+      expect(PART_IDS.map((id) => lost.gear[id])).toEqual(PART_IDS.map(() => ({ step: 0, count: 0, ready: false })));
+    }
     comeHome(g);
     const kept = reload(g);
     expect(kept.trip.damage[1]).toBe(2.5);
@@ -421,12 +430,18 @@ describe('equipment jobs', () => {
     const later = reload(g);
     run(later, DT);
     expect(later.gear.lamp).toEqual(g.gear.lamp);
+    visit(later, 60);
     seenFrom(later, 0).fill(1);
-    run(later, DT);
+    comeHome(later);
     expect(later.gear.lamp.ready).toBe(true);
-    later.upgrades.lamp = 2;
     collectGear(later, 'lamp');
+    expect(later.gear.lamp).toEqual({ step: 2, count: 0, ready: false });
+    // The light from before the new lamp counts as soon as the driver has it.
+    later.cash = 1e6;
+    expect(buyPart(later, 'lamp', 3)).toBe(true);
     expect(later.gear.lamp).toMatchObject({ step: 2, ready: true });
+    collectGear(later, 'lamp');
+    expect(later.gear.lamp).toMatchObject({ step: 3, ready: true });
   });
 
   it('do not count for a rig that never came home', () => {

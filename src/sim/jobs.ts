@@ -6,8 +6,8 @@ import {
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
 import { formatCash, formatInt, lerp, pick } from '../util';
-import { climbSpeed, digSeconds } from './rig';
-import { baySize, cargoUnits, maxFuel, partValue, rigRow, type Game } from './state';
+import { climbSpeed, soilSeconds } from './rig';
+import { baySize, cargoUnits, maxFuel, rigRow, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
 import { getCell, oreValueAt, reachableCells } from './world';
 
@@ -69,19 +69,32 @@ function roundPay(value: number): number {
 /** What a job pays with the driver's permanent upgrades. */
 export const payFor = (g: Game, base: number): number => roundPay(base * (1 + perkValue(g.perks, 'jobs')));
 
+/** Whether the pay for some work is close enough to the most a job may pay after a drop. */
+const isClose = (pay: number, limit: number): boolean => pay <= limit * JOB_PAY.closeFactor;
+
+const surveyUnits = (markers: number, span: number): number => {
+  const { base, perMarker, perColumn } = JOB_PAY.survey;
+  return base + markers * perMarker + span * perColumn;
+};
+
+const galleryUnits = (tiles: number, width: number): number => {
+  const { base, perTile, perColumn } = JOB_PAY.gallery;
+  return base + tiles * perTile + width * perColumn;
+};
+
 // ---- Where a job may lie -------------------------------------------------------
 
 const burnShare = (g: Game): number => 1 - perkValue(g.perks, 'fuel');
 
 /** Liters to fly one row up. */
-const fuelPerRow = (g: Game): number => ((BURN.thrust + BURN.idle) / climbSpeed(g.upgrades.engine, JOB_FUEL.load)) * burnShare(g);
+const fuelPerRow = (g: Game): number => ((BURN.thrust + BURN.idle) / climbSpeed(g, JOB_FUEL.load)) * burnShare(g);
 
 /** The deepest row that leaves enough of a full tank for work. A single dive must not put jobs out of reach. */
 const rowInReach = (g: Game): number => Math.floor((JOB_FUEL.flight * maxFuel(g)) / fuelPerRow(g));
 
 /** Whether one tank is enough to dig some tiles at a row and to fly home. */
 function hasFuelFor(g: Game, row: number, tiles: number): boolean {
-  const perTile = digSeconds(row, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig'))) * (BURN.dig + BURN.idle) * burnShare(g);
+  const perTile = soilSeconds(g, row) * (BURN.dig + BURN.idle) * burnShare(g);
   return row * fuelPerRow(g) + tiles * perTile <= JOB_FUEL.trip * maxFuel(g);
 }
 
@@ -177,23 +190,28 @@ function tilesBetween(markers: readonly Marker[]): number {
 }
 
 function surveyJob(g: Game, markers: readonly Marker[], shape: SurveyShape): Job {
-  const { base, perMarker, perColumn } = JOB_PAY.survey;
   const row = Math.round(markers.reduce((sum, m) => sum + m.row, 0) / markers.length);
   const xs = markers.map((m) => m.x);
-  const units = base + markers.length * perMarker + (Math.max(...xs) - Math.min(...xs)) * perColumn;
+  const units = surveyUnits(markers.length, Math.max(...xs) - Math.min(...xs));
   return { kind: 'survey', shape, markers, pay: payFor(g, oreValueAt(row) * units), accepted: false };
 }
 
-function offerSurvey(g: Game, level: number, reachable: ReadonlySet<number>): Job | null {
+/** `limit` is the most the job can pay after a drop. Pay grows with depth, so a low one keeps the job high up. */
+function offerSurvey(g: Game, level: number, reachable: ReadonlySet<number>, limit: number): Job | null {
   const { from, to, lowest, known } = placeAt(g, level);
   const count = Math.round(atLevel(SURVEY.markers, level));
   const span = Math.round(atLevel(SURVEY.span, level));
   const pastKnown = isPastKnown(g, level);
   const shapes = SURVEY_SHAPES.filter((_, i) => i !== g.jobLooks.survey);
-  for (let tries = 0; tries < 8; tries++) {
+  const first = pastKnown ? known + 1 : from;
+  let close = to;
+  while (close > first && !isClose(payFor(g, oreValueAt(Math.round(close)) * surveyUnits(count, span)), limit)) close -= 1;
+  close = Math.max(first, close);
+  // Where no spot is good that close to the limit, it looks deeper bit by bit.
+  for (let tries = 0; tries < (close < to ? 16 : 8); tries++) {
     const shape = pickRandom(g, shapes) ?? 'line';
     const drop = shape === 'line' ? 0 : atLevel(SURVEY.drop, level);
-    const bottom = between(g, pastKnown ? known + 1 : from, to);
+    const bottom = tries < 8 ? between(g, first, close) : lerp(close, to, (tries - 7) / 8);
     const left = 1 + g.rng() * (WORLD.width - 3 - span);
     const markers: Marker[] = [];
     for (const { dx, depth } of shapeSpots(g, shape, count, span)) {
@@ -220,13 +238,11 @@ function groundLeft(g: Game, fromRow: number, reachable: ReadonlySet<number>): r
 }
 
 function galleryJob(g: Game, fromRow: number, tiles: number, width: number): Job {
-  const { base, perTile, perColumn } = JOB_PAY.gallery;
-  const pay = payFor(g, oreValueAt(fromRow) * (base + tiles * perTile + width * perColumn));
-  return { kind: 'gallery', fromRow, tiles, width, dug: 0, columns: [], pay, accepted: false };
+  return { kind: 'gallery', fromRow, tiles, width, dug: 0, columns: [], pay: payFor(g, oreValueAt(fromRow) * galleryUnits(tiles, width)), accepted: false };
 }
 
-/** A band with plenty left to dig, even where the driver has worked before. */
-function offerGallery(g: Game, level: number, reachable: ReadonlySet<number>): Job | null {
+/** A band with plenty left to dig, even where the driver has worked before. For `limit`, see `offerSurvey`. */
+function offerGallery(g: Game, level: number, reachable: ReadonlySet<number>, limit: number): Job | null {
   const { from, to, lowest, known } = placeAt(g, level);
   const pastKnown = isPastKnown(g, level);
   // At least half of a band past the deepest row is new ground.
@@ -240,8 +256,10 @@ function offerGallery(g: Game, level: number, reachable: ReadonlySet<number>): J
     if (Math.abs(row - g.jobLooks.gallery) < GALLERY.shift) continue;
     if (hasFuelFor(g, row + GALLERY.rows, tiles + Math.max(0, row - g.deepestRow))) rows.push(row);
   }
-  while (rows.length > 0) {
-    const [row = 0] = rows.splice(Math.floor(g.rng() * rows.length), 1);
+  const close = rows.filter((row) => isClose(payFor(g, oreValueAt(row) * galleryUnits(tiles, width)), limit));
+  const deeper = rows.filter((row) => !close.includes(row));
+  while (close.length + deeper.length > 0) {
+    const row = close.splice(Math.floor(g.rng() * close.length), 1)[0] ?? deeper.shift() ?? 0;
     const left = groundLeft(g, row, reachable);
     if (left.length >= tiles * 2 && new Set(left).size >= width + GALLERY.spareColumns) return galleryJob(g, row, tiles, width);
   }
@@ -335,7 +353,8 @@ function offerDelivery(g: Game, level: number, reachable: ReadonlySet<number>, l
   // Ore for which the limit is too low would sell for about as much on the market.
   const fair = offers.filter(({ job }) => limit >= marketValue(g, loadsOf(job)) * DELIVERY.fairFactor);
   const isFresh = ({ job }: { readonly job: Job }): boolean => lookOf(job) !== g.jobLooks.delivery;
-  const pool = [fair.filter(isFresh), fair, offers.filter(isFresh)].find((list) => list.length > 0) ?? offers;
+  const fresh = fair.filter(isFresh);
+  const pool = [fresh.filter(({ job }) => isClose(job.pay, limit)), fresh, fair, offers.filter(isFresh)].find((list) => list.length > 0) ?? offers;
   return pickWeighted(g, pool)?.job ?? null;
 }
 
@@ -388,8 +407,8 @@ function lastResort(g: Game, kind: JobKind, reachable: ReadonlySet<number>, lowe
 function offerAt(g: Game, kind: JobKind, level: number, reachable: ReadonlySet<number>, limit: number): Job | null {
   switch (kind) {
     case 'delivery': return offerDelivery(g, level, reachable, limit);
-    case 'survey': return offerSurvey(g, level, reachable);
-    case 'gallery': return offerGallery(g, level, reachable);
+    case 'survey': return offerSurvey(g, level, reachable, limit);
+    case 'gallery': return offerGallery(g, level, reachable, limit);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -408,14 +427,12 @@ function averagePay(g: Game, kind: JobKind, level: number, reachable: ReadonlySe
       return offers.length > 0 ? offers.reduce((sum, { job, weight }) => sum + job.pay * weight, 0) / total : null;
     }
     case 'survey': {
-      const { base, perMarker, perColumn } = JOB_PAY.survey;
       const span = atLevel(SURVEY.span, level);
-      return payAt(base + atLevel(SURVEY.markers, level) * perMarker + span * perColumn, span);
+      return payAt(surveyUnits(atLevel(SURVEY.markers, level), span), span);
     }
     case 'gallery': {
-      const { base, perTile, perColumn } = JOB_PAY.gallery;
       const tiles = atLevel(GALLERY.tiles, level);
-      return payAt(base + tiles * perTile + atLevel(GALLERY.columns, level) * perColumn, tiles);
+      return payAt(galleryUnits(tiles, atLevel(GALLERY.columns, level)), tiles);
     }
     default: {
       const _exhaustive: never = kind;
@@ -685,22 +702,25 @@ export function describePlace({ fromRow, side }: OrePlace, sideText: (side: stri
   return sideText(side) + (fromRow > 0 ? `, ${depth}` : '');
 }
 
-/** For example "right side, from 1,155 m". */
+/** For example "right side, 1,155 m+". */
 const shortPlace = ({ fromRow, side }: OrePlace): string =>
-  [...(side ? [`${side} side`] : []), ...(fromRow > 0 ? [`from ${formatInt(meters(fromRow))} m`] : [])].join(', ');
+  [...(side ? [`${side} side`] : []), ...(fromRow > 0 ? [`${formatInt(meters(fromRow))} m+`] : [])].join(', ');
 
 /**
  * A job in one line, for a phone. The ores of a delivery and their place do not fit together. So it says where
- * to go until the rig is there, and then what to dig.
+ * to go until the rig is there, and then what to dig. Outside the place it still counts what the bay holds.
  */
 export function describeShort(g: Game, job: Job): { readonly title: string; readonly note: string } {
   const { done, goal } = jobProgress(g, job);
   const title = KIND_NAMES[job.kind];
   if (isJobReady(g, job)) return { title, note: `Collect ${formatCash(job.pay)}` };
   switch (job.kind) {
-    case 'delivery': return job.place && !isInArea(job.place, Math.floor(g.rig.x), rigRow(g))
-      ? { title, note: shortPlace(job.place) }
-      : { title: loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units} ${pick(ORES, load.ore).name}`).join(', '), note: '' };
+    case 'delivery': {
+      const counts = loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units}`);
+      const full = loadsOf(job).map((load, i) => `${counts[i]} ${pick(ORES, load.ore).name}`).join(', ');
+      if (!job.place || isInArea(job.place, Math.floor(g.rig.x), rigRow(g))) return { title: full, note: '' };
+      return { title: done === 0 ? title : job.second ? counts.join(' and ') : full, note: shortPlace(job.place) };
+    }
     case 'survey': return { title, note: `${done}/${goal} markers` };
     case 'gallery': return { title, note: `${done}/${goal} tiles${job.width > 0 ? `, ${Math.min(job.width, job.columns.length)}/${job.width} columns` : ''}` };
     default: {

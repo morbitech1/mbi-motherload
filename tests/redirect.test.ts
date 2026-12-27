@@ -2,13 +2,17 @@ import { expect, it } from 'vitest';
 import redirect from '../worker/redirect';
 import config from '../wrangler.jsonc?raw';
 
-const open = (path: string): Response => redirect.fetch(new Request(`https://gravelheart.someone.workers.dev${path}`));
+const open = (path: string, host = 'gravelheart.someone.workers.dev'): Response => redirect.fetch(new Request(`https://${host}${path}`));
 
 it.each([['/17', 17], ['/17/', 17], ['/17/?from=chat', 17], ['/8', 8], ['/123456789', 123456789]])('leads %s to the preview of pull request %i', (path, number) => {
   const response = open(path);
   // A browser keeps a permanent redirect, so it would still leave after a change here.
   expect(response.status).toBe(302);
   expect(response.headers.get('location')).toBe(`https://pr-${number}-gravelheart.someone.workers.dev/`);
+});
+
+it.each(['gravelheart.example.com', 'workers.dev.example.com', 'my-workers.dev'])('leads to the preview below a domain of your own: %s', (host) => {
+  expect(open('/17', host).headers.get('location')).toBe(`https://pr-17.${host}/`);
 });
 
 it.each(['/shop', '/assets/old.js', '/17x', '/17/assets/old.js', '/x/17', '/-17', '/1.7', '/0', '/017', '//17', '/1234567890', `/${'9'.repeat(200)}`])(

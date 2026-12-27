@@ -5,7 +5,7 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { isGearDone, stepGear } from './gear';
+import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
@@ -108,6 +108,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.keeper.mode === 'fallen' && !g.radioLog.includes('fall')) {
     sendRadio(g, (t) => t.kind === 'keeperFalls');
     g.cash += WAGES_FOR_QUILL;
+    g.endingDue = true;
   }
   stepTremor(g, dt);
   if (g.status.kind === 'active') stepGear(g);
@@ -248,6 +249,7 @@ export function buyPart(g: Game, id: PartId, tier: number): boolean {
   g.upgrades[id] = tier;
   // The added plating is new, so it counts as undamaged. Old dents stay until repaired.
   if (id === 'hull') g.rig.hull += maxHull(g) - hullBefore;
+  openGear(g, id);
   return true;
 }
 

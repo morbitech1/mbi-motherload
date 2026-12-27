@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
-import { DELIVERY, GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, type JobKind } from '../src/data/jobs';
+import { DELIVERY, GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, JOB_PAY, SURVEY, type JobKind } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PARTS } from '../src/data/parts';
 import { pointerTargets } from '../src/render/pointers';
@@ -473,6 +473,90 @@ describe('a dropped job', () => {
     }
   });
 
+  /** What a survey or a gallery pays without a limit. */
+  function worthOf(job: Job): number {
+    const { survey, gallery } = JOB_PAY;
+    switch (job.kind) {
+      case 'survey': return oreValueAt(Math.round(mean(rowsOf(job)))) * (survey.base + job.markers.length * survey.perMarker + spread(columnsOf(job)) * survey.perColumn);
+      case 'gallery': return oreValueAt(job.fromRow) * (gallery.base + job.tiles * gallery.perTile + job.width * gallery.perColumn);
+      case 'delivery': throw new Error('a delivery depends on the ore too');
+    }
+  }
+
+  it.each(['survey', 'gallery'] as const)('pays about what its place is worth, however bad the dropped %s was', (kind) => {
+    for (const row of [200, 430]) {
+      for (const level of [1, 4, 6]) {
+        for (let seed = 1; seed <= 8; seed++) {
+          const g = rigged(createGame(seed), 4, row);
+          g.jobLevels[kind] = level;
+          g.stats.trips += 1;
+          refreshBoard(g);
+          for (let i = 0; i < 6; i++) {
+            const pay = drop(g, kind);
+            const next = g.jobs.find((job) => job.kind === kind) ?? noJob();
+            expect(next.pay).toBeLessThanOrEqual(pay);
+            expect(next.pay / worthOf(next), `row ${row}, level ${level}, seed ${seed}, drop ${i}`).toBeGreaterThan(0.75);
+          }
+        }
+      }
+    }
+  });
+
+  it('goes as high up as it can where every place is worth more than the limit', () => {
+    const g = rigged(createGame(2), 4, 430);
+    for (const kind of ['survey', 'gallery'] as const) g.dropShares[kind] = 0.001;
+    for (const job of offers(g, 'survey', 1)) expect(Math.max(...rowsOf(job))).toBeLessThan(0.4 * 430 + 10);
+    for (const job of offers(g, 'gallery', 1)) expect(job.fromRow).toBeLessThan(0.4 * 430 + 10);
+  });
+
+  it('goes only as much deeper as it must where nothing higher up will do', () => {
+    const g = rigged(createGame(2), 4, 430);
+    for (const kind of ['survey', 'gallery'] as const) g.dropShares[kind] = 0.001;
+    // Nothing but a way down at the left edge, where no marker goes.
+    for (let row = 150; row < 260; row++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, row, x === 0 ? CELL.soil : rockCell(3));
+    for (const job of offers(g, 'survey', 1)) {
+      expect(Math.min(...rowsOf(job))).toBeGreaterThanOrEqual(260);
+      expect(Math.max(...rowsOf(job))).toBeLessThan(380);
+    }
+    for (const job of offers(g, 'gallery', 1)) expect(Math.abs(job.fromRow - 260)).toBeLessThan(8);
+  });
+
+  it('shows clean numbers', () => {
+    for (const kind of JOB_KINDS) {
+      const g = rigged(createGame(4), 3, 200);
+      for (const share of [0.313, 0.457, 0.619]) {
+        g.dropShares[kind] = share;
+        for (const { pay } of offers(g, kind, 5, 10)) expect(pay % (pay < 1_000 ? 10 : pay < 10_000 ? 50 : 500), `${kind} ${pay}`).toBe(0);
+      }
+    }
+  });
+
+  it('asks for other ore only if the limited pay is far above the market', () => {
+    const g = rigged(plainGame(), 3, 60);
+    for (let row = 1; row <= 60; row++) {
+      for (let x = 0; x < WORLD.width; x += 2) setCell(g.world, x, row, oreCell([1, 3, 4][row % 3] ?? 1));
+    }
+    const all = offers(g, 'delivery', 1);
+    const [low = noJob(), middle = noJob(), high = noJob()] = [1, 3, 4].map((ore) => all.find((job) => job.ore === ore));
+    if (!isKind(high, 'delivery') || !isKind(middle, 'delivery')) throw new Error('wrong kind');
+    const usual = low.pay / (low.share ?? 0);
+    /** The ores of the offers when a job may pay this much, after one with the first ore. */
+    const oresFor = (limit: number): Set<number> => {
+      g.dropShares.delivery = limit / usual;
+      g.jobLooks.delivery = lookOf(low);
+      return new Set(offers(g, 'delivery', 1).map((job) => job.ore));
+    };
+    const market = ({ ore, units }: JobOf<'delivery'>): number => units * (ORES[ore]?.value ?? 0);
+    expect(oresFor(1.05 * high.pay)).toEqual(new Set([3, 4]));
+    // Close enough in pay for one of them only.
+    expect(high.pay).toBeGreaterThan(1.3 * middle.pay);
+    expect(oresFor(middle.pay)).toEqual(new Set([3]));
+    // Neither is close, but one of them still pays well.
+    expect(oresFor(1.6 * market(middle))).toEqual(new Set([3]));
+    // Now the same ore again is the better deal.
+    expect(oresFor(1.4 * market(middle))).toEqual(new Set([1]));
+  });
+
   it('does not ask for ore that sells for more than the limited pay', () => {
     const g = rigged(plainGame(), 3, 60);
     for (let row = 1; row <= 60; row++) {
@@ -498,6 +582,7 @@ describe('a dropped job', () => {
         delete data['dropShares'];
       });
       expect(drop(g, kind)).toBe(10);
+      expect(g.dropShares[kind]).toBe(1);
       expect(payOf(g, kind), kind).toBeGreaterThan(300);
     }
   });
