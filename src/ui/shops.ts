@@ -25,6 +25,7 @@ export interface ShopHooks {
   readonly refresh: () => void;
   readonly close: () => void;
   readonly save: () => boolean;
+  readonly achievementsButton: () => HTMLElement;
   readonly sound: { click(): void; buy(): void; sell(): void };
   /** The columns the lamp lights and the screen shows, or null if the screen shows them all. */
   readonly hiddenLight: () => HiddenLight | null;
@@ -307,6 +308,7 @@ function bunk(k: ShopHooks): MenuView {
         h('dt', {}, 'Echoes in this run'), h('dd', {}, formatInt(g.echoes)),
         h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => `${formatInt(outpostMeters(o))} m`).join(', ') || 'None yet'),
         h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
+      k.achievementsButton(),
       h('h3', {}, 'Radio log'),
       h('div', { class: 'log' }, ...log.map((m) => h('p', {}, h('strong', {}, m.from), ' ', m.text))),
     ],
