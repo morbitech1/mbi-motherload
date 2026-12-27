@@ -193,6 +193,16 @@ function stepDig(g: Game, dt: number): void {
   }
 }
 
+/** Rows per second straight up. A heavy load makes the rig slower. */
+const climbSpeed = (g: Game): number =>
+  (RIG.baseClimb + g.upgrades.engine * RIG.climbPerEngineTier) * (1 - 0.6 * loadRatio(g));
+
+/** Liters that flying straight to the surface or to the nearest outpost would take right now. */
+export function fuelHome(g: Game): number {
+  const rows = Math.min(Math.max(0, g.rig.y), ...g.outposts.map((o) => Math.abs(o.row - g.rig.y)));
+  return (rows / climbSpeed(g)) * (BURN.idle + BURN.thrust) * (1 - perkValue(g.perks, 'fuel'));
+}
+
 function stepFlight(g: Game, input: Controls, dt: number): void {
   const { rig } = g;
   const load = loadRatio(g);
@@ -210,7 +220,7 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
   }
 
   if (rig.thrusting) {
-    const climb = (RIG.baseClimb + engineTier * RIG.climbPerEngineTier) * (1 - 0.6 * load);
+    const climb = climbSpeed(g);
     const accel = RIG.climbAccel * (1 - 0.7 * load) + (rig.vy > 0 ? RIG.gravity * 0.6 : 0);
     if (rig.vy > -climb) rig.vy = Math.max(-climb, rig.vy - accel * dt);
     else rig.vy = Math.min(-climb, rig.vy + RIG.gravity * dt);

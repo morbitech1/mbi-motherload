@@ -8,7 +8,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
 import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
-import { placeRig } from './sim/rig';
+import { fuelHome, placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
@@ -59,6 +59,8 @@ let endingTimer = 0;
 let saveIn = SAVE_EVERY;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
+/** The last warning about fuel, so that each one shows once. */
+let toldFuel: string | null = null;
 /** Tells this page from the same game in another tab. */
 const page = String(Math.random());
 
@@ -93,6 +95,7 @@ function begin(next: Game): void {
   game = next;
   takeSave(store, page);
   saveIn = SAVE_EVERY;
+  toldFuel = null;
   endingTimer = game.endingDue ? ENDING_DELAY : 0;
   phase = 'playing';
   fx.clear();
@@ -398,6 +401,22 @@ function onCommand(command: Command): void {
   }
 }
 
+/**
+ * A full bay can use up more on the way home than the red gauge leaves, so depth and load count here. The
+ * margin covers a few seconds of thinking and a shaft that is not straight.
+ */
+function fuelWarning(): string | null {
+  const { fuel } = game.rig;
+  if (game.rig.y > 0 && fuel < fuelHome(game) * 1.5 + 0.5) return 'Turn back now. The way home needs this fuel.';
+  return fuel / maxFuel(game) < LOW_FRACTION ? 'Fuel is low. An empty tank ends the run.' : null;
+}
+
+function warnAboutFuel(): void {
+  const warning = fuelWarning();
+  if (warning && warning !== toldFuel) toast.show(warning);
+  toldFuel = warning;
+}
+
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
 function drainEvents(): boolean {
   const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
@@ -408,6 +427,7 @@ function drainEvents(): boolean {
     switch (event.kind) {
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;
+      case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'keeperFell': endingTimer = ENDING_DELAY; break;
       case 'wrecked': loseRig(event.cause); break;
       default: break;
@@ -435,6 +455,7 @@ function frame(now: number): void {
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
+    warnAboutFuel();
     fx.emitRigTrail(game, dt);
     radio.update(dt);
     if (endingTimer > 0) {
