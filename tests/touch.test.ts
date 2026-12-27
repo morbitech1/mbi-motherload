@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
@@ -308,6 +309,23 @@ describe('buttons on a touchscreen', () => {
     expect(menuTitle()).toBeNull();
     play(0.1);
     expect(game.rig.thrusting).toBe(true);
+  });
+
+  it('show what an achievement is about, without drawing the menu again', () => {
+    game.stats.tilesDug = 1_000;
+    play(0.1);
+    lift(tool('Pause'));
+    lift(button('achievements'));
+    const [tiles, locked] = [ACHIEVEMENT_IDS.indexOf('tiles'), ACHIEVEMENT_IDS.indexOf('beat')].map((i) => button(`badge-${i}`));
+    if (!tiles || !locked) throw new Error('no badges');
+    expect(find('.badge-detail').textContent).toContain('Tap an icon');
+    lift(tiles);
+    expect(find('.badge-detail').textContent).toContain('You dug 1,000 tiles in one run.');
+    lift(locked, { alone: false });
+    expect(find('.badge-detail').textContent).toBe('Not unlocked yet');
+    expect(tiles.isConnected).toBe(true);
+    lift(find('#screen .close'));
+    expect(menuTitle()).toBe('Paused');
   });
 
   it('leave a finger on its own in a menu to the browser, which knows when it scrolls', () => {

@@ -84,6 +84,16 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
   padding: 9px 16px; background: var(--coral); color: var(--ink); font-size: 16px; border-radius: 6px; pointer-events: none;
 }
 
+/* Under the cash, where neither the radio nor a button is. On an upright phone it shares the place of the radio and waits for it. */
+#banner {
+  position: fixed; top: 152px; right: 16px; max-width: min(300px, calc(100vw - 32px)); display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px;
+  background: var(--panel); border: 2px solid var(--amber); border-radius: 6px; font-size: 16px; line-height: 1.25; pointer-events: none;
+}
+#banner.waiting { visibility: hidden; }
+#banner .badge-icon { width: 36px; height: 36px; flex: none; --tile: var(--ink); }
+.badge-icon svg { width: 100%; height: 100%; display: block; }
+.badge-icon svg .gap { stroke: var(--tile); }
+
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
 .menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
@@ -130,6 +140,21 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .stats dd { margin: 0; }
 .log { display: grid; gap: 2px; }
 .log strong { color: var(--teal); font-weight: 600; }
+
+/* The text about an icon keeps its place above or beside the grid, so a finger never covers it. */
+.board-side { position: sticky; top: 0; z-index: 1; padding-bottom: 8px; background: var(--ink); }
+.board-side .balance { margin: 0 0 6px; }
+.badge-detail { height: 108px; padding: 8px 12px; background: var(--panel-raised); border-radius: 5px; overflow: auto; }
+.badge-detail h3, .badge-detail p { margin: 0 0 3px; font-size: 15px; line-height: 1.3; }
+.badge-detail h3 { font-size: 18px; color: var(--amber); }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(44px, min(62px, 15%)), 1fr)); gap: 6px; }
+#screen .badge { --tile: var(--panel-raised); aspect-ratio: 1; min-height: 44px; padding: 6px; background: var(--tile); scroll-margin: 170px 0 8px; }
+#screen .badge.locked { --tile: #6a5b7c; border-color: #6a5b7c; }
+#screen .badge.shown { border-color: var(--cream); }
+.locked svg :where(:not([stroke='none'])) { stroke: #0f0a16; }
+.locked svg :where([fill]:not([fill='none'])) { fill: #0f0a16; }
+.locked svg .cut { stroke: var(--tile); }
+.locked svg .hole { fill: var(--tile); }
 
 .menu.title { background: none; border: 0; width: min(520px, 100%); text-align: center; }
 .menu.title header { justify-content: center; }
@@ -178,6 +203,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
   font-size: 16px; line-height: 1.2; white-space: normal; touch-action: manipulation;
 }
 .touch #toast { bottom: 70px; }
+.touch #banner { top: 170px; right: 12px; max-width: 220px; font-size: 15px; }
 .touch #radio { top: 12px; bottom: auto; left: 244px; right: 144px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
 .touch #radio p { font-size: 14px; line-height: 1.35; margin-top: 3px; }
 .touch .boss { top: 10px; left: 244px; right: 160px; width: auto; transform: none; font-size: 15px; }
@@ -204,6 +230,9 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .touch .hotbar { bottom: 170px; }
   .touch #toast { bottom: 228px; }
   .touch #radio { top: 106px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
+  .touch #banner { top: 106px; left: 12px; right: 12px; max-width: none; }
+  .touch:has(.boss:not([hidden])) #banner { top: 150px; }
+  .touch:has(#banner:not([hidden], .waiting)) .jobs { display: none; }
   .touch #hud .jobs { top: 106px; width: calc(100vw - 24px); }
   .touch:has(#radio:not([hidden])) .jobs { display: none; }
   .touch .boss { top: 106px; left: 12px; right: 12px; }
@@ -213,5 +242,17 @@ small { display: block; font-size: 14px; color: var(--dim); }
 @media (max-width: 480px) {
   .tier, .cargo-row { flex-wrap: wrap; justify-content: flex-end; }
   .grow { flex-basis: 120px; }
+  body:has(#banner:not([hidden], .waiting)) .jobs { display: none; }
+  .badge-detail { height: 164px; }
 }
+@media (orientation: landscape) and (max-height: 480px) {
+  .board { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: start; }
+  .badges { grid-template-columns: repeat(auto-fill, minmax(max(44px, 12%), 1fr)); }
+  .badge-detail { height: 208px; }
+  /* The title has too many buttons for one column here. */
+  .menu.title .menu-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .menu.title p { grid-column: 1 / -1; }
+  #screen .menu.title button.wide { width: 100%; }
+}
+@media (max-height: 360px) { .touch #banner { top: 166px; padding: 4px 10px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .gauge-fill { animation: none !important; } }

@@ -13,7 +13,7 @@ import {
   itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
-import { formatCash, formatInt } from '../util';
+import { formatCash, formatDuration, formatInt } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -24,6 +24,7 @@ export interface ShopHooks {
   readonly refresh: () => void;
   readonly close: () => void;
   readonly save: () => boolean;
+  readonly achievementsButton: () => HTMLElement;
   readonly sound: { click(): void; buy(): void; sell(): void };
 }
 
@@ -207,8 +208,6 @@ function supply(k: ShopHooks): MenuView {
 
 function bunk(k: ShopHooks): MenuView {
   const { game: g } = k;
-  const hours = Math.floor(g.playTime / 3600);
-  const minutes = Math.floor(g.playTime / 60) % 60;
   const saved = k.save();
   const log = RADIO.filter((m) => g.radioLog.includes(m.id));
   return {
@@ -218,7 +217,7 @@ function bunk(k: ShopHooks): MenuView {
         ? 'Game saved. It also saves each time you enter or leave a building, or travel to or from an outpost.'
         : 'The browser refused to store the save. Check that this site may keep data.'),
       h('dl', { class: 'stats' },
-        h('dt', {}, 'Time played'), h('dd', {}, `${hours} h ${minutes} min`),
+        h('dt', {}, 'Time played'), h('dd', {}, formatDuration(g.playTime)),
         h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(g.deepestRow * 5)} m`),
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
@@ -226,6 +225,7 @@ function bunk(k: ShopHooks): MenuView {
         h('dt', {}, 'Echoes in this run'), h('dd', {}, formatInt(g.echoes)),
         h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => `${formatInt(outpostMeters(o))} m`).join(', ') || 'None yet'),
         h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
+      k.achievementsButton(),
       h('h3', {}, 'Radio log'),
       h('div', { class: 'log' }, ...log.map((m) => h('p', {}, h('strong', {}, m.from), ' ', m.text))),
     ],

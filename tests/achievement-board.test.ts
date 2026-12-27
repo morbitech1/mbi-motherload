@@ -1,0 +1,263 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Sound } from '../src/audio/audio';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../src/data/achievements';
+import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
+import { saveGame } from '../src/sim/save';
+import { createGame, wreck, type Game } from '../src/sim/state';
+import { begin, button, menuTitle, place, play, tap } from './page';
+
+let game: Game;
+const ring = vi.spyOn(Sound.prototype, 'unlock');
+const NOON = new Date(2026, 4, 3, 12).getTime();
+const find = (selector: string): HTMLElement => {
+  const found = document.querySelector(selector);
+  if (!(found instanceof HTMLElement)) throw new Error(`no ${selector} on the page`);
+  return found;
+};
+const detail = (): string => find('.badge-detail').textContent ?? '';
+const badge = (id: AchievementId): HTMLButtonElement => button(`badge-${ACHIEVEMENT_IDS.indexOf(id)}`);
+const hover = (id: AchievementId): void => { badge(id).dispatchEvent(new Event('pointerenter')); };
+/** What the banner says, or null while it does not show. */
+const banner = (): string | null => (find('#banner').hidden || find('#banner').classList.contains('waiting') ? null : find('#banner').textContent);
+
+function setProfile(achievements: Partial<Record<AchievementId, Unlock>>): void {
+  localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 0, endedSeeds: [], achievements }));
+}
+
+function openBoard(): void {
+  tap('Escape');
+  button('achievements').click();
+  expect(menuTitle()).toBe('Achievements');
+}
+
+function enter(id: BuildingId): void {
+  const building = BUILDINGS.find((b) => b.id === id);
+  if (!building) throw new Error(`no building ${id}`);
+  game.rig.x = building.x + building.width / 2;
+  play(0.2);
+  tap('KeyE');
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  game = begin(createGame(1));
+  // Empties the line of notices from the test before.
+  do play(0.5); while (banner() !== null);
+  ring.mockClear();
+});
+afterEach(() => { document.querySelectorAll('#radio, #banner').forEach((el) => { Reflect.deleteProperty(el, 'getBoundingClientRect'); }); });
+
+describe('a locked achievement', () => {
+  /** Every word that would give one away. */
+  const spoilers = (id: AchievementId): string[] => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how, `"${id}"`];
+
+  it('gives nothing away in the page, whatever you do with its icon', () => {
+    openBoard();
+    expect(document.querySelectorAll('.badge.locked')).toHaveLength(ACHIEVEMENT_IDS.length);
+    for (const id of ACHIEVEMENT_IDS) {
+      for (const look of [() => hover(id), () => badge(id).focus(), () => badge(id).click()]) {
+        look();
+        expect(detail()).toBe('Not unlocked yet');
+      }
+      expect(badge(id).getAttribute('aria-label')).toBe('Not unlocked yet');
+      expect(badge(id).title).toBe('');
+      expect(badge(id).textContent).toBe('');
+      const page = document.documentElement.outerHTML.toLowerCase();
+      for (const word of spoilers(id)) expect(page).not.toContain(word.toLowerCase());
+    }
+  });
+
+  it('stays a secret while its neighbors are unlocked', () => {
+    setProfile({ beat: { at: NOON, run: null } });
+    openBoard();
+    hover('beat');
+    expect(document.querySelectorAll('.badge.locked')).toHaveLength(ACHIEVEMENT_IDS.length - 1);
+    const page = document.documentElement.outerHTML;
+    for (const id of ACHIEVEMENT_IDS.filter((other) => other !== 'beat')) {
+      for (const word of spoilers(id)) expect(page).not.toContain(word);
+    }
+  });
+
+  it('has an icon of its own without any text in it', () => {
+    openBoard();
+    const icons = ACHIEVEMENT_IDS.map((id) => badge(id).innerHTML);
+    expect(new Set(icons).size).toBe(ACHIEVEMENT_IDS.length);
+    for (const icon of icons) expect(icon).not.toMatch(/<text|<title|<desc|NaN|undefined/);
+  });
+});
+
+describe('the board', () => {
+  it('shows the name, how you got it, and when, for the mouse', () => {
+    setProfile({ payday: { at: NOON, run: { number: 3, seconds: 4_000 } }, sale: { at: NOON, run: null } });
+    openBoard();
+    expect(find('.menu-body').textContent).toContain('2 of 27');
+    hover('payday');
+    expect(detail()).toBe(`${ACHIEVEMENTS.payday.name}${ACHIEVEMENTS.payday.how}Run 3, 1 h 6 min in, on May 3, 2026`);
+    hover('sale');
+    expect(detail()).toBe(`${ACHIEVEMENTS.sale.name}${ACHIEVEMENTS.sale.how}From your earlier digging, added on May 3, 2026`);
+    expect(badge('sale').getAttribute('aria-label')).toBe(ACHIEVEMENTS.sale.name);
+  });
+
+  it('follows the arrow keys', () => {
+    setProfile({ depth500: { at: NOON, run: null } });
+    openBoard();
+    place('close', 540, 0, 60);
+    ACHIEVEMENT_IDS.forEach((_, i) => place(`badge-${i}`, (i % 9) * 60, 200 + Math.floor(i / 9) * 50, 54));
+    badge('depth100').focus();
+    tap('ArrowRight');
+    expect(document.activeElement).toBe(badge('depth500'));
+    expect(detail()).toContain('You reached 500 m.');
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(button('badge-10'));
+    expect(detail()).toBe('Not unlocked yet');
+  });
+
+  it('does not draw the menu again or move the focus when the mouse moves over it', () => {
+    openBoard();
+    const [menu, side] = [find('.menu'), find('.badge-detail')];
+    const focused = document.activeElement;
+    for (const id of ACHIEVEMENT_IDS) hover(id);
+    expect(find('.menu')).toBe(menu);
+    expect(find('.badge-detail')).toBe(side);
+    expect(document.activeElement).toBe(focused);
+    expect(document.querySelectorAll('.shown')).toHaveLength(1);
+  });
+
+  it.each([
+    ['the pause menu', 'Paused', () => tap('Escape')],
+    ['the title', 'Gravelheart', () => { tap('Escape'); button('title').click(); }],
+    ['the bunkhouse', 'Bunkhouse', () => enter('bunk')],
+  ])('opens from %s and goes back there', (_, title, open) => {
+    setProfile({ sale: { at: NOON, run: null } });
+    open();
+    expect(menuTitle()).toBe(title);
+    expect(button('achievements').textContent).toBe('Achievements1 of 27');
+    for (const close of [() => tap('Escape'), () => button('close').click()]) {
+      button('achievements').click();
+      expect(menuTitle()).toBe('Achievements');
+      close();
+      expect(menuTitle()).toBe(title);
+    }
+  });
+});
+
+describe('the banner', () => {
+  it('names what has just unlocked, with one sound, and goes away', () => {
+    game.deepestRow = 20;
+    play(0.1);
+    expect(banner()).toBe('AchievementStill in one piece');
+    expect(document.querySelector('#banner svg')).not.toBeNull();
+    play(3);
+    expect(banner()).not.toBeNull();
+    expect(ring).toHaveBeenCalledOnce();
+    play(3);
+    expect(banner()).toBeNull();
+    expect(loadProfile(localStorage).achievements.depth100?.run?.number).toBe(1);
+  });
+
+  it('takes several one after the other', () => {
+    Object.assign(game.stats, { tilesDug: 1_000, jobsDone: 1 });
+    play(0.1);
+    expect(banner()).toContain('Moving the moon');
+    play(4.7);
+    expect(banner()).toContain('Odd job');
+    expect(ring).toHaveBeenCalledTimes(2);
+    play(5);
+    expect(banner()).toBeNull();
+  });
+
+  it('waits while the radio needs the same place, and until it is really done', () => {
+    find('#banner').getBoundingClientRect = () => new DOMRect(10, 100, 300, 50);
+    let radio = new DOMRect(10, 100, 300, 150);
+    find('#radio').getBoundingClientRect = () => radio;
+    game.stats.tilesDug = 1_000;
+    play(8);
+    expect(banner()).toBeNull();
+    expect(ring).not.toHaveBeenCalled();
+    radio = new DOMRect();
+    play(0.1);
+    radio = new DOMRect(10, 100, 300, 150);
+    play(0.1);
+    expect(ring, 'the gap between two messages is too short').not.toHaveBeenCalled();
+    radio = new DOMRect(10, 160, 300, 150);
+    play(1);
+    expect(banner()).toContain('Moving the moon');
+    play(3);
+    expect(banner()).not.toBeNull();
+    radio = new DOMRect(10, 100, 300, 150);
+    play(1);
+    expect(banner(), 'a new message comes first').toBeNull();
+  });
+
+  it('never takes a click', () => {
+    expect(readFileSync(join(import.meta.dirname, '../src/ui/style.css'), 'utf8')).toMatch(/#banner \{[^}]*pointer-events: none/);
+  });
+
+  it('waits until a menu closes, but the unlock is kept at once', () => {
+    game.cargo[0] = 3;
+    enter('assay');
+    button('sell').click();
+    expect(loadProfile(localStorage).achievements.sale).toBeDefined();
+    play(6);
+    expect(banner()).toBeNull();
+    button('close').click();
+    play(0.1);
+    expect(banner()).toContain('Open for business');
+  });
+
+  it('says once and quietly how many an old save has proved', () => {
+    const old = createGame(7);
+    old.deepestRow = 400;
+    old.stats.oreSold = 9;
+    game = begin(old);
+    play(0.1);
+    expect(banner()).toBe('Achievements6 achievements from your earlier digging');
+    play(6);
+    expect(banner()).toBeNull();
+    expect(ring).not.toHaveBeenCalled();
+    begin(old);
+    play(0.1);
+    expect(banner()).toBeNull();
+  });
+
+  it('counts a single one correctly', () => {
+    const old = createGame(7);
+    old.stats.oreSold = 9;
+    begin(old);
+    play(0.1);
+    expect(banner()).toBe('Achievements1 achievement from your earlier digging');
+  });
+
+  it('comes with the next run for the first one you end', () => {
+    game.echoes = 4;
+    saveGame(localStorage, game);
+    wreck(game, 'fall');
+    play(3);
+    button('end').click();
+    button('end').click();
+    expect(loadProfile(localStorage).achievements.runEnded?.run?.number).toBe(1);
+    button('start').click();
+    let seen = '';
+    for (let i = 0; i < 20; i++) { play(1); seen += banner() ?? ''; }
+    expect(seen).toContain('Same moon, new rig');
+    expect(ring.mock.calls.length).toBe(3);
+  });
+
+  it('does not come for a run that ended in another tab', () => {
+    game.echoes = 4;
+    play(0.1);
+    cashIn(localStorage, game);
+    play(10);
+    const before = localStorage.getItem('gravelheart.profile');
+    ring.mockClear();
+    game.deepestRow = 100;
+    play(1);
+    expect(banner()).toBeNull();
+    expect(ring).not.toHaveBeenCalled();
+    expect(localStorage.getItem('gravelheart.profile')).toBe(before);
+  });
+});

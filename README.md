@@ -58,6 +58,7 @@ On a phone or tablet, the game shows a joypad, a row of items, and buttons for t
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to.
 - The Keeper waits in the chamber at 2,600 m.
+- Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
 ## Find your way around the code
 
@@ -73,6 +74,8 @@ On a phone or tablet, the game shows a joypad, a row of items, and buttons for t
 | `src/audio` | Synthesized sound and music |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
+
+To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
 

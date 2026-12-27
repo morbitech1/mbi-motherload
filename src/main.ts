@@ -6,12 +6,14 @@ import { Effects } from './render/fx';
 import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
+import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { startRadio, step, useItem } from './sim/game';
 import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
 import { placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, loadGame, saveGame } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type WreckCause } from './sim/state';
+import { AchievementBanner, achievementsButton, achievementsView } from './ui/achievements';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
@@ -43,9 +45,11 @@ const sound = new Sound();
 const menu = new MenuHost();
 const radio = new RadioPanel();
 const toast = new Toast();
+const banner = new AchievementBanner(() => sound.unlock());
 const store = window.localStorage;
 
 let game: Game = createGame(20260);
+let watch: Watch | null = null;
 let phase: Phase = 'title';
 let wreckTimer = 0;
 let endingTimer = 0;
@@ -79,6 +83,9 @@ function closeMenu(): void {
 
 function begin(next: Game): void {
   game = next;
+  const watched = watchGame(store, game);
+  watch = watched.watch;
+  banner.addEarlier(watched.earlier.length);
   endingTimer = 0;
   phase = 'playing';
   fx.clear();
@@ -168,6 +175,10 @@ function controlsView(onClose: () => void): MenuView {
   };
 }
 
+/** Opens the board over a menu. Closing it goes back to that menu. */
+const boardButton = (back: () => void): HTMLElement =>
+  achievementsButton(store, () => openMenu(() => achievementsView(store, back)));
+
 function showTitle(): void {
   phase = 'title';
   hud.show(false);
@@ -184,6 +195,7 @@ function showTitle(): void {
       profile.echoes > 0 || profile.runsEnded > 0
         ? h('button', { class: 'wide', key: 'perks', onClick: showPerks }, 'Permanent upgrades')
         : null,
+      boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
     ],
   }));
@@ -218,6 +230,7 @@ function showPause(): void {
     title: 'Paused', onClose: closeMenu,
     body: [
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
+      boardButton(showPause),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
@@ -272,7 +285,12 @@ function confirmEnd(cause: WreckCause): void {
 }
 
 function endRun(cause: WreckCause): void {
-  if (cashIn(store, game)) { showPerks(); return; }
+  const isFirst = loadProfile(store).achievements.runEnded === undefined;
+  if (cashIn(store, game)) {
+    if (isFirst) banner.add(['runEnded']);
+    showPerks();
+    return;
+  }
   openMenu(() => ({
     title: 'Echoes not stored',
     body: [
@@ -351,11 +369,14 @@ function dock(): void {
   const hooks = {
     game,
     sound,
-    refresh: () => menu.refresh(),
+    // A sale or a job can unlock something, and that must not wait until the menu closes.
+    refresh: () => { drainEvents(); menu.refresh(); },
     close: () => { save(); closeMenu(); },
     save,
+    achievementsButton: () => boardButton(open),
   };
-  openMenu(() => shopView(building.id, hooks));
+  const open = (): void => openMenu(() => shopView(building.id, hooks));
+  open();
 }
 
 function onCommand(command: Command): void {
@@ -377,6 +398,7 @@ function onCommand(command: Command): void {
 }
 
 function drainEvents(): void {
+  if (watch) banner.add(checkAchievements(store, game, watch));
   for (const event of game.events) {
     fx.onEvent(event);
     fx.onRigEvent(game, event);
@@ -425,6 +447,7 @@ function frame(now: number): void {
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
+  banner.update(dt, phase !== 'title' && !menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
