@@ -168,6 +168,22 @@ describe('a trip', () => {
     }
   });
 
+  it('remembers the help of an item or an outpost after a reload', () => {
+    for (const { id, at, goal } of STEPS.filter((s) => s.goal.kind === 'lift' || ('oneTank' in s.goal && s.goal.oneTank))) {
+      for (const item of ['slingshot', 'jerrycan'] as const) {
+        const g = atStep(id, at);
+        work(g, goal);
+        if (item === 'jerrycan') g.rig.fuel = 1;
+        g.items[item] = 1;
+        expect(useItem(g, item)).toBe(true);
+        const later = reload(g);
+        expect(later.trip).toEqual(g.trip);
+        comeHome(later);
+        expect(later.gear[id].ready, `${id} ${at} ${item}`).toBe(goal.kind === 'lift' && item === 'jerrycan');
+      }
+    }
+  });
+
   it('goes on after a reload, and is lost only where the rig is in town without having come home', () => {
     const g = plainGame();
     visit(g, 16);
