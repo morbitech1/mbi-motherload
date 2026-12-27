@@ -13,6 +13,17 @@ export const JOB_LEVEL = {
   lastAbove: 4,
 } as const;
 
+/**
+ * The row the driver must have reached before a level goes up on the board, from level 1 on. The first
+ * levels are open from the start, and the last ones belong to the end of the run. No two kinds share a
+ * row, so there is something new more often.
+ */
+export const JOB_OPENS: Readonly<Record<JobKind, readonly number[]>> = {
+  delivery: [0, 0, 0, 20, 45, 85, 140, 215, 300, 390],
+  survey: [0, 0, 0, 25, 60, 105, 165, 240, 325, 415],
+  gallery: [0, 0, 0, 35, 70, 125, 190, 265, 350, 440],
+};
+
 /** Values at level 1 and at the highest level. The levels between them get values between them. */
 type Range = readonly [first: number, last: number];
 

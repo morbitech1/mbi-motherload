@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
-import { GALLERY, JOB_KINDS, JOB_LEVEL, SURVEY, type JobKind } from '../src/data/jobs';
+import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, type JobKind } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PARTS } from '../src/data/parts';
 import { pointerTargets } from '../src/render/pointers';
 import { sellAll } from '../src/sim/game';
-import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
+import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { baySize, createGame, maxFuel, type Game } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
@@ -56,6 +56,7 @@ describe('job levels', () => {
   it('come once each for the kind you collect, and end after the last one', () => {
     for (const kind of JOB_KINDS) {
       const g = createGame(1);
+      g.deepestRow = 500;
       const others = JOB_KINDS.filter((k) => k !== kind);
       for (let level = 1; level <= JOB_LEVEL.max; level++) {
         expect(g.jobLevels[kind]).toBe(level);
@@ -92,6 +93,49 @@ describe('job levels', () => {
     expect(Object.values(g.jobLevels)).toEqual([1, 1, 1]);
     g.jobLevels.survey = 4;
     expect(jobLabel(g, 'survey')).toBe('Survey, 4 of 10');
+  });
+});
+
+describe('the next level', () => {
+  it('waits until the driver has been deep enough for it, and then stays open', () => {
+    for (const kind of JOB_KINDS) {
+      const g = createGame(2);
+      const isPosted = (): boolean => {
+        refreshBoard(g);
+        return g.jobs.some((job) => job.kind === kind);
+      };
+      for (let level = 1; level <= JOB_LEVEL.max; level++) {
+        const row = JOB_OPENS[kind][level - 1] ?? Infinity;
+        if (row > 0) {
+          g.deepestRow = row - 1;
+          expect(isPosted(), `${kind} ${level}`).toBe(false);
+          expect(opensAtMeters(g, kind)).toBe(row * 5);
+          expect(loadedJobs(g)).not.toContain(kind);
+        }
+        g.deepestRow = Math.max(g.deepestRow, row);
+        expect(isPosted(), `${kind} ${level}`).toBe(true);
+        expect(opensAtMeters(g, kind)).toBeNull();
+        dropJob(g, kind);
+        const job = g.jobs.find((j) => j.kind === kind);
+        if (!job) throw new Error(`${kind} ${level} did not come back`);
+        finishJob(g, job);
+        collectJob(g, kind);
+        sellAll(g);
+      }
+      expect(opensAtMeters(g, kind)).toBeNull();
+    }
+  });
+
+  it('is open from the start three times, then opens further and further down, one kind at a time', () => {
+    const rows = JOB_KINDS.flatMap((kind) => {
+      expect(JOB_OPENS[kind]).toHaveLength(JOB_LEVEL.max);
+      expect(JOB_OPENS[kind].slice(0, 4).map((row) => row > 0)).toEqual([false, false, false, true]);
+      return JOB_OPENS[kind].slice(3);
+    }).sort((a, b) => a - b);
+    expect(new Set(rows).size).toBe(rows.length);
+    expect(rows.at(-1)).toBeGreaterThan(430);
+    expect(rows.at(-1)).toBeLessThan(WORLD.soilRows - 40);
+    rows.forEach((row, i) => { if (i > 0) expect(row - (rows[i - 1] ?? 0)).toBeLessThanOrEqual(50); });
   });
 });
 
@@ -172,7 +216,7 @@ describe('harder jobs', () => {
 
 describe('two offers in a row', () => {
   it('never look alike', () => {
-    for (const [tier, deepest, level] of [[0, 20, 1], [2, 110, 5], [4, 320, 10]] as const) {
+    for (const [tier, deepest, level] of [[0, 20, 1], [2, 110, 5], [4, 320, 8], [5, 450, 10]] as const) {
       for (let seed = 1; seed <= 4; seed++) {
         const g = rigged(createGame(seed), tier, deepest);
         for (const kind of JOB_KINDS) g.jobLevels[kind] = level;
@@ -332,7 +376,7 @@ describe('a line of jobs that cannot get stuck', () => {
   });
 
   it('goes on through all ten levels on a map with nothing left at all', () => {
-    const g = rigged(plainGame(), 3, 400);
+    const g = rigged(plainGame(), 3, 500);
     clear(g, everything);
     dropAll(g);
     for (let i = 0; i < JOB_LEVEL.max; i++) {
@@ -541,6 +585,11 @@ describe('job levels in a save', () => {
     expect(g.jobLooks).toEqual({ delivery: 1, survey: -1, gallery: 9 });
     expect(describeProgress(g, g.jobs[2] ?? noJob())).toBe('15 of 16 tiles');
     expect(describeJob(g.jobs[1] ?? noJob()).title).toBe('Survey 2 markers');
+    g.deepestRow = 400;
+    g.jobLevels.survey = 9;
+    dropJob(g, 'survey');
+    expect(g.jobs.some((job) => job.kind === 'survey')).toBe(true);
+    g.jobLevels.survey = 1;
     // The last tile may lie in any column.
     putInCell(g, 20, 10);
     until(() => g.stats.tilesDug > 90, () => run(g, 0.05, { down: true }));
@@ -563,6 +612,12 @@ describe('job levels in a save', () => {
     expect(() => reload(g, (data) => { data['jobLevels'] = { delivery: 1, survey: 11, gallery: 1 }; })).toThrow('finished');
   });
 });
+
+function loadedJobs(g: Game): JobKind[] {
+  const loaded = reload(g);
+  refreshBoard(loaded);
+  return loaded.jobs.map((job) => job.kind);
+}
 
 function noJob(): never {
   throw new Error('no job');

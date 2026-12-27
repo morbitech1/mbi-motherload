@@ -1,6 +1,6 @@
 import { BURN, WORLD } from '../config';
 import {
-  atLevel, DELIVERY, GALLERY, JOB_DEPTH, JOB_FUEL, JOB_KINDS, JOB_LEVEL, JOB_PAY, SURVEY, SURVEY_SHAPES,
+  atLevel, DELIVERY, GALLERY, JOB_DEPTH, JOB_FUEL, JOB_KINDS, JOB_LEVEL, JOB_OPENS, JOB_PAY, SURVEY, SURVEY_SHAPES,
   type JobKind, type SurveyShape,
 } from '../data/jobs';
 import { ORES } from '../data/ores';
@@ -352,15 +352,22 @@ const findJob = (g: Game, kind: JobKind): Job | undefined => g.jobs.find((job) =
 /** Whether the driver has done every level of this kind. */
 export const isLineDone = (g: Pick<Game, 'jobLevels'>, kind: JobKind): boolean => g.jobLevels[kind] > JOB_LEVEL.max;
 
+/** The row that opens the level a kind is at. */
+const opensAt = (g: Pick<Game, 'jobLevels'>, kind: JobKind): number => JOB_OPENS[kind][g.jobLevels[kind] - 1] ?? 0;
+
+/** How deep the driver has to go once for the next level, in meters, or null if it is open or there is none. */
+export const opensAtMeters = (g: Pick<Game, 'jobLevels' | 'deepestRow'>, kind: JobKind): number | null =>
+  isLineDone(g, kind) || g.deepestRow >= opensAt(g, kind) ? null : meters(opensAt(g, kind));
+
 /**
- * Posts missing jobs. After each sale it also moves offers nobody took, so they follow the driver down. A
- * new delivery waits for an empty bay, so one load of ore never pays for two of them.
+ * Posts missing jobs whose level is open. After each sale it also moves offers nobody took, so they follow
+ * the driver down. A new delivery waits for an empty bay, so one load of ore never pays for two of them.
  */
 export function refreshBoard(g: Game): void {
   const stale = g.jobsTrip !== g.stats.trips;
   g.jobsTrip = g.stats.trips;
   for (const kind of JOB_KINDS) {
-    if (isLineDone(g, kind) || (kind === 'delivery' && cargoUnits(g) > 0)) continue;
+    if (isLineDone(g, kind) || opensAtMeters(g, kind) !== null || (kind === 'delivery' && cargoUnits(g) > 0)) continue;
     const at = g.jobs.findIndex((job) => job.kind === kind);
     if (at >= 0 && (!stale || g.jobs[at]?.accepted)) continue;
     const job = rollJob(g, kind);

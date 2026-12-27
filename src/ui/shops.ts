@@ -5,8 +5,8 @@ import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
-import { GALLERY, JOB_KINDS, JOB_LEVEL, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
-import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, refreshBoard, type Job } from '../sim/jobs';
+import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
+import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
@@ -132,6 +132,7 @@ const longestName = ORES.reduce((best, ore, i) => (ore.name.length > pick(ORES, 
 const biggest = { pay: 0, accepted: true };
 
 const NO_DELIVERY: JobTexts = { title: 'No delivery job right now', detail: 'Sell the ore in your bay, and the next one goes up.', progress: '' };
+const closedTexts = (meters: number): JobTexts => ({ title: `Opens at ${formatInt(meters)} m`, detail: 'Go that deep once, and the next job goes up.', progress: '' });
 const FINISHED: JobTexts = { title: `All ${JOB_LEVEL.max} levels done`, detail: 'There is no more work of this kind in this run.', progress: '' };
 
 /** The longest texts a row can ever show. They hold its place, so the board keeps its size when a job changes. */
@@ -164,8 +165,9 @@ function roomy(className: string, text: string, others: readonly string[]): HTML
 function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
   const { game: g } = k;
   const longest = LONGEST_TEXTS[kind];
-  const title = [...longest, FINISHED].map((t) => t.title);
-  const detail = [...longest, FINISHED].map((t) => t.detail);
+  const always = [...longest, FINISHED, closedTexts(Math.max(...JOB_OPENS[kind]) * WORLD.metersPerRow)];
+  const title = always.map((t) => t.title);
+  const detail = always.map((t) => t.detail);
   const row = (texts: JobTexts, pay: string, button: HTMLElement, taken: boolean): HTMLElement =>
     h('div', { class: taken ? 'offer taken' : 'offer' },
       h('span', { class: 'offer-top' }, h('span', { class: 'offer-level' }, jobLabel(g, kind)), h('span', { class: 'price' }, pay)),
@@ -175,7 +177,11 @@ function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
       button);
 
   const job = g.jobs.find((j) => j.kind === kind);
-  if (!job) return row(isLineDone(g, kind) ? FINISHED : NO_DELIVERY, '', h('button', { class: 'ghost', disabled: true }, 'Take job'), false);
+  if (!job) {
+    const closed = opensAtMeters(g, kind);
+    const texts = isLineDone(g, kind) ? FINISHED : closed === null ? NO_DELIVERY : closedTexts(closed);
+    return row(texts, '', h('button', { class: 'ghost', disabled: true }, 'Take job'), false);
+  }
   const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
   const click = k.sound.click.bind(k.sound);
   const ready = isJobReady(g, job);

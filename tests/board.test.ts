@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
-import { JOB_KINDS } from '../src/data/jobs';
-import { acceptJob, jobProgress, type Job } from '../src/sim/jobs';
+import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
+import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
 import { finishJob } from './helpers';
 import { begin, button, menuTitle, mouseClick, play, tap } from './page';
@@ -216,10 +216,31 @@ describe('the place of things on the board', () => {
     expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish. Each kind has 10 levels, and each level pays once.');
   });
 
+  it('shows where the next level opens, in the place of its last job', () => {
+    for (const [at, kind] of JOB_KINDS.entries()) {
+      game = begin(createGame(1));
+      game.jobLevels[kind] = 4;
+      game.deepestRow = 130;
+      open('jobs');
+      const places = held()[at]?.filter((text) => text !== 'Take job');
+      finishJob(game, find(kind));
+      open('jobs');
+      game.jobLevels[kind] = 6;
+      button(`job-${kind}`).click();
+      const meters = opensAtMeters(game, kind) ?? 0;
+      expect(rows()[at]?.textContent).toContain('7 of 10');
+      expect(shown(at, 'offer-title')).toBe(`Opens at ${meters} m`);
+      expect(held()[at]).toContain('Opens at ' + Math.max(...JOB_OPENS[kind].map((row) => row * 5)).toLocaleString('en-US') + ' m');
+      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
+      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
+    }
+  });
+
   it('shows a finished line in the place of its last job', () => {
     for (const [at, kind] of JOB_KINDS.entries()) {
       game = begin(createGame(1));
       game.jobLevels[kind] = 10;
+      game.deepestRow = 500;
       open('jobs');
       const places = held()[at]?.filter((text) => text !== 'Take job');
       expect(rows()[at]?.textContent).toContain('10 of 10');
