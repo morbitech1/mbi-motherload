@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { acceptJob, jobProgress, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
-import { begin, button, menuTitle, play, tap } from './page';
+import { begin, button, menuTitle, mouseClick, play, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -65,6 +65,34 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
   });
 
+  it('keeps the job on Escape', () => {
+    const job = startSurvey();
+    open('jobs');
+    button('job-survey').click();
+    expect(menuTitle()).toBe('Drop this job?');
+    tap('Escape');
+    expect(menuTitle()).toBe('Job board');
+    expect(job.accepted).toBe(true);
+    expect(jobProgress(game, job).done).toBe(2);
+  });
+
+  it('ignores the second click of a double-click on Drop, and takes a later one', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000);
+    const job = startSurvey();
+    open('jobs');
+    clock.mockReturnValue(12_000);
+    mouseClick('job-survey');
+    clock.mockReturnValue(12_200);
+    mouseClick('drop');
+    expect(menuTitle()).toBe('Drop this job?');
+    expect(job.accepted).toBe(true);
+    clock.mockReturnValue(12_600);
+    mouseClick('drop');
+    expect(menuTitle()).toBe('Job board');
+    expect(job.accepted).toBe(false);
+    clock.mockRestore();
+  });
+
   it('does not drop a job when you double-click to take it', () => {
     open('jobs');
     button('job-survey').click();
@@ -100,6 +128,10 @@ describe('free fuel', () => {
     open('depot');
     expect(text('.menu-body')).toContain('Free fuel is only for a rig with an empty bay');
     expect(text('.menu-body')).toContain('Drop the delivery job');
+    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units;
+    open('depot');
+    expect(text('.menu-body')).toContain('Collect the pay for your delivery');
+    expect(text('.menu-body')).not.toContain('Drop the delivery job');
     game.cargo.fill(0);
     open('depot');
     expect(button('charity').disabled).toBe(false);
