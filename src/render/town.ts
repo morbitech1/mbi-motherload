@@ -219,7 +219,11 @@ function drawPad(ctx: Ctx, time: number): void {
   }
 }
 
-export function drawTown(ctx: Ctx, time: number, near: BuildingId | null): void {
+/** Names that grow more than this run into each other. */
+const MOST_NAME_SCALE = 1.7;
+
+/** `textScale` is 1 at the usual size. */
+export function drawTown(ctx: Ctx, time: number, near: BuildingId | null, textScale: number): void {
   drawPad(ctx, time);
   for (const b of BUILDINGS) {
     ctx.save();
@@ -232,7 +236,8 @@ export function drawTown(ctx: Ctx, time: number, near: BuildingId | null): void 
 
     ctx.save();
     ctx.translate(b.x + b.width / 2, -2.75);
-    ctx.scale(0.01, 0.01);
+    const size = 0.01 * Math.min(textScale, MOST_NAME_SCALE);
+    ctx.scale(size, size);
     ctx.font = '600 30px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 7;
