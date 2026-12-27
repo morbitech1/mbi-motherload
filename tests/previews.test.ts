@@ -68,7 +68,7 @@ describe('the rights in the workflow', () => {
     for (const step of allSteps) if (nameOf(step) === 'actions/checkout') expect(step.with?.['persist-credentials']).toBe('false');
   });
 
-  it('runs nothing else in the jobs for previews, such as a file from the build', () => {
+  it('has no other steps in the jobs for previews, such as one that runs a file from the build', () => {
     const node = ['warning', 'actions/checkout', 'actions/setup-node'];
     expect(workflow.jobs['preview']?.steps.map(nameOf)).toEqual([...node, 'actions/download-artifact', 'wrangler', 'comment']);
     expect(workflow.jobs['clean-up']?.steps.map(nameOf)).toEqual([...node, 'wrangler', 'comment']);
