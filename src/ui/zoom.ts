@@ -1,6 +1,6 @@
 import { isRecord, type SaveStore } from '../sim/save';
 
-const KEY = 'gravelheart.zoom';
+export const ZOOM_KEY = 'gravelheart.zoom';
 /** What one press of a key or button does. */
 export const ZOOM_STEP = 1.2;
 /** Pixels in a line and in a page, for browsers that count the wheel in those. */
@@ -20,7 +20,7 @@ const parseZoom = (value: unknown): number => (typeof value === 'number' && Numb
 /** The zoom belongs to the device and not to the run. Without storage it is the standard one. */
 export function loadZooms(store: SaveStore): Zooms {
   try {
-    const stored: unknown = JSON.parse(store.getItem(KEY) ?? '1');
+    const stored: unknown = JSON.parse(store.getItem(ZOOM_KEY) ?? '1');
     // At first there was one number for both ways.
     const { upright, sideways } = isRecord(stored) ? stored : { upright: stored, sideways: stored };
     return { upright: parseZoom(upright), sideways: parseZoom(sideways) };
@@ -31,7 +31,7 @@ export function loadZooms(store: SaveStore): Zooms {
 
 export function saveZooms(store: SaveStore, zooms: Zooms): void {
   try {
-    store.setItem(KEY, JSON.stringify(zooms));
+    store.setItem(ZOOM_KEY, JSON.stringify(zooms));
   } catch {
     // The zoom then lasts until the page closes.
   }

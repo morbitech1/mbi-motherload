@@ -1,5 +1,5 @@
 import { LOW_FRACTION } from './config';
-import { bossKind, bossName, isReturn } from './data/bosses';
+import { BOSS_KINDS, bossKind, bossName, isReturn, ROUNDS } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
@@ -12,6 +12,7 @@ import { startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
+import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
@@ -21,6 +22,7 @@ import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
+import { practiceBoss, practiceStore } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { Steer, STILL_REACHES } from './ui/steer';
@@ -42,6 +44,7 @@ const NEW_TRY = 0.5;
 /** Seconds between the fall of the boss and its story, and between the loss of the rig and the menu about it. */
 const STORY_DELAY = 6;
 const WRECK_DELAY = 1.7;
+const PRACTICE_DELAY = 3;
 
 const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   fuel: 'The tank ran dry. The air pump stopped a minute later.',
@@ -64,7 +67,9 @@ type Phase = 'title' | 'playing' | 'won' | 'wrecked';
 const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
 
-const store = window.localStorage;
+/** The number of the boss to practice against, or null in the real game. Practice keeps everything in memory. */
+let practice = practiceBoss(window.location.search);
+const store = practice === null ? window.localStorage : practiceStore(window.localStorage);
 const zooms = loadZooms(store);
 let way = screenWay();
 const scene = new Scene(canvas, zooms[way]);
@@ -150,9 +155,11 @@ function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
   game = next;
   takeSave(store, page);
-  const watched = watchGame(store, game, page);
-  watch = watched.watch;
-  banner.addEarlier(watched.earlier.length);
+  if (practice === null) {
+    const watched = watchGame(store, game, page);
+    watch = watched.watch;
+    banner.addEarlier(watched.earlier.length);
+  }
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -162,7 +169,7 @@ function begin(next: Game): void {
   phase = 'playing';
   fx.clear();
   radio.clear();
-  hud.start(game);
+  hud.start(game, practice !== null);
   hud.show(true);
   menu.close();
   scene.snapTo(game);
@@ -198,6 +205,34 @@ function startNew(): void {
   begin(createGame(newSeed(), perks, bossesBeaten));
   startRadio(game);
   autosave();
+}
+
+function startPractice(number: number): void {
+  sound.start();
+  practice = number;
+  begin(practiceGame(newSeed(), number));
+}
+
+/** Takes the place of the title in practice. */
+function showPractice(number: number, note?: string): void {
+  phase = 'title';
+  hud.show(false);
+  radio.clear();
+  const [kinds, round] = [BOSS_KINDS.length, Math.floor(number / BOSS_KINDS.length)];
+  const other = round * kinds + ((number + 1) % kinds);
+  openMenu(() => ({
+    title: `Practice: the ${bossName(number)}`,
+    body: [
+      note ? h('p', {}, note) : null,
+      h('p', { class: 'dim' }, 'Nothing counts here. Your save, your echoes, and your achievements stay as they are.'),
+      h('button', { class: 'wide primary', key: 'start', onClick: () => startPractice(number) }, note ? 'Try again' : 'Start'),
+      h('button', { class: 'wide', key: 'boss', onClick: () => showPractice(other) }, h('span', {}, 'Boss'), h('span', { class: 'price' }, `The ${bossName(number)}`)),
+      h('button', { class: 'wide', key: 'round', onClick: () => showPractice(((round + 1) % ROUNDS) * kinds + (number % kinds)) },
+        h('span', {}, 'Strength'), h('span', { class: 'price' }, round === 0 ? 'As at the first meeting' : `Back for the ${pick(['second', 'third', 'fourth'], round - 1)} time`)),
+      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(() => showPractice(number))) }, 'Controls'),
+      h('button', { class: 'wide', key: 'leave', onClick: () => window.location.assign(window.location.pathname) }, 'Back to the real game'),
+    ],
+  }));
 }
 
 function continueSaved(): void {
@@ -318,6 +353,7 @@ const boardButton = (back: () => void): HTMLElement =>
   achievementsButton(store, () => openMenu(() => achievementsView(store, back)));
 
 function showTitle(): void {
+  if (practice !== null) { showPractice(practice); return; }
   phase = 'title';
   hud.show(false);
   radio.clear();
@@ -388,6 +424,7 @@ function settings(): readonly (HTMLElement | null)[] {
 }
 
 function showPause(): void {
+  if (practice !== null) { showPracticePause(practice); return; }
   if (isTaken()) { showTaken(); return; }
   const saved = save();
   openMenu(() => ({
@@ -407,6 +444,19 @@ function showPause(): void {
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
+    ],
+  }));
+}
+
+function showPracticePause(number: number): void {
+  openMenu(() => ({
+    title: 'Paused', onClose: closeMenu,
+    body: [
+      h('p', { class: 'dim' }, 'This is practice. Nothing counts, and nothing is saved.'),
+      h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
+      h('button', { class: 'wide', key: 'again', onClick: () => startPractice(number) }, 'Start over'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Stop'),
+      ...settings(),
     ],
   }));
 }
@@ -651,8 +701,11 @@ function drainEvents(): boolean {
         refusedAgo = 0;
         break;
       case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
-      case 'bossFell': endRun('won', STORY_DELAY, showStory); break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => showWreck(event.cause)); break;
+      case 'bossFell':
+        if (practice === null) endRun('won', STORY_DELAY, showStory);
+        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${formatTime(game.playTime)}.`));
+        break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (practice === null ? showWreck(event.cause) : showPractice(game.bossNumber, WRECK_TEXT[event.cause]))); break;
       default: break;
     }
   }

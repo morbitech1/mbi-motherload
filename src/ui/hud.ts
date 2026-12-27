@@ -83,6 +83,7 @@ export class Hud {
   private readonly slots = new Map<ItemId, Slot>();
   private sinceMove = 0;
   private shownCash = 0;
+  private isPractice = false;
 
   constructor(actions: HudActions, private readonly stick: Stick) {
     const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
@@ -115,7 +116,8 @@ export class Hud {
   show(on: boolean): void { this.root.hidden = !on; }
 
   /** For a game that just began. Nothing in it changed yet, so the cash does not count and no item leaves a gap. */
-  start(g: Game): void {
+  start(g: Game, isPractice = false): void {
+    this.isPractice = isPractice;
     this.shownCash = g.cash;
     for (const slot of this.slots.values()) slot.emptyFor = Infinity;
   }
@@ -133,10 +135,11 @@ export class Hud {
     // The number counts up or down to the real balance.
     const gap = g.cash - this.shownCash;
     this.shownCash = Math.abs(gap) < 1 ? g.cash : this.shownCash + gap * Math.min(1, dt * 9);
-    setText(this.cash, formatCash(this.shownCash));
+    // Money is of no use in practice, so its place says what this is.
+    setText(this.cash, this.isPractice ? 'Practice' : formatCash(this.shownCash));
     const altitude = -rig.y - 0.4;
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
-    setText(this.stratum, rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
+    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
 
     this.echoes.hidden = g.echoes === 0;
     setText(this.echoes, formatEchoes(g.echoes));
@@ -175,6 +178,7 @@ export class Hud {
   }
 
   private updateJobs(g: Game): void {
+    if (this.isPractice) { this.jobs.hidden = true; this.jobsShown = ''; return; }
     const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };

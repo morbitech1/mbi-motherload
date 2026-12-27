@@ -100,6 +100,10 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
+## Practice a boss
+
+Add `?practice=keeper` or `?practice=choir` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start right above the chamber with a rig of tier 5 parts and a few items. The menu also lets you pick the other boss and how strong it is. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
+
 ## Find your way around the code
 
 `src/sim` holds the rules and never touches the page, so the tests run it directly. The other folders read its state and draw it, play it, or send it input.
