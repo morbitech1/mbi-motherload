@@ -151,16 +151,22 @@ export class Scene {
     };
   }
 
+  /** Where the rig is on the screen, and the size of a tile, in CSS pixels. */
+  rigOnScreen({ rig }: Game): { readonly x: number; readonly y: number; readonly tile: number } {
+    const { left, top, tile } = this.corner();
+    return { x: (rig.x * tile - left) / this.ratio, y: (rig.y * tile - top) / this.ratio, tile: tile / this.ratio };
+  }
+
   private target(g: Game): [number, number] {
     const halfW = this.canvas.width / this.tile / 2;
     const halfH = this.canvas.height / this.tile / 2;
     const { rig } = g;
     // Show more sky when the rig is in town.
     const rows = halfH * 2;
-    const { sides, bottom } = coveredByControls();
+    const { sides, bottom, clearRows } = coveredByControls();
     const coveredRows = (bottom / window.innerHeight) * rows;
     const coveredColumns = (sides / window.innerWidth) * halfW * 2;
-    const lift = lerp(-townLift(rows, coveredRows), 0, smoothstep(0, 7, rig.y));
+    const lift = lerp(-townLift(rows, coveredRows, clearRows), 0, smoothstep(0, 7, rig.y));
     // Shows some rock beyond the edges of the world, so the rig never stands behind the controls.
     const first = halfW - coveredColumns;
     const last = WORLD.width - halfW + coveredColumns;

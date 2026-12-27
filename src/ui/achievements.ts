@@ -62,8 +62,11 @@ export const noticesView = (notices: readonly Notice[]): HTMLElement | null =>
 const SHOWN_FOR = 4.5;
 /** Seconds that its place has to be free first. The radio leaves a short gap between two messages. */
 const CALM = 0.5;
-/** What the banner must never cover. Where it needs the same place as one of these, it waits. */
-const IN_THE_WAY = '#radio, #toast, #hud .prompt, #hud .stick, #hud .stick-label, #hud .hotbar';
+/**
+ * What the banner must never cover. Where it needs the same place as one of these, it waits.
+ * A joypad that has stepped back keeps its box, but the player no longer sees it.
+ */
+const IN_THE_WAY = '#radio, #toast, #hud .prompt, #hud .hotbar, #hud .corner, body:not(.joypad-away) .stick, body:not(.joypad-away) .stick-label';
 
 /** Shows what has just unlocked, one at a time. */
 export class AchievementBanner {

@@ -27,16 +27,48 @@ export function switchSide(store: SaveStore): void {
   } catch { /* The side still holds until the page closes. */ }
 }
 
+/** Whether the joypad has stepped back, because the player steers by touching the game. */
+export const joypadIsAway = (): boolean => document.body.classList.contains('joypad-away');
+
+const STEERING_KEY = 'gravelheart.steering';
+
+/** What this device remembers about the joypad. Null means that it never stepped back here. */
+function storedSteering(store: SaveStore): string | null {
+  try {
+    return store.getItem(STEERING_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Only a device that remembers it starts without the joypad. */
+export function loadJoypad(store: SaveStore): void {
+  document.body.classList.toggle('joypad-away', storedSteering(store) === 'game');
+}
+
+/** Takes the joypad away or brings it back. Returns whether this is the first time on this device. */
+export function setJoypadAway(store: SaveStore, away: boolean): boolean {
+  const isFirst = storedSteering(store) === null;
+  document.body.classList.toggle('joypad-away', away);
+  try {
+    store.setItem(STEERING_KEY, away ? 'game' : 'joypad');
+  } catch { /* It still holds until the page closes. */ }
+  return isFirst;
+}
+
 export interface Covered {
   readonly sides: number;
   readonly bottom: number;
+  /** Rows that stay clear between them and the rig in town. */
+  readonly clearRows: number;
 }
 
 /** CSS pixels at the edges of the screen that the controls cover, on whichever side they are. See style.css. */
 export function coveredByControls(): Covered {
-  if (!usesTouch()) return { sides: 0, bottom: 72 };
-  // Upright, the joypad and the items cover the bottom. Held sideways, they cover the sides, and messages the bottom.
-  return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162 } : { sides: 162, bottom: 88 };
+  if (!usesTouch()) return { sides: 0, bottom: 72, clearRows: 1 };
+  // Upright, the joypad and the items cover the bottom, and the player presses above them to dig down.
+  // Held sideways, they cover the sides, and messages the bottom.
+  return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162, clearRows: 3.5 } : { sides: 162, bottom: 88, clearRows: 1 };
 }
 
 /** CSS pixels. A finger that moves further scrolls a menu or steers, and presses nothing. */

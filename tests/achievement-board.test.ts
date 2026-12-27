@@ -209,6 +209,19 @@ describe('the banner', () => {
     expect(banner()).toContain('Moving the moon');
   });
 
+  it('waits for the small joypad once the joypad has stepped back, and no longer for the place where that was', () => {
+    find('#banner').getBoundingClientRect = () => new DOMRect(10, 100, 300, 50);
+    find('.stick').getBoundingClientRect = () => new DOMRect(10, 100, 156, 156);
+    document.body.classList.add('joypad-away');
+    game.stats.tilesDug = 1_000;
+    play(1);
+    expect(banner()).toContain('Moving the moon');
+    find('.corner').getBoundingClientRect = () => new DOMRect(10, 100, 46, 46);
+    play(1);
+    expect(banner()).toBeNull();
+    document.body.classList.remove('joypad-away');
+  });
+
   it('gives way in the same frame in which the Keeper wakes up', () => {
     // On an upright phone, the health bar pushes the banner down to where the radio is.
     find('#banner').getBoundingClientRect = () => new DOMRect(10, find('.boss').hidden ? 106 : 150, 300, 33);
