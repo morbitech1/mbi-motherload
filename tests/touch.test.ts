@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
+import { ITEM_IDS } from '../src/data/items';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
+import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, down, menuTitle, play, tap, up } from './page';
+import { begin, button, down, holdUpright, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
@@ -202,6 +204,7 @@ describe('buttons on a touchscreen', () => {
     game.items.jerrycan = 5;
     game.upgrades.tank = 4;
     game.rig.fuel = 1;
+    play(0.5);
   }
 
   it('use an item once for each tap', () => {
@@ -376,7 +379,7 @@ describe('the camera', () => {
   afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height }));
 
   /** Where the rig is on the screen, in CSS pixels, with its feet as the lowest point. */
-  function rigOnScreen(width: number, height: number, x: number, y: number): { left: number; bottom: number } {
+  function rigOnScreen(width: number, height: number, x: number, y: number): { left: number; right: number; bottom: number } {
     Object.assign(window, { innerWidth: width, innerHeight: height });
     const canvas = document.querySelector('canvas');
     if (!canvas) throw new Error('no canvas');
@@ -384,22 +387,20 @@ describe('the camera', () => {
     Object.assign(game.rig, { x, y });
     scene.snapTo(game);
     const { left, top, tile } = scene.corner();
-    return { left: (x - 0.36) * tile - left, bottom: (y + 0.36) * tile - top };
+    return { left: (x - RIG.halfWidth) * tile - left, right: (x + RIG.halfWidth) * tile - left, bottom: (y + RIG.halfHeight) * tile - top };
   }
   const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
 
-  it.each([[375, 553], [360, 640], [390, 844]])('keeps the rig above the joypad and the items at %i x %i', (width, height) => {
-    for (const x of [0.5, 20, 39.5]) {
-      for (const y of [-0.36, 30, floor]) expect(rigOnScreen(width, height, x, y).bottom).toBeLessThanOrEqual(height - 216 + 1);
-    }
-  });
-
-  it.each([[667, 331], [844, 390], [1024, 768]])('keeps the rig beside the joypad and above the items at %i x %i', (width, height) => {
-    for (const x of [0.5, 3, 20]) {
+  it.each([
+    [320, 568, 140, 162], [375, 553, 140, 162], [360, 640, 140, 162], [390, 844, 140, 162],
+    [568, 320, 162, 80], [667, 331, 162, 80], [844, 390, 162, 80], [1024, 768, 162, 80],
+  ])('keeps the rig clear of the controls on both sides and at the bottom at %i x %i', (width, height, sides, bottom) => {
+    for (const x of [0.36, 3, 20, 37, 39.64]) {
       for (const y of [-0.36, 30, floor]) {
         const rig = rigOnScreen(width, height, x, y);
-        expect(rig.left).toBeGreaterThanOrEqual(164);
-        expect(rig.bottom).toBeLessThanOrEqual(height - 58 + 1);
+        expect(rig.left).toBeGreaterThanOrEqual(sides - 1);
+        expect(rig.right).toBeLessThanOrEqual(width - sides + 1);
+        expect(rig.bottom).toBeLessThanOrEqual(height - bottom + 1);
       }
     }
   });
@@ -430,7 +431,7 @@ describe('the view', () => {
   });
 
   it('keeps the floor of the chamber above the items on an upright phone', () => {
-    const [rows, covered] = [19, 5.5];
+    const [rows, covered] = [19, 4.1];
     const bottom = lowestMiddle(534, rows, covered) + rows / 2;
     expect(bottom - covered).toBeCloseTo(534);
     expect(lowestMiddle(534, 13, 0)).toBe(529);
@@ -439,8 +440,199 @@ describe('the view', () => {
   it('keeps the rig in town above the items on an upright phone', () => {
     for (const [w, height] of PHONES.filter(([a, b]) => b > a)) {
       const rows = height / (tileSize(w * 2, height * 2) / 2);
-      const covered = 216 / height * rows;
+      const covered = 162 / height * rows;
       expect(rows / 2 + townLift(rows, covered)).toBeLessThanOrEqual(rows - covered - 1 + 1e-9);
     }
+  });
+});
+
+describe('the icons for items', () => {
+  beforeEach(start);
+
+  /** The numbers of the icons on the screen. An empty place shows as a dash. */
+  const shown = (): string => [...document.querySelectorAll('.slot')]
+    .filter((slot) => slot instanceof HTMLElement && !slot.hidden)
+    .map((slot) => (getComputedStyle(slot).opacity === '0' ? '-' : slot.querySelector('.slot-key')?.textContent)).join('');
+  const own = (items: Partial<Game['items']>): void => {
+    for (const id of ITEM_IDS) game.items[id] = items[id] ?? 0;
+    begin(game);
+    play(0.5);
+  };
+
+  it('show only what the player has, and keep their numbers', () => {
+    own({});
+    expect(shown()).toBe('');
+    own({ jerrycan: 1, slingshot: 2 });
+    expect(shown()).toBe('15');
+    expect(item('Slingshot').querySelector('.slot-key')?.textContent).toBe('5');
+  });
+
+  it('keep the place of the last one for a moment, so a double tap uses nothing else', () => {
+    own({ jerrycan: 1, foam: 1, cap: 1 });
+    game.upgrades.tank = 4;
+    game.rig.fuel = 1;
+    lift(item('Jerrycan'));
+    play(0.1);
+    expect(shown()).toBe('-23');
+    lift(item('Jerrycan'), { after: 100 });
+    play(0.1);
+    expect(find('#toast').textContent).toBe('No jerrycan left');
+    expect(game.items).toMatchObject({ jerrycan: 0, foam: 1, cap: 1 });
+    play(1);
+    lift(item('Jerrycan'));
+    play(1);
+    expect(shown()).toBe('-23');
+    play(1);
+    expect(shown()).toBe('23');
+  });
+
+  it('do not answer right after they moved', () => {
+    own({ jerrycan: 1, slingshot: 2 });
+    game.items.jerrycan = 0;
+    play(1.6);
+    expect(shown()).toBe('5');
+    lift(item('Slingshot'));
+    expect(find('#toast').textContent).not.toBe('You are already up top');
+    play(0.5);
+    lift(item('Slingshot'));
+    play(0.1);
+    expect(find('#toast').textContent).toBe('You are already up top');
+  });
+
+  it('show an item as soon as it is bought', () => {
+    own({});
+    game.cash = 1e6;
+    game.rig.x = (BUILDINGS.find((b) => b.id === 'supply')?.x ?? 0) + 1.5;
+    play(0.1);
+    lift(find('.prompt'));
+    lift(button('item-foam'));
+    play(0.1);
+    expect(shown()).toBe('2');
+  });
+});
+
+describe('the side of the joypad', () => {
+  beforeEach(start);
+  afterEach(() => { localStorage.clear(); loadSide(localStorage); });
+  const isLeft = (): boolean => document.body.classList.contains('lefty');
+
+  it('is the right one at first, and the pause menu switches it', () => {
+    expect(isLeft()).toBe(false);
+    lift(tool('Pause'));
+    expect(button('side').textContent).toBe('JoypadRight');
+    lift(button('side'));
+    expect(button('side').textContent).toBe('JoypadLeft');
+    expect(isLeft()).toBe(true);
+    lift(button('side'));
+    expect(isLeft()).toBe(false);
+  });
+
+  it('stays after a reload, and in a new game', () => {
+    lift(tool('Pause'));
+    lift(button('side'));
+    document.body.classList.remove('lefty');
+    loadSide(localStorage);
+    expect(isLeft()).toBe(true);
+    begin(createGame(2));
+    expect(isLeft()).toBe(true);
+  });
+
+  it('is the right one when the stored value is damaged or the storage is blocked', () => {
+    localStorage.setItem('gravelheart.joypad', '{"left"');
+    loadSide(localStorage);
+    expect(isLeft()).toBe(false);
+    const blocked = (): never => { throw new Error('blocked'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(blocked);
+    loadSide(localStorage);
+    expect(isLeft()).toBe(false);
+    lift(tool('Pause'));
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(blocked);
+    lift(button('side'));
+    expect(button('side').textContent).toBe('JoypadLeft');
+  });
+
+  it('lets go of the rig when it switches', () => {
+    thumb('pointerdown', 0, -1);
+    lift(tool('Pause'), { alone: false });
+    lift(button('side'), { alone: false });
+    lift(button('resume'), { alone: false });
+    play(0.1);
+    expect(menuTitle()).toBeNull();
+    expect(game.rig.thrusting).toBe(false);
+  });
+
+  it('is no choice for a player with a keyboard', () => {
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    expect(document.querySelector('#screen button[data-key="side"]')).toBeNull();
+  });
+});
+
+describe('the places of the controls', () => {
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  beforeEach(start);
+  afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height }));
+
+  const px = (selector: string, property: string): number => {
+    const value = Number.parseFloat(getComputedStyle(find(selector)).getPropertyValue(property));
+    if (Number.isNaN(value)) throw new Error(`${selector} has no ${property}`);
+    return value;
+  };
+  /** How far something reaches in from its side of the screen. */
+  const reach = (selector: string, side: 'start' | 'end', width = px(selector, 'width')): number => px(selector, `inset-inline-${side}`) + width;
+  const COLUMNS = 3;
+  const itemRows = (): number => {
+    const step = px('.slot', 'height') + px('.hotbar', 'gap');
+    return px('.hotbar', 'bottom') + Math.ceil(ITEM_IDS.length / COLUMNS) * step - px('.hotbar', 'gap');
+  };
+
+  it('take touches, and hide while the player uses the keyboard', () => {
+    for (const selector of ['.stick', '.slot', '.prompt', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    expect(getComputedStyle(find('.stick')).display).toBe('grid');
+    expect(getComputedStyle(find('.tools')).display).toBe('flex');
+    tap('ArrowLeft');
+    expect(usesTouch()).toBe(false);
+    expect(getComputedStyle(find('.stick')).display).toBe('none');
+    expect(getComputedStyle(find('.tools')).display).toBe('none');
+  });
+
+  it('swap sides together', () => {
+    const mirrored = ['.stick', '.hotbar', '.tools', '.prompt', '#toast'];
+    for (const selector of mirrored) expect(getComputedStyle(find(selector)).direction, selector).toBe('ltr');
+    document.body.classList.add('lefty');
+    for (const selector of mirrored) expect(getComputedStyle(find(selector)).direction, selector).toBe('rtl');
+    document.body.classList.remove('lefty');
+  });
+
+  it('leave room for buttons of 46 pixels in three columns', () => {
+    expect(px('.slot', 'width')).toBe(46);
+    expect(px('.slot', 'height')).toBe(46);
+    expect(px('.hotbar', 'width')).toBe(COLUMNS * 46 + (COLUMNS - 1) * px('.hotbar', 'gap'));
+    expect(reach('.hotbar', 'start') + reach('.stick', 'end')).toBeLessThanOrEqual(320);
+  });
+
+  it('match what the camera keeps clear, held sideways', () => {
+    Object.assign(window, { innerWidth: 667, innerHeight: 331 });
+    const { sides, bottom } = coveredByControls();
+    expect(reach('.hotbar', 'start')).toBe(sides);
+    expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
+    expect(reach('.tools', 'end', 2 * px('.tool', 'width') + px('.tools', 'gap'))).toBeLessThanOrEqual(sides);
+    expect(px('.prompt', 'inset-inline-start')).toBeGreaterThanOrEqual(sides);
+    expect(px('.prompt', 'bottom') + px('.prompt', 'min-height')).toBeLessThanOrEqual(bottom);
+  });
+
+  // This one runs last, because the styles stay on.
+  it('match what the camera keeps clear, held upright', () => {
+    Object.assign(window, { innerWidth: 390, innerHeight: 664 });
+    holdUpright();
+    const { sides, bottom } = coveredByControls();
+    expect(itemRows()).toBe(bottom);
+    expect(px('.stick', 'height')).toBeLessThanOrEqual(bottom);
+    expect(reach('.prompt', 'start')).toBe(sides);
+    expect(reach('.tools', 'end', 2 * px('.tool', 'width') + px('.tools', 'gap'))).toBe(sides);
+    expect(reach('#toast', 'end')).toBeLessThanOrEqual(sides);
+    expect(px('.prompt', 'bottom')).toBeGreaterThanOrEqual(itemRows());
+    expect(px('.tools', 'bottom')).toBeGreaterThanOrEqual(px('.stick', 'height'));
+    expect(px('#toast', 'bottom')).toBeGreaterThanOrEqual(px('.tools', 'bottom') + px('.tool', 'min-height'));
   });
 });

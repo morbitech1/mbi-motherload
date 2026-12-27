@@ -17,6 +17,18 @@ interface HudActions {
   readonly onPause: () => void;
 }
 
+interface Slot {
+  readonly root: HTMLElement;
+  readonly count: HTMLElement;
+  /** Seconds since the last one was used, or since the last press on the empty place. */
+  emptyFor: number;
+}
+
+/** Seconds that a used-up item keeps its place, so the next item does not slide under the finger. */
+const KEEP_PLACE = 1.5;
+/** Seconds without an answer after the items did move, for a tap that was already on its way. */
+const SETTLE = 0.4;
+
 class Gauge {
   private readonly fill = h('div', { class: 'gauge-fill' });
   private readonly value = h('span', { class: 'gauge-value' });
@@ -54,7 +66,8 @@ export class Hud {
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
-  private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
+  private readonly slots = new Map<ItemId, Slot>();
+  private sinceMove = 0;
   private shownCash = 0;
 
   constructor(actions: HudActions, stick: HTMLElement) {
@@ -64,8 +77,14 @@ export class Hud {
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
         h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
       root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
-      onPress(root, () => actions.onItem(id));
-      this.slots.set(id, { root, count });
+      root.hidden = true;
+      const slot: Slot = { root, count, emptyFor: Infinity };
+      onPress(root, () => {
+        if (this.sinceMove < SETTLE) return;
+        slot.emptyFor = 0;
+        actions.onItem(id);
+      });
+      this.slots.set(id, slot);
       bar.append(root);
     });
     onPress(this.prompt, actions.onDock);
@@ -81,7 +100,12 @@ export class Hud {
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
-  syncCash(g: Game): void { this.shownCash = g.cash; }
+
+  /** For a game that just began. Nothing in it changed yet, so the cash does not count and no item leaves a gap. */
+  start(g: Game): void {
+    this.shownCash = g.cash;
+    for (const slot of this.slots.values()) slot.emptyFor = Infinity;
+  }
 
   update(g: Game, prompt: string | null, dt: number): void {
     const { rig } = g;
@@ -104,9 +128,16 @@ export class Hud {
     this.echoes.hidden = g.echoes === 0;
     setText(this.echoes, formatEchoes(g.echoes));
 
+    this.sinceMove += dt;
     for (const [id, slot] of this.slots) {
+      const none = g.items[id] === 0;
+      slot.emptyFor = none ? slot.emptyFor + dt : 0;
       setText(slot.count, String(g.items[id]));
-      slot.root.classList.toggle('none', g.items[id] === 0);
+      slot.root.classList.toggle('none', none);
+      const hidden = slot.emptyFor > KEEP_PLACE;
+      if (slot.root.hidden === hidden) continue;
+      slot.root.hidden = hidden;
+      this.sinceMove = 0;
     }
     this.prompt.hidden = prompt === null;
     if (prompt) setText(this.prompt, usesTouch() ? prompt.charAt(0).toUpperCase() + prompt.slice(1) : `Press E to ${prompt}`);

@@ -53,10 +53,10 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
   background: var(--panel); border: 2px solid var(--line); border-radius: 6px; color: var(--cream);
 }
 .slot .icon, .slot .icon svg { width: 100%; height: 100%; display: block; }
-.slot.none .icon { opacity: 0.28; }
+/* The empty place of an item that just ran out. */
+.slot.none { opacity: 0; }
 .slot-key { position: absolute; top: 2px; left: 5px; font-size: 12px; color: var(--dim); }
 .slot-count { position: absolute; bottom: 1px; right: 5px; font-size: 14px; }
-.slot.none .slot-count { color: var(--dim); }
 
 .prompt {
   position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
@@ -152,8 +152,10 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .tabs { grid-template-columns: repeat(3, 1fr); }
 }
 
-/* Touchscreens. The joypad is bottom left, and the button for doors and outposts bottom right. */
-.touch .gauges, .touch #hud .jobs { width: 220px; left: 12px; padding: 9px; font-size: 13px; }
+/* Touchscreens. The joypad is bottom right. The items are bottom left, with the button for doors and outposts
+   next to them. With .lefty all of these swap sides, so their places say start and end, not left and right. */
+.lefty :is(.stick, .hotbar, .tools, .prompt, #toast) { direction: rtl; }
+.touch .gauges { width: 220px; left: 12px; padding: 9px; }
 .touch .gauge { grid-template-columns: 42px 1fr 54px; gap: 6px; font-size: 13px; }
 .touch .gauges { top: 12px; gap: 6px; }
 .touch .purse { top: 12px; right: 12px; min-width: 116px; padding: 7px 9px; }
@@ -161,54 +163,58 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch .depth { font-size: 15px; margin-top: 0; }
 .touch .echoes { font-size: 14px; margin-top: 0; }
 .touch .stick {
-  display: grid; place-items: center; position: absolute; left: 0; bottom: 0; width: 164px; height: 164px;
+  display: grid; place-items: center; position: absolute; inset-inline-end: 0; bottom: 0; width: 156px; height: 156px;
   pointer-events: auto; touch-action: none;
 }
 .stick-base { display: grid; place-items: center; width: 124px; height: 124px; border-radius: 50%; background: rgba(27, 20, 36, 0.55); border: 2px solid var(--line); }
 .knob { width: 54px; height: 54px; border-radius: 50%; background: var(--cream); opacity: 0.8; }
-.touch .tools { display: flex; gap: 8px; position: absolute; right: 12px; top: 118px; }
+.touch .tools { display: flex; gap: 8px; position: absolute; inset-inline-end: 12px; top: 118px; }
 .tool {
-  min-width: 54px; min-height: 44px; padding: 0 9px; font: inherit; font-size: 14px; pointer-events: auto; touch-action: manipulation;
+  width: 60px; min-height: 44px; padding: 0; font: inherit; font-size: 14px; pointer-events: auto; touch-action: manipulation;
   color: var(--cream); background: var(--panel); border: 2px solid var(--line); border-radius: 6px;
 }
-.touch .hotbar { bottom: 12px; gap: 3px; }
-.touch .slot { width: min(46px, calc((100vw - 34px) / 7)); height: 46px; padding: 7px; touch-action: manipulation; }
+/* Three columns that grow upward. */
+.touch .hotbar { left: auto; inset-inline-start: 8px; bottom: 8px; transform: none; width: 154px; flex-wrap: wrap-reverse; gap: 8px; }
+.touch .slot { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
 .touch .prompt {
-  left: auto; right: 12px; bottom: 12px; transform: none; width: 132px; min-height: 72px; padding: 8px;
-  font-size: 16px; line-height: 1.2; white-space: normal; touch-action: manipulation;
+  left: auto; inset-inline-start: 170px; bottom: 8px; transform: none; width: 132px; min-height: 60px; padding: 6px 8px;
+  font-size: 15px; line-height: 1.15; white-space: normal; touch-action: manipulation;
 }
-.touch #toast { bottom: 70px; }
+.touch #toast {
+  left: auto; inset-inline-end: 164px; bottom: 8px; transform: none; width: 132px; padding: 5px 8px;
+  font-size: 13px; line-height: 1.15; text-align: center;
+}
 .touch #radio { top: 12px; bottom: auto; left: 244px; right: 144px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
 .touch #radio p { font-size: 14px; line-height: 1.35; margin-top: 3px; }
 .touch .boss { top: 10px; left: 244px; right: 160px; width: auto; transform: none; font-size: 15px; }
-.touch:has(.boss:not([hidden])) #radio { top: 60px; }
-.touch #hud .jobs { top: 98px; gap: 4px; }
+/* In the Keeper fight the rig can be anywhere above the floor of the chamber, so messages go below it. */
+.touch:has(.boss:not([hidden])) #radio { top: auto; bottom: 4px; left: 168px; right: 164px; max-width: none; }
+/* Jobs share the place of the messages. */
+.touch #hud .jobs { top: 12px; left: 244px; right: 160px; width: auto; max-width: 420px; padding: 9px; gap: 4px; font-size: 13px; }
+.touch:has(#radio:not([hidden])) #hud .jobs, .touch:has(.boss:not([hidden])) #hud .jobs { display: none; }
 .touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .touch #screen { padding: 10px; touch-action: pan-y; }
 .touch .menu { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
 /* On a small phone held sideways, a long message only fits above the rig in small text, with the sender on
-   the first line. During the Keeper fight there is no room at the top at all. */
+   the first line. */
 @media (orientation: landscape) and (max-width: 740px) {
   .touch #radio { padding: 5px 10px 6px; }
   .touch #radio p { display: inline; font-size: 13px; line-height: 1.25; }
   .touch .radio-from { display: inline; font-size: 13px; margin-right: 8px; }
   .touch .radio-bonus { margin-left: 8px; }
-  .touch:has(.boss:not([hidden])) #radio { top: 168px; left: auto; right: 12px; width: 165px; padding: 6px 9px 8px; }
-  .touch:has(.boss:not([hidden])) #radio p { font-size: 13px; }
 }
-/* Upright, there is no room between the thumbs. The items sit above them, and messages go below the gauges.
-   Cargo and Pause move down to the right thumb, or a long message would reach the rig. */
+/* Upright, there is no room between the thumbs. The button for doors goes above the items, and messages go below
+   the gauges. Cargo and Pause move down above the joypad, or a long message would reach the rig. */
 @media (orientation: portrait) {
-  .touch .tools { top: auto; bottom: 104px; }
-  .touch .hotbar { bottom: 170px; }
-  .touch #toast { bottom: 228px; }
+  .touch .tools { top: auto; bottom: 164px; }
+  .touch .prompt { inset-inline-start: 8px; bottom: 170px; }
+  .touch #toast { inset-inline-end: 8px; bottom: 216px; }
   .touch #radio { top: 106px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
-  .touch #hud .jobs { top: 106px; width: calc(100vw - 24px); }
-  .touch:has(#radio:not([hidden])) .jobs { display: none; }
+  .touch #hud .jobs { top: 106px; left: 12px; right: 12px; max-width: none; }
   .touch .boss { top: 106px; left: 12px; right: 12px; }
-  .touch:has(.boss:not([hidden])) #radio { top: 150px; }
+  .touch:has(.boss:not([hidden])) #radio { top: 150px; bottom: auto; left: 12px; right: 12px; }
 }
 /* A row that is too narrow puts its price and button under its text. */
 @media (max-width: 480px) {

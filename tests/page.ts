@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import html from '../index.html?raw';
 import type { Game } from '../src/sim/state';
 
@@ -15,6 +16,9 @@ const nothing: unknown = new Proxy(function () {}, {
 let nextFrame: FrameRequestCallback = () => {};
 
 document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+const style = document.createElement('style');
+style.textContent = readFileSync(`${import.meta.dirname}/../src/ui/style.css`, 'utf8');
+document.head.append(style);
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
 Object.assign(HTMLElement.prototype, { setPointerCapture: () => {} });
 Object.assign(window, {
@@ -41,6 +45,15 @@ export function play(seconds: number): void {
     now += 1000 / 60;
     nextFrame(now);
   }
+}
+
+/** The size of the page in jsdom never changes, so this turns on the styles for a phone held upright. */
+export function holdUpright(): void {
+  const rules = [...style.sheet?.cssRules ?? []].find((rule) => rule instanceof CSSMediaRule && rule.conditionText === '(orientation: portrait)');
+  if (!(rules instanceof CSSMediaRule)) throw new Error('no styles for an upright phone');
+  const upright = document.createElement('style');
+  upright.textContent = [...rules.cssRules].map((rule) => rule.cssText).join('\n');
+  document.head.append(upright);
 }
 
 let armed: Element | null = null;

@@ -70,12 +70,12 @@ export class Scene {
     const { rig } = g;
     // Show more sky when the rig is in town.
     const rows = halfH * 2;
-    const { left, bottom } = coveredByControls();
+    const { sides, bottom } = coveredByControls();
     const coveredRows = (bottom / window.innerHeight) * rows;
-    const coveredColumns = (left / window.innerWidth) * halfW * 2;
+    const coveredColumns = (sides / window.innerWidth) * halfW * 2;
     const lift = lerp(-townLift(rows, coveredRows), 0, smoothstep(0, 7, rig.y));
-    // Shows some rock beyond the left edge of the world, so the rig never stands under the joypad.
-    const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW - coveredColumns, WORLD.width - halfW);
+    // Shows some rock beyond the edges of the world, so the rig never stands behind the controls.
+    const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW - coveredColumns, WORLD.width - halfW + coveredColumns);
     const y = clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, coveredRows));
     return [x, y];
   }

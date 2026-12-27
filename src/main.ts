@@ -18,7 +18,7 @@ import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
 import { Stick } from './ui/stick';
-import { usesTouch, watchTouch } from './ui/touch';
+import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { formatEchoes, formatInt, pick } from './util';
 
 const STEP = 1 / 120;
@@ -53,15 +53,17 @@ let endingTimer = 0;
 const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
 watchTouch();
+loadSide(store);
 const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
+const stick = new Stick((controls) => { input.stick = controls; });
 const hud = new Hud({
   onItem: (id) => send({ kind: 'item', id })(),
   onDock: send({ kind: 'dock' }),
   onCargo: send({ kind: 'cargo' }),
   onPause: send({ kind: 'pause' }),
-}, new Stick((controls) => { input.stick = controls; }).root);
+}, stick.root);
 
 function nearBuilding(g: Game): Building | null {
   if (!g.rig.grounded || g.rig.y > 0) return null;
@@ -83,7 +85,7 @@ function begin(next: Game): void {
   phase = 'playing';
   fx.clear();
   radio.clear();
-  hud.syncCash(game);
+  hud.start(game);
   hud.show(true);
   menu.close();
   scene.snapTo(game);
@@ -149,9 +151,9 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Joypad up', 'Fly. You cannot dig upward'),
           ...row('Joypad down', 'Dig down'),
           ...row('Yellow button', 'Enter a building, or travel to and from an outpost'),
-          ...row('Bottom row', 'Use an item'),
+          ...row('Icons', 'Use an item'),
           ...row('Cargo', 'Open the cargo bay'),
-          ...row('Pause', 'Pause, and turn the sound on or off'),
+          ...row('Pause', 'Pause, turn the sound on or off, or move the joypad to the other side'),
         ] : [
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
@@ -212,6 +214,12 @@ function showEnded(): void {
   }));
 }
 
+function moveJoypad(): void {
+  stick.release(); // A finger can still rest where the joypad was.
+  switchSide(store);
+  menu.refresh();
+}
+
 function showPause(): void {
   if (hasEnded(store, game)) { showEnded(); return; }
   openMenu(() => ({
@@ -221,6 +229,10 @@ function showPause(): void {
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
+      usesTouch()
+        ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
+          h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
+        : null,
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
       quitButton(),

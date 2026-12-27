@@ -57,7 +57,8 @@ export class Stick {
     this.onMove(stickControls(x, y));
   }
 
-  private release(): void {
+  /** Lets go, also while the finger still rests on the joypad. */
+  release(): void {
     this.finger = null;
     this.knob.style.transform = '';
     this.onMove(NO_INPUT);
