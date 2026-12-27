@@ -4,11 +4,11 @@ import { DELIVERY, GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, type JobKin
 import { ORES } from '../src/data/ores';
 import { PARTS } from '../src/data/parts';
 import { pointerTargets } from '../src/render/pointers';
-import { sellAll } from '../src/sim/game';
+import { dropOre, sellAll } from '../src/sim/game';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
-import { baySize, createGame, depthMeters, maxFuel, type Game } from '../src/sim/state';
+import { baySize, createGame, depthMeters, maxFuel, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreValueAt, reachableCells, setCell } from '../src/sim/world';
 import { finishJob, plainGame, putInCell, run } from './helpers';
@@ -241,17 +241,19 @@ describe('deliveries one after the other', () => {
 });
 
 describe('a delivery from one part of the map', () => {
-  function wanting(place: { fromRow: number; side: 'left' | 'right' | null }): { g: Game; job: JobOf<'delivery'>; dig: (x: number, y: number, ore?: number) => void } {
+  function wanting(place: { fromRow: number; side: 'left' | 'right' | null }): { g: Game; job: JobOf<'delivery'>; dig: (x: number, y: number, ore?: number) => GameEvent[] } {
     const g = plainGame();
     g.upgrades.bay = 3;
     const job: JobOf<'delivery'> = { kind: 'delivery', ore: 0, units: 2, second: { ore: 1, units: 1 }, place: { ...place, found: [0, 0] }, pay: 100, accepted: true };
     g.jobs.splice(0, g.jobs.length, job);
-    const dig = (x: number, y: number, ore = 0): void => {
+    const dig = (x: number, y: number, ore = 0): GameEvent[] => {
+      const events: GameEvent[] = [];
       putInCell(g, x, y - 1);
       setCell(g.world, x, y, oreCell(ore));
-      until(() => getCell(g.world, x, y) === CELL.empty, () => run(g, 0.05, { down: true }));
-      run(g, 1.5);
+      until(() => getCell(g.world, x, y) === CELL.empty, () => events.push(...run(g, 0.05, { down: true })));
+      events.push(...run(g, 1.5));
       g.rig.fuel = maxFuel(g);
+      return events;
     };
     return { g, job, dig };
   }
@@ -284,6 +286,46 @@ describe('a delivery from one part of the map', () => {
     dig(WORLD.width - 1, 5);
     expect(job.place?.found).toEqual([2, 0]);
     expect(describeProgress(g, job)).toBe('2 of 2 and 0 of 1');
+  });
+
+  it('forgets ore you throw out, after the ore that did not count', () => {
+    const { g, job, dig } = wanting({ fromRow: 20, side: 'left' });
+    dig(3, 30);
+    dig(5, 30);
+    dig(5, 9);
+    dropOre(g, 0);
+    expect(describeProgress(g, job)).toBe('2 of 2 and 0 of 1');
+    dropOre(g, 0);
+    expect(describeProgress(g, job)).toBe('1 of 2 and 0 of 1');
+    for (let x = 5; x < 10; x++) dig(x, 12);
+    expect(describeProgress(g, job)).toBe('1 of 2 and 0 of 1');
+    dropOre(g, 1);
+    expect(job.place?.found).toEqual([1, 0]);
+    dig(8, 30);
+    expect(isJobReady(g, job)).toBe(false);
+    dig(8, 40, 1);
+    expect(isJobReady(g, job)).toBe(true);
+  });
+
+  it('says why the count stays the same, now and then, and only for ore it still needs', () => {
+    const { g, dig } = wanting({ fromRow: 20, side: 'left' });
+    const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' ? [e.text] : []));
+    const text = 'Only counts from the left side, 100 m or deeper';
+    expect(say(5, 9)).toEqual([text]);
+    expect(say(30, 30)).toEqual([]);
+    expect(say(5, 30)).toEqual([]);
+    expect(say(5, 12)).toEqual([text]);
+    expect(say(5, 15, 2)).toEqual([]);
+    expect(say(7, 30)).toEqual([]);
+    for (let x = 8; x < 12; x++) expect(say(x, 9)).toEqual([]);
+    expect(say(5, 6, 1)).toEqual([text]);
+    expect(g.cargo[0]).toBe(9);
+  });
+
+  it('has sides that a shaft under the town never touches', () => {
+    // Five columns on either side of the place where the rig starts.
+    expect(DELIVERY.sideColumns).toBeLessThan(WORLD.spawnX - 4.5);
+    expect(WORLD.width - DELIVERY.sideColumns).toBeGreaterThan(WORLD.spawnX + 4.5);
   });
 
   it('counts nothing before you take it, and only what is still in the bay', () => {
@@ -348,24 +390,111 @@ describe('a dropped job', () => {
     }
   });
 
-  it('keeps that limit while a delivery waits for an empty bay, also in a save, and not for longer', () => {
+  const payOf = (g: Game, kind: JobKind): number => g.jobs.find((job) => job.kind === kind)?.pay ?? 0;
+
+  /** Takes and drops a job, whose offer was good or bad. Returns what it paid. */
+  function drop(g: Game, kind: JobKind): number {
+    const pay = payOf(g, kind);
+    acceptJob(g, kind);
+    dropJob(g, kind);
+    return pay;
+  }
+
+  /** Sells one unit of ore, which moves the offers nobody took. */
+  function sellOne(g: Game): void {
+    g.cargo[0] = 1;
+    sellAll(g);
+    refreshBoard(g);
+  }
+
+  it('is never a better deal later, also after sales and in a save, until the level is done', () => {
+    for (const kind of JOB_KINDS) {
+      const g = rigged(createGame(3), 3, 200);
+      g.jobLevels[kind] = 6;
+      g.stats.trips += 1;
+      refreshBoard(g);
+      const at = g.jobs.findIndex((job) => job.kind === kind);
+      const job = g.jobs[at] ?? noJob();
+      // A bad offer, so any other one would be better.
+      g.jobs[at] = { ...job, pay: job.pay / 5, share: (job.share ?? 0) / 5 };
+      const pay = drop(g, kind);
+      let game = g;
+      for (let i = 0; i < 8; i++) {
+        sellOne(game);
+        if (i % 2) game = reload(game);
+        if (i === 5) drop(game, kind);
+        expect(payOf(game, kind), `${kind} ${i}`).toBeGreaterThan(0.7 * pay);
+        expect(payOf(game, kind), `${kind} ${i}`).toBeLessThan(1.02 * pay);
+      }
+      const next = game.jobs.find((j) => j.kind === kind) ?? noJob();
+      finishJob(game, next);
+      collectJob(game, kind);
+      sellOne(game);
+      expect(payOf(game, kind), kind).toBeGreaterThan(3 * pay);
+    }
+  });
+
+  it('keeps its limit while a delivery waits for an empty bay', () => {
     const g = rigged(createGame(3), 3, 200);
-    const pay = (game: Game): number => game.jobs.find((job) => job.kind === 'delivery')?.pay ?? Infinity;
-    const job = g.jobs.find((j) => j.kind === 'delivery');
-    if (!job) throw new Error('no delivery');
-    g.jobs.splice(g.jobs.indexOf(job), 1, { ...job, pay: 50 });
+    const at = g.jobs.findIndex((job) => job.kind === 'delivery');
+    g.jobs[at] = { ...(g.jobs[at] ?? noJob()), pay: 50, share: 0.01 };
     acceptJob(g, 'delivery');
     g.cargo[0] = 1;
     dropJob(g, 'delivery');
-    expect(pay(g)).toBe(Infinity);
-    const loaded = reload(g);
-    for (const game of [g, loaded]) {
-      sellAll(game);
-      refreshBoard(game);
-      expect(pay(game)).toBe(50);
-      game.stats.trips += 1;
-      refreshBoard(game);
-      expect(pay(game)).toBeGreaterThan(50);
+    expect(payOf(g, 'delivery')).toBe(0);
+    for (const game of [g, reload(g)]) {
+      sellOne(game);
+      expect(payOf(game, 'delivery')).toBeGreaterThan(0);
+      expect(payOf(game, 'delivery')).toBeLessThan(200);
+    }
+  });
+
+  it('pays for the depth and the rig of now, not of the day it went up', () => {
+    for (const kind of JOB_KINDS) {
+      const old: number[] = [];
+      const dropped: number[] = [];
+      const fresh: number[] = [];
+      for (let seed = 1; seed <= 20; seed++) {
+        const g = rigged(createGame(seed), 1, 30);
+        g.jobLevels[kind] = 4;
+        g.stats.trips += 1;
+        refreshBoard(g);
+        rigged(g, 3, 250);
+        fresh.push(rollJob(g, kind).pay);
+        old.push(drop(g, kind));
+        dropped.push(payOf(g, kind));
+      }
+      expect(mean(dropped), kind).toBeGreaterThan(5 * mean(old));
+      expect(mean(dropped) / mean(fresh), kind).toBeGreaterThan(0.75);
+      expect(mean(dropped) / mean(fresh), kind).toBeLessThan(1.25);
+    }
+  });
+
+  it('does not ask for ore that sells for more than the limited pay', () => {
+    const g = rigged(plainGame(), 3, 60);
+    for (let row = 1; row <= 60; row++) {
+      for (let x = 0; x < WORLD.width; x += 2) setCell(g.world, x, row, oreCell(row % 2 ? 1 : 4));
+    }
+    expect(new Set(offers(g, 'delivery', 1).map((job) => job.ore))).toEqual(new Set([1, 4]));
+    g.dropShares.delivery = 0.5;
+    for (const job of offers(g, 'delivery', 1)) {
+      expect(job.ore).toBe(1);
+      expect(job.pay).toBeGreaterThan(job.units * (ORES[1]?.value ?? 0) * 1.5);
+    }
+    // Where nothing else is left, there is still an offer.
+    g.dropShares.delivery = 0.01;
+    expect(offer(g, 'delivery', 1).pay).toBeGreaterThan(0);
+  });
+
+  it('gets the usual pay of its level when an older save does not know how good it was', () => {
+    for (const kind of JOB_KINDS) {
+      const g = reload(rigged(createGame(5), 3, 200), (data) => {
+        const jobs = (data['jobs'] as Record<string, unknown>[]).map(({ share: _, ...job }) => ({ ...job, pay: 10, accepted: true }));
+        Object.assign(data, { jobs });
+        delete data['dropShares'];
+      });
+      expect(drop(g, kind)).toBe(10);
+      expect(payOf(g, kind), kind).toBeGreaterThan(300);
     }
   });
 });
@@ -900,7 +1029,7 @@ describe('job levels in a save', () => {
     const g = reload(createGame(4), (data) => {
       delete data['jobLevels'];
       delete data['jobLooks'];
-      delete data['payLimits'];
+      delete data['dropShares'];
       data['stats'] = { tilesDug: 90, oreSold: 9, earned: 900, trips: 3, jobsDone: 7, jobPay: 500 };
       data['jobs'] = [
         { kind: 'delivery', ore: 1, units: 4, pay: 300, accepted: true },

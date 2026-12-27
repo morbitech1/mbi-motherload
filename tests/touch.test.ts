@@ -944,7 +944,14 @@ describe('the places of the controls', () => {
     const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
     takeJobs();
     play(0.1);
-    expect(lines()).toEqual(['0/10 Cobalt thread, 0/6 Dusk quartz ', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    // The ore only counts in one place, so the line first says where that is.
+    expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    putInCell(game, 5, 518);
+    play(0.1);
+    expect(lines()[0]).toBe('Delivery right side, from 2,590 m');
+    putInCell(game, 30, 518);
+    play(0.1);
+    expect(lines()[0]).toBe('0/10 Cobalt thread, 0/6 Dusk quartz ');
     // A phone of 640 pixels has 234 for a line, and a letter takes 6.4 of them.
     for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
     const [delivery] = game.jobs;

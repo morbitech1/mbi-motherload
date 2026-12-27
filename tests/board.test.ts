@@ -71,7 +71,7 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
     expect(jobProgress(game, job).done).toBe(2);
     button('job-survey').click();
-    expect(text('.menu-body')).toContain('The board then offers the same level in another place. The next offer never pays more than this job.');
+    expect(text('.menu-body')).toContain('The board then offers the same level in another place. It is never a better deal than this one, and it only pays more if you have gone deeper or bought parts since.');
     button('drop').click();
     expect(find('survey')).not.toBe(job);
     expect(find('survey').accepted).toBe(false);
@@ -134,6 +134,23 @@ describe('the job board', () => {
   });
 });
 
+describe('the list of jobs on the screen', () => {
+  it('keeps the order of the board when you collect one', () => {
+    const list = (): string[] => [...document.querySelectorAll('.job > :first-child')].map((job) => job.textContent.replace(/\d+/g, '#'));
+    for (const kind of JOB_KINDS) acceptJob(game, kind);
+    play(0.1);
+    const before = list();
+    expect(before).toEqual(['Deliver # Rustbloom', 'Survey # markers', 'Dig a gallery of # tiles']);
+    finishJob(game, find('delivery'));
+    open('jobs');
+    button('job-delivery').click();
+    button('job-delivery').click();
+    play(0.1);
+    expect(game.jobLevels.delivery).toBe(2);
+    expect(list()).toEqual(before);
+  });
+});
+
 describe('the place of things on the board', () => {
   const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offer')];
   /** What a row says to the player, without the hidden texts that hold its place. */
@@ -158,6 +175,19 @@ describe('the place of things on the board', () => {
     expect(rows()[1]?.textContent).toContain('Survey, 2 of 10');
     expect(shown(1, 'offer-progress')).toBe('Not taken');
     expect(held()).toEqual(places);
+  });
+
+  it('says before you take a delivery from one part of the map that ore from before does not count', () => {
+    open('jobs');
+    const places = held();
+    expect(places[0]).toContain('Not taken. Only new ore counts.');
+    const at = game.jobs.indexOf(find('delivery'));
+    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: false };
+    open('jobs');
+    expect(shown(0, 'offer-progress')).toBe('Not taken. Only new ore counts.');
+    expect(held()).toEqual(places);
+    button('job-delivery').click();
+    expect(shown(0, 'offer-progress')).toBe('0 of 6');
   });
 
   it('keeps the place of a delivery while there is none', () => {

@@ -107,7 +107,9 @@ export const DELIVERY = {
   /** The board looks for the ore this many rows past the deepest row, and further where only a side counts. */
   searchRows: 40,
   sideSearchRows: 60,
+  /** After a drop, the board looks for ore that the limited pay still beats the market for by this much. */
+  fairFactor: 1.5,
 } as const satisfies {
   units: Range; deepShare: number; deepLevels: readonly number[]; deepFrom: number; sideLevels: readonly number[]; sideColumns: number;
-  searchRows: number; sideSearchRows: number;
+  searchRows: number; sideSearchRows: number; fairFactor: number;
 };

@@ -110,14 +110,16 @@ function tierEffect(id: PartId, tier: number, value: number): string {
 
 let dropping: JobKind | null = null;
 
+const NEXT_OFFER = 'It is never a better deal than this one, and it only pays more if you have gone deeper or bought parts since.';
+
 function confirmDrop(k: ShopHooks, job: Job): MenuView {
   const back = (): void => { dropping = null; k.sound.click(); k.refresh(); };
   return {
     title: 'Drop this job?', onClose: back,
     body: [
       h('p', {}, `${describeJob(job).title}: ${describeProgress(k.game, job)} done. `, job.kind === 'delivery'
-        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board offers the same level again. The next offer never pays more than this job.'
-        : 'You lose this progress. The board then offers the same level in another place. The next offer never pays more than this job.'),
+        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board offers the same level again. '
+        : 'You lose this progress. The board then offers the same level in another place. ', NEXT_OFFER),
       h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
       h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
     ],
@@ -157,6 +159,8 @@ const LONGEST_TEXTS: Readonly<Record<JobKind, readonly JobTexts[]>> = {
 };
 
 const NOT_TAKEN = 'Not taken';
+/** For a delivery from one part of the map. */
+const NOT_TAKEN_YET = 'Not taken. Only new ore counts.';
 const DONE = 'Done. Collect your pay.';
 
 /** Text in a place that is large enough for each of the other texts too. */
@@ -180,7 +184,7 @@ function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
       h('span', { class: 'offer-top' }, h('span', { class: 'offer-level' }, jobLabel(g, kind)), h('span', { class: 'price' }, pay)),
       roomy('offer-title', texts.title, title),
       roomy('offer-detail', texts.detail, detail),
-      roomy('offer-progress', texts.progress, [NOT_TAKEN, DONE, ...longest.map((t) => t.progress)]),
+      roomy('offer-progress', texts.progress, [NOT_TAKEN, ...(kind === 'delivery' ? [NOT_TAKEN_YET] : []), DONE, ...longest.map((t) => t.progress)]),
       button);
 
   const job = g.jobs.find((j) => j.kind === kind);
@@ -197,7 +201,7 @@ function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
     : job.accepted
       ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
       : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
-  const progress = ready ? DONE : job.accepted ? describeProgress(g, job) : NOT_TAKEN;
+  const progress = ready ? DONE : job.accepted ? describeProgress(g, job) : job.kind === 'delivery' && job.place ? NOT_TAKEN_YET : NOT_TAKEN;
   return row({ ...describeJob(job), progress }, formatCash(job.pay), button, job.accepted);
 }
 

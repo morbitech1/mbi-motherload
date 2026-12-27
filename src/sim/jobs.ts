@@ -7,7 +7,7 @@ import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
 import { formatCash, formatInt, lerp, pick } from '../util';
 import { climbSpeed, digSeconds } from './rig';
-import { baySize, cargoUnits, maxFuel, partValue, type Game } from './state';
+import { baySize, cargoUnits, maxFuel, partValue, rigRow, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
 import { getCell, oreValueAt, reachableCells } from './world';
 
@@ -32,6 +32,8 @@ export interface OrePlace {
 
 interface JobBase {
   readonly pay: number;
+  /** The pay as a share of `usualPay` when the job went up. Jobs from older saves have none. */
+  readonly share?: number;
   accepted: boolean;
 }
 
@@ -58,12 +60,14 @@ function pickWeighted<T extends { readonly weight: number }>(g: Game, list: read
   return list.find(({ weight }) => (roll -= weight) < 0) ?? list.at(-1);
 }
 
-/** What a job pays with the driver's permanent upgrades, rounded so the board shows clean numbers. */
-function payFor(g: Game, base: number): number {
-  const value = base * (1 + perkValue(g.perks, 'jobs'));
+/** Rounds a pay, so the board shows clean numbers. */
+function roundPay(value: number): number {
   const step = value < 1_000 ? 10 : value < 10_000 ? 50 : 500;
   return Math.round(value / step) * step;
 }
+
+/** What a job pays with the driver's permanent upgrades. */
+const payFor = (g: Game, base: number): number => roundPay(base * (1 + perkValue(g.perks, 'jobs')));
 
 // ---- Where a job may lie -------------------------------------------------------
 
@@ -279,43 +283,60 @@ function oresLeft(g: Game, { fromRow, side }: OreArea, lowest: number, reachable
   return ORES.map((_, ore) => left.get(oreCell(ore)) ?? 0);
 }
 
-function deliveryJob(g: Game, first: OreLoad, second: OreLoad | undefined, { fromRow, side }: OreArea, row: number): Job {
+type Delivery = Extract<Job, { kind: 'delivery' }>;
+
+/** The ores of a delivery. */
+const loadsOf = (job: Pick<Delivery, 'ore' | 'units' | 'second'>): readonly OreLoad[] => (job.second ? [job, job.second] : [job]);
+
+/** What the ore of a delivery is worth on the market. */
+const marketValue = (g: Game, loads: readonly OreLoad[]): number =>
+  loads.reduce((sum, load) => sum + pick(ORES, load.ore).value * load.units, 0) * (1 + perkValue(g.perks, 'price'));
+
+function deliveryJob(g: Game, first: OreLoad, second: OreLoad | undefined, { fromRow, side }: OreArea, row: number): Delivery {
   const { priceFactor, feeUnits, perLimit } = JOB_PAY.delivery;
-  const loads = [first, ...(second ? [second] : [])];
   const limits = (fromRow > 0 ? 1 : 0) + (side ? 1 : 0);
-  const value = loads.reduce((sum, load) => sum + pick(ORES, load.ore).value * load.units, 0);
   const fee = oreValueAt(row) * feeUnits * (1 + limits * perLimit);
   return {
     kind: 'delivery', ...first, ...(second && { second }), ...(limits > 0 && { place: { fromRow, side, found: [0, 0] } }),
-    pay: payFor(g, value * (1 + perkValue(g.perks, 'price')) * priceFactor + fee), accepted: false,
+    pay: payFor(g, marketValue(g, [first, ...(second ? [second] : [])]) * priceFactor + fee), accepted: false,
   };
 }
 
 /** How many units a level asks for. Two places in the bay stay free. */
 const loadAt = (g: Game, level: number): number => Math.min(baySize(g) - 2, Math.round(atLevel(DELIVERY.units, level)));
 
-function offerDelivery(g: Game, level: number, reachable: ReadonlySet<number>): Job | null {
+/** Every delivery that fits a level. Ore there is more of comes up more often. */
+function deliveriesFor(g: Game, level: number, reachable: ReadonlySet<number>): readonly { readonly job: Delivery; readonly weight: number }[] {
   const { to, known } = placeAt(g, level);
   const units = loadAt(g, level);
   const deepUnits = level < JOB_LEVEL.twoOres ? 0 : Math.max(1, Math.round(units * DELIVERY.deepShare));
   const isDeep = DELIVERY.deepLevels.some((l) => l === level);
   const fromRow = !isDeep ? 0 : isPastKnown(g, level) ? known + 1 : Math.round(to * DELIVERY.deepFrom);
   const sides = DELIVERY.sideLevels.some((l) => l === level) ? (['left', 'right'] as const) : [null];
-  const offers = sides.flatMap((side) => {
+  return sides.flatMap((side) => {
     const left = oresLeft(g, { fromRow, side }, oreFloor(g, level, side), reachable);
     // Twice what the job needs must be in the ground. Ore that was common far above would only send the driver back.
     const enough = (wanted: number): number[] =>
       [...ORES.keys()].filter((ore) => (left[ore] ?? 0) >= wanted * 2 && (fromRow > 0 || pick(ORES, ore).rows[1] >= JOB_DEPTH.from[0] * known));
     // ORES lists the ores by depth, so the second one of a pair is the deeper one.
-    return enough(units - deepUnits).flatMap((ore): { side: OrePlace['side']; ore: number; second?: number; weight: number }[] => (deepUnits === 0
-      ? [{ side, ore, weight: left[ore] ?? 0 }]
-      : enough(deepUnits).filter((other) => other > ore).map((second) => ({ side, ore, second, weight: (left[ore] ?? 0) * (left[second] ?? 0) }))));
+    return enough(units - deepUnits).flatMap((ore) => {
+      const first = { ore, units: units - deepUnits };
+      if (deepUnits === 0) return [{ job: deliveryJob(g, first, undefined, { fromRow, side }, to), weight: left[ore] ?? 0 }];
+      return enough(deepUnits).filter((other) => other > ore).map((other) => ({
+        job: deliveryJob(g, first, { ore: other, units: deepUnits }, { fromRow, side }, to), weight: (left[ore] ?? 0) * (left[other] ?? 0),
+      }));
+    });
   });
-  const fresh = offers.filter((o) => deliveryLook(o.ore, o.second, o.side) !== g.jobLooks.delivery);
-  const offer = pickWeighted(g, fresh.length > 0 ? fresh : offers);
-  if (!offer) return null;
-  const { side, ore, second } = offer;
-  return deliveryJob(g, { ore, units: units - deepUnits }, second === undefined ? undefined : { ore: second, units: deepUnits }, { fromRow, side }, to);
+}
+
+/** `limit` is the most the job can pay after a drop. */
+function offerDelivery(g: Game, level: number, reachable: ReadonlySet<number>, limit: number): Job | null {
+  const offers = deliveriesFor(g, level, reachable);
+  // Ore for which the limit is too low would sell for about as much on the market.
+  const fair = offers.filter(({ job }) => limit >= marketValue(g, loadsOf(job)) * DELIVERY.fairFactor);
+  const isFresh = ({ job }: { readonly job: Job }): boolean => lookOf(job) !== g.jobLooks.delivery;
+  const pool = [fair.filter(isFresh), fair, offers.filter(isFresh)].find((list) => list.length > 0) ?? offers;
+  return pickWeighted(g, pool)?.job ?? null;
 }
 
 /**
@@ -364,9 +385,9 @@ function lastResort(g: Game, kind: JobKind, reachable: ReadonlySet<number>, lowe
   }
 }
 
-function offerAt(g: Game, kind: JobKind, level: number, reachable: ReadonlySet<number>): Job | null {
+function offerAt(g: Game, kind: JobKind, level: number, reachable: ReadonlySet<number>, limit: number): Job | null {
   switch (kind) {
-    case 'delivery': return offerDelivery(g, level, reachable);
+    case 'delivery': return offerDelivery(g, level, reachable, limit);
     case 'survey': return offerSurvey(g, level, reachable);
     case 'gallery': return offerGallery(g, level, reachable);
     default: {
@@ -376,15 +397,52 @@ function offerAt(g: Game, kind: JobKind, level: number, reachable: ReadonlySet<n
   }
 }
 
+/** What a job of some level pays on average, or null if the rig or the ground does not allow that much. */
+function averagePay(g: Game, kind: JobKind, level: number, reachable: ReadonlySet<number>): number | null {
+  const { to } = placeAt(g, level);
+  const payAt = (units: number, tiles: number): number | null => (hasFuelFor(g, to, tiles) ? payFor(g, oreValueAt(to) * units) : null);
+  switch (kind) {
+    case 'delivery': {
+      const offers = deliveriesFor(g, level, reachable);
+      const total = offers.reduce((sum, { weight }) => sum + weight, 0);
+      return offers.length > 0 ? offers.reduce((sum, { job, weight }) => sum + job.pay * weight, 0) / total : null;
+    }
+    case 'survey': {
+      const { base, perMarker, perColumn } = JOB_PAY.survey;
+      const span = atLevel(SURVEY.span, level);
+      return payAt(base + atLevel(SURVEY.markers, level) * perMarker + span * perColumn, span);
+    }
+    case 'gallery': {
+      const { base, perTile, perColumn } = JOB_PAY.gallery;
+      const tiles = atLevel(GALLERY.tiles, level);
+      return payAt(base + tiles * perTile + atLevel(GALLERY.columns, level) * perColumn, tiles);
+    }
+    default: {
+      const _exhaustive: never = kind;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * About what the next job of a kind pays, without any luck. It only changes with the ground, and when the
+ * driver goes deeper or buys parts.
+ */
+function usualPay(g: Game, kind: JobKind, reachable: ReadonlySet<number>): number | null {
+  for (let level = g.jobLevels[kind]; level >= 1; level--) {
+    const pay = averagePay(g, kind, level, reachable);
+    if (pay !== null) return pay;
+  }
+  return null;
+}
+
 /**
  * An offer for the driver's level in this kind of job. Where the tank, the ground, or the drill does not
  * allow that much, the work and the depth are those of the first lower level that fits.
  */
-export function rollJob(g: Game, kind: JobKind): Job {
-  const { lowest } = placeAt(g, g.jobLevels[kind]);
-  const reachable = reachableCells(g.world, g.upgrades.drill, Math.max(lowest + GALLERY.rows, oreFloor(g, g.jobLevels[kind], 'left')));
+function offerFor(g: Game, kind: JobKind, reachable: ReadonlySet<number>, limit: number): Job {
   for (let level = g.jobLevels[kind]; level >= 1; level--) {
-    const job = offerAt(g, kind, level, reachable);
+    const job = offerAt(g, kind, level, reachable, limit);
     if (job) return job;
   }
   const near = lastResort(g, kind, reachable, placeAt(g, 1).lowest);
@@ -392,6 +450,17 @@ export function rollJob(g: Game, kind: JobKind): Job {
   // Everything close by is gone, so look through the whole map.
   const last = WORLD.soilRows - 1;
   return lastResort(g, kind, reachableCells(g.world, g.upgrades.drill, last), last);
+}
+
+/** The next job of a kind. It is no better deal than the last one of its level that the driver dropped. */
+export function rollJob(g: Game, kind: JobKind): Job {
+  const { lowest } = placeAt(g, g.jobLevels[kind]);
+  const reachable = reachableCells(g.world, g.upgrades.drill, Math.max(lowest + GALLERY.rows, oreFloor(g, g.jobLevels[kind], 'left')));
+  const usual = usualPay(g, kind, reachable);
+  const share = g.dropShares[kind] || Infinity;
+  const limit = usual === null ? Infinity : roundPay(usual * share);
+  const job = offerFor(g, kind, reachable, limit);
+  return { ...job, pay: Math.min(job.pay, limit), share: Math.min(share, job.pay / (usual ?? job.pay)) };
 }
 
 /** The look of nothing, for a kind that has had no offer yet. */
@@ -416,6 +485,9 @@ export function lookOf(job: Job): number {
 
 const findJob = (g: Game, kind: JobKind): Job | undefined => g.jobs.find((job) => job.kind === kind);
 
+/** The jobs the driver has taken, in the order of the board. */
+export const takenJobs = (g: Game): readonly Job[] => JOB_KINDS.flatMap((kind) => findJob(g, kind) ?? []).filter((job) => job.accepted);
+
 /** Whether the driver has done every level of this kind. */
 export const isLineDone = (g: Pick<Game, 'jobLevels'>, kind: JobKind): boolean => g.jobLevels[kind] > JOB_LEVEL.max;
 
@@ -437,10 +509,7 @@ export function refreshBoard(g: Game): void {
     if (isLineDone(g, kind) || opensAtMeters(g, kind) !== null || (kind === 'delivery' && cargoUnits(g) > 0)) continue;
     const at = g.jobs.findIndex((job) => job.kind === kind);
     if (at >= 0 && (!stale || g.jobs[at]?.accepted)) continue;
-    const offer = rollJob(g, kind);
-    const limit = g.payLimits[kind];
-    const job = limit > 0 && offer.pay > limit ? { ...offer, pay: limit } : offer;
-    g.payLimits[kind] = 0;
+    const job = rollJob(g, kind);
     g.jobLooks[kind] = lookOf(job);
     g.jobs.splice(at < 0 ? g.jobs.length : at, 1, job);
   }
@@ -453,21 +522,19 @@ export function acceptJob(g: Game, kind: JobKind): void {
 
 /**
  * Takes a job off the board. The same level comes back in another place, so a job that got impossible never
- * ends a line. It never comes back with more pay, or dropping would be a way to look for the best offer.
+ * ends a line. Until the level is done, no offer is a better deal than the dropped one, or dropping would be a
+ * way to look for the best one. The pay still grows with the depth and the rig.
  */
 export function dropJob(g: Game, kind: JobKind): void {
   const job = findJob(g, kind);
   if (!job) return;
-  g.payLimits[kind] = job.pay;
+  g.dropShares[kind] = job.share ?? 1;
   g.jobs.splice(g.jobs.indexOf(job), 1);
   refreshBoard(g);
 }
 
-/** The ores of a delivery. */
-const loadsOf = (job: Extract<Job, { kind: 'delivery' }>): readonly OreLoad[] => (job.second ? [job, job.second] : [job]);
-
 /** Units of an ore in the bay that count for a delivery. */
-function inBay(g: Pick<Game, 'cargo'>, job: Extract<Job, { kind: 'delivery' }>, { ore, units }: OreLoad): number {
+function inBay(g: Pick<Game, 'cargo'>, job: Delivery, { ore, units }: OreLoad): number {
   const fromPlace = job.place ? job.place.found[ore === job.second?.ore ? 1 : 0] ?? 0 : Infinity;
   return Math.min(units, g.cargo[ore] ?? 0, fromPlace);
 }
@@ -517,6 +584,7 @@ export function collectJob(g: Game, kind: JobKind): number {
   g.stats.jobsDone += 1;
   g.stats.jobPay += job.pay;
   g.jobLevels[kind] += 1;
+  g.dropShares[kind] = 0;
   g.jobs.splice(g.jobs.indexOf(job), 1);
   refreshBoard(g);
   return job.pay;
@@ -560,12 +628,33 @@ export function noteDrilled(g: Game, x: number, row: number): void {
   if (isStep || isJobReady(g, job)) report(g, job);
 }
 
+/** The place of the open delivery that needs an ore, and the position of that ore in it. */
+function placeFor(g: Game, ore: number): { readonly place: OrePlace; readonly at: number; readonly units: number } | null {
+  const job = findJob(g, 'delivery');
+  if (job?.kind !== 'delivery' || !job.accepted || !job.place) return null;
+  const at = loadsOf(job).findIndex((load) => load.ore === ore);
+  const units = loadsOf(job)[at]?.units;
+  return units === undefined ? null : { place: job.place, at, units };
+}
+
 /** Counts a unit of ore that the drill just put in the bay toward a delivery from one part of the map. */
 export function noteMined(g: Game, ore: number, x: number, row: number): void {
-  const job = findJob(g, 'delivery');
-  if (job?.kind !== 'delivery' || !job.accepted || !job.place || !isInArea(job.place, x, row)) return;
-  const at = loadsOf(job).findIndex((load) => load.ore === ore);
-  if (at >= 0) job.place.found[at] = (job.place.found[at] ?? 0) + 1;
+  const wanted = placeFor(g, ore);
+  if (!wanted) return;
+  const { place, at, units } = wanted;
+  const found = place.found[at] ?? 0;
+  if (isInArea(place, x, row)) { place.found[at] = found + 1; return; }
+  // Says why the count stays the same, for the first unit in the bay that does not count and for every third.
+  const others = (g.cargo[ore] ?? 0) - found;
+  if (found < units && (others === 1 || others % 3 === 0)) {
+    g.events.push({ kind: 'job', ready: false, text: `Only counts from ${describePlace(place, (side) => `the ${side} side`)}` });
+  }
+}
+
+/** Follows ore thrown out of the bay. What does not count for the delivery goes first. */
+export function noteThrown(g: Game, ore: number): void {
+  const wanted = placeFor(g, ore);
+  if (wanted) wanted.place.found[wanted.at] = Math.min(wanted.place.found[wanted.at] ?? 0, g.cargo[ore] ?? 0);
 }
 
 /** Remembers how deep the driver has been, and says when that opens a level. */
@@ -596,13 +685,22 @@ export function describePlace({ fromRow, side }: OrePlace, sideText: (side: stri
   return sideText(side) + (fromRow > 0 ? `, ${depth}` : '');
 }
 
-/** A job in one line, for a phone. An arrow shows where the ore of a delivery has to come from. */
+/** For example "right side, from 1,155 m". */
+const shortPlace = ({ fromRow, side }: OrePlace): string =>
+  [...(side ? [`${side} side`] : []), ...(fromRow > 0 ? [`from ${formatInt(meters(fromRow))} m`] : [])].join(', ');
+
+/**
+ * A job in one line, for a phone. The ores of a delivery and their place do not fit together. So it says where
+ * to go until the rig is there, and then what to dig.
+ */
 export function describeShort(g: Game, job: Job): { readonly title: string; readonly note: string } {
   const { done, goal } = jobProgress(g, job);
   const title = KIND_NAMES[job.kind];
   if (isJobReady(g, job)) return { title, note: `Collect ${formatCash(job.pay)}` };
   switch (job.kind) {
-    case 'delivery': return { title: loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units} ${pick(ORES, load.ore).name}`).join(', '), note: '' };
+    case 'delivery': return job.place && !isInArea(job.place, Math.floor(g.rig.x), rigRow(g))
+      ? { title, note: shortPlace(job.place) }
+      : { title: loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units} ${pick(ORES, load.ore).name}`).join(', '), note: '' };
     case 'survey': return { title, note: `${done}/${goal} markers` };
     case 'gallery': return { title, note: `${done}/${goal} tiles${job.width > 0 ? `, ${Math.min(job.width, job.columns.length)}/${job.width} columns` : ''}` };
     default: {
