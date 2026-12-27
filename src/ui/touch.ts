@@ -34,7 +34,7 @@ export interface Covered {
 
 /** CSS pixels at the edges of the screen that the controls cover, on whichever side they are. See style.css. */
 export function coveredByControls(): Covered {
-  if (!usesTouch()) return { sides: 0, bottom: 0 };
+  if (!usesTouch()) return { sides: 0, bottom: 72 };
   // Upright, the joypad and the items cover the bottom. Held sideways, they cover the sides, and messages the bottom.
   return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162 } : { sides: 162, bottom: 88 };
 }
