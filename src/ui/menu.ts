@@ -53,7 +53,8 @@ export class MenuHost {
     if (body && !fresh) body.scrollTop = scroll;
     const buttons = this.buttons();
     const same = key ? buttons.find((b) => b.dataset['key'] === key) : undefined;
-    (same ?? buttons.find((b) => b.classList.contains('primary')) ?? buttons.find((b) => b.dataset['key'] !== 'close') ?? buttons[0])?.focus({ preventScroll: !fresh });
+    // Without a main button, start on Esc, so a second tap of Enter never buys or drops anything.
+    (same ?? buttons.find((b) => b.classList.contains('primary')) ?? buttons[0])?.focus({ preventScroll: !fresh });
   }
 
   private buttons(): HTMLButtonElement[] {
@@ -68,6 +69,8 @@ export class MenuHost {
       if (!e.repeat) onClose();
       return;
     }
+    // Enter opens shops. While it stays down it must not also press the button that gets the focus.
+    if (e.code === 'Enter' && e.repeat) { e.preventDefault(); return; }
     const direction = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[e.code];
     if (!direction) return;
     e.preventDefault();

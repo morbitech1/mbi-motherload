@@ -6,7 +6,7 @@ class Key extends Event {
   readonly metaKey = false;
   readonly altKey = false;
   readonly repeat = false;
-  constructor(readonly code: string) { super('keydown', { cancelable: true }); }
+  constructor(readonly code: string, type: 'keydown' | 'keyup' = 'keydown') { super(type, { cancelable: true }); }
 }
 
 beforeEach(() => { vi.stubGlobal('window', new EventTarget()); });
@@ -29,4 +29,20 @@ it('ignores a key press that already closed a menu', () => {
 
   window.dispatchEvent(new Key('Escape'));
   expect(commands).toEqual(['pause']);
+});
+
+it('keeps a held key through a menu, until you let go of it', () => {
+  let playing = true;
+  const input = new Input(() => playing, () => {});
+  window.dispatchEvent(new Key('Space'));
+  playing = false;
+  window.dispatchEvent(new Key('KeyA'));
+  playing = true;
+  expect(input.controls).toEqual({ left: true, right: false, up: true, down: false });
+
+  playing = false;
+  window.dispatchEvent(new Key('Space', 'keyup'));
+  window.dispatchEvent(new Key('KeyA', 'keyup'));
+  playing = true;
+  expect(input.controls).toEqual({ left: false, right: false, up: false, down: false });
 });
