@@ -20,7 +20,9 @@ export type Goal =
   | { readonly kind: 'tiles'; readonly count: number }
   | { readonly kind: 'everyOre' }
   | { readonly kind: 'everyRelic' }
+  /** Every kind of job counts here, also the ones for the equipment. */
   | { readonly kind: 'jobs'; readonly count: number }
+  /** One of each kind that the driver takes. Jobs for the equipment do not matter. */
   | { readonly kind: 'everyJobReady' }
   | { readonly kind: 'outposts'; readonly all: boolean }
   | { readonly kind: 'echo' }
@@ -59,8 +61,9 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   ores: { name: 'One of everything', how: 'You sold each of the ten ores at the assay office at least once.', goal: { kind: 'everyOre' } },
   relics: { name: 'Lost and found', how: 'You dug up all four kinds of relic.', goal: { kind: 'everyRelic' } },
   job: { name: 'Odd job', how: 'You finished a job from the board and collected the pay.', goal: { kind: 'jobs', count: 1 } },
-  tenJobs: { name: 'Model employee', how: 'You collected the pay for ten jobs in one run.', goal: { kind: 'jobs', count: 10 } },
-  payday: { name: 'Payday', how: 'You had all three jobs from the board done at once, with the pay still waiting.', goal: { kind: 'everyJobReady' } },
+  // It asked for ten before the equipment had jobs. Whoever got it then keeps it.
+  tenJobs: { name: 'Model employee', how: 'You collected the pay for twenty jobs in one run.', goal: { kind: 'jobs', count: 20 } },
+  payday: { name: 'Payday', how: 'You had the delivery, the survey, and the gallery done at once, with the pay still waiting.', goal: { kind: 'everyJobReady' } },
   outpost: { name: 'Home away from home', how: 'You set up your first outpost.', goal: { kind: 'outposts', all: false } },
   allOutposts: { name: 'Express line', how: 'You set up every outpost that one run can have.', goal: { kind: 'outposts', all: true } },
   echo: { name: 'What was that?', how: 'You drilled out your first echo.', goal: { kind: 'echo' } },

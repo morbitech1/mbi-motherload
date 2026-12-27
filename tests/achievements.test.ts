@@ -8,6 +8,7 @@ import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { sellAll, step, useItem } from '../src/sim/game';
+import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
 import { hurtKeeper } from '../src/sim/keeper';
 import { placeRig } from '../src/sim/rig';
@@ -17,7 +18,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishJob, makeStore, plainGame, putInCell, type TestStore } from './helpers';
+import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -191,7 +192,7 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     now: (d) => { expect(collectJob(d.g, 'gallery')).toBeGreaterThan(0); d.look(); },
   },
   tenJobs: {
-    almost: (d) => { d.g.stats.jobsDone = 9; finishJobs(d.g, ['gallery']); d.look(); },
+    almost: (d) => { d.g.stats.jobsDone = 19; finishJobs(d.g, ['gallery']); d.look(); },
     now: (d) => { collectJob(d.g, 'gallery'); d.look(); },
   },
   payday: {
@@ -296,7 +297,7 @@ describe('every achievement', () => {
 
 describe('the text of an achievement', () => {
   const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;
-  const WORDS: Readonly<Record<number, string>> = { 0.1: 'a tenth', 0.5: 'half a liter', 1: 'a job', 3: 'all three', 4: 'all four', 10: 'ten' };
+  const WORDS: Readonly<Record<number, string>> = { 0.1: 'a tenth', 0.5: 'half a liter', 1: 'a job', 4: 'all four', 10: 'ten', 20: 'twenty' };
   const word = (n: number): string => WORDS[n] ?? `no word for ${n}`;
 
   /** What the text has to say for the rule to be true. */
@@ -310,7 +311,8 @@ describe('the text of an achievement', () => {
       case 'everyOre': return [word(ORES.length)];
       case 'everyRelic': return [word(RELICS.length)];
       case 'jobs': return [word(goal.count)];
-      case 'everyJobReady': return [word(JOB_KINDS.length)];
+      // The board also has equipment jobs, so the text names each kind.
+      case 'everyJobReady': return JOB_KINDS.map((kind) => `the ${kind}`);
       case 'outposts': return [goal.all ? 'every outpost' : 'first outpost'];
       case 'bigEcho': return [`${goal.amount} echoes`];
       case 'topPart': return ['last tier'];
@@ -603,6 +605,32 @@ describe('a page that closes in the middle', () => {
     expect(playAtRandom(seed, true)).toEqual(playAtRandom(seed, false));
   });
 
+  it('of a trip with equipment jobs keeps both, and damage to one leaves the other alone', () => {
+    const start = new Driver();
+    start.visit(0, 30);
+    start.drive(2, () => ({ down: true }));
+    start.drive(1); // It finishes the tile it has started.
+    start.g.rocksCut[0] = 4;
+    const { feats, gear, trip } = start.g;
+    expect(feats).toMatchObject({ leftEdge: start.g.trip.deepest, rightEdge: 0 });
+    expect(trip.tiles).toBeGreaterThan(0);
+    expect(trip.told).toEqual(['tank', 'cooling']);
+    expect(gear.tank.count).toBeGreaterThanOrEqual(15);
+    expect(reopen(start).g).toMatchObject({ feats, gear, trip, rocksCut: [4, 0, 0, 0] });
+    expect(reopen(start, (data) => { data['feats'] = 7; }).g).toMatchObject({ gear, trip, rocksCut: [4, 0, 0, 0] });
+    // The save of a version with achievements and without equipment jobs has none of the three.
+    for (const bad of [undefined, 'x']) {
+      start.store.data.delete(PROFILE);
+      const later = reopen(start, (data) => { Object.assign(data, { gear: bad, trip: bad, rocksCut: bad }); });
+      expect(later.g.feats).toEqual(feats);
+      expect(PART_IDS.map((id) => later.g.gear[id].count)).toEqual(PART_IDS.map(() => 0));
+      later.visit(WORLD.width - 1, 30);
+      expect(later.got).toEqual(['edges']);
+      later.comeHome();
+      expect(later.g.gear.tank.ready).toBe(false);
+    }
+  });
+
   it('is tried with everything that a reload could spoil', () => {
     const runs = SEEDS.map((seed) => playAtRandom(seed, false).got);
     expect(new Set(runs.flat())).toEqual(new Set([...runs.flat(), 'edges', 'fumes', 'scraps', 'landing', 'quiet', 'lost']));
@@ -652,6 +680,50 @@ describe('the job board', () => {
       d.look();
     }
   }
+
+  /** Finishes equipment jobs, and collects the pay for each. */
+  function workGear(d: Driver, jobs: number): void {
+    for (let i = 0; i < jobs; i++) {
+      const id = PART_IDS[i % PART_IDS.length] ?? 'drill';
+      finishGear(d.g, id);
+      expect(collectGear(d.g, id)).toBeGreaterThan(0);
+      d.look();
+    }
+  }
+
+  it('counts the first equipment job too', () => {
+    const d = newRun();
+    finishGear(d.g, 'hull');
+    d.look();
+    expect(d.got, 'the pay still waits').toEqual([]);
+    expect(collectGear(d.g, 'hull')).toBeGreaterThan(0);
+    d.look();
+    expect(d.got).toEqual(['job']);
+  });
+
+  it('has a payday for a delivery, a survey, and a gallery only', () => {
+    const d = newRun();
+    for (const id of PART_IDS) finishGear(d.g, id);
+    finishJobs(d.g, ['delivery', 'survey']);
+    d.look();
+    expect(d.has('payday'), 'equipment jobs do not stand in for the gallery').toBe(false);
+    for (const id of PART_IDS) Object.assign(d.g.gear[id], { count: 0, ready: false });
+    finishJobs(d.g, ['gallery']);
+    d.look();
+    expect(d.has('payday'), 'and they do not have to be done').toBe(true);
+  });
+
+  it('keeps "Model employee" for a driver who got it when it asked for ten jobs', () => {
+    const store = makeStore();
+    const tenJobs = { at: 1_790_000_000_000, run: { number: 2, seconds: 3_600 } };
+    store.data.set(PROFILE, JSON.stringify({ echoes: 0, perks: {}, runsEnded: 1, endedSeeds: [], achievements: { tenJobs } }));
+    const d = new Driver(store, createGame(1));
+    expect(d.has('tenJobs')).toBe(true);
+    d.g.stats.jobsDone = 20;
+    d.look();
+    expect(d.got).toEqual(['job']);
+    expect(loadProfile(store).achievements.tenJobs).toEqual(tenJobs);
+  });
 
   /** Digs down until there is this much of an ore in the bay. */
   function mine(d: Driver, ore: number, units: number, x: number, row: number): void {
@@ -738,12 +810,14 @@ describe('the job board', () => {
     expect(d.has('payday')).toBe(false);
   });
 
-  it('counts every pay you collect, for the first job and for ten in one run', () => {
+  it('counts every pay you collect, for the first job and for twenty in one run', () => {
     let d = newRun();
     work(d, 1, ['gallery']);
     expect(d.got).toEqual(['job']);
     work(d, 2, ['gallery']);
     work(d, 3, ['delivery', 'survey']);
+    workGear(d, 10);
+    expect(d.g.stats.jobsDone).toBe(19);
     d.visit(10, 40);
     refreshBoard(d.g);
     finishJobs(d.g, ['survey']);
@@ -982,7 +1056,7 @@ describe('an old save', () => {
   function veteran(): Game {
     const g = plainGame();
     Object.assign(g, { deepestRow: 350, echoes: 12, playTime: 9_000 });
-    Object.assign(g.stats, { tilesDug: 2_345, oreSold: 80, jobsDone: 11 });
+    Object.assign(g.stats, { tilesDug: 2_345, oreSold: 80, jobsDone: 21 });
     for (const id of PART_IDS) g.upgrades[id] = 3;
     g.upgrades.drill = 5;
     g.relics[2] = 1;

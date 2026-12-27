@@ -1,18 +1,21 @@
 import { DIG, RIG, SIGHT, WORLD } from '../config';
+import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
-import { PART_IDS, PARTS } from '../data/parts';
+import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
+import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
+import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
@@ -65,6 +68,9 @@ export function serialize(g: Game): string {
     jobLevels: g.jobLevels,
     jobLooks: g.jobLooks,
     dropShares: g.dropShares,
+    gear: g.gear,
+    rocksCut: g.rocksCut,
+    trip: g.trip,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     echoes: g.echoes,
@@ -110,6 +116,14 @@ export const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
 /** Copies counts by position. Ores or relics added after the save was made start at 0. */
 function fillCounts(target: number[], source: readonly unknown[]): void {
   for (let i = 0; i < target.length; i++) target[i] = count(source[i]);
+}
+
+/** Copies amounts that do not have to be whole. */
+function fillAmounts(target: number[], source: readonly unknown[]): void {
+  for (let i = 0; i < target.length; i++) {
+    const v = source[i];
+    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
+  }
 }
 
 function parseMarker(value: unknown): Marker {
@@ -178,6 +192,54 @@ function parseJobLevels(g: Game, data: Record<string, unknown>): void {
     if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
     else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
   }
+}
+
+function parseGearLine(source: Record<string, unknown>, id: PartId): GearLine {
+  const line = record(source, id);
+  const step = Math.floor(num(line, 'step', 0, GEAR[id].length));
+  return { step, count: num(line, 'count'), ready: line['ready'] === true && step < GEAR[id].length };
+}
+
+/** Reads something that the run can go on without. Returns null if it is missing or damaged. */
+function readOrNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof SaveError) return null;
+    throw error;
+  }
+}
+
+/**
+ * A save from before equipment jobs starts at the first job of each line. A line that is damaged does too,
+ * and the run goes on.
+ */
+function parseGear(g: Game, data: Record<string, unknown>): void {
+  for (const id of PART_IDS) {
+    const line = readOrNull(() => parseGearLine(record(data, 'gear'), id)) ?? newGearLine();
+    g.gear[id] = line.ready && g.upgrades[id] < line.step ? newGearLine() : line;
+    // In an older save, a job can have a count that waits for a better hull now.
+    if (tierNeeded(g, id) !== null) g.gear[id].count = 0;
+  }
+  fillCounts(g.rocksCut, readOrNull(() => list(data, 'rocksCut')) ?? []);
+  const trip = readOrNull(() => parseTrip(record(data, 'trip')));
+  if (!trip) loseTrip(g);
+  // Nobody knows if this trip had help, so what is left of it counts as one that had.
+  g.trip = trip ?? newTrip(!standsInTown(g), true);
+}
+
+function parseTrip(source: Record<string, unknown>): Trip {
+  const trip = newTrip(source['away'] === true, source['ride'] === true);
+  trip.deepest = num(source, 'deepest');
+  trip.tiles = num(source, 'tiles');
+  trip.heat = num(source, 'heat');
+  trip.jerrycan = source['jerrycan'] === true;
+  fillCounts(trip.mined, list(source, 'mined'));
+  fillAmounts(trip.damage, list(source, 'damage'));
+  fillCounts(trip.carried, list(source, 'carried'));
+  const told = source['told'] === undefined ? [] : list(source, 'told');
+  trip.told.push(...told.flatMap((value) => PART_IDS.filter((id) => id === value)));
+  return trip;
 }
 
 function parseOutpost(value: unknown): Outpost {
@@ -364,6 +426,9 @@ function parse(text: string): { game: Game; oldRules: boolean } {
     g.stats.jobPay = num(stats, 'jobPay');
     parseJobLevels(g, data);
   }
+  parseGear(g, data);
+  // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
+  if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';
     g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);

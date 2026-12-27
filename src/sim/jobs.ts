@@ -67,7 +67,7 @@ function roundPay(value: number): number {
 }
 
 /** What a job pays with the driver's permanent upgrades. */
-const payFor = (g: Game, base: number): number => roundPay(base * (1 + perkValue(g.perks, 'jobs')));
+export const payFor = (g: Game, base: number): number => roundPay(base * (1 + perkValue(g.perks, 'jobs')));
 
 /** Whether the pay for some work is close enough to the most a job may pay after a drop. */
 const isClose = (pay: number, limit: number): boolean => pay <= limit * JOB_PAY.closeFactor;
@@ -715,10 +715,15 @@ export function describeShort(g: Game, job: Job): { readonly title: string; read
   if (isJobReady(g, job)) return { title, note: `Collect ${formatCash(job.pay)}` };
   switch (job.kind) {
     case 'delivery': {
-      const counts = loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units}`);
-      const full = loadsOf(job).map((load, i) => `${counts[i]} ${pick(ORES, load.ore).name}`).join(', ');
-      if (!job.place || isInArea(job.place, Math.floor(g.rig.x), rigRow(g))) return { title: full, note: '' };
-      return { title: done === 0 ? title : job.second ? counts.join(' and ') : full, note: shortPlace(job.place) };
+      const loads = loadsOf(job).map((load) => {
+        const count = `${inBay(g, job, load)}/${load.units}`;
+        return { count, named: `${count} ${pick(ORES, load.ore).name}`, isShort: inBay(g, job, load) < load.units };
+      });
+      if (!job.place || isInArea(job.place, Math.floor(g.rig.x), rigRow(g))) return { title: loads.map(({ named }) => named).join(', '), note: '' };
+      // There is room for one name next to the place, so it goes to the ore that is still short.
+      const [short, other] = loads.filter(({ isShort }) => isShort);
+      const counts = short && !other ? short.named : loads.map(({ count }) => count).join(' and ');
+      return { title: done === 0 ? title : counts, note: shortPlace(job.place) };
     }
     case 'survey': return { title, note: `${done}/${goal} markers` };
     case 'gallery': return { title, note: `${done}/${goal} tiles${job.width > 0 ? `, ${Math.min(job.width, job.columns.length)}/${job.width} columns` : ''}` };

@@ -1,3 +1,6 @@
+import type { JobKind } from './jobs';
+import type { PartId } from './parts';
+
 export type RadioTrigger =
   | { readonly kind: 'start' }
   /**
@@ -9,6 +12,9 @@ export type RadioTrigger =
   | { readonly kind: 'dark' }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'echo' }
+  /** Every job of a kind, or for a part of the rig, is done and paid. */
+  | { readonly kind: 'jobsDone'; readonly job: JobKind }
+  | { readonly kind: 'gearDone'; readonly part: PartId }
   | { readonly kind: 'keeperWakes' }
   | { readonly kind: 'keeperHalf' }
   | { readonly kind: 'keeperFalls' };
@@ -36,6 +42,16 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges.' },
   { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
+  { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
+  { id: 'doneSurvey', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'survey' }, text: 'Every marker is read. The map of this moon is finished, apart from the part that moves.' },
+  { id: 'doneGallery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'gallery' }, text: 'No more galleries. The surveyors say you have a steady hand. They have never seen you land.' },
+  { id: 'doneDrill', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'drill' }, text: 'The drill jobs are done. The Works wants your worn bits for the window.' },
+  { id: 'doneHull', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'hull' }, text: 'That was the last hull test. Head office asked how you feel. I told them you signed a form.' },
+  { id: 'doneEngine', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'engine' }, text: 'The engine tests are done. The numbers are good. The complaints about the noise are better.' },
+  { id: 'doneTank', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'tank' }, text: 'The fuel tests are closed. Nobody has gone that far on one tank and come back to sign for it.' },
+  { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The heat tests are done. Keep the thermometer. Nobody wants it back.' },
+  { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
+  { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'keeperFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
