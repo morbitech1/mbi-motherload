@@ -236,7 +236,8 @@ body:not(.touch):has(.boss:not([hidden])) :is(#toast, #banner) { width: fit-cont
   body:not(.touch):has(.boss:not([hidden])) :is(#radio, #toast, #banner) { right: 202px; }
   body:not(.touch) .boss { left: 322px; right: 202px; width: auto; max-width: 420px; transform: none; }
 }
-/* In a low or a very wide window, the bells hang close to the top edge. Then the strip below the floor is free, next to the items. */
+/* In a low or a very wide window, the bells hang close to the top edge. Then the strip below the floor is free, next to
+   the items. That is only so while the rig is near the floor: from about four rows up, messages cover some of the floor. */
 @media (max-height: 600px) and (orientation: landscape), (min-aspect-ratio: 23/10) {
   body:not(.touch):has(.boss:not([hidden])) .hotbar { left: 8px; bottom: 8px; transform: none; }
   body:not(.touch):has(.boss:not([hidden])) .slot { width: 46px; height: 46px; padding: 5px; }

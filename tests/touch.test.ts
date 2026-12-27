@@ -1146,8 +1146,8 @@ describe('the places of the controls', () => {
     find('#toast').textContent = 'The Choir is braced. One blast at a time';
     find('#banner').textContent = 'Achievement Three part harmony';
 
-    // The row of bells can be at either side. This is where the camera is when the rig stands on the floor. It only
-    // goes up from there, with the rig, and that moves the bells down on the screen.
+    // The row of bells can be at either side. This is where the camera is when the rig is near the floor. When the rig
+    // flies high, the bells and the floor move down on the screen, and a message at the bottom covers some of the floor.
     const tile = tileSize(width, height);
     const floor = WORLD.soilRows + WORLD.chamberRows;
     const first = lowestMiddle(floor, height / tile, coveredByControls().bottom / tile) - height / tile / 2;
