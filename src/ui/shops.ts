@@ -6,7 +6,7 @@ import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { JOB_KINDS, type JobKind } from '../data/jobs';
-import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard, type Job } from '../sim/jobs';
+import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, jobLabel, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
@@ -106,12 +106,11 @@ function tierEffect(id: PartId, tier: number, value: number): string {
 let dropping: JobKind | null = null;
 
 function confirmDrop(k: ShopHooks, job: Job): MenuView {
-  const { done, goal } = jobProgress(k.game, job);
   const back = (): void => { dropping = null; k.sound.click(); k.refresh(); };
   return {
     title: 'Drop this job?', onClose: back,
     body: [
-      h('p', {}, `${describeJob(job).title}: ${done} of ${goal} done. `, job.kind === 'delivery'
+      h('p', {}, `${describeJob(job).title}: ${describeProgress(k.game, job)} done. `, job.kind === 'delivery'
         ? 'The ore stays in your bay, and you can sell it.'
         : 'You lose this progress. The job stays on the board, and you can start it again.'),
       h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
@@ -134,7 +133,6 @@ function jobBoard(k: ShopHooks): MenuView {
         const job = g.jobs.find((j) => j.kind === kind);
         if (!job) return h('div', { class: 'tier' }, h('span', { class: 'grow' }, 'No delivery job right now', h('small', {}, 'Sell the ore in your bay, and the next one goes up.')));
         const { title, detail } = describeJob(job);
-        const { done, goal } = jobProgress(g, job);
         const click = k.sound.click.bind(k.sound);
         const button = isJobReady(g, job)
           ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
@@ -142,10 +140,10 @@ function jobBoard(k: ShopHooks): MenuView {
             ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
             : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
         return h('div', { class: job.accepted ? 'tier fitted' : 'tier' },
-          h('span', { class: 'grow' }, title, h('small', {}, job.accepted ? `${detail} ${done} of ${goal} done.` : detail)),
+          h('span', { class: 'grow' }, h('small', {}, jobLabel(g, kind)), title, h('small', {}, job.accepted ? `${detail} ${describeProgress(g, job)} done.` : detail)),
           h('span', { class: 'price' }, formatCash(job.pay)), button);
       })),
-      h('p', { class: 'dim' }, 'You can take all three at once. Come back here for your pay. Offers you leave change after your next sale.'),
+      h('p', { class: 'dim' }, 'Jobs grow with your depth and with every job you finish. You can take all three at once. Come back here for your pay. Offers you leave change after your next sale.'),
     ],
   };
 }

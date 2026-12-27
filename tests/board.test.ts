@@ -42,7 +42,10 @@ describe('the job board', () => {
     tap('Escape');
     play(0.1);
     expect(text('.jobs')).toContain(`0 of ${jobProgress(game, job).goal}`);
-    if (job.kind === 'gallery') job.dug = job.tiles;
+    if (job.kind === 'gallery') {
+      job.dug = job.tiles;
+      job.columns.push(...Array(job.width).keys());
+    }
     const { cash } = game;
     open('jobs');
     tap('Enter');

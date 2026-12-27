@@ -54,6 +54,7 @@ describe('job offers', () => {
 
   it('keeps jobs in the lower part of what the driver has seen', () => {
     const g = plainGame();
+    g.upgrades.tank = 5;
     g.deepestRow = 300;
     for (let i = 0; i < 60; i++) {
       const survey = rollJob(g, 'survey');
@@ -340,6 +341,7 @@ describe('job saves', () => {
   it('gives a save from before the board offers that fit the depth it reached', () => {
     const g = createGame(4);
     g.deepestRow = 300;
+    g.upgrades.tank = 5;
     const loaded = reload(g, (data) => {
       delete data['jobs'];
       delete data['jobsTrip'];

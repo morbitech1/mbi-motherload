@@ -19,6 +19,10 @@ const TOUCH = 0.04;
 export const digSeconds = (row: number, drill: number): number =>
   Math.max(DIG.minSeconds, (DIG.baseSeconds * (1 + Math.max(0, row) / DIG.rowsPerHardness)) / drill);
 
+/** Rows per second, straight up. A load of 1 is as heavy as the engine can carry. */
+export const climbSpeed = (engineTier: number, load: number): number =>
+  (RIG.baseClimb + engineTier * RIG.climbPerEngineTier) * (1 - 0.6 * load);
+
 function columnHit(g: Game, x: number, y: number): boolean {
   const top = Math.floor(y - HH + SKIN);
   const bottom = Math.floor(y + HH - SKIN);
@@ -132,7 +136,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
-  noteDrilled(g, ty);
+  noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   g.events.push({ kind: 'dug', ...at });
   switch (tile.kind) {
@@ -206,7 +210,7 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
   }
 
   if (rig.thrusting) {
-    const climb = (RIG.baseClimb + engineTier * RIG.climbPerEngineTier) * (1 - 0.6 * load);
+    const climb = climbSpeed(engineTier, load);
     const accel = RIG.climbAccel * (1 - 0.7 * load) + (rig.vy > 0 ? RIG.gravity * 0.6 : 0);
     if (rig.vy > -climb) rig.vy = Math.max(-climb, rig.vy - accel * dt);
     else rig.vy = Math.min(-climb, rig.vy + RIG.gravity * dt);

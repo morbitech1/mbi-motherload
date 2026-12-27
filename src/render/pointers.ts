@@ -9,6 +9,8 @@ const OUTPOST_COLOR = '#f2b14a';
 const INK = '#1d1626';
 /** The rig sees anything closer than this, so it needs no arrow. */
 const NEAR = 5;
+/** A large survey would fill the screen with arrows, so only its nearest markers get one. */
+const SURVEY_ARROWS = 3;
 
 interface Target {
   readonly dx: number;
@@ -55,7 +57,8 @@ function jobTargets(g: Game): Target[] {
   for (const job of g.jobs) {
     if (!job.accepted) continue;
     if (job.kind === 'survey') {
-      for (const m of job.markers) if (!m.reached) targets.push({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, color: JOB_COLOR });
+      const markers = job.markers.filter((m) => !m.reached).map((m) => ({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, color: JOB_COLOR }));
+      targets.push(...markers.sort((a, b) => distance(a) - distance(b)).slice(0, SURVEY_ARROWS));
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
       if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
       else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });

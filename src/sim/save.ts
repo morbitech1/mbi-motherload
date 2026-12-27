@@ -1,12 +1,13 @@
 import { RIG, WORLD } from '../config';
 import { ITEM_IDS } from '../data/items';
+import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
-import { refreshBoard, type Job, type Marker } from './jobs';
+import { lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad } from './jobs';
 import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
@@ -32,6 +33,8 @@ export function serialize(g: Game): string {
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
     jobs: g.jobs,
+    jobLevels: g.jobLevels,
+    jobLooks: g.jobLooks,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     echoes: g.echoes,
@@ -83,19 +86,52 @@ function parseMarker(value: unknown): Marker {
   };
 }
 
+function parseLoad(source: Record<string, unknown>): OreLoad {
+  return { ore: Math.floor(num(source, 'ore', 0, ORES.length - 1)), units: Math.floor(num(source, 'units', 1)) };
+}
+
+function parseShape(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'survey' }>, 'shape'> {
+  if (source['shape'] === undefined) return {};
+  const shape = SURVEY_SHAPES.find((s) => s === source['shape']);
+  if (!shape) throw new SaveError('unknown survey shape');
+  return { shape };
+}
+
+function parseColumns(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'gallery' }>, 'width' | 'columns'> {
+  if (source['width'] === undefined) return { width: 0, columns: [] };
+  const columns = list(source, 'columns').filter((x): x is number => Number.isInteger(x) && Number(x) >= 0 && Number(x) < WORLD.width);
+  return { width: Math.floor(num(source, 'width', 0, WORLD.width)), columns: [...new Set(columns)] };
+}
+
+/** Jobs from before job levels have no second ore, no shape, and no columns. */
 function parseJob(value: unknown): Job {
   if (!isRecord(value)) throw new SaveError('job is not an object');
   const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true };
   switch (value['kind']) {
     case 'delivery':
-      return { ...base, kind: 'delivery', ore: Math.floor(num(value, 'ore', 0, ORES.length - 1)), units: Math.floor(num(value, 'units', 1)) };
+      return { ...base, kind: 'delivery', ...parseLoad(value), ...(value['second'] !== undefined && { second: parseLoad(record(value, 'second')) }) };
     case 'survey':
-      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker) };
+      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), ...parseShape(value) };
     case 'gallery':
-      return { ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles', 1)), dug: Math.floor(num(value, 'dug')) };
+      return {
+        ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles', 1)), dug: Math.floor(num(value, 'dug')),
+        ...parseColumns(value),
+      };
     default:
       throw new SaveError(`unknown job kind ${String(value['kind'])}`);
   }
+}
+
+/** A save from before job levels shares the jobs it has done over the three kinds. */
+function parseJobLevels(g: Game, data: Record<string, unknown>): void {
+  JOB_KINDS.forEach((kind, i) => {
+    g.jobLevels[kind] = data['jobLevels'] === undefined
+      ? Math.min(JOB_LEVEL.max, 1 + Math.floor((g.stats.jobsDone + i) / JOB_KINDS.length))
+      : Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max));
+    const job = g.jobs.find((j) => j.kind === kind);
+    if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
+    else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
+  });
 }
 
 function parseOutpost(value: unknown): Outpost {
@@ -166,6 +202,7 @@ function parse(text: string): Game {
     g.jobsTrip = num(data, 'jobsTrip');
     g.stats.jobsDone = num(stats, 'jobsDone');
     g.stats.jobPay = num(stats, 'jobPay');
+    parseJobLevels(g, data);
   }
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';

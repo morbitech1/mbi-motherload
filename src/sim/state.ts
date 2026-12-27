@@ -1,13 +1,14 @@
 import { RIG, WORLD } from '../config';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
+import type { JobKind } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
-import { refreshBoard, type Job } from './jobs';
+import { NO_LOOK, refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
@@ -112,6 +113,10 @@ export interface Game {
   readonly charges: Charge[];
   /** At most one job of each kind. */
   readonly jobs: Job[];
+  /** From 1 up to `JOB_LEVEL.max`. */
+  readonly jobLevels: Record<JobKind, number>;
+  /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
+  readonly jobLooks: Record<JobKind, number>;
   readonly outposts: Outpost[];
   readonly keeper: Keeper;
   readonly radioLog: string[];
@@ -170,6 +175,8 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     relics: RELICS.map(() => 0),
     charges: [],
     jobs: [],
+    jobLevels: { delivery: 1, survey: 1, gallery: 1 },
+    jobLooks: { delivery: NO_LOOK, survey: NO_LOOK, gallery: NO_LOOK },
     outposts: [],
     keeper: createKeeper(),
     radioLog: [],

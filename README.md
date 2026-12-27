@@ -49,7 +49,11 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 - The game saves to the browser's local storage when you enter or leave a building, and when you travel to or from an outpost.
 - The rig digs only while it stands on the ground.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
-- The job board offers a delivery, a survey, and a gallery. In a new game they lie within 100 m of the surface. Later they stay above your deepest point. You collect the pay at the board.
+- The job board offers a delivery, a survey, and a gallery. You collect the pay at the board.
+- Each kind of job has a level, from 1 to 10. It goes up by one when you collect the pay. Dropping a job does not change it.
+- In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
+- Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. A gallery counts how many different columns you drill in, so a shaft never finishes it.
+- One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
 - An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
