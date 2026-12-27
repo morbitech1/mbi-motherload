@@ -152,6 +152,17 @@ describe('the joypad', () => {
     }
   });
 
+  it('flies up to 62 degrees from straight up, and only straight up within 25', () => {
+    const at = (fromUp: number) => stickControls(Math.sin(fromUp * Math.PI / 180), -Math.cos(fromUp * Math.PI / 180));
+    for (const side of [-1, 1]) {
+      const sideways = { [side < 0 ? 'left' : 'right']: true };
+      expect(at(24 * side)).toEqual({ ...NO_INPUT, up: true });
+      expect(at(26 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(61 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(63 * side)).toEqual({ ...NO_INPUT, ...sideways });
+    }
+  });
+
   it('drives the rig until the thumb lifts', () => {
     const { x } = game.rig;
     thumb('pointerdown', 0.9, 0);
@@ -270,6 +281,7 @@ describe('the middle of the joypad', () => {
   it.each([
     ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); letGo(); }],
     ['starts at the edge and ends in the middle', () => { thumb('pointerdown', 0.9, 0); thumb('pointerup'); }],
+    ['nudges the edge for a moment', () => { thumb('pointerdown', 0.9, 0); clock += 100; letGo(0.9, 0); }],
     ['flicks to the side', () => { thumb('pointerdown'); letGo(0.6, 0); }],
     ['rests in the middle', () => tapMiddle({ lasts: MAX_TAP + 10 })],
     ['pushes a little inside the middle and stops', () => tapMiddle({ slip: 14 })],
@@ -744,7 +756,7 @@ describe('the places of the controls', () => {
     px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 2) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
 
   it('take touches, and hide while the player uses the keyboard', () => {
-    for (const selector of ['.stick', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    for (const selector of ['.stick', '.stick-label', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
     // Without this, a browser can take a drag for a scroll.
     for (const selector of ['.stick', '.knob']) expect(getComputedStyle(find(selector)).touchAction, selector).toBe('none');
     expect(getComputedStyle(find('.stick')).display).toBe('grid');
