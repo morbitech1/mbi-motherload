@@ -307,6 +307,13 @@ describe('coming back to town', () => {
     expect(d.has('edges')).toBe(true);
   });
 
+  it.each([['left', 1, WORLD.width - 1], ['right', 0, WORLD.width - 2]])('does not take the tile next to the %s edge for the edge', (_, left, right) => {
+    const d = new Driver();
+    d.visit(left, 40);
+    d.visit(right, 40);
+    expect(d.has('edges')).toBe(false);
+  });
+
   it('can bring both close calls at once', () => {
     const d = new Driver();
     limpHome(d);
@@ -330,6 +337,18 @@ describe('a landing after a slingshot', () => {
     placeRig(d.g, WORLD.spawnX, -8);
     d.drive(4, brake);
     expect(d.g.rig.hull).toBeGreaterThan(15);
+    expect(d.has('landing')).toBe(false);
+  });
+
+  it('does not count after any other item', () => {
+    const d = new Driver();
+    d.g.items.jerrycan = 1;
+    d.g.rig.fuel = 1;
+    expect(useItem(d.g, 'jerrycan')).toBe(true);
+    d.look();
+    placeRig(d.g, WORLD.spawnX, -8);
+    d.drive(4, brake);
+    expect(d.g.rig.grounded).toBe(true);
     expect(d.has('landing')).toBe(false);
   });
 });
@@ -472,6 +491,23 @@ describe('a new achievement', () => {
 });
 
 describe('storage', () => {
+  it('is left alone when you sell a known ore or carry a known relic', () => {
+    const d = new Driver();
+    sellOre(d, 2);
+    d.g.relics[1] = 1;
+    d.look();
+    const write = vi.spyOn(d.store, 'setItem');
+    d.look();
+    sellOre(d, 2);
+    d.g.relics[1] = 1;
+    d.look();
+    // A second run knows them too, and what the first one unlocked.
+    const next = new Driver(d.store, plainGame(2));
+    next.g.relics[1] = 1;
+    sellOre(next, 2);
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('is never read or written while nothing is new', () => {
     const d = new Driver();
     d.visit(10, 40);
@@ -503,11 +539,13 @@ describe('another tab', () => {
     d.look();
     cashIn(d.store, d.g);
     const before = d.store.data.get(PROFILE);
+    const read = vi.spyOn(d.store, 'getItem');
     d.visit(10, 40);
     sellOre(d, 1);
     wreck(d.g, 'fall');
     d.look();
     expect(d.got).toEqual(['echo']);
+    expect(read, 'once is enough').toHaveBeenCalledOnce();
     expect(d.store.data.get(PROFILE)).toBe(before);
   });
 
@@ -520,6 +558,18 @@ describe('another tab', () => {
     second.visit(10, 101);
     expect(second.got).toEqual(['depth500']);
     expect(loadProfile(store).achievements.depth100?.run?.seconds).toBe(100);
+  });
+
+  it('that sold other ores and found other relics adds to the same list', () => {
+    const store = makeStore();
+    const [first, second] = [new Driver(store), new Driver(store, plainGame(2))];
+    sellOre(first, 0, 1, 2, 3);
+    first.g.relics.fill(1, 0, 2);
+    first.look();
+    second.g.relics.fill(1, 2);
+    second.look();
+    sellOre(second, 4, 5, 6, 7, 8, 9);
+    expect(second.got).toEqual(['relics', 'ores']);
   });
 });
 

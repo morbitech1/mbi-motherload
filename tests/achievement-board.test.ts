@@ -209,6 +209,21 @@ describe('the banner', () => {
     expect(banner()).toContain('Open for business');
   });
 
+  it('makes room for a menu that opens, and comes back for the rest of its time', () => {
+    game.stats.tilesDug = 1_000;
+    play(2);
+    expect(banner()).toContain('Moving the moon');
+    tap('Escape');
+    play(10);
+    expect(banner()).toBeNull();
+    button('close').click();
+    play(1);
+    expect(banner()).toContain('Moving the moon');
+    play(3);
+    expect(banner()).toBeNull();
+    expect(ring).toHaveBeenCalledOnce();
+  });
+
   it('says once and quietly how many an old save has proved', () => {
     const old = createGame(7);
     old.deepestRow = 400;

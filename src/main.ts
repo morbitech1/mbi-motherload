@@ -447,7 +447,7 @@ function frame(now: number): void {
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
-  banner.update(dt, phase !== 'title' && !menu.isOpen);
+  banner.update(dt, !menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');

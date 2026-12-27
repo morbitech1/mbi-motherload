@@ -87,7 +87,7 @@ export function saveProfile(store: SaveStore, profile: Profile): boolean {
 
 /** Adds achievements to the ones a driver has. The first time counts. Without a game they are from before the game kept track. */
 export function withUnlocks(profile: Profile, ids: readonly AchievementId[], g: Game | null): Unlocks {
-  const run = g && { number: profile.runsEnded + 1, seconds: Math.floor(g.playTime) };
+  const run = g && { number: profile.runsEnded + 1, seconds: g.playTime };
   return { ...Object.fromEntries(ids.map((id) => [id, { at: Date.now(), run }])), ...profile.achievements };
 }
 

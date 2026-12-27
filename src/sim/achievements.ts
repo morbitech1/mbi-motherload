@@ -21,7 +21,7 @@ export interface Watch {
   readonly runsEnded: number;
   /** Deepest rows since the rig last stood in town: anywhere, and at the left and right edge of the map. */
   trip: { deepest: number; left: number; right: number };
-  /** On the way down after a slingshot, and not hurt so far. */
+  /** Used a slingshot, and not hurt since. */
   flung: boolean;
   /** A charge went off since the Keeper woke up. */
   blasted: boolean;
@@ -130,11 +130,9 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
   if (column === 0) w.trip.left = Math.max(w.trip.left, row);
   if (column === WORLD.width - 1) w.trip.right = Math.max(w.trip.right, row);
 
-  const isWhole = g.status.kind === 'active';
   const inTown = rig.grounded && rig.y < 0;
-  const news = { bestEcho, keeperFell, softLanding: w.flung && rig.grounded && isWhole, backFrom: inTown && isWhole ? w.trip.deepest : 0 };
-  const unlocked = unlock(store, g, w, news, true);
-  if (rig.grounded) w.flung = false;
+  const backFrom = inTown && g.status.kind === 'active' ? w.trip.deepest : 0;
+  const unlocked = unlock(store, g, w, { backFrom, softLanding: w.flung && rig.grounded, keeperFell, bestEcho }, true);
   if (inTown) w.trip = newTrip();
   return unlocked;
 }

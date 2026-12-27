@@ -162,7 +162,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .menu.title p { font-size: 18px; text-shadow: 0 1px 8px #120e24; }
 #screen .menu.title button.wide { justify-content: center; font-size: 18px; }
 .menu.title .menu-body { overflow: visible; }
-#screen .menu.title button.wide { width: 300px; margin-inline: auto; }
+.menu.title :is(header, .menu-body) { padding-inline: 0; }
+#screen .menu.title button.wide { width: min(300px, 100%); margin-inline: auto; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 10px 0 16px; }
 .keys dt { color: var(--amber); }
 .keys dd { margin: 0; }
