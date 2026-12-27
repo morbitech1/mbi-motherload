@@ -1,5 +1,6 @@
 import { RIG, WORLD } from '../config';
 import { OUTPOST } from '../data/outposts';
+import { perkValue } from '../data/perks';
 import { placeRig } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -13,8 +14,8 @@ export interface Outpost {
 
 const kits = (g: Game): number => g.outposts.length + g.items.outpost;
 
-/** Price of the next kit, or null when the driver has or holds as many as there are prices. */
-export const kitPrice = (g: Game): number | null => OUTPOST.prices[kits(g)] ?? null;
+/** Price of the next kit, or null after the last one. A kit from the permanent upgrades does not raise it. */
+export const kitPrice = (g: Game): number | null => OUTPOST.prices[Math.max(0, kits(g) - perkValue(g.perks, 'kit'))] ?? null;
 
 export const outpostMeters = (o: Outpost): number => (o.row + 1) * WORLD.metersPerRow;
 
@@ -27,10 +28,10 @@ export function outpostProblem(g: Game): string | null {
   if (row > OUTPOST.maxRow) return 'Too close to the chamber';
   if (!rig.grounded || rig.onKeeper || rig.action.kind !== 'free') return 'Stand still on the ground first';
   if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
-  // The floor gets sealed. That would close the shaft next to a ledge, or bury ore for good.
+  // The floor gets sealed. That would close the shaft next to a ledge, or bury what is there for good.
   const below = tileOf(getCell(world, x, row + 1)).kind;
   if (below === 'empty') return 'Move away from the edge first';
-  if (below === 'ore' || below === 'relic') return 'Dig out what is right below first';
+  if (below === 'ore' || below === 'relic' || below === 'echo') return 'Dig out what is right below first';
   if (!canDigOnFrom(world, x, row, g.upgrades.drill, OUTPOST.wayDown)) return 'Your drill cannot get further down from here';
   return null;
 }

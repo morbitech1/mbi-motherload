@@ -133,6 +133,7 @@ export class Sound {
         this.tone(base * 2, base * 2, 0.18, 0.12, 'sine', 0.07);
         return;
       }
+      case 'echo': [0, 12, 19].forEach((s, i) => this.tone(520 * 2 ** (s / 12), 520 * 2 ** (s / 12), 0.6, 0.13, 'sine', i * 0.07)); return;
       case 'relic': [0, 7, 12, 19].forEach((s, i) => this.tone(330 * 2 ** (s / 12), 330 * 2 ** (s / 12), 0.5, 0.16, 'sine', i * 0.11)); return;
       case 'bayFull': this.tone(220, 160, 0.16, 0.16, 'square'); return;
       case 'dug': this.hiss(900, 0.1, 0.16); return;

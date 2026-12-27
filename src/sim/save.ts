@@ -3,13 +3,14 @@ import { ITEM_IDS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS } from '../data/parts';
+import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
 import { refreshBoard, type Job, type Marker } from './jobs';
 import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
-import { layFoundations } from './world';
+import { layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
 const KEY = 'gravelheart.save';
@@ -33,6 +34,8 @@ export function serialize(g: Game): string {
     jobs: g.jobs,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
+    echoes: g.echoes,
+    perks: g.perks,
     stats: g.stats,
     playTime: g.playTime,
     keeperFallen: g.keeper.mode === 'fallen',
@@ -43,7 +46,7 @@ export function serialize(g: Game): string {
 
 class SaveError extends Error {}
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function record(source: Record<string, unknown>, key: string): Record<string, unknown> {
   const v = source[key];
@@ -103,17 +106,28 @@ function parseOutpost(value: unknown): Outpost {
   };
 }
 
+function parsePerks(value: unknown): PerkLevels {
+  if (value === undefined) return NO_PERKS;
+  if (!isRecord(value)) throw new SaveError('perks is not an object');
+  const levels = { ...NO_PERKS };
+  for (const id of PERK_IDS) levels[id] = Math.floor(num(value, id, 0, PERKS[id].levels.length));
+  return levels;
+}
+
 function parse(text: string): Game {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
 
-  const g = createGame(num(data, 'seed'));
+  const g = createGame(num(data, 'seed'), parsePerks(data['perks']));
   const world = data['world'];
   if (typeof world !== 'string') throw new SaveError('world is not text');
   const cells = base64ToBytes(world);
   if (cells.length !== g.world.cells.length || !cells.every(isKnownCell)) throw new SaveError('world does not fit this version');
   g.world.cells.set(cells);
+  // A save from before echoes gets them in the ground that is still untouched.
+  if (data['echoes'] === undefined) scatterEchoes(g.world, g.seed);
+  else g.echoes = Math.floor(num(data, 'echoes'));
   layFoundations(g.world);
 
   g.cash = num(data, 'cash');
@@ -183,6 +197,10 @@ export function saveGame(store: SaveStore, g: Game): boolean {
   } catch {
     return false;
   }
+}
+
+export function eraseSave(store: SaveStore): void {
+  store.removeItem(KEY);
 }
 
 export const hasSave = (store: SaveStore): boolean => store.getItem(KEY) !== null;

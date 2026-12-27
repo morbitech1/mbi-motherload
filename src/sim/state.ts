@@ -1,4 +1,5 @@
 import { RIG, WORLD } from '../config';
+import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
@@ -7,6 +8,7 @@ import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
 import { refreshBoard, type Job } from './jobs';
+import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
 import { generateWorld, type World } from './world';
@@ -54,7 +56,7 @@ export interface Charge {
   fuse: number;
 }
 
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'keeper';
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'keeper' | 'scuttle';
 
 export type Status =
   | { readonly kind: 'active' }
@@ -77,6 +79,7 @@ export type GameEvent =
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
+  | { readonly kind: 'echo'; readonly amount: number; readonly better: BetterEchoes | null; readonly x: number; readonly y: number }
   | { readonly kind: 'relic'; readonly relic: Relic; readonly x: number; readonly y: number }
   | { readonly kind: 'gas'; readonly x: number; readonly y: number }
   | { readonly kind: 'magma'; readonly x: number; readonly y: number }
@@ -112,12 +115,16 @@ export interface Game {
   readonly outposts: Outpost[];
   readonly keeper: Keeper;
   readonly radioLog: string[];
+  /** Permanent upgrades this run started with. */
+  readonly perks: PerkLevels;
   readonly stats: Stats;
   readonly rng: Rng;
   /** Drained by the UI after every frame. */
   readonly events: GameEvent[];
   status: Status;
   cash: number;
+  /** Found in this run, and not cashed in yet. */
+  echoes: number;
   deepestRow: number;
   /** Value of stats.trips when the board last changed its offers. */
   jobsTrip: number;
@@ -148,7 +155,7 @@ export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight -
 export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
-export function createGame(seed: number): Game {
+export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
   const g: Game = {
     seed,
     world: generateWorld(seed),
@@ -158,7 +165,7 @@ export function createGame(seed: number): Game {
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0 },
-    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: 0 },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit') },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],
@@ -166,11 +173,13 @@ export function createGame(seed: number): Game {
     outposts: [],
     keeper: createKeeper(),
     radioLog: [],
+    perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
     cash: 20,
+    echoes: 0,
     deepestRow: 0,
     jobsTrip: 0,
     tremorIn: 300,
@@ -183,8 +192,9 @@ export function createGame(seed: number): Game {
 
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
-  g.rig.hull = Math.max(0, g.rig.hull - amount);
-  g.events.push({ kind: 'hurt', amount, cause });
+  const taken = amount * (1 - perkValue(g.perks, 'armor'));
+  g.rig.hull = Math.max(0, g.rig.hull - taken);
+  g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
 }
 

@@ -42,6 +42,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 .cash { font-size: 28px; line-height: 1.1; color: var(--amber); }
 .depth { font-size: 18px; margin-top: 4px; }
 .stratum { font-size: 14px; color: var(--dim); }
+.echoes { font-size: 16px; margin-top: 6px; color: #d8c4ff; }
 
 .hotbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
 .slot {

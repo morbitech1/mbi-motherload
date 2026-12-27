@@ -55,12 +55,15 @@ Each preview is a Worker of its own, so it cannot change the published game. The
 
 ## Rules
 
-- The rig is lost if it runs out of fuel or hull. You then continue from the last save.
+- The rig is lost if it runs out of fuel or hull. You then continue from the last save, or end the run.
+- Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
+- When you end a run, you keep its echoes and its save is erased for good. You can end a run after losing the rig. To lose it on purpose, open the pause menu and choose **Scuttle the rig**.
+- Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage when you enter or leave a building, and when you travel to or from an outpost.
 - The rig digs only while it stands on the ground.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
 - The job board offers a delivery, a survey, and a gallery. In a new game they lie within 100 m of the surface. Later they stay above your deepest point. You collect the pay at the board.
-- An outpost kit sets up a permanent outpost where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can have four, and each kit costs more than the last.
+- An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.

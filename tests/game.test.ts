@@ -275,6 +275,30 @@ describe('radio', () => {
     expect(g.cash).toBe(250 + 1_500 + 6_000);
   });
 
+  it.each([4, 5])('pays everything in one visit far below the rows, with drill tier %i', (drill) => {
+    const g = plainGame();
+    g.cash = 0;
+    g.upgrades.drill = drill;
+    putInCell(g, 10, 475);
+    run(g, 0.1);
+    expect(g.cash).toBe(250 + 1_500 + 6_000 + 30_000 + 120_000);
+  });
+
+  it.each([
+    ['d320', 319],
+    ['d400', 399],
+    ['d470', 469],
+  ])('sends %s when the rig enters cell %i, and not one cell higher', (id, cell) => {
+    const g = plainGame();
+    g.upgrades.drill = 4;
+    putInCell(g, 10, cell - 1);
+    run(g, 0.1);
+    expect(g.radioLog).not.toContain(id);
+    putInCell(g, 10, cell);
+    run(g, 0.1);
+    expect(g.radioLog).toContain(id);
+  });
+
   it('does not send Quill down again after the ending', () => {
     const g = plainGame();
     g.keeper.mode = 'fallen';
@@ -354,6 +378,33 @@ describe('the Keeper', () => {
     expect(g.keeper.hp).toBe(KEEPER.maxHp - 4 * 140);
     expect(refused).toBe(12 * 120 - used);
     hits.slice(1).forEach((at, i) => expect(at - (hits[i] ?? 0)).toBeGreaterThan(3));
+  });
+
+  it.each(['cap', 'breach'] as const)('refuses a %s while a charge burns and while it is braced, and takes one after its fall', (id) => {
+    const g = inChamber();
+    g.rig.hull = 1e6;
+    g.items[id] = 4;
+    run(g, 0.1);
+    climbOn(g);
+    expect(useItem(g, id)).toBe(true);
+    expect(useItem(g, id)).toBe(false);
+    run(g, 1);
+    expect(g.charges).toHaveLength(0);
+    expect(g.keeper.braced).toBeGreaterThan(0);
+    expect(useItem(g, id)).toBe(false);
+    expect(g.items[id]).toBe(3);
+    hurtKeeper(g, KEEPER.maxHp);
+    expect(useItem(g, id)).toBe(true);
+    expect(useItem(g, id)).toBe(true);
+  });
+
+  it('does not brace for a blast out of reach', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    blastKeeper(g, g.keeper.x, g.keeper.y - KEEPER.halfHeight - 2.1, 1, 50);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp);
+    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp - 50);
   });
 
   it('leaves charges alone while it sleeps', () => {
