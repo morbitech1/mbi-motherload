@@ -6,6 +6,7 @@ import type { RadioMessage } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
+import { refreshBoard, type Job } from './jobs';
 import { createKeeper, type Keeper } from './keeper';
 import { generateWorld, type World } from './world';
 
@@ -63,6 +64,8 @@ export interface Stats {
   oreSold: number;
   earned: number;
   trips: number;
+  jobsDone: number;
+  jobPay: number;
 }
 
 export type GameEvent =
@@ -81,6 +84,7 @@ export type GameEvent =
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }
   | { readonly kind: 'tremor' }
+  | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
   | { readonly kind: 'keeperWindup'; readonly attack: string }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
@@ -99,6 +103,8 @@ export interface Game {
   /** Unsold relics carried, indexed like RELICS. */
   readonly relics: number[];
   readonly charges: Charge[];
+  /** At most one job of each kind. */
+  readonly jobs: Job[];
   readonly keeper: Keeper;
   readonly radioLog: string[];
   readonly stats: Stats;
@@ -108,6 +114,8 @@ export interface Game {
   status: Status;
   cash: number;
   deepestRow: number;
+  /** Value of stats.trips when the board last changed its offers. */
+  jobsTrip: number;
   tremorIn: number;
   tremorLeft: number;
   playTime: number;
@@ -136,7 +144,7 @@ export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
 export function createGame(seed: number): Game {
-  return {
+  const g: Game = {
     seed,
     world: generateWorld(seed),
     rig: {
@@ -149,18 +157,22 @@ export function createGame(seed: number): Game {
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],
+    jobs: [],
     keeper: createKeeper(),
     radioLog: [],
-    stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0 },
+    stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
     cash: 20,
     deepestRow: 0,
+    jobsTrip: 0,
     tremorIn: 300,
     tremorLeft: 0,
     playTime: 0,
   };
+  refreshBoard(g);
+  return g;
 }
 
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {

@@ -4,8 +4,10 @@ import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
+import { refreshBoard, type Job, type Marker } from './jobs';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
+import { layFoundations } from './world';
 
 const VERSION = 1;
 const KEY = 'gravelheart.save';
@@ -26,6 +28,8 @@ export function serialize(g: Game): string {
     deepestRow: g.deepestRow,
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
+    jobs: g.jobs,
+    jobsTrip: g.jobsTrip,
     stats: g.stats,
     playTime: g.playTime,
     keeperFallen: g.keeper.mode === 'fallen',
@@ -64,6 +68,30 @@ function fillCounts(target: number[], source: readonly unknown[]): void {
   }
 }
 
+function parseMarker(value: unknown): Marker {
+  if (!isRecord(value)) throw new SaveError('job marker is not an object');
+  return {
+    x: Math.floor(num(value, 'x', 0, WORLD.width - 1)),
+    row: Math.floor(num(value, 'row', 0, WORLD.soilRows - 1)),
+    reached: value['reached'] === true,
+  };
+}
+
+function parseJob(value: unknown): Job {
+  if (!isRecord(value)) throw new SaveError('job is not an object');
+  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true };
+  switch (value['kind']) {
+    case 'delivery':
+      return { ...base, kind: 'delivery', ore: Math.floor(num(value, 'ore', 0, ORES.length - 1)), units: Math.floor(num(value, 'units', 1)) };
+    case 'survey':
+      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker) };
+    case 'gallery':
+      return { ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles', 1)), dug: Math.floor(num(value, 'dug')) };
+    default:
+      throw new SaveError(`unknown job kind ${String(value['kind'])}`);
+  }
+}
+
 function parse(text: string): Game {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
@@ -75,6 +103,7 @@ function parse(text: string): Game {
   const cells = base64ToBytes(world);
   if (cells.length !== g.world.cells.length || !cells.every(isKnownCell)) throw new SaveError('world does not fit this version');
   g.world.cells.set(cells);
+  layFoundations(g.world);
 
   g.cash = num(data, 'cash');
   const upgrades = record(data, 'upgrades');
@@ -99,6 +128,18 @@ function parse(text: string): Game {
   g.stats.oreSold = num(stats, 'oreSold');
   g.stats.earned = num(stats, 'earned');
   g.stats.trips = num(stats, 'trips');
+  if (data['jobs'] === undefined) {
+    // A save from before the job board. Its offers must fit the depth this driver has reached.
+    g.jobs.length = 0;
+    refreshBoard(g);
+  } else {
+    const jobs = list(data, 'jobs').map(parseJob);
+    if (new Set(jobs.map((job) => job.kind)).size !== jobs.length) throw new SaveError('jobs do not fit this version');
+    g.jobs.splice(0, g.jobs.length, ...jobs);
+    g.jobsTrip = num(data, 'jobsTrip');
+    g.stats.jobsDone = num(stats, 'jobsDone');
+    g.stats.jobPay = num(stats, 'jobPay');
+  }
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';
     g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);

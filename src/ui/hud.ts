@@ -3,6 +3,7 @@ import type { Building } from '../data/buildings';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
+import { describeJob, isJobReady, jobProgress } from '../sim/jobs';
 import { KEEPER } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatInt, pick } from '../util';
@@ -43,6 +44,8 @@ export class Hud {
   private readonly prompt = h('div', { class: 'prompt' });
   private readonly bossFill = h('div', { class: 'boss-fill' });
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
+  private readonly jobs = h('div', { class: 'panel jobs' });
+  private jobsShown = '';
   private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
   private shownCash = 0;
 
@@ -59,7 +62,7 @@ export class Hud {
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum),
-      this.boss, this.prompt, bar);
+      this.jobs, this.boss, this.prompt, bar);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
@@ -88,9 +91,24 @@ export class Hud {
       slot.root.classList.toggle('none', g.items[id] === 0);
     }
     this.prompt.hidden = near === null;
-    if (near) setText(this.prompt, `Press E to enter the ${near.name.replace(/^The /, '')}`);
+    if (near) setText(this.prompt, `Press E to ${near.prompt}`);
+    this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
+  }
+
+  private updateJobs(g: Game): void {
+    const rows = g.jobs.filter((job) => job.accepted).map((job) => {
+      const { done, goal } = jobProgress(g, job);
+      const ready = isJobReady(g, job);
+      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : `${done} of ${goal}` };
+    });
+    const next = JSON.stringify(rows);
+    if (next === this.jobsShown) return;
+    this.jobsShown = next;
+    this.jobs.hidden = rows.length === 0;
+    this.jobs.replaceChildren(...rows.map((row) =>
+      h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
 }
 

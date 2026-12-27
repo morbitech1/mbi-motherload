@@ -44,16 +44,27 @@ function oreWeightAt(rows: readonly [number, number, number], row: number): numb
   return t * t;
 }
 
-function rollOre(row: number, rng: Rng): number {
+/** Picks an ore by how common each one is at this row. */
+export function oreIndexAt(row: number, rng: Rng): number {
   const weights = ORES.map((ore) => oreWeightAt(ore.rows, row));
-  const total = weights.reduce((a, b) => a + b, 0);
-  if (total <= 0) return CELL.soil;
-  let roll = rng() * total;
+  let roll = rng() * weights.reduce((a, b) => a + b, 0);
   for (const [index, weight] of weights.entries()) {
     roll -= weight;
-    if (roll < 0) return oreCell(index);
+    if (roll < 0) return index;
   }
-  return CELL.soil;
+  return 0;
+}
+
+/** Average value of one unit of ore dug at this row. */
+export function oreValueAt(row: number): number {
+  let total = 0;
+  let value = 0;
+  for (const ore of ORES) {
+    const weight = oreWeightAt(ore.rows, row);
+    total += weight;
+    value += weight * ore.value;
+  }
+  return total > 0 ? value / total : 0;
 }
 
 /** The hardest rock found at a row, or -1 above the first boulders. */
@@ -78,7 +89,7 @@ function rollCell(row: number, rng: Rng): number {
   let edge = ramp(row, 2, 30, 0.04, 0.09);
   if (roll < edge) return CELL.empty;
   edge += ramp(row, 1, 60, 0.17, 0.13);
-  if (roll < edge) return rollOre(row, rng);
+  if (roll < edge) return oreCell(oreIndexAt(row, rng));
   edge += ramp(row, 45, 420, 0.04, 0.12);
   if (roll < edge) return rollRock(row, rng);
   edge += ramp(row, 205, 500, 0.02, 0.09);
@@ -168,6 +179,16 @@ function placeRelics(world: World, rng: Rng): void {
   }
 }
 
+/** Puts ground that cannot be dug under the town. Loading a save calls this too, for buildings added since. */
+export function layFoundations(world: World): void {
+  for (const b of BUILDINGS) {
+    for (let x = b.x; x < b.x + b.width; x++) setCell(world, x, 0, CELL.foundation);
+  }
+  // Without the pad, a return to town could drop the rig down a shaft dug at the start point.
+  const padLeft = WORLD.spawnX - WORLD.padWidth / 2;
+  for (let x = padLeft; x < padLeft + WORLD.padWidth; x++) setCell(world, x, 0, CELL.foundation);
+}
+
 export function generateWorld(seed: number): World {
   const rng = makeRng(seed);
   const world = createEmptyWorld();
@@ -181,12 +202,7 @@ export function generateWorld(seed: number): World {
   for (let y = world.soilRows - 2; y < world.soilRows; y++) {
     for (let x = 0; x < world.width; x++) setCell(world, x, y, CELL.soil);
   }
-  for (const b of BUILDINGS) {
-    for (let x = b.x; x < b.x + b.width; x++) setCell(world, x, 0, CELL.foundation);
-  }
-  // Without the pad, a return to town could drop the rig down a shaft dug at the start point.
-  const padLeft = WORLD.spawnX - WORLD.padWidth / 2;
-  for (let x = padLeft; x < padLeft + WORLD.padWidth; x++) setCell(world, x, 0, CELL.foundation);
+  layFoundations(world);
   openRoute(world);
   return world;
 }
