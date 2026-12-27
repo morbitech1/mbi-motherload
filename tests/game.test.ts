@@ -177,6 +177,39 @@ describe('tremors', () => {
   });
 });
 
+describe('a tremor with the rig underground', () => {
+  it('leaves the rig a way to fly home, and still closes side tunnels', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 90;
+      for (let y = 0; y <= 80; y++) setCell(g.world, 16, y, CELL.empty);
+      for (let x = 17; x < 35; x++) setCell(g.world, x, 40, CELL.empty);
+      putInCell(g, 16, 80);
+      tremor(g);
+      const closed = Array.from({ length: 18 }, (_, i) => getCell(g.world, 17 + i, 40)).filter((cell) => cell !== CELL.empty);
+      if (seed === 1) expect(closed.length).toBeGreaterThan(0);
+      for (let t = 0; t < 60 && g.rig.y > 0; t++) {
+        g.rig.fuel = 10;
+        run(g, 1, { up: true });
+      }
+      expect(g.rig.y, `seed ${seed}`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it('keeps a winding way home open too', () => {
+    const g = plainGame(3);
+    g.deepestRow = 90;
+    const route: (readonly [number, number])[] = [];
+    for (let y = 0; y <= 30; y++) route.push([5, y]);
+    for (let x = 5; x <= 30; x++) route.push([x, 30]);
+    for (let y = 30; y <= 70; y++) route.push([30, y]);
+    for (const [x, y] of route) setCell(g.world, x, y, CELL.empty);
+    putInCell(g, 30, 70);
+    tremor(g);
+    for (const [x, y] of route) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.empty);
+  });
+});
+
 describe('radio', () => {
   it('sends each message once and pays its bonus once', () => {
     const g = plainGame();
