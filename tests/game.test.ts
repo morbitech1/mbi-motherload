@@ -4,10 +4,10 @@ import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
-import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
+import { buyFuel, buyItem, buyPart, buyRepair, sellAll, step, takeCharity, tremor, useItem } from '../src/sim/game';
 import { blastKeeper, hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
-import { cargoUnits, createGame, maxFuel, type Game } from '../src/sim/state';
+import { cargoUnits, createGame, maxFuel, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
@@ -274,17 +274,66 @@ describe('the Keeper', () => {
     expect(g.keeper.hp).toBeLessThan(KEEPER.maxHp);
   });
 
-  it('takes damage from one blast at a time, however many go off together', () => {
+  it('takes damage from one blast only, when many go off as it wakes', () => {
     const g = inChamber();
     g.items.breach = 10;
-    run(g, 0.1);
     climbOn(g);
     for (let i = 0; i < 10; i++) expect(useItem(g, 'breach')).toBe(true);
     const events = run(g, 1);
     expect(events.filter((e) => e.kind === 'explosion')).toHaveLength(10);
     expect(g.keeper.hp).toBe(KEEPER.maxHp - 140);
     expect(events.filter((e) => e.kind === 'keeperHurt')).toHaveLength(1);
-    expect(events.filter((e) => e.kind === 'keeperBraced')).toHaveLength(9);
+  });
+
+  it('makes every charge count in a fight, however often you press the key', () => {
+    const g = inChamber();
+    g.items.breach = 10;
+    g.rig.hull = 1e6;
+    run(g, 0.1);
+    const hits: number[] = [];
+    let refused = 0;
+    for (let i = 0; i < 12 * 120; i++) {
+      climbOn(g);
+      useItem(g, 'breach');
+      step(g, NO_INPUT, 1 / 120);
+      if (g.events.some((e) => e.kind === 'keeperHurt')) hits.push(i / 120);
+      if (g.events.some((e) => e.kind === 'itemRefused' && e.reason.includes('braced'))) refused++;
+      g.events.length = 0;
+    }
+    const used = 10 - g.items.breach;
+    expect(hits).toHaveLength(4);
+    expect(used - g.charges.length).toBe(4);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp - 4 * 140);
+    expect(refused).toBe(12 * 120 - used);
+    hits.slice(1).forEach((at, i) => expect(at - (hits[i] ?? 0)).toBeGreaterThan(3));
+  });
+
+  it('leaves charges alone while it sleeps', () => {
+    const g = plainGame();
+    g.items.cap = 2;
+    putInCell(g, 10, 50);
+    expect(useItem(g, 'cap')).toBe(true);
+    expect(useItem(g, 'cap')).toBe(true);
+  });
+
+  it('takes a blast right after drilling', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    climbOn(g);
+    run(g, 0.5, { down: true });
+    const before = g.keeper.hp;
+    expect(before).toBeLessThan(KEEPER.maxHp);
+    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+    expect(g.keeper.hp).toBe(before - 50);
+  });
+
+  it('is not hurt by a blast after its fall', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    hurtKeeper(g, KEEPER.maxHp);
+    g.events.length = 0;
+    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+    expect(g.events).toEqual([]);
   });
 
   it('takes the next blast three seconds later, and drilling at any time', () => {

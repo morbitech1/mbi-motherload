@@ -23,7 +23,7 @@ export class Effects {
   private particles: Particle[] = [];
   private labels: Label[] = [];
   private shakePower = 0;
-  /** Seconds until another "too hard" or "braced" label may appear. */
+  /** Seconds until another "too hard" label may appear. */
   private hintWait = 0;
   flash = 0;
 
@@ -107,11 +107,6 @@ export class Effects {
         return;
       case 'tremor': this.addShake(0.3); return;
       case 'keeperHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
-      case 'keeperBraced':
-        if (this.hintWait > 0) return;
-        this.hintWait = 1.6;
-        this.label(event.x, event.y - 0.5, 'Braced. One blast at a time', '#ffd0df', 1.8);
-        return;
       case 'keeperSlam':
         this.burst(event.x, event.y - 0.2, 40, ['#8a5a90', '#e08bb5', '#46284e'], 7);
         this.addShake(0.4);

@@ -5,7 +5,7 @@ import { PARTS, type PartId } from '../data/parts';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { heldForDelivery, stepJobs } from './jobs';
-import { blastKeeper, stepKeeper } from './keeper';
+import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
@@ -135,6 +135,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
+      if (wouldWasteCharge(g)) return refuse('The Keeper is braced. One blast at a time');
       g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, keeperDamage: effect.keeperDamage, maxRock: effect.maxRock, fuse: 0.7 });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;

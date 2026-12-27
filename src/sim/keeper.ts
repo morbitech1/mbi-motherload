@@ -8,7 +8,7 @@ export const KEEPER = {
   halfHeight: 1.6,
   maxHp: 1300,
   drillDamagePerSecond: 9,
-  /** Seconds after a blast in which more blasts do nothing. A full rack of charges would end the fight at once. */
+  /** Seconds after a blast in which more blasts do nothing. Without it, ten charges end the fight at once. */
   braceSeconds: 3,
   /** The Keeper heals and goes back to sleep if the rig gets this many rows above the chamber. */
   leashRows: 12,
@@ -78,20 +78,20 @@ export function hurtKeeper(g: Game, amount: number): void {
   }
 }
 
+/** Whether a charge set now would do nothing to the Keeper. Its health bar is gray then. */
+export const wouldWasteCharge = (g: Game): boolean =>
+  g.keeper.mode === 'fighting' && (g.keeper.braced > 0 || g.charges.length > 0);
+
 /** Blast damage falls to zero one tile outside the blast square. */
 export function blastKeeper(g: Game, x: number, y: number, radius: number, damage: number): void {
   const k = g.keeper;
+  if (k.mode !== 'fighting' || k.braced > 0) return;
   const dx = Math.max(0, Math.abs(x - k.x) - KEEPER.halfWidth);
   const dy = Math.max(0, Math.abs(y - k.y) - KEEPER.halfHeight);
   if (Math.max(dx, dy) > radius + 1) return;
-  const at = { x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight };
-  if (k.braced > 0) {
-    g.events.push({ kind: 'keeperBraced', ...at });
-    return;
-  }
+  k.braced = KEEPER.braceSeconds;
   hurtKeeper(g, damage);
-  if (k.mode === 'fighting') k.braced = KEEPER.braceSeconds;
-  g.events.push({ kind: 'keeperHurt', ...at });
+  g.events.push({ kind: 'keeperHurt', x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight });
 }
 
 function hitRig(g: Game, damage: number, pushX: number, pushY: number): void {
