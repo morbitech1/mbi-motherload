@@ -71,6 +71,12 @@ describe('the lamp', () => {
 });
 
 describe('the ground in the dark', () => {
+  it('has the ground under the town lit before the first step, for the title screen', () => {
+    const g = createGame(1);
+    expect(sightAt(g, 20, 3)).toBe('lit');
+    expect(g.seen[3 * WORLD.width + 20]).toBe(1);
+  });
+
   it('is unseen at first, except for what the lamp shows from town and the first two rows', () => {
     const g = createGame(3);
     expect(columns(g, 0, 'lit')).toHaveLength(WORLD.width);
