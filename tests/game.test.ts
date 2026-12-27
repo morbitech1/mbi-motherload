@@ -11,7 +11,7 @@ import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { cargoUnits, createGame, maxFuel, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { plainGame, putInCell, run } from './helpers';
+import { oldWin, plainGame, putInCell, run } from './helpers';
 
 function memoryStore(): SaveStore {
   const data = new Map<string, string>();
@@ -299,10 +299,8 @@ describe('radio', () => {
     expect(g.radioLog).toContain(id);
   });
 
-  it('does not send Quill down again after the ending', () => {
-    const g = plainGame();
-    g.keeper.mode = 'fallen';
-    g.radioLog.push('fall');
+  it('does not send Quill down again in an old run that goes on after the ending', () => {
+    const g = oldWin(plainGame());
     g.upgrades.drill = 4;
     putInCell(g, 10, 450);
     run(g, 0.1);
@@ -336,14 +334,14 @@ describe('the Keeper', () => {
   };
 
   const climbOn = (g: Game): void => {
-    Object.assign(g.rig, { x: g.keeper.x, y: g.keeper.y - KEEPER.halfHeight - 0.5, vx: 0, vy: 0 });
+    Object.assign(g.rig, { x: g.boss.x, y: g.boss.y - KEEPER.halfHeight - 0.5, vx: 0, vy: 0 });
   };
 
   it('wakes when the rig drops in, and loses health to drilling on its back', () => {
     const g = inChamber();
     run(g, 3, { down: true });
-    expect(g.keeper.mode).toBe('fighting');
-    expect(g.keeper.hp).toBeLessThan(KEEPER.maxHp);
+    expect(g.boss.mode).toBe('fighting');
+    expect(g.boss.hp).toBeLessThan(KEEPER.maxHp);
   });
 
   it('takes damage from one blast only, when many go off as it wakes', () => {
@@ -353,8 +351,8 @@ describe('the Keeper', () => {
     for (let i = 0; i < 10; i++) expect(useItem(g, 'breach')).toBe(true);
     const events = run(g, 1);
     expect(events.filter((e) => e.kind === 'explosion')).toHaveLength(10);
-    expect(g.keeper.hp).toBe(KEEPER.maxHp - 140);
-    expect(events.filter((e) => e.kind === 'keeperHurt')).toHaveLength(1);
+    expect(g.boss.hp).toBe(KEEPER.maxHp - 140);
+    expect(events.filter((e) => e.kind === 'bossHurt')).toHaveLength(1);
   });
 
   it('makes every charge count in a fight, however often you press the key', () => {
@@ -368,19 +366,19 @@ describe('the Keeper', () => {
       climbOn(g);
       useItem(g, 'breach');
       step(g, NO_INPUT, 1 / 120);
-      if (g.events.some((e) => e.kind === 'keeperHurt')) hits.push(i / 120);
+      if (g.events.some((e) => e.kind === 'bossHurt')) hits.push(i / 120);
       if (g.events.some((e) => e.kind === 'itemRefused' && e.reason.includes('braced'))) refused++;
       g.events.length = 0;
     }
     const used = 10 - g.items.breach;
     expect(hits).toHaveLength(4);
     expect(used - g.charges.length).toBe(4);
-    expect(g.keeper.hp).toBe(KEEPER.maxHp - 4 * 140);
+    expect(g.boss.hp).toBe(KEEPER.maxHp - 4 * 140);
     expect(refused).toBe(12 * 120 - used);
     hits.slice(1).forEach((at, i) => expect(at - (hits[i] ?? 0)).toBeGreaterThan(3));
   });
 
-  it.each(['cap', 'breach'] as const)('refuses a %s while a charge burns and while it is braced, and takes one after its fall', (id) => {
+  it.each(['cap', 'breach'] as const)('refuses a %s while a charge burns and while it is braced, and takes one after its fall in an old run', (id) => {
     const g = inChamber();
     g.rig.hull = 1e6;
     g.items[id] = 4;
@@ -390,10 +388,10 @@ describe('the Keeper', () => {
     expect(useItem(g, id)).toBe(false);
     run(g, 1);
     expect(g.charges).toHaveLength(0);
-    expect(g.keeper.braced).toBeGreaterThan(0);
+    expect(g.boss.braced).toBeGreaterThan(0);
     expect(useItem(g, id)).toBe(false);
     expect(g.items[id]).toBe(3);
-    hurtKeeper(g, KEEPER.maxHp);
+    oldWin(g);
     expect(useItem(g, id)).toBe(true);
     expect(useItem(g, id)).toBe(true);
   });
@@ -401,10 +399,10 @@ describe('the Keeper', () => {
   it('does not brace for a blast out of reach', () => {
     const g = inChamber();
     run(g, 0.1);
-    blastKeeper(g, g.keeper.x, g.keeper.y - KEEPER.halfHeight - 2.1, 1, 50);
-    expect(g.keeper.hp).toBe(KEEPER.maxHp);
-    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
-    expect(g.keeper.hp).toBe(KEEPER.maxHp - 50);
+    blastKeeper(g, g.boss.x, g.boss.y - KEEPER.halfHeight - 2.1, 1, 50);
+    expect(g.boss.hp).toBe(KEEPER.maxHp);
+    blastKeeper(g, g.boss.x, g.boss.y, 1, 50);
+    expect(g.boss.hp).toBe(KEEPER.maxHp - 50);
   });
 
   it('leaves charges alone while it sleeps', () => {
@@ -420,10 +418,10 @@ describe('the Keeper', () => {
     run(g, 0.1);
     climbOn(g);
     run(g, 0.5, { down: true });
-    const before = g.keeper.hp;
+    const before = g.boss.hp;
     expect(before).toBeLessThan(KEEPER.maxHp);
-    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
-    expect(g.keeper.hp).toBe(before - 50);
+    blastKeeper(g, g.boss.x, g.boss.y, 1, 50);
+    expect(g.boss.hp).toBe(before - 50);
   });
 
   it('is not hurt by a blast after its fall', () => {
@@ -431,7 +429,7 @@ describe('the Keeper', () => {
     run(g, 0.1);
     hurtKeeper(g, KEEPER.maxHp);
     g.events.length = 0;
-    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+    blastKeeper(g, g.boss.x, g.boss.y, 1, 50);
     expect(g.events).toEqual([]);
   });
 
@@ -440,19 +438,19 @@ describe('the Keeper', () => {
     g.rig.hull = 1e6;
     run(g, 0.1);
     const blast = (): number => {
-      const before = g.keeper.hp;
-      blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
-      return before - g.keeper.hp;
+      const before = g.boss.hp;
+      blastKeeper(g, g.boss.x, g.boss.y, 1, 50);
+      return before - g.boss.hp;
     };
     expect(blast()).toBe(50);
     run(g, 2.9);
     expect(blast()).toBe(0);
     run(g, 0.2);
     expect(blast()).toBe(50);
-    const before = g.keeper.hp;
+    const before = g.boss.hp;
     climbOn(g);
     run(g, 0.5, { down: true });
-    expect(g.keeper.hp).toBeLessThan(before);
+    expect(g.boss.hp).toBeLessThan(before);
     expect(blast()).toBe(0);
   });
 
@@ -462,19 +460,10 @@ describe('the Keeper', () => {
     hurtKeeper(g, 500);
     g.rig.y = WORLD.soilRows - 30;
     run(g, 0.1);
-    expect(g.keeper.mode).toBe('asleep');
-    expect(g.keeper.hp).toBe(KEEPER.maxHp);
+    expect(g.boss.mode).toBe('asleep');
+    expect(g.boss.hp).toBe(KEEPER.maxHp);
   });
 
-  it('pays out once when it falls', () => {
-    const g = inChamber();
-    run(g, 0.1);
-    const before = g.cash;
-    hurtKeeper(g, KEEPER.maxHp);
-    run(g, 2);
-    expect(g.keeper.mode).toBe('fallen');
-    expect(g.cash).toBe(before + 1_000_000);
-  });
 });
 
 describe('saves', () => {

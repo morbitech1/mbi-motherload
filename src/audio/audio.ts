@@ -159,10 +159,10 @@ export class Sound {
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;
       case 'job': (event.ready ? [0, 5, 9, 12] : [0, 7]).forEach((s, i) => this.tone(523 * 2 ** (s / 12), 523 * 2 ** (s / 12), 0.2, 0.15, 'triangle', i * 0.08)); return;
-      case 'keeperWindup': this.tone(90, event.attack === 'spines' ? 420 : 180, 0.6, 0.26, 'sawtooth'); return;
+      case 'bossWindup': this.tone(90, event.attack === 'spines' ? 420 : 180, 0.6, 0.26, 'sawtooth'); return;
       case 'keeperSlam': this.hiss(500, 0.7, 0.9); this.tone(70, 26, 0.6, 0.7, 'sine'); return;
-      case 'keeperHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
-      case 'keeperFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
+      case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
+      case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
       case 'sold': // The button plays it.
       case 'digStart': return;
@@ -178,7 +178,7 @@ export class Sound {
     const { ctx } = this;
     if (!ctx) return;
     const now = ctx.currentTime;
-    const digging = g !== null && (g.rig.action.kind === 'digging' || (g.rig.onKeeper && g.keeper.mode === 'fighting'));
+    const digging = g !== null && (g.rig.action.kind === 'digging' || (g.rig.onBoss && g.boss.mode === 'fighting'));
     this.drill?.gain.gain.setTargetAtTime(digging ? 0.2 : 0, now, 0.03);
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);
@@ -196,7 +196,7 @@ export class Sound {
     if (!ctx || !music) return;
     const now = ctx.currentTime;
     const mood = pick(MOODS, g ? stratumIndexAt(g.rig.y) : 0);
-    const fighting = g?.keeper.mode === 'fighting';
+    const fighting = g?.boss.mode === 'fighting';
     const step = pick(mood.steps, Math.floor(Math.random() * mood.steps.length));
     const octave = Math.random() < 0.3 ? 2 : 1;
     const frequency = mood.root * octave * 2 ** (step / 12);

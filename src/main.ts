@@ -1,6 +1,6 @@
 import { LOW_FRACTION } from './config';
+import { bossInfo } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
-import { ENDING } from './data/radio';
 import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
@@ -14,7 +14,7 @@ import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } f
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
-import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
@@ -38,8 +38,9 @@ const LOOK_EVERY = 0.25;
 const FIRST_LOOK = 1;
 /** A dig that the rig refuses this many seconds after the last one is a new try, and the game says why again. */
 const NEW_TRY = 0.5;
-/** Seconds between the fall of the Keeper and the ending. */
-const ENDING_DELAY = 6;
+/** Seconds between the fall of the boss and its story, and between the loss of the rig and the menu about it. */
+const STORY_DELAY = 6;
+const WRECK_DELAY = 1.7;
 
 const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   fuel: 'The tank ran dry. The air pump stopped a minute later.',
@@ -55,7 +56,8 @@ const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   low: 'Fuel is low. An empty tank below ground ends the run.',
 };
 
-type Phase = 'title' | 'playing' | 'wrecked';
+/** After a win the rig still drives, but nothing counts anymore. */
+type Phase = 'title' | 'playing' | 'won' | 'wrecked';
 
 const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
@@ -74,9 +76,9 @@ const banner = new AchievementBanner(() => sound.unlock());
 let game: Game = createGame(20260);
 let watch: Watch | null = null;
 let phase: Phase = 'title';
-let wreckTimer = 0;
-let afterWreck: () => void = showTitle;
-let endingTimer = 0;
+/** Seconds until the menu opens that comes after a win or a lost rig, or after a win in a run that goes on. */
+let endTimer = 0;
+let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
@@ -93,7 +95,7 @@ watchTouch();
 loadSide(store);
 loadJoypad(store);
 watchZoom(canvas, zoomBy);
-const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
+const isPlaying = (): boolean => (phase === 'playing' || phase === 'won') && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
 const stick = new Stick((controls) => { input.stick = controls; }, send({ kind: 'dock' }));
@@ -153,7 +155,8 @@ function begin(next: Game): void {
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
   refusedAgo = Infinity;
-  endingTimer = game.endingDue ? ENDING_DELAY : 0;
+  endTimer = game.endingDue ? STORY_DELAY : 0;
+  afterEnd = showStory;
   phase = 'playing';
   fx.clear();
   radio.clear();
@@ -180,9 +183,17 @@ function autosave(): void {
   toldRefused = !stored;
 }
 
+/** A new game erases the save. If the boss of that run has fallen, its echoes count first. */
 function startNew(): void {
   sound.start();
-  begin(createGame(newSeed(), loadProfile(store).perks));
+  const saved = loadGame(store);
+  if (saved.kind === 'loaded' && bossEchoes(saved.game) > 0) {
+    takeSave(store, page);
+    watchGame(store, saved.game, page); // The run also proves achievements that nobody has counted yet.
+    if (!cashIn(store, saved.game)) { showNotStored(saved.game, startNew, showTitle); return; }
+  }
+  const { perks, bossesBeaten } = loadProfile(store);
+  begin(createGame(newSeed(), perks, bossesBeaten));
   startRadio(game);
   autosave();
 }
@@ -246,11 +257,13 @@ function confirmNew(): void {
   if (!hasSave(store)) { startNew(); return; }
   const saved = loadGame(store);
   const echoes = saved.kind === 'loaded' ? saved.game.echoes : 0;
+  const hasBoss = saved.kind === 'loaded' && bossEchoes(saved.game) > 0;
   openMenu(() => ({
     title: 'Replace your save?', onClose: showTitle,
     body: [
       h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
-      echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
+      hasBoss ? h('p', {}, `That run has beaten the ${bossInfo(saved.game.bossNumber).name}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
+        : echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
       h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
     ],
@@ -360,6 +373,8 @@ function showPause(): void {
       h('p', { class: saved ? 'dim' : 'bad' }, saved
         ? 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
+      // Only a run from when a win did not end it can be here with a fallen boss.
+      bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossInfo(game.bossNumber).name}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
       // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
@@ -381,7 +396,7 @@ function showPause(): void {
         h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
         h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
-        h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
+        h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
     ],
   }));
@@ -397,38 +412,51 @@ function gearGoals(): readonly HTMLElement[] {
   ];
 }
 
-/** The run ends at the moment the rig is lost, not when the menu about it opens. */
-function loseRig(cause: WreckCause): void {
-  phase = 'wrecked';
+/**
+ * The run ends at the moment the boss falls or the rig is lost, not when the menu about it opens. So nothing
+ * is lost if the page closes before that.
+ */
+function endRun(next: 'won' | 'wrecked', delay: number, then: () => void): void {
+  phase = next;
   steer.release(); // The marks would stay on the screen until the menu opens.
-  wreckTimer = 1.7;
+  endTimer = delay;
   const taken = isTaken();
-  afterWreck = taken ? showTaken : () => showWreck(cause);
+  afterEnd = taken ? showTaken : then;
   if (!taken) cashIn(store, game);
+}
+
+/** The run is still in its save then, because nothing gets erased before the profile has its echoes. */
+function showNotStored(ended: Game, retry: () => void, onClose?: () => void): void {
+  openMenu(() => ({
+    title: 'Echoes not stored', onClose,
+    body: [
+      h('p', {}, `The browser refused to store the end of this run and its ${formatEchoes(keptEchoes(ended))}, so nothing was erased. Check that this site may keep data, then try again.`),
+      h('button', { class: 'wide primary', key: 'retry', onClick: retry }, 'Try again'),
+    ],
+  }));
+}
+
+/** What a run was, for the menu at its end. */
+function runStats(found: string): HTMLElement {
+  const forBoss = bossEchoes(game);
+  return h('dl', { class: 'stats' },
+    h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
+    h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
+    h('dt', {}, found), h('dd', {}, formatInt(game.echoes)),
+    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossInfo(game.bossNumber).name}`) : null,
+    forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
 function showWreck(cause: WreckCause): void {
   // This does nothing if the echoes went to the profile when the rig was lost.
-  if (!cashIn(store, game)) {
-    openMenu(() => ({
-      title: 'Echoes not stored',
-      body: [
-        h('p', {}, `The browser refused to store the end of this run and its ${formatEchoes(game.echoes)}, so nothing was erased. Check that this site may keep data, then try again.`),
-        h('button', { class: 'wide primary', key: 'retry', onClick: () => showWreck(cause) }, 'Try again'),
-      ],
-    }));
-    return;
-  }
+  if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = banner.empty();
   openMenu(() => ({
     title: 'Rig lost',
     body: [
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
-      h('dl', { class: 'stats' },
-        h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
-        h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
-        h('dt', {}, 'Echoes kept'), h('dd', {}, formatInt(game.echoes))),
+      runStats('Echoes kept'),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
@@ -438,11 +466,31 @@ function showWreck(cause: WreckCause): void {
   }));
 }
 
+/** The end of a run that was won. There is no way back into it. */
+function showWin(): void {
+  if (!cashIn(store, game)) { showNotStored(game, showWin); return; }
+  const unseen = banner.empty();
+  const { name } = bossInfo(game.bossNumber);
+  openMenu(() => ({
+    title: `You beat the ${name}`,
+    body: [
+      h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
+      runStats('Echoes found'),
+      h('p', {}, 'Your next run is on a new claim. Something else waits at the bottom of it.'),
+      h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
+      h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      noticesView(unseen),
+    ],
+  }));
+}
+
 function confirmScuttle(): void {
+  const echoes = keptEchoes(game);
   openMenu(() => ({
     title: 'Scuttle the rig?', onClose: showPause,
     body: [
-      h('p', {}, `This blows up the rig and ends the run for good, with the cash and everything you built. You keep ${game.echoes > 0 ? formatEchoes(game.echoes) : 'no echoes, because you have found none'}. You cannot undo this.`),
+      h('p', {}, `This blows up the rig and ends the run for good, with the cash and everything you built. You keep ${echoes > 0 ? formatEchoes(echoes) : 'no echoes, because you have found none'}. You cannot undo this.`),
       h('button', { class: 'wide primary', key: 'keep', onClick: closeMenu }, 'Keep driving'),
       // The events are drained at once, so the run is over even if the page closes before the next frame.
       h('button', { class: 'wide', key: 'scuttle', onClick: () => { closeMenu(); wreck(game, 'scuttle'); drainEvents(); } }, 'Scuttle the rig'),
@@ -456,19 +504,21 @@ function showPerks(): void {
   openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: confirmNew, close: showTitle }));
 }
 
-function showEnding(page = 0): void {
-  const last = page >= ENDING.length - 1;
+function showStory(page = 0): void {
+  const { story } = bossInfo(game.bossNumber);
+  const last = page >= story.length - 1;
+  const goesOn = game.status.kind === 'active';
   openMenu(() => ({
     title: last ? 'The claim is empty' : 'Under the crystal',
     body: [
-      h('p', {}, ENDING[page] ?? ''),
-      last ? h('p', { class: 'dim' }, 'Thank you for playing. You can keep digging for as long as you like.') : null,
-      h('button', { class: 'wide primary', key: `next${page}`, onClick: last ? goHome : () => showEnding(page + 1) }, last ? 'Head home' : 'Next'),
+      h('p', {}, story[page] ?? ''),
+      last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossInfo(game.bossNumber).name}.`) : null,
+      h('button', { class: 'wide primary', key: `next${page}`, onClick: !last ? () => showStory(page + 1) : goesOn ? goHome : showWin }, last && goesOn ? 'Head home' : 'Next'),
     ],
   }));
 }
 
-/** The ending takes the rig back to town and saves, so the win cannot be lost on the way up. */
+/** For a run that goes on after the win. The rig goes back to town and the game saves, so the way up cannot end the run. */
 function goHome(): void {
   rideHome(game);
   game.rig.fuel = maxFuel(game);
@@ -544,6 +594,11 @@ function refreshAndSave(): void {
 
 function onCommand(command: Command): void {
   sound.start();
+  // The run is over, so there is nothing to pause and nothing to use.
+  if (phase === 'won' && command.kind !== 'mute' && command.kind !== 'zoom') {
+    if (command.kind === 'pause') endTimer = Math.min(endTimer, 1e-6);
+    return;
+  }
   switch (command.kind) {
     case 'dock': dock(); return;
     case 'cargo': openMenu(() => cargoView(game, refreshAndSave, closeMenu)); return;
@@ -587,8 +642,8 @@ function drainEvents(): boolean {
         refusedAgo = 0;
         break;
       case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
-      case 'keeperFell': endingTimer = ENDING_DELAY; break;
-      case 'wrecked': loseRig(event.cause); break;
+      case 'bossFell': endRun('won', STORY_DELAY, showStory); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => showWreck(event.cause)); break;
       default: break;
     }
   }
@@ -602,45 +657,41 @@ let owed = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const running = phase === 'playing' && !menu.isOpen;
+  const running = isPlaying();
 
   if (running) {
     const { action, grounded, vy } = game.rig;
     input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
-    while (owed >= STEP && game.status.kind === 'active') {
+    while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);
       owed -= STEP;
     }
-    if (game.status.kind !== 'active') owed = 0;
+    if (game.status.kind === 'wrecked') owed = 0;
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     refusedAgo += dt;
     if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
-    warnAboutFuel(dt);
+    if (phase === 'playing') warnAboutFuel(dt);
     fx.emitRigTrail(game, dt);
     radio.update(dt);
-    if (endingTimer > 0) {
-      endingTimer -= dt;
-      if (endingTimer <= 0) showEnding();
-    }
   }
-  if (phase === 'wrecked' && wreckTimer > 0) {
-    wreckTimer -= dt;
-    if (wreckTimer <= 0) afterWreck();
+  if ((running || phase === 'wrecked') && endTimer > 0) {
+    endTimer -= dt;
+    if (endTimer <= 0) afterEnd();
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
 
   const near = running ? nearBuilding(game) : null;
-  scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
+  scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing' && phase !== 'won');
   const gate = running ? gateAt(game) : null;
   const entry = gate ? gateEntry(gate) : near && buildingEntry(near);
   hud.update(game, entry, dt);
   corner.offer(entry);
   // Comes after everything that it makes room for.
   banner.update(dt, !menu.isOpen);
-  sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
+  sound.update(running ? game : null, running && phase === 'playing' && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }
 
@@ -672,5 +723,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   // Lets the browser console inspect and change the running game during development.
-  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding, showTitle, rigOnScreen: () => scene.rigOnScreen(game) } });
+  Object.assign(window, { dev: { get game() { return game; }, begin, showStory, showTitle, rigOnScreen: () => scene.rigOnScreen(game) } });
 }

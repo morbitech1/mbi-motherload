@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { createGame, wreck, type Game } from '../src/sim/state';
+import { createGame, win, wreck, type Game } from '../src/sim/state';
 import { begin, button, down, hold, menuTitle, mouseClick, place, play, tap, up } from './page';
 
 let game: Game;
@@ -99,7 +99,7 @@ describe('quick clicks', () => {
   });
 
   it('do not skip a page of the ending', () => {
-    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    win(game, 20, 530);
     play(8);
     const page = (): string => document.querySelector('.menu-body p')?.textContent ?? '';
     const pages = [page()];

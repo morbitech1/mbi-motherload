@@ -15,10 +15,10 @@ beforeEach(() => {
   game.upgrades.hull = 5;
   game.rig.hull = 1e6;
   game.items.breach = 3;
-  Object.assign(game.rig, { x: game.keeper.x, y: WORLD.soilRows + WORLD.chamberRows - KEEPER.halfHeight * 2 - 0.5 });
+  Object.assign(game.rig, { x: game.boss.x, y: WORLD.soilRows + WORLD.chamberRows - KEEPER.halfHeight * 2 - 0.5 });
   begin(game);
   play(0.1);
-  expect(game.keeper.mode).toBe('fighting');
+  expect(game.boss.mode).toBe('fighting');
 });
 
 describe('the health bar of the Keeper', () => {
@@ -28,7 +28,7 @@ describe('the health bar of the Keeper', () => {
     play(0.1);
     expect(gray()).toBe(true);
     play(1);
-    expect(game.keeper.hp).toBe(KEEPER.maxHp - 140);
+    expect(game.boss.hp).toBe(KEEPER.maxHp - 140);
     expect(gray()).toBe(true);
     play(2.4);
     expect(gray()).toBe(true);

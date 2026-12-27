@@ -5,7 +5,8 @@ export type RadioTrigger =
   | { readonly kind: 'start' }
   /**
    * `drill` is the lowest drill tier that gets the message, counted from 0. A cheap rig with a few fuel cans
-   * can dive far, so a big bonus waits for a better drill. After the ending it does not come anymore.
+   * can dive far, so a big bonus waits for a better drill. It does not come after the boss has fallen, in a run
+   * from when a win did not end it.
    */
   | { readonly kind: 'depth'; readonly row: number; readonly drill?: number }
   | { readonly kind: 'tremor' }
@@ -13,9 +14,9 @@ export type RadioTrigger =
   /** Every job of a kind, or for a part of the rig, is done and paid. */
   | { readonly kind: 'jobsDone'; readonly job: JobKind }
   | { readonly kind: 'gearDone'; readonly part: PartId }
-  | { readonly kind: 'keeperWakes' }
-  | { readonly kind: 'keeperHalf' }
-  | { readonly kind: 'keeperFalls' };
+  | { readonly kind: 'bossWakes' }
+  | { readonly kind: 'bossHalf' }
+  | { readonly kind: 'bossFalls' };
 
 export interface RadioMessage {
   readonly id: string;
@@ -49,16 +50,7 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The heat tests are done. Keep the thermometer. Nobody wants it back.' },
   { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
   { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
-  { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
-  { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
-  { id: 'fall', from: 'Quill', trigger: { kind: 'keeperFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
-];
-
-export const WAGES_FOR_QUILL = 1_000_000;
-
-export const ENDING: readonly string[] = [
-  'The heartstone cracks, and the thing that called itself the Keeper settles onto the chamber floor. Under nine years of crystal is a mining rig with the same model plate as yours.',
-  'The hatch opens. Quill climbs out, thin and blinking, and asks what year it is.',
-  'Behind you the heart of the moon keeps beating. You could cut it out and sell it. Quill shakes their head, and you find you agree. You file the claim as empty.',
-  'Tallow & Finch pays out nine years of back wages. Quill splits the money with you.',
+  { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
+  { id: 'half', from: 'Quill', trigger: { kind: 'bossHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
+  { id: 'fall', from: 'Quill', trigger: { kind: 'bossFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
 ];

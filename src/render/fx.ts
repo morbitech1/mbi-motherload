@@ -111,12 +111,12 @@ export class Effects {
         this.addShake(Math.min(0.3, event.amount * 0.012));
         return;
       case 'tremor': this.addShake(0.3); return;
-      case 'keeperHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
+      case 'bossHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
       case 'keeperSlam':
         this.burst(event.x, event.y - 0.2, 40, ['#8a5a90', '#e08bb5', '#46284e'], 7);
         this.addShake(0.4);
         return;
-      case 'keeperFell':
+      case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
         return;
@@ -132,7 +132,7 @@ export class Effects {
       case 'itemUsed':
       case 'itemRefused':
       case 'radio':
-      case 'keeperWindup':
+      case 'bossWindup':
         return;
       default: {
         const _exhaustive: never = event;

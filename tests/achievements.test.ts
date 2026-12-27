@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
+import { BOSSES } from '../src/data/bosses';
 import { JOB_KINDS, JOB_LEVEL, JOB_OPENS, type JobKind } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
@@ -75,13 +76,13 @@ const depth = (row: number): Case => ({
 function wakeKeeper(d: Driver): void {
   Object.assign(d.g.rig, { x: 5.5, y: WORLD.soilRows + 3, vy: 0, grounded: false, mercy: 1e6 });
   d.drive(0.05);
-  expect(d.g.keeper.mode).toBe('fighting');
+  expect(d.g.boss.mode).toBe('fighting');
 }
 
 /** Leaves the Keeper with one point. */
 function wearKeeperDown(d: Driver): void {
   wakeKeeper(d);
-  hurtKeeper(d.g, d.g.keeper.hp - 1);
+  hurtKeeper(d.g, d.g.boss.hp - 1);
   d.look();
 }
 
@@ -304,8 +305,8 @@ describe('the text of an achievement', () => {
   function facts(goal: Goal): readonly string[] {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
-      case 'keeperAwake': return [meters(WORLD.soilRows)];
-      case 'keeperBeaten': return goal.quiet ? ['No charge'] : ['beat the Keeper'];
+      case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSSES[goal.boss].name}`];
+      case 'bossBeaten': return [`beat the ${BOSSES[goal.boss].name}`, ...(goal.quiet ? ['No charge'] : [])];
       case 'edges': return [meters(goal.row)];
       case 'tiles': return [`${formatInt(goal.count)} tiles`];
       case 'everyOre': return [word(ORES.length)];
@@ -463,10 +464,10 @@ describe('beating the Keeper without charges', () => {
   it('does not count when the last blow is a charge', () => {
     const d = new Driver();
     wearKeeperDown(d);
-    Object.assign(d.g.rig, { x: d.g.keeper.x, y: d.g.keeper.y - 2.5 });
+    Object.assign(d.g.rig, { x: d.g.boss.x, y: d.g.boss.y - 2.5 });
     d.g.items.cap = 1;
     useItem(d.g, 'cap');
-    for (let i = 0; i < 100 && d.g.keeper.mode === 'fighting'; i++) d.drive(0.01);
+    for (let i = 0; i < 100 && d.g.boss.mode === 'fighting'; i++) d.drive(0.01);
     expect(d.has('beat')).toBe(true);
     expect(d.has('quiet')).toBe(false);
   });
@@ -481,7 +482,7 @@ describe('beating the Keeper without charges', () => {
     putInCell(d.g, 10, WORLD.soilRows - 20);
     useItem(d.g, 'cap');
     d.drive(1);
-    expect(d.g.keeper.mode).toBe('asleep');
+    expect(d.g.boss.mode).toBe('asleep');
     wearKeeperDown(d);
     hurtKeeper(d.g, 1);
     d.look();
@@ -492,7 +493,7 @@ describe('beating the Keeper without charges', () => {
 describe('a page that closes in the middle', () => {
   const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(1); };
   const finish = (d: Driver): void => {
-    hurtKeeper(d.g, d.g.keeper.hp);
+    hurtKeeper(d.g, d.g.boss.hp);
     d.look();
     expect(d.has('beat')).toBe(true);
   };
@@ -550,7 +551,7 @@ describe('a page that closes in the middle', () => {
     const start = new Driver();
     wakeKeeper(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
-    expect(d.g.keeper.mode).toBe('fighting');
+    expect(d.g.boss.mode).toBe('fighting');
     expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true });
     finish(d);
     expect(d.has('quiet')).toBe(false);
@@ -578,10 +579,10 @@ describe('a page that closes in the middle', () => {
     (d) => d.drive(1, brake),
     (d) => d.drive(1, brake),
     (d) => { damageRig(d.g, 1, 'gas'); d.look(); },
-    (d) => { if (d.g.keeper.mode !== 'fallen') wakeKeeper(d); },
+    (d) => { if (d.g.boss.mode !== 'fallen') wakeKeeper(d); },
     useCap,
     useCap,
-    (d) => { if (d.g.keeper.mode === 'fighting') finish(d); },
+    (d) => { if (d.g.boss.mode === 'fighting') finish(d); },
   ];
 
   /** Makes the same moves for the same seed, and closes the page now and then if a test wants that. */
@@ -599,7 +600,7 @@ describe('a page that closes in the middle', () => {
     return { got: [...got, ...d.got], feats: d.g.feats };
   }
   /** Chosen so that together they unlock everything that the test below names. */
-  const SEEDS = [3, 9, 15, 19, 31, 37, 39, 73];
+  const SEEDS = [1, 72, 91, 99, 109, 124, 131, 148];
 
   it.each(SEEDS)('changes nothing about what unlocks, whatever the driver does and whenever it happens (%i)', (seed) => {
     expect(playAtRandom(seed, true)).toEqual(playAtRandom(seed, false));
@@ -1090,7 +1091,7 @@ describe('an old save', () => {
     woken.radioLog.push('wake');
     expect(new Driver(makeStore(), woken).earlier).toEqual(['wake']);
     const beaten = plainGame();
-    beaten.keeper.mode = 'fallen';
+    beaten.boss.mode = 'fallen';
     expect(new Driver(makeStore(), beaten).earlier).toEqual(['wake', 'beat']);
   });
 

@@ -8,7 +8,6 @@ import { PART_IDS } from '../src/data/parts';
 import { step, tremor, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, dropJob, jobProgress } from '../src/sim/jobs';
-import { KEEPER } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { isInGround } from '../src/sim/rig';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
@@ -16,7 +15,7 @@ import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from
 import { CELL, oreCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bytesToBase64, makeRng } from '../src/util';
-import { DT, plainGame, putInCell, run } from './helpers';
+import { DT, oldWin, plainGame, putInCell, run } from './helpers';
 
 // Random play takes long on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -220,12 +219,12 @@ describe('a reload at any moment', () => {
     const g = equipped(1);
     Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 });
     run(g, 0.1);
-    g.keeper.hp = 400;
-    g.keeper.attack = { kind: 'windup', next: 'shards', left: 0.1 };
+    g.boss.hp = 400;
+    g.boss.attack = { kind: 'windup', next: 'shards', left: 0.1 };
     const [, copy] = bothWays(g, 0.5);
-    expect(copy.keeper.hp).toBe(400);
-    expect(copy.keeper.shards.length).toBeGreaterThan(4);
-    expect(copy.keeper).toEqual(g.keeper);
+    expect(copy.boss.hp).toBe(400);
+    expect(copy.boss.shards.length).toBeGreaterThan(4);
+    expect(copy.boss).toEqual(g.boss);
   });
 
   it('never rolls the dice again', () => {
@@ -238,16 +237,12 @@ describe('a reload at any moment', () => {
     expect(copy.world.cells).toEqual(g.world.cells);
   });
 
-  it('remembers that the ending is still to come', () => {
+  it('remembers that the ending of an old run is still to come', () => {
     const g = equipped(1);
     Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 });
     run(g, 0.1);
-    g.keeper.hp = 0.01;
-    g.items.breach = 1;
-    Object.assign(g.rig, { x: g.keeper.x, y: g.keeper.y - KEEPER.halfHeight - 0.4 });
-    useItem(g, 'breach');
-    run(g, 1);
-    expect(reload(g)).toMatchObject({ keeper: { mode: 'fallen' }, endingDue: true });
+    oldWin(g);
+    expect(reload(g)).toMatchObject({ boss: { mode: 'fallen' }, endingDue: true });
     g.endingDue = false;
     expect(reload(g).endingDue).toBe(false);
   });
@@ -266,7 +261,7 @@ describe('a save from before the game saved below ground', () => {
     g.cargo[1] = 3;
     const loaded = old(g);
     expect(loaded.rig).toMatchObject({ x: 30.5, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
-    expect(loaded).toMatchObject({ cash: 777, echoes: 5, charges: [], keeper: { mode: 'asleep' }, endingDue: false });
+    expect(loaded).toMatchObject({ cash: 777, echoes: 5, charges: [], boss: { mode: 'asleep' }, endingDue: false });
     expect(loaded.cargo[1]).toBe(3);
     expect(loaded.rig.hull).toBe(g.rig.hull);
   });
@@ -291,7 +286,7 @@ describe('a damaged trip', () => {
       rig['action'] = { kind: 'digging', dir: 'down', fromX: 6.5, fromY: -0.36, duration: 1, elapsed: 0 };
       data['charges'] = [];
     }],
-    ['a charge without a fuse', (_, data) => { data['charges'] = [{ x: 1, y: 1, radius: 1, keeperDamage: 1, maxRock: 1 }]; }],
+    ['a charge without a fuse', (_, data) => { data['charges'] = [{ x: 1, y: 1, radius: 1, bossDamage: 1, maxRock: 1 }]; }],
     ['a fight that makes no sense', (_, data) => { data['fight'] = { mode: 'fighting', attack: { kind: 'hug' } }; }],
   ];
 
@@ -306,7 +301,7 @@ describe('a damaged trip', () => {
       edit(rig, data);
     });
     expect(loaded.rig).toMatchObject({ x: WORLD.spawnX, y: -RIG.halfHeight, grounded: true, action: { kind: 'free' }, fuel: 5 });
-    expect(loaded).toMatchObject({ echoes: 7, charges: [], keeper: { mode: 'asleep' } });
+    expect(loaded).toMatchObject({ echoes: 7, charges: [], boss: { mode: 'asleep' } });
     expect(isInGround(loaded, loaded.rig.x, loaded.rig.y)).toBe(false);
     run(loaded, 1);
     expect(loaded.rig.y).toBeCloseTo(-RIG.halfHeight, 2);

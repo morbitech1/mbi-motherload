@@ -78,9 +78,11 @@ export function serialize(g: Game): string {
     stats: g.stats,
     feats: g.feats,
     playTime: g.playTime,
-    keeperFallen: g.keeper.mode === 'fallen',
-    keeperX: g.keeper.x,
-    fight: g.keeper.mode === 'fighting' ? g.keeper : undefined,
+    bossNumber: g.bossNumber,
+    // Only a run from when a win did not end it still has a fallen boss in its save.
+    keeperFallen: g.boss.mode === 'fallen',
+    keeperX: g.boss.x,
+    fight: g.boss.mode === 'fighting' ? g.boss : undefined,
     endingDue: g.endingDue,
     world: mapText(g.world.cells),
     seen: mapText(g.seen, packBits),
@@ -284,7 +286,8 @@ function parseAction(g: Game, value: Record<string, unknown>): RigAction {
 
 const parseCharge = (c: Record<string, unknown>): Charge => ({
   x: num(c, 'x'), y: signed(c, 'y'), radius: c['radius'] === 2 ? 2 : 1,
-  keeperDamage: num(c, 'keeperDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse'),
+  // The Keeper was the only boss when older saves were made.
+  bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse'),
 });
 
 function parseAttack(value: Record<string, unknown>): Attack {
@@ -322,7 +325,7 @@ function parseFeats(value: unknown): Feats {
   };
 }
 
-/** Puts the rig back in the middle of what it was doing, with the charges that burn and the Keeper's fight. */
+/** Puts the rig back in the middle of what it was doing, with the charges that burn and the fight with the boss. */
 function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const rig = record(data, 'rig');
   const x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
@@ -335,10 +338,10 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const fight = data['fight'] === undefined ? null : parseFight(record(data, 'fight'));
   Object.assign(g.rig, {
     x, y, action, vx: signed(rig, 'vx', RIG.terminalFall), vy: signed(rig, 'vy', RIG.terminalFall),
-    facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onKeeper: rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
+    facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
   });
   g.charges.push(...charges);
-  if (fight) Object.assign(g.keeper, fight);
+  if (fight) Object.assign(g.boss, fight);
   Object.assign(g.feats, parseFeats(data['feats']));
 }
 
@@ -362,7 +365,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
 
-  const g = createGame(num(data, 'seed'), parsePerks(data['perks']));
+  // A save from before the second boss has the Keeper.
+  const g = createGame(num(data, 'seed'), parsePerks(data['perks']), count(data['bossNumber']));
   const world = data['world'];
   if (typeof world !== 'string') throw new SaveError('world is not text');
   const cells = base64ToBytes(world);
@@ -430,8 +434,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {
-    g.keeper.mode = 'fallen';
-    g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);
+    g.boss.mode = 'fallen';
+    g.boss.x = num(data, 'keeperX', 3, WORLD.width - 3);
     g.endingDue = data['endingDue'] === true;
   }
   if (data['rng'] !== undefined) g.rng.state = num(data, 'rng') >>> 0;

@@ -154,9 +154,9 @@ export class Hud {
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
     this.updateJobs(g);
-    this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.boss.hidden = g.boss.mode !== 'fighting';
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
-    this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
+    this.bossFill.style.transform = `scaleX(${g.boss.hp / KEEPER.maxHp})`;
   }
 
   private updateJobs(g: Game): void {
@@ -203,7 +203,7 @@ export class RadioPanel {
 
   /** Messages during the Keeper fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
-    if (message.trigger.kind.startsWith('keeper')) this.clear();
+    if (message.trigger.kind.startsWith('boss')) this.clear();
     this.queue.push(message);
   }
 

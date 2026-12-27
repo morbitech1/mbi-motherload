@@ -69,6 +69,14 @@ export function finishJob(g: Game, job: Job): void {
   }
 }
 
+/** Turns a run into one from when a win did not end it: the Keeper has fallen, and the ending is still to come. */
+export function oldWin(g: Game): Game {
+  g.boss.mode = 'fallen';
+  g.radioLog.push('wake', 'half', 'fall');
+  g.endingDue = true;
+  return g;
+}
+
 /** Puts the rig on the ground in town, and lets the game notice it. */
 export function comeHome(g: Game): GameEvent[] {
   Object.assign(g.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });

@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { approach, clamp } from '../util';
 import type { Game } from './state';
-import { damageRig, partValue } from './state';
+import { damageRig, partValue, win } from './state';
 
 export const KEEPER = {
   halfWidth: 2.4,
@@ -64,8 +64,9 @@ export function keeperPlatform(k: Keeper): { left: number; right: number; top: n
 }
 
 export function hurtKeeper(g: Game, amount: number): void {
-  const k = g.keeper;
-  if (k.mode !== 'fighting') return;
+  const k = g.boss;
+  // A rig that was lost in this same step has not won.
+  if (k.mode !== 'fighting' || g.status.kind !== 'active') return;
   k.hp = Math.max(0, k.hp - amount);
   k.hurtFlash = 0.12;
   if (k.hp <= 0) {
@@ -74,24 +75,24 @@ export function hurtKeeper(g: Game, amount: number): void {
     k.shards = [];
     k.waves = [];
     k.rocks = [];
-    g.events.push({ kind: 'keeperFell', x: k.x, y: k.y });
+    win(g, k.x, k.y);
   }
 }
 
 /** Whether a charge set now would do nothing to the Keeper. Its health bar is gray then. */
 export const wouldWasteCharge = (g: Game): boolean =>
-  g.keeper.mode === 'fighting' && (g.keeper.braced > 0 || g.charges.length > 0);
+  g.boss.mode === 'fighting' && (g.boss.braced > 0 || g.charges.length > 0);
 
 /** Blast damage falls to zero one tile outside the blast square. */
 export function blastKeeper(g: Game, x: number, y: number, radius: number, damage: number): void {
-  const k = g.keeper;
+  const k = g.boss;
   if (k.mode !== 'fighting' || k.braced > 0) return;
   const dx = Math.max(0, Math.abs(x - k.x) - KEEPER.halfWidth);
   const dy = Math.max(0, Math.abs(y - k.y) - KEEPER.halfHeight);
   if (Math.max(dx, dy) > radius + 1) return;
   k.braced = KEEPER.braceSeconds;
   hurtKeeper(g, damage);
-  g.events.push({ kind: 'keeperHurt', x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight });
+  g.events.push({ kind: 'bossHurt', x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight });
 }
 
 function hitRig(g: Game, damage: number, pushX: number, pushY: number): void {
@@ -106,10 +107,10 @@ function hitRig(g: Game, damage: number, pushX: number, pushY: number): void {
 const enraged = (k: Keeper): boolean => k.hp < KEEPER.maxHp / 2;
 
 function chooseAttack(g: Game): Attack {
-  const k = g.keeper;
+  const k = g.boss;
   const pace = enraged(k) ? 0.75 : 1;
   k.attacksMade += 1;
-  if (g.rig.onKeeper) return { kind: 'windup', next: 'spines', left: 1.0 * pace };
+  if (g.rig.onBoss) return { kind: 'windup', next: 'spines', left: 1.0 * pace };
   const roll = g.rng();
   if (enraged(k) && roll < 0.3) return { kind: 'windup', next: 'rockfall', left: 0.7 };
   if (roll < 0.65) return { kind: 'windup', next: 'shards', left: 0.8 * pace };
@@ -117,7 +118,7 @@ function chooseAttack(g: Game): Attack {
 }
 
 function release(g: Game, next: 'shards' | 'slam' | 'spines' | 'rockfall'): Attack {
-  const k = g.keeper;
+  const k = g.boss;
   const { rig } = g;
   const rest: Attack = { kind: 'stalk', left: enraged(k) ? 1.1 : 1.7 };
   switch (next) {
@@ -148,21 +149,21 @@ function release(g: Game, next: 'shards' | 'slam' | 'spines' | 'rockfall'): Atta
 }
 
 function stepAttack(g: Game, dt: number): void {
-  const k = g.keeper;
+  const k = g.boss;
   const { rig, events } = g;
   const { attack } = k;
   switch (attack.kind) {
     case 'stalk': {
       attack.left -= dt;
       const gap = rig.x - k.x;
-      if (Math.abs(gap) > 0.6 && !rig.onKeeper) {
+      if (Math.abs(gap) > 0.6 && !rig.onBoss) {
         k.facing = gap > 0 ? 1 : -1;
         const dx = k.facing * (enraged(k) ? 2.4 : 1.6) * dt;
         k.x = clamp(k.x + dx, KEEPER.halfWidth + 0.2, WORLD.width - KEEPER.halfWidth - 0.2);
       }
       if (attack.left <= 0) {
         k.attack = chooseAttack(g);
-        if (k.attack.kind === 'windup') events.push({ kind: 'keeperWindup', attack: k.attack.next });
+        if (k.attack.kind === 'windup') events.push({ kind: 'bossWindup', attack: k.attack.next });
       }
       return;
     }
@@ -180,12 +181,12 @@ function stepAttack(g: Game, dt: number): void {
         events.push({ kind: 'keeperSlam', x: k.x, y: FLOOR });
         k.attack = { kind: 'stalk', left: enraged(k) ? 1 : 1.6 };
       }
-      if (rig.onKeeper) rig.y += k.y - before;
+      if (rig.onBoss) rig.y += k.y - before;
       return;
     }
     case 'spines':
       attack.left -= dt;
-      if (rig.onKeeper) hitRig(g, 30, (rig.x < k.x ? -1 : 1) * 4, -8);
+      if (rig.onBoss) hitRig(g, 30, (rig.x < k.x ? -1 : 1) * 4, -8);
       if (attack.left <= 0) k.attack = { kind: 'stalk', left: enraged(k) ? 1.6 : 2.4 };
       return;
     default: {
@@ -199,7 +200,7 @@ const touches = (g: Game, x: number, y: number, r: number): boolean =>
   Math.abs(g.rig.x - x) < RIG.halfWidth + r && Math.abs(g.rig.y - y) < RIG.halfHeight + r;
 
 function stepHazards(g: Game, dt: number): void {
-  const k = g.keeper;
+  const k = g.boss;
   for (const s of k.shards) {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
@@ -226,7 +227,7 @@ function stepHazards(g: Game, dt: number): void {
 }
 
 export function stepKeeper(g: Game, drilling: boolean, dt: number): void {
-  const k = g.keeper;
+  const k = g.boss;
   const { rig } = g;
   rig.mercy = Math.max(0, rig.mercy - dt);
   k.hurtFlash = Math.max(0, k.hurtFlash - dt);
@@ -243,11 +244,11 @@ export function stepKeeper(g: Game, drilling: boolean, dt: number): void {
   stepAttack(g, dt);
   stepHazards(g, dt);
 
-  if (rig.onKeeper) {
+  if (rig.onBoss) {
     rig.x = approach(rig.x, clamp(rig.x, k.x - KEEPER.halfWidth + 0.4, k.x + KEEPER.halfWidth - 0.4), 3 * dt);
     if (drilling) {
       hurtKeeper(g, KEEPER.drillDamagePerSecond * partValue(g, 'drill') * dt);
-      if (g.rng() < dt * 14) g.events.push({ kind: 'keeperHurt', x: rig.x, y: rig.y + RIG.halfHeight });
+      if (g.rng() < dt * 14) g.events.push({ kind: 'bossHurt', x: rig.x, y: rig.y + RIG.halfHeight });
     }
     return;
   }
