@@ -4,7 +4,7 @@ export type BuildingId = (typeof BUILDING_IDS)[number];
 export interface Building {
   readonly id: BuildingId;
   readonly name: string;
-  /** Finishes the sentence "Press E to ...". On a touchscreen it is the text of a button. */
+  /** Finishes the sentence "Press E to ...". */
   readonly prompt: string;
   /** Left edge and width, in tiles. The ground under a building cannot be dug. */
   readonly x: number;

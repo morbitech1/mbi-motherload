@@ -31,8 +31,21 @@ const ITEM_PATHS: Readonly<Record<ItemId, string>> = {
   recall: '<path d="M12 22V6M6 11l6-7 6 7" fill="none" stroke="#4fd1b5" stroke-width="3"/><path d="M4 22h16M4 2h16" fill="none"/>',
 };
 
-export function itemIcon(id: ItemId): HTMLElement {
+const CONTROL_PATHS = {
+  cargo: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7z" fill="#9cc4ff" fill-opacity="0.35"/><path d="M3 7l9 4.5L21 7M12 11.5v10" fill="none"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/><rect x="14" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/>',
+  // These three stand on the yellow knob of the joypad.
+  door: '<path d="M6 21V3h12v18M3 21h18M14.5 12v1.5" fill="none" stroke="#1b1424" stroke-width="2.4"/>',
+  up: '<path d="M12 21V4M5 11l7-7 7 7" fill="none" stroke="#1b1424" stroke-width="3"/>',
+  down: '<path d="M12 3v17M5 13l7 7 7-7" fill="none" stroke="#1b1424" stroke-width="3"/>',
+} as const;
+export type ControlIcon = keyof typeof CONTROL_PATHS;
+
+function drawing(paths: string): HTMLElement {
   const span = h('span', { class: 'icon' });
-  span.innerHTML = `<svg viewBox="0 0 24 24" stroke="#f2e6cf" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${ITEM_PATHS[id]}</svg>`;
+  span.innerHTML = `<svg viewBox="0 0 24 24" stroke="#f2e6cf" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
   return span;
 }
+
+export const itemIcon = (id: ItemId): HTMLElement => drawing(ITEM_PATHS[id]);
+export const controlIcon = (name: ControlIcon): HTMLElement => drawing(CONTROL_PATHS[name]);

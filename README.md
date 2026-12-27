@@ -40,7 +40,7 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
 
-On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. There are also buttons for the cargo bay and pause. A yellow button appears where you can enter a building or travel. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
+On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
 
 ## Rules
 

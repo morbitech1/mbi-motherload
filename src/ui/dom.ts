@@ -31,3 +31,11 @@ export function byId(id: string): HTMLElement {
   if (!el) throw new Error(`Missing #${id} in index.html`);
   return el;
 }
+
+/** For buttons over the game. They give up the focus, or Space and Enter would press them again. */
+export function onPress(button: HTMLButtonElement, act: () => void): void {
+  button.addEventListener('click', () => {
+    button.blur();
+    act();
+  });
+}

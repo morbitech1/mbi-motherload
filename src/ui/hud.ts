@@ -6,8 +6,9 @@ import { describeJob, isJobReady, jobProgress } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
-import { byId, h } from './dom';
-import { itemIcon } from './icons';
+import { byId, h, onPress } from './dom';
+import { controlIcon, itemIcon } from './icons';
+import type { Entry, Stick } from './stick';
 import { usesTouch } from './touch';
 
 interface HudActions {
@@ -70,8 +71,12 @@ export class Hud {
   private sinceMove = 0;
   private shownCash = 0;
 
-  constructor(actions: HudActions, stick: HTMLElement) {
-    const bar = h('div', { class: 'hotbar' });
+  constructor(actions: HudActions, private readonly stick: Stick) {
+    const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
+    const pause = h('button', { class: 'tool', title: 'Pause' }, controlIcon('pause'));
+    onPress(cargo, actions.onCargo);
+    onPress(pause, actions.onPause);
+    const bar = h('div', { class: 'hotbar' }, cargo, pause);
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
@@ -88,15 +93,10 @@ export class Hud {
       bar.append(root);
     });
     onPress(this.prompt, actions.onDock);
-    const cargo = h('button', { class: 'tool' }, 'Cargo');
-    const pause = h('button', { class: 'tool' }, 'Pause');
-    onPress(cargo, actions.onCargo);
-    onPress(pause, actions.onPause);
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
-      h('div', { class: 'tools' }, cargo, pause),
-      this.jobs, this.boss, stick, bar, this.prompt);
+      this.jobs, this.boss, stick.root, bar, this.prompt);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
@@ -107,7 +107,7 @@ export class Hud {
     for (const slot of this.slots.values()) slot.emptyFor = Infinity;
   }
 
-  update(g: Game, prompt: string | null, dt: number): void {
+  update(g: Game, entry: Entry | null, dt: number): void {
     const { rig } = g;
     const fuel = rig.fuel / maxFuel(g);
     const hull = rig.hull / maxHull(g);
@@ -139,8 +139,9 @@ export class Hud {
       slot.root.hidden = hidden;
       this.sinceMove = 0;
     }
-    this.prompt.hidden = prompt === null;
-    if (prompt) setText(this.prompt, usesTouch() ? prompt.charAt(0).toUpperCase() + prompt.slice(1) : `Press E to ${prompt}`);
+    this.prompt.hidden = entry === null;
+    if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
+    this.stick.offer(entry);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
@@ -151,7 +152,7 @@ export class Hud {
     const rows = g.jobs.filter((job) => job.accepted).map((job) => {
       const { done, goal } = jobProgress(g, job);
       const ready = isJobReady(g, job);
-      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : `${done} of ${goal}` };
+      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)}${usesTouch() ? '' : ' at the job board'}` : `${done} of ${goal}` };
     });
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
@@ -160,14 +161,6 @@ export class Hud {
     this.jobs.replaceChildren(...rows.map((row) =>
       h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
-}
-
-/** For buttons over the game. They give up the focus, or Space and Enter would press them again. */
-function onPress(button: HTMLButtonElement, act: () => void): void {
-  button.addEventListener('click', () => {
-    button.blur();
-    act();
-  });
 }
 
 function setText(el: HTMLElement, text: string): void {
