@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELL } from '../src/sim/tiles';
 import { layFoundations, setCell } from '../src/sim/world';
 import type { Game } from '../src/sim/state';
@@ -19,6 +19,13 @@ beforeEach(() => {
   game = plainGame();
   game.radioLog.push('start', 'd20', 'd45', 'd60');
 });
+
+/** A rig at the bottom of a shaft that is 60 rows deep, with less fuel than the way home needs. */
+function stranded(): void {
+  for (let y = 0; y < 60; y++) setCell(game.world, 10, y, CELL.empty);
+  putInCell(game, 10, 60);
+  game.rig.fuel = 5;
+}
 
 describe('the warning to turn back', () => {
   /** Digs straight down until the warning comes, thinks for some seconds, and flies home with a full bay. */
@@ -41,13 +48,6 @@ describe('the warning to turn back', () => {
     expect(game.deepestRow).toBeGreaterThan(20);
     expect(game.rig.y).toBeLessThan(0);
   });
-
-  /** A rig at the bottom of a shaft that is 60 rows deep, with less fuel than the way home needs. */
-  function stranded(): void {
-    for (let y = 0; y < 60; y++) setCell(game.world, 10, y, CELL.empty);
-    putInCell(game, 10, 60);
-    game.rig.fuel = 5;
-  }
 
   it('shows once while the rig stands still', () => {
     stranded();
@@ -186,6 +186,28 @@ describe('a dig that the tank cannot finish near town', () => {
       play(0.05);
       expect(toast()).toBe(REFUSED);
     }
+  });
+
+  it('does not hold back the first warning of the next run', () => {
+    down('ArrowLeft');
+    for (let i = 0; i < 180 && toast() !== REFUSED; i++) play(1 / 60);
+    up('ArrowLeft');
+    expect(toast()).toBe(REFUSED);
+    game = plainGame();
+    stranded();
+    begin(game);
+    play(FIRST_LOOK);
+    expect(toast()).toContain('Turn back now');
+  });
+
+  it('does not save the run at every step while the key is down', () => {
+    down('ArrowLeft');
+    for (let i = 0; i < 180 && toast() !== REFUSED; i++) play(1 / 60);
+    const write = vi.spyOn(Storage.prototype, 'setItem');
+    play(5);
+    expect(write.mock.calls.length).toBeLessThanOrEqual(6);
+    write.mockRestore();
+    up('ArrowLeft');
   });
 });
 
