@@ -240,7 +240,8 @@ describe('the quick way to save', () => {
     const store = { getItem: (key: string) => texts.get(key) ?? null, setItem: (key: string, text: string) => { texts.set(key, text); }, removeItem: () => {} };
     saveGame(store, g);
     const last = g.world.cells.length - 1;
-    for (const at of [0, 119, 120, 5_000, last]) {
+    // The second round puts every cell back, like a tremor that fills in a dug one.
+    for (const at of [0, 119, 120, 5_000, last, 0, 119, 120, 5_000, last]) {
       g.world.cells[at] = g.world.cells[at] === CELL.empty ? CELL.soil : CELL.empty;
       saveGame(store, g);
       const loaded = loadGame(store);

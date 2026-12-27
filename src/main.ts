@@ -108,7 +108,7 @@ function begin(next: Game): void {
 
 /** Whether the run has ended or goes on in another tab. The save may hold something newer then. */
 const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
-const save = (): boolean => game.status.kind === 'active' && !isTaken() && saveGame(store, game);
+const save = (): boolean => !isTaken() && saveGame(store, game);
 
 /** Saves while the game runs. If the browser refuses, the player hears it once and not at every step. */
 function autosave(): void {

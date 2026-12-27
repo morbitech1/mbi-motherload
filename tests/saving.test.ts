@@ -63,7 +63,11 @@ describe('the run is saved right after', () => {
     ['an item', () => { game.items.foam = 1; game.rig.hull = 5; tap('Digit2'); }, (g) => g.rig.hull > 5],
     ['a hit', () => damageRig(game, 3, 'gas'), (g) => g.rig.hull < 20],
     ['a blast', () => { game.items.cap = 1; tap('Digit3'); }, (g) => g.world.cells[51 * WORLD.width + 11] === CELL.empty],
-    ['a tremor', () => { setCell(game.world, 30, 20, CELL.empty); setCell(game.world, 30, 21, CELL.empty); tremor(game); }, (g) => g.radioLog.includes('tremor')],
+    ['a tremor', () => {
+      game.radioLog.push('tremor'); // Only the first one comes with a message, which would save too.
+      for (let x = 0; x < WORLD.width; x++) setCell(game.world, x, 20, CELL.empty);
+      tremor(game);
+    }, (g) => g.world.cells.subarray(20 * WORLD.width, 21 * WORLD.width).includes(CELL.soil)],
     ['a marker of a survey', () => {
       game.jobs.splice(0, 3, { kind: 'survey', markers: [{ x: 10, row: 50, reached: false }, { x: 1, row: 9, reached: false }], pay: 1, accepted: true });
     }, (g) => g.jobs.some((job) => job.kind === 'survey' && job.markers.some((m) => m.reached))],

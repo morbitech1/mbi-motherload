@@ -8,7 +8,7 @@ import { Effects } from '../src/render/fx';
 import { buildOutpost } from '../src/sim/outposts';
 import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
-import { createGame, wreck, type Game } from '../src/sim/state';
+import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { formatCash } from '../src/util';
 import { putInCell } from './helpers';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
@@ -68,7 +68,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('losing the rig', () => {
   it('ends the run at once, before any menu opens', () => {
     game.echoes = 9;
-    wreck(game, 'fall');
+    damageRig(game, 1_000, 'fall'); // The hit itself would save the run.
     play(1 / 60);
     expect(menuTitle()).toBeNull();
     expect(hasSave(localStorage)).toBe(false);
