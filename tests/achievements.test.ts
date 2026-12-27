@@ -686,7 +686,7 @@ describe('an old save', () => {
 describe('a damaged profile', () => {
   const load = (data: object): ReturnType<typeof loadProfile> => {
     const store = makeStore();
-    store.data.set(PROFILE, JSON.stringify({ echoes: 8, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [7], ...data }));
+    store.data.set(PROFILE, JSON.stringify({ echoes: 8, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [7, 'x'], ...data }));
     const profile = loadProfile(store);
     expect(profile).toMatchObject({ echoes: 8, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [7] });
     return profile;
@@ -764,7 +764,7 @@ describe('a profile that this version does not fully understand', () => {
     const d = new Driver(store);
     d.visit(10, 40);
     expect(d.got).toEqual(['depth100']);
-    expect(read(store)).toMatchObject({ achievements: { depth100: { run: { number: 1 } } } });
+    expect(read(store)).toMatchObject({ perks: { fuel: 0 }, achievements: { depth100: { run: { number: 1 } } } });
     expect(buyPerk(store, 'fuel')).toBe(true);
     expect(read(store)).toMatchObject({ perks: { fuel: 1 } });
   });
