@@ -35,6 +35,7 @@ interface Box {
   readonly h: number;
 }
 const touch = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h;
+const isInside = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) <= b.w - a.w && Math.abs(a.y - b.y) <= b.h - a.h;
 
 interface Pointer {
   readonly target: Target;
@@ -49,7 +50,7 @@ const isCrowded = (a: Target, b: Target): boolean => (a.dx * b.dx + a.dy * b.dy)
  * Puts every arrow on the line from the rig to its target. One in nearly the same direction as a closer one lies
  * further out, so their labels stay readable.
  */
-function layArrows(targets: readonly Target[], scale: number): Box[] {
+function layArrows(targets: readonly Target[], scale: number, room: Box): Box[] {
   const nearest = 0.8 / scale;
   const arrows: Box[] = [];
   // The farthest target comes first, because its arrow has the most room to move outward.
@@ -57,11 +58,11 @@ function layArrows(targets: readonly Target[], scale: number): Box[] {
     const far = distance(target);
     const crowded = targets.slice(0, i).filter((closer) => isCrowded(closer, target)).length;
     const arrowAt = (reach: number): Box => ({ x: target.dx / far * reach, y: target.dy / far * reach, w: 0.25, h: 0.25 });
-    const isFree = (reach: number): boolean => !arrows.some((other) => touch(other, arrowAt(reach)));
-    // An arrow stops short of its target, or it would point away from a close one. Where that leaves no room to
-    // move outward, the closer arrow moves inward until it is free.
+    const isFree = (reach: number): boolean => isInside(arrowAt(reach), room) && !arrows.some((other) => touch(other, arrowAt(reach)));
+    // An arrow stops short of its target, or it would point away from a close one. Where that or the edge of the
+    // screen leaves no room to move outward, the closer arrow moves inward until it is free.
     let reach = Math.min(2.5 + crowded * 1.3, Math.max(nearest, (far - 0.8) / scale));
-    while (reach > nearest && !isFree(reach)) reach = Math.max(nearest, reach - 0.1);
+    while (reach > nearest && !isFree(reach)) reach = Math.max(nearest, reach - 0.05);
     arrows.unshift(arrowAt(reach));
   }
   return arrows;
@@ -72,8 +73,8 @@ function layArrows(targets: readonly Target[], scale: number): Box[] {
  * each one still points at its target. A label keeps the place it has in `places` while that is free, or it would
  * switch sides all the time while the rig moves.
  */
-function layPointers(targets: readonly Target[], scale: number, places: Map<string, number>): Pointer[] {
-  const arrows = layArrows(targets, scale);
+function layPointers(targets: readonly Target[], scale: number, room: Box, places: Map<string, number>): Pointer[] {
+  const arrows = layArrows(targets, scale, room);
   const taken: Box[] = [{ x: 0, y: 0, w: 0.4 / scale, h: 0.4 / scale }, ...arrows];
   return targets.map((target, i) => {
     const arrow = pick(arrows, i);
@@ -84,7 +85,7 @@ function layPointers(targets: readonly Target[], scale: number, places: Map<stri
       [target.dx / far * 0.75, target.dy / far * 0.6], [aside, 0], [-aside, 0], [0, 0.5], [0, -0.5],
       [aside, 0.35], [-aside, 0.35], [aside, -0.35], [-aside, -0.35],
     ] as const).map(([x, y]): Box => ({ x: arrow.x + x, y: arrow.y + y, w, h: 0.16 }));
-    const isFree = (box: Box): boolean => !taken.some((other) => other !== arrow && touch(box, other));
+    const isFree = (box: Box): boolean => isInside(box, room) && !taken.some((other) => other !== arrow && touch(box, other));
     const key = target.name ?? target.cell.join();
     const last = pick(boxes, places.get(key) ?? 0);
     const label = isFree(last) ? last : boxes.find(isFree) ?? pick(boxes, 0);
@@ -161,10 +162,19 @@ export function pointerTargets(g: Game): Target[] {
   return [...jobTargets(g), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
 }
 
+/** The part of the screen where arrows can be, in tiles from the rig. */
+export interface Room {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
 /**
  * Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size. `places` holds
  * where each label was in the last frame.
  */
-export function drawPointers(ctx: Ctx, g: Game, scale: number, places = new Map<string, number>()): void {
-  for (const pointer of layPointers(pointerTargets(g), scale, places)) drawPointer(ctx, g, pointer, scale);
+export function drawPointers(ctx: Ctx, g: Game, scale: number, { left, right, top, bottom }: Room, places: Map<string, number>): void {
+  const room: Box = { x: (left + right) / 2 / scale, y: (top + bottom) / 2 / scale, w: (right - left) / 2 / scale, h: (bottom - top) / 2 / scale };
+  for (const pointer of layPointers(pointerTargets(g), scale, room, places)) drawPointer(ctx, g, pointer, scale);
 }

@@ -5,7 +5,7 @@ import { GALLERY } from '../src/data/jobs';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
-import { drawPointers, pointerTargets } from '../src/render/pointers';
+import { drawPointers, pointerTargets, type Room } from '../src/render/pointers';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
@@ -61,6 +61,8 @@ function gameAt(x: number, y: number): Game {
   run(g, 0.02);
   return g;
 }
+
+const ANYWHERE: Room = { left: -100, right: 100, top: -100, bottom: 100 };
 
 /** Pictures drawn on a cell, as the top left corner and the size of each. */
 const picturesOn = (ctx: Recorded, left: number, top: number, tile: number): readonly (readonly unknown[])[] =>
@@ -481,7 +483,7 @@ describe('the scene', () => {
         expect(top, name).toBeLessThan(row * tile);
         const alone = makeContext(canvas.width, canvas.height);
         alone.setTransform(tile, 0, 0, tile, -left, -top);
-        drawPointers(alone, g, textScale(tile, 1));
+        drawPointers(alone, g, textScale(tile, 1), ANYWHERE, new Map());
         fx.drawLabels(alone, textScale(tile, 1));
         expect(alone.calls.map((c) => c.args[0]), name).toContain('Hello');
         expect(calls.slice(fogAt), name).toEqual(alone.calls);
@@ -520,7 +522,7 @@ describe('the scene', () => {
       for (const away of [2, 3, 4, 8]) {
         g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: 20 + away, row: 300, reached: false }], pay: 1, accepted: true });
         const ctx = makeContext(100, 100);
-        drawPointers(ctx, g, scale);
+        drawPointers(ctx, g, scale, ANYWHERE, new Map());
         const [x] = ctx.calls.find((c) => c.name === 'translate')?.args ?? [];
         if (typeof x !== 'number') throw new Error('no arrow was drawn');
         // The tip is 0.3 further on.
@@ -531,11 +533,14 @@ describe('the scene', () => {
   });
 
   /** The arrows and labels as they were drawn, as boxes with half their size, in tiles from the rig. */
-  function drawnPointers(g: Game, scale: number, places?: Map<string, number>): { arrow: Box; label: Box }[] {
+  function drawnPointers(g: Game, scale: number, places = new Map<string, number>(), room = ANYWHERE): { arrow: Box; label: Box }[] {
     const ctx = makeContext(100, 100);
-    drawPointers(ctx, g, scale, places);
-    const moves = ctx.calls.filter((c) => c.name === 'translate').map(({ args: [x, y] }) => [Number(x), Number(y)] as const);
-    return ctx.calls.filter((c) => c.name === 'fillText').map(({ args: [text] }, i) => {
+    drawPointers(ctx, g, scale, room, places);
+    return pointersIn(ctx.calls, g, scale);
+  }
+  function pointersIn(calls: readonly Call[], g: Game, scale: number): { arrow: Box; label: Box }[] {
+    const moves = calls.filter((c) => c.name === 'translate').map(({ args: [x, y] }) => [Number(x), Number(y)] as const);
+    return calls.filter((c) => c.name === 'fillText').map(({ args: [text] }, i) => {
       const [[x, y] = [NaN, NaN], [aside, down] = [NaN, NaN]] = moves.slice(i * 2);
       const arrow = { x: x - g.rig.x, y: y - g.rig.y, w: 0.2 * scale, h: 0.2 * scale };
       // The widest letters of this size are about 0.14 tiles wide.
@@ -605,7 +610,7 @@ describe('the scene', () => {
     survey(g, [20, 303], [20, 304]);
     const [inner = NaN, outer = NaN] = drawnPointers(g, 2.4).map(({ arrow }) => Math.hypot(arrow.x, arrow.y) / 2.4);
     expect(outer - inner).toBeGreaterThan(0.5);
-    expect(outer - inner).toBeLessThan(0.6 + 1e-9);
+    expect(outer - inner).toBeLessThan(0.55 + 1e-9);
     // In the dark, a gallery can be out of the light right below the rig.
     putInCell(g, 20, 500);
     Object.assign(g.rig, { x: 20.4, y: 500.5 });
@@ -631,7 +636,7 @@ describe('the scene', () => {
     g.rig.y = 300.6;
     const labels = (): unknown[] => {
       const ctx = makeContext(100, 100);
-      drawPointers(ctx, g, 1);
+      drawPointers(ctx, g, 1, ANYWHERE, new Map());
       return ctx.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0]);
     };
     const gallery = (fromRow: number): Job => ({ kind: 'gallery', fromRow, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
@@ -676,6 +681,56 @@ describe('the scene', () => {
     }
   });
 
+  it.each([[390, 844], [844, 390]])('keeps every arrow and label on the screen and off the controls: %d x %d', (width, height) => {
+    const { innerWidth, innerHeight, devicePixelRatio } = window;
+    Object.assign(window, { innerWidth: width, innerHeight: height, devicePixelRatio: 2 });
+    document.body.classList.add('touch');
+    const canvas = document.createElement('canvas');
+    const { calls } = contextOf(canvas);
+    const g = plainGame();
+    const fx = new Effects();
+    const upright = height > width;
+    let fogAt = 0;
+    vi.spyOn(Fog.prototype, 'draw').mockImplementation(() => { fogAt = calls.length; });
+    const check = (scene: Scene, x: number, y: number, count: number): void => {
+      Object.assign(g.rig, { x, y });
+      scene.snapTo(g);
+      calls.length = 0;
+      frame(scene, g, fx);
+      const at = scene.rigOnScreen(g);
+      const drawn = pointersIn(calls.slice(fogAt), g, textScale(at.tile, 1));
+      const name = `${x}, ${y.toFixed()} at zoom ${scene.zoom}`;
+      expect(drawn, name).toHaveLength(count);
+      for (const { arrow, label } of drawn) for (const box of [arrow, label]) {
+        const [left, right] = [at.x + (box.x - box.w) * at.tile, at.x + (box.x + box.w) * at.tile];
+        const [top, bottom] = [at.y + (box.y - box.h) * at.tile, at.y + (box.y + box.h) * at.tile];
+        const where = `${name}: ${left.toFixed()} to ${right.toFixed()}, ${top.toFixed()} to ${bottom.toFixed()}`;
+        expect(Math.min(left, width - right), where).toBeGreaterThan((upright ? 0 : 162) - 1e-6);
+        expect(top, where).toBeGreaterThan(-1e-6);
+        expect(bottom, where).toBeLessThan((upright ? height - 162 : height) + 1e-6);
+      }
+      // Upright and far away, the controls leave room for four arrows in one line, and the fifth is next to the rig.
+      const apart = drawn.slice(upright && scene.zoom < 1 ? 1 : 0);
+      for (const [i, one] of apart.entries()) for (const other of apart.slice(i + 1)) expect(cover(one.arrow, other.arrow), name).toBe(false);
+    };
+    for (const zoom of [0.4, 1]) {
+      const scene = new Scene(canvas, zoom);
+      // In town, far jobs all lie nearly straight below.
+      survey(g, [4, 190], [20, 200], [36, 210]);
+      g.jobs.push(
+        { kind: 'gallery', fromRow: 180, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
+        { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 195, side: null, found: [0, 0] }, pay: 1, accepted: true },
+      );
+      for (let x = 3; x <= 37; x++) check(scene, x, -RIG.halfHeight, 5);
+      survey(g, [18, 100], [20, 110], [22, 120]);
+      for (const x of [3.5, 20.5, 36.5]) check(scene, x, 300.6, 3);
+      survey(g, [0, 300], [39, 300]);
+      for (const x of [3.5, 20.5, 36.5]) check(scene, x, 300.6, 2);
+    }
+    Object.assign(window, { innerWidth, innerHeight, devicePixelRatio });
+    document.body.classList.remove('touch');
+  });
+
   it('leaves a label where it was while that place is free, so it does not switch sides on the way', () => {
     const g = plainGame();
     const places = new Map<string, number>();
@@ -711,6 +766,7 @@ describe('the scene', () => {
     const fx = new Effects();
     const labelAt = (y: number): unknown => {
       Object.assign(g.rig, { x: 20.5, y });
+      scene.snapTo(g);
       survey(g, [20, 304], [20, 305]);
       const { calls } = contextOf(canvas);
       calls.length = 0;
@@ -746,7 +802,7 @@ describe('the scene', () => {
     survey(g, [32, 300], [12, 290], [20, 315]);
     g.outposts.push({ x: 30, row: 280 });
     const ctx = makeContext(100, 100);
-    drawPointers(ctx, g, 1);
+    drawPointers(ctx, g, 1, ANYWHERE, new Map());
     const turns = ctx.calls.filter((c) => c.name === 'rotate').map((c) => Number(c.args[0]));
     const targets = pointerTargets(g);
     expect(turns).toHaveLength(4);
@@ -768,7 +824,7 @@ describe('the scene', () => {
     const ctx = makeContext(100, 100);
     const colors: unknown[] = [];
     Object.assign(ctx, { fill: () => { colors.push(ctx.fillStyle); } });
-    drawPointers(ctx, g, 1);
+    drawPointers(ctx, g, 1, ANYWHERE, new Map());
     expect(pointerTargets(g).map((t) => t.name)).toEqual(['Outpost ', undefined, undefined]);
     expect(colors).toHaveLength(3);
     expect(colors[1]).toBe(colors[2]);
