@@ -12,7 +12,7 @@ import type { Outpost } from './outposts';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, wreck, type Charge, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
-import { getCell, layFoundations, scatterEchoes, type World } from './world';
+import { getCell, layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
 /** A save from before the lamp gets the tier that shows about as much as the screen did then. */
@@ -22,25 +22,25 @@ const KEY = 'gravelheart.save';
 /** The part of localStorage the game needs, so tests can pass a stand-in. */
 export type SaveStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-/** The text of each world that was saved before, in parts of three rows, and the cells it was made from. */
-const encoded = new WeakMap<World, { readonly cells: Uint8Array; readonly parts: string[] }>();
+/** The text of each map that was saved before, in parts of three rows, and the cells it was made from. */
+const encoded = new WeakMap<Uint8Array, { readonly cells: Uint8Array; readonly parts: string[] }>();
 
 /**
- * The cells as base64. The game saves at every step, and a step changes a cell or two, so this encodes
- * only the parts that changed. Three rows are always whole groups of 3 bytes, so the parts join up.
+ * A map with one number for each cell, as base64. The game saves at every step, and a step changes a few
+ * cells, so this encodes only the parts that changed. Three rows are always whole groups of 3 bytes, also
+ * when 8 cells go into a byte, so the parts join up.
  */
-function worldText(world: World): string {
-  const { cells } = world;
-  const size = world.width * 3;
-  const last = encoded.get(world) ?? { cells: cells.slice(), parts: [] };
-  encoded.set(world, last);
+function mapText(cells: Uint8Array, toBytes: (rows: Uint8Array) => Uint8Array = (rows) => rows): string {
+  const size = WORLD.width * 3;
+  const last = encoded.get(cells) ?? { cells: cells.slice(), parts: [] };
+  encoded.set(cells, last);
   for (let part = 0, from = 0; from < cells.length; part++, from += size) {
     let changed = last.parts[part] === undefined;
     for (let i = from; i < from + size && !changed; i++) changed = cells[i] !== last.cells[i];
     if (!changed) continue;
     const rows = cells.subarray(from, from + size);
     last.cells.set(rows, from);
-    last.parts[part] = bytesToBase64(rows);
+    last.parts[part] = bytesToBase64(toBytes(rows));
   }
   return last.parts.join('');
 }
@@ -71,8 +71,8 @@ export function serialize(g: Game): string {
     keeperX: g.keeper.x,
     fight: g.keeper.mode === 'fighting' ? g.keeper : undefined,
     endingDue: g.endingDue,
-    world: worldText(g.world),
-    seen: bytesToBase64(packBits(g.seen)),
+    world: mapText(g.world.cells),
+    seen: mapText(g.seen, packBits),
   });
 }
 

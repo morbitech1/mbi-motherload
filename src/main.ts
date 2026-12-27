@@ -28,8 +28,9 @@ const STEP = 1 / 120;
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
 const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
-/** Seconds between two looks at the way home. */
+/** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
+const FIRST_LOOK = 1;
 /** Seconds between the fall of the Keeper and the ending. */
 const ENDING_DELAY = 6;
 
@@ -120,7 +121,7 @@ function begin(next: Game): void {
   takeSave(store, page);
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
-  lookIn = 0;
+  lookIn = FIRST_LOOK;
   endingTimer = game.endingDue ? ENDING_DELAY : 0;
   phase = 'playing';
   fx.clear();
@@ -301,6 +302,9 @@ function showPause(): void {
         ? 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
+      // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
+        saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
@@ -314,8 +318,6 @@ function showPause(): void {
         h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
-        saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
     ],
   }));
 }

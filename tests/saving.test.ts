@@ -93,6 +93,16 @@ describe('the run is saved right after', () => {
     expect(saved()).toMatchObject({ cash: game.cash, items: { foam: 1 } });
   });
 
+  it('a new lamp', () => {
+    game.cash = 1_000_000;
+    enter('works');
+    button('tab-lamp').click();
+    button('buy-lamp-2').click();
+    expect(game.upgrades.lamp).toBe(2);
+    expect(saved().upgrades.lamp).toBe(2);
+    expect(saved().seen).toEqual(game.seen);
+  });
+
   it('taking a job, and reading what the board offers', () => {
     game.jobs.splice(0);
     enter('jobs');
@@ -202,6 +212,13 @@ function dropToTitle(): void {
 }
 
 describe('the pause menu', () => {
+  it('offers to save and quit right below the first button, where a phone held sideways shows it', () => {
+    tap('Escape');
+    const keys = [...document.querySelectorAll<HTMLElement>('#screen .menu-body button')].map((b) => b.dataset['key']);
+    expect(keys.slice(0, 2)).toEqual(['resume', 'title']);
+    expect(keys.at(-1)).toBe('scuttle');
+  });
+
   it('saves, says so, and lets you go on later from the middle of a trip', () => {
     Object.assign(game.rig, { y: 50.5, vy: 6, grounded: false });
     for (let y = 50; y < 60; y++) setCell(game.world, 10, y, CELL.empty);
@@ -418,12 +435,16 @@ describe('random play with random reloads', () => {
       if (dice() < 0.5) continue;
       const before = contents(game);
       const { playTime } = game;
+      const [ground, seen] = [game.world.cells.slice(), game.seen.slice()];
       const how = dice() < 0.5 ? 'close' : 'kill';
       reload(how);
       button('continue').click();
       game = currentGame();
-      if (how === 'close') expect(contents(game)).toEqual(before);
-      else {
+      expect(game.world.cells).toEqual(ground);
+      if (how === 'close') {
+        expect(contents(game)).toEqual(before);
+        expect(game.seen).toEqual(seen);
+      } else {
         // At most the last second is gone, and only if nothing but driving happened in it.
         expect(playTime - game.playTime).toBeLessThan(1.05);
         expect(contents(game)).toMatchObject({ stats: before['stats'], world: before['world'], items: before['items'], cash: before['cash'] });
