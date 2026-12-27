@@ -703,7 +703,7 @@ function drainEvents(): boolean {
       case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
         if (practice === null) endRun('won', STORY_DELAY, showStory);
-        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${formatTime(game.playTime)}.`));
+        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));
         break;
       case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (practice === null ? showWreck(event.cause) : showPractice(game.bossNumber, WRECK_TEXT[event.cause]))); break;
       default: break;
