@@ -32,15 +32,20 @@ function commandFor(code: string): Command | null {
   }
 }
 
-/** Tracks held keys and passes single presses on. `isPlaying` is false while a menu is open. */
+/**
+ * Tracks held keys and passes single presses on. `isPlaying` is false while a menu is open. Held keys
+ * count through a menu too, so a rig that was flying when you paused still flies when you resume.
+ */
 export class Input {
   private readonly held = new Set<string>();
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !isPlaying()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (HELD[e.code]) this.held.add(e.code);
+      // A key that just closed a menu has been used. Without this check it would open the menu again.
+      if (e.defaultPrevented || !isPlaying()) return;
       if (HELD[e.code]) {
-        this.held.add(e.code);
         e.preventDefault();
         return;
       }
@@ -50,10 +55,8 @@ export class Input {
       if (!e.repeat) onCommand(command);
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
-    window.addEventListener('blur', () => this.release());
+    window.addEventListener('blur', () => this.held.clear());
   }
-
-  release(): void { this.held.clear(); }
 
   get controls(): Controls {
     const on = { left: false, right: false, up: false, down: false };
