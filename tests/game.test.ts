@@ -380,6 +380,33 @@ describe('the Keeper', () => {
     hits.slice(1).forEach((at, i) => expect(at - (hits[i] ?? 0)).toBeGreaterThan(3));
   });
 
+  it.each(['cap', 'breach'] as const)('refuses a %s while a charge burns and while it is braced, and takes one after its fall', (id) => {
+    const g = inChamber();
+    g.rig.hull = 1e6;
+    g.items[id] = 4;
+    run(g, 0.1);
+    climbOn(g);
+    expect(useItem(g, id)).toBe(true);
+    expect(useItem(g, id)).toBe(false);
+    run(g, 1);
+    expect(g.charges).toHaveLength(0);
+    expect(g.keeper.braced).toBeGreaterThan(0);
+    expect(useItem(g, id)).toBe(false);
+    expect(g.items[id]).toBe(3);
+    hurtKeeper(g, KEEPER.maxHp);
+    expect(useItem(g, id)).toBe(true);
+    expect(useItem(g, id)).toBe(true);
+  });
+
+  it('does not brace for a blast out of reach', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    blastKeeper(g, g.keeper.x, g.keeper.y - KEEPER.halfHeight - 2.1, 1, 50);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp);
+    blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp - 50);
+  });
+
   it('leaves charges alone while it sleeps', () => {
     const g = plainGame();
     g.items.cap = 2;
