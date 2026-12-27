@@ -68,7 +68,7 @@ jobs:
       - if: ${{ env.READY == 'true' }}
         run: npm run build
       # The checks of two merges can finish in any order, and somebody can run an old job again.
-      # Only the newest commit on master publishes, so the page never goes back to an older version.
+      # Only the newest commit on master publishes, so neither puts an older version back.
       - if: ${{ env.READY == 'true' }}
         run: |
           newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)

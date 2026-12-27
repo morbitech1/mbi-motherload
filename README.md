@@ -14,7 +14,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 
 ## Publish the game
 
-Every merge to `master` publishes the game to Cloudflare Workers once all checks pass. Only the newest commit on `master` publishes. Players can open the page without an account, and the repository stays private.
+Every merge to `master` publishes the game to Cloudflare Workers once all checks pass. Only the newest commit on `master` publishes. If its checks fail, the page stays as it is until a later commit passes. Players can open the page without an account, and the repository stays private.
 
 Set this up once:
 
