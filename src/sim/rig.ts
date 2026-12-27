@@ -26,6 +26,10 @@ function columnHit(g: Game, x: number, y: number): boolean {
   return false;
 }
 
+/** Whether a rig at this place would overlap ground, which play never lets happen. */
+export const isInGround = (g: Game, x: number, y: number): boolean =>
+  columnHit(g, Math.floor(x - HW + SKIN), y) || columnHit(g, Math.floor(x + HW - SKIN), y);
+
 function rowHit(g: Game, x: number, y: number): boolean {
   const left = Math.floor(x - HW + SKIN);
   const right = Math.floor(x + HW - SKIN);

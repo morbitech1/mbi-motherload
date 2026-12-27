@@ -130,6 +130,8 @@ export interface Game {
   jobsTrip: number;
   tremorIn: number;
   tremorLeft: number;
+  /** The Keeper has fallen, and the player has not seen the ending through yet. */
+  endingDue: boolean;
   playTime: number;
 }
 
@@ -184,6 +186,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobsTrip: 0,
     tremorIn: 300,
     tremorLeft: 0,
+    endingDue: false,
     playTime: 0,
   };
   refreshBoard(g);

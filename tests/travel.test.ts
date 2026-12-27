@@ -46,7 +46,7 @@ describe('traveling with E', () => {
     expect(saved().outposts).toEqual([{ x: 10, row: 60 }]);
   });
 
-  it('goes straight down to the only outpost, and the save stays in town', () => {
+  it('goes straight down to the only outpost, and the save goes along', () => {
     tap('KeyE');
     play(0.2);
     game.cash = 777;
@@ -55,12 +55,8 @@ describe('traveling with E', () => {
     play(0.2);
     expect(menuTitle()).toBeNull();
     expect(cell(game)).toEqual([10, 60]);
-    game.rig.hull = 3;
-    const { cash, rig } = saved();
-    expect(cash).toBe(777);
-    expect(rig.hull).toBeGreaterThan(3);
-    // A save always opens in town. Its column tells where the rig was.
-    expect(rig.x).toBeCloseTo(WORLD.spawnX, 1);
+    expect(saved().cash).toBe(777);
+    expect(cell(saved())).toEqual([10, 60]);
   });
 
   it('asks which outpost to visit when there are more', () => {

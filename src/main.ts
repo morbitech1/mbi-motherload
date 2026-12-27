@@ -10,8 +10,8 @@ import { startRadio, step, useItem } from './sim/game';
 import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
 import { placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
-import { hasSave, loadGame, saveGame } from './sim/save';
-import { createGame, maxFuel, wreck, type Game, type WreckCause } from './sim/state';
+import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
+import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
@@ -19,9 +19,15 @@ import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
 import { Stick } from './ui/stick';
 import { usesTouch, watchTouch } from './ui/touch';
-import { formatEchoes, formatInt, pick } from './util';
+import { formatEchoes, formatInt, formatTime, pick } from './util';
 
 const STEP = 1 / 120;
+
+/** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
+const SAVE_EVERY = 1;
+/** Seconds between the fall of the Keeper and the ending. */
+const ENDING_DELAY = 6;
 
 const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   fuel: 'The tank ran dry. The air pump stopped a minute later.',
@@ -48,7 +54,13 @@ const store = window.localStorage;
 let game: Game = createGame(20260);
 let phase: Phase = 'title';
 let wreckTimer = 0;
+let afterWreck: () => void = showTitle;
 let endingTimer = 0;
+let saveIn = SAVE_EVERY;
+/** Whether the player knows that the browser refuses to store the run. */
+let toldRefused = false;
+/** Tells this page from the same game in another tab. */
+const page = String(Math.random());
 
 const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
@@ -79,7 +91,9 @@ function closeMenu(): void {
 
 function begin(next: Game): void {
   game = next;
-  endingTimer = 0;
+  takeSave(store, page);
+  saveIn = SAVE_EVERY;
+  endingTimer = game.endingDue ? ENDING_DELAY : 0;
   phase = 'playing';
   fx.clear();
   radio.clear();
@@ -89,14 +103,24 @@ function begin(next: Game): void {
   scene.snapTo(game);
 }
 
-/** Saves the game, but not after its run has ended in another tab. By then the save may hold a newer run. */
-const save = (): boolean => !hasEnded(store, game) && saveGame(store, game);
+/** Whether the run has ended or goes on in another tab. The save may hold something newer then. */
+const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
+const save = (): boolean => game.status.kind === 'active' && !isTaken() && saveGame(store, game);
+
+/** Saves while the game runs. If the browser refuses, the player hears it once and not at every step. */
+function autosave(): void {
+  saveIn = SAVE_EVERY;
+  if (isTaken()) { showTaken(); return; }
+  const stored = saveGame(store, game);
+  if (!stored && !toldRefused) toast.show('Not saved. The browser refused to store your run.');
+  toldRefused = !stored;
+}
 
 function startNew(): void {
   sound.start();
   begin(createGame(newSeed(), loadProfile(store).perks));
   startRadio(game);
-  save();
+  autosave();
 }
 
 function continueSaved(): void {
@@ -104,7 +128,11 @@ function continueSaved(): void {
   dropEndedSave(store);
   const result = loadGame(store);
   switch (result.kind) {
-    case 'loaded': begin(result.game); return;
+    case 'loaded':
+      begin(result.game);
+      // In the middle of a trip, the player gets to look around before the rig moves on.
+      if (Math.abs(game.rig.y + RIG.halfHeight) > 0.1) showPause();
+      return;
     case 'none': startNew(); return;
     case 'broken':
       openMenu(() => ({
@@ -130,8 +158,8 @@ function confirmNew(): void {
   openMenu(() => ({
     title: 'Replace your save?', onClose: showTitle,
     body: [
-      h('p', {}, 'There is one save slot. A new game overwrites it.'),
-      echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that game, scuttle the rig from the pause menu, and end the run.`) : null,
+      h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
+      echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
       h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
     ],
@@ -189,60 +217,72 @@ function showTitle(): void {
   }));
 }
 
-/** Echoes that no save has yet. Going back to the last save loses them. */
-function unsavedEchoes(): number {
-  const saved = loadGame(store);
-  return game.echoes - (saved.kind === 'loaded' ? saved.game.echoes : 0);
-}
-
-function quitButton(): HTMLElement {
-  const lost = unsavedEchoes();
-  return h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
-    h('span', { class: 'dim' }, lost > 0 ? `Loses ${formatEchoes(lost)}` : 'Goes back to your last save'));
-}
-
-/** For a tab that still plays a run after another tab has ended it. */
-function showEnded(): void {
+/** For a tab that still shows a run after another tab has ended it or gone on with it. */
+function showTaken(): void {
+  const ended = hasEnded(store, game);
   openMenu(() => ({
-    title: 'This run has ended', onClose: showTitle,
+    title: ended ? 'This run has ended' : 'Open in another tab', onClose: showTitle,
     body: [
-      h('p', {}, 'You ended it in another tab, and its echoes are stored. Nothing you do here can be saved.'),
+      h('p', {}, `${ended ? 'It ended in another tab, and its echoes are stored.' : 'You opened the game in another tab, and only that one saves.'} Nothing you do here can be saved.`),
       h('button', { class: 'wide primary', key: 'title', onClick: showTitle }, 'Back to the title'),
     ],
   }));
 }
 
 function showPause(): void {
-  if (hasEnded(store, game)) { showEnded(); return; }
+  if (isTaken()) { showTaken(); return; }
+  const saved = save();
   openMenu(() => ({
     title: 'Paused', onClose: closeMenu,
     body: [
+      h('p', { class: saved ? 'dim' : 'bad' }, saved
+        ? 'Saved just now. You can close the page and go on from here later.'
+        : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
-        h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
-      quitButton(),
+        h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
+        saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
     ],
   }));
 }
 
+/** The run ends at the moment the rig is lost, not when the menu about it opens. */
+function loseRig(cause: WreckCause): void {
+  phase = 'wrecked';
+  wreckTimer = 1.7;
+  const taken = isTaken();
+  afterWreck = taken ? showTaken : () => showWreck(cause);
+  if (!taken) cashIn(store, game);
+}
+
 function showWreck(cause: WreckCause): void {
-  if (hasEnded(store, game)) { showEnded(); return; }
-  const unsaved = unsavedEchoes();
+  // This does nothing if the echoes went to the profile when the rig was lost.
+  if (!cashIn(store, game)) {
+    openMenu(() => ({
+      title: 'Echoes not stored',
+      body: [
+        h('p', {}, `The browser refused to store the end of this run and its ${formatEchoes(game.echoes)}, so nothing was erased. Check that this site may keep data, then try again.`),
+        h('button', { class: 'wide primary', key: 'retry', onClick: () => showWreck(cause) }, 'Try again'),
+      ],
+    }));
+    return;
+  }
+  const canSpend = loadProfile(store).echoes > 0;
   openMenu(() => ({
     title: 'Rig lost',
     body: [
-      h('p', {}, WRECK_TEXT[cause]),
-      h('p', { class: 'dim' }, `You reached ${formatInt(game.deepestRow * 5)} m and found ${game.echoes > 0 ? formatEchoes(game.echoes) : 'no echoes'} in this run.`),
-      h('button', { class: 'wide primary', key: 'load', onClick: continueSaved }, h('span', {}, 'Load last save'),
-        unsaved > 0 ? h('span', { class: 'dim' }, `Loses ${formatEchoes(unsaved)}`) : null),
-      game.echoes > 0
-        ? h('button', { class: 'wide', key: 'end', onClick: () => confirmEnd(cause) }, h('span', {}, 'End this run'),
-          h('span', { class: 'dim' }, `Keep ${formatEchoes(game.echoes)} and start over`))
-        : null,
-      quitButton(),
+      h('p', {}, `${WRECK_TEXT[cause]} This run is over.`),
+      h('dl', { class: 'stats' },
+        h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
+        h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
+        h('dt', {}, 'Echoes kept'), h('dd', {}, formatInt(game.echoes))),
+      canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
+      h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
     ],
   }));
 }
@@ -251,33 +291,10 @@ function confirmScuttle(): void {
   openMenu(() => ({
     title: 'Scuttle the rig?', onClose: showPause,
     body: [
-      h('p', {}, game.echoes > 0
-        ? `This blows up the rig where it stands. You can then load your last save, or end the run for good and keep ${formatEchoes(game.echoes)}.`
-        : 'This blows up the rig where it stands. You have found no echoes in this run, so there is nothing to keep. You can only go back to your last save.'),
+      h('p', {}, `This blows up the rig and ends the run for good, with the cash and everything you built. You keep ${game.echoes > 0 ? formatEchoes(game.echoes) : 'no echoes, because you have found none'}. You cannot undo this.`),
       h('button', { class: 'wide primary', key: 'keep', onClick: closeMenu }, 'Keep driving'),
-      h('button', { class: 'wide', key: 'scuttle', onClick: () => { closeMenu(); wreck(game, 'scuttle'); } }, 'Scuttle the rig'),
-    ],
-  }));
-}
-
-function confirmEnd(cause: WreckCause): void {
-  openMenu(() => ({
-    title: 'End this run for good?', onClose: () => showWreck(cause),
-    body: [
-      h('p', {}, `You keep ${formatEchoes(game.echoes)} and your permanent upgrades. Your save is erased, with the rig, the cash, and everything you built. You cannot undo this.`),
-      h('button', { class: 'wide primary', key: 'back', onClick: () => showWreck(cause) }, 'Go back'),
-      h('button', { class: 'wide', key: 'end', onClick: () => endRun(cause) }, 'End the run'),
-    ],
-  }));
-}
-
-function endRun(cause: WreckCause): void {
-  if (cashIn(store, game)) { showPerks(); return; }
-  openMenu(() => ({
-    title: 'Echoes not stored',
-    body: [
-      h('p', {}, 'The browser refused to store your echoes, so nothing was erased. Check that this site may keep data, then try again.'),
-      h('button', { class: 'wide primary', key: 'back', onClick: () => showWreck(cause) }, 'Go back'),
+      // The events are drained at once, so the run is over even if the page closes before the next frame.
+      h('button', { class: 'wide', key: 'scuttle', onClick: () => { closeMenu(); wreck(game, 'scuttle'); drainEvents(); } }, 'Scuttle the rig'),
     ],
   }));
 }
@@ -304,16 +321,15 @@ function showEnding(page = 0): void {
 function goHome(): void {
   placeRig(game, WORLD.spawnX, -RIG.halfHeight - 0.02);
   game.rig.fuel = maxFuel(game);
+  game.endingDue = false;
   scene.snapTo(game);
   save();
   closeMenu();
 }
 
 function travelTo(outpost: Outpost): void {
-  // Saving on the surface side of every trip keeps the haul, and never saves a rig that is in trouble below.
-  if (game.rig.y < 0) save();
   if (!travel(game, outpost)) return;
-  if (game.rig.y < 0) save();
+  save();
   scene.snapTo(game);
   menu.ignoreSecondClick(); // It would travel straight back.
 }
@@ -346,23 +362,29 @@ function dock(): void {
   const building = nearBuilding(game);
   if (!building) return;
   sound.click();
-  if (hasEnded(store, game)) { showEnded(); return; }
-  save();
+  if (isTaken()) { showTaken(); return; }
   const hooks = {
     game,
     sound,
-    refresh: () => menu.refresh(),
+    refresh: refreshAndSave,
     close: () => { save(); closeMenu(); },
     save,
   };
   openMenu(() => shopView(building.id, hooks));
+  save(); // After the menu, because reading the job board can post new jobs.
+}
+
+/** For menus that change the run, such as a shop. */
+function refreshAndSave(): void {
+  menu.refresh();
+  save();
 }
 
 function onCommand(command: Command): void {
   sound.start();
   switch (command.kind) {
     case 'dock': dock(); return;
-    case 'cargo': openMenu(() => cargoView(game, () => menu.refresh(), closeMenu)); return;
+    case 'cargo': openMenu(() => cargoView(game, refreshAndSave, closeMenu)); return;
     case 'pause': showPause(); return;
     case 'mute':
       sound.setMuted(!sound.muted);
@@ -376,7 +398,9 @@ function onCommand(command: Command): void {
   }
 }
 
-function drainEvents(): void {
+/** Shows and plays what happened. Returns whether any of it has to be saved at once. */
+function drainEvents(): boolean {
+  const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
   for (const event of game.events) {
     fx.onEvent(event);
     fx.onRigEvent(game, event);
@@ -384,15 +408,13 @@ function drainEvents(): void {
     switch (event.kind) {
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;
-      case 'keeperFell': endingTimer = 6; break;
-      case 'wrecked':
-        phase = 'wrecked';
-        wreckTimer = 1.7;
-        break;
+      case 'keeperFell': endingTimer = ENDING_DELAY; break;
+      case 'wrecked': loseRig(event.cause); break;
       default: break;
     }
   }
   game.events.length = 0;
+  return changed;
 }
 
 let last = performance.now();
@@ -411,7 +433,8 @@ function frame(now: number): void {
     }
     if (game.status.kind !== 'active') owed = 0;
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
-    drainEvents();
+    saveIn -= dt;
+    if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
     fx.emitRigTrail(game, dt);
     radio.update(dt);
     if (endingTimer > 0) {
@@ -421,7 +444,7 @@ function frame(now: number): void {
   }
   if (phase === 'wrecked' && wreckTimer > 0) {
     wreckTimer -= dt;
-    if (wreckTimer <= 0 && game.status.kind === 'wrecked') showWreck(game.status.cause);
+    if (wreckTimer <= 0) afterWreck();
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
@@ -435,9 +458,14 @@ function frame(now: number): void {
 }
 
 window.addEventListener('resize', () => scene.resize());
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && phase === 'playing' && !menu.isOpen) showPause();
-});
+/** The page may never come back once it is hidden, so this is the last sure moment to save. */
+function leavePage(): void {
+  if (phase !== 'playing') return;
+  if (menu.isOpen) save();
+  else showPause(); // It saves too.
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
+window.addEventListener('pagehide', leavePage);
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
 window.addEventListener('pointerup', () => sound.start());
 
@@ -447,5 +475,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   // Lets the browser console inspect and change the running game during development.
-  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding } });
+  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding, showTitle } });
 }

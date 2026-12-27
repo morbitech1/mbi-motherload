@@ -1,0 +1,266 @@
+import { describe, expect, it } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { ITEM_IDS } from '../src/data/items';
+import { step, tremor, useItem } from '../src/sim/game';
+import { KEEPER } from '../src/sim/keeper';
+import { buildOutpost } from '../src/sim/outposts';
+import { isInGround } from '../src/sim/rig';
+import { loadGame, saveGame, serialize } from '../src/sim/save';
+import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { bytesToBase64, makeRng } from '../src/util';
+import { DT, plainGame, putInCell, run } from './helpers';
+
+/** Loads a game from the text of a save, after an edit that a test may want. */
+function reload(g: Game, edit: (data: Record<string, unknown>) => void = () => {}): Game {
+  const data: Record<string, unknown> = JSON.parse(serialize(g));
+  edit(data);
+  const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`save did not load: ${JSON.stringify(loaded)}`);
+  return loaded.game;
+}
+
+/** Everything a save holds. The rig finds out anew at every step whether it flies or drives. */
+function contents(g: Game): unknown {
+  const data = JSON.parse(serialize(g));
+  Object.assign(data.rig, { thrusting: null, driving: null });
+  return data;
+}
+
+function equipped(seed: number): Game {
+  const g = createGame(seed);
+  Object.assign(g.upgrades, { drill: 4, hull: 5, engine: 3, tank: 5, cooling: 2, bay: 3 });
+  g.rig.fuel = maxFuel(g);
+  g.rig.hull = maxHull(g);
+  for (const id of ITEM_IDS) g.items[id] = 10;
+  g.items.outpost = 1;
+  return g;
+}
+
+/** Starts for random play, each with something else going on. */
+const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
+  ['from town', createGame],
+  ['in rock, with charges', (seed) => { const g = equipped(seed); putInCell(g, 12, 90); return g; }],
+  ['among magma and gas', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; return g; }],
+  ['with a tremor about to come', (seed) => { const g = equipped(seed); putInCell(g, 20, 150); g.deepestRow = 300; g.tremorIn = 5; return g; }],
+  ['with the Keeper', (seed) => { const g = equipped(seed); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
+];
+
+describe('a reload at any moment', () => {
+  it.each(SCENES)('changes nothing about the rest of the run, %s', (_, make) => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const dice = makeRng(seed * 7_919);
+      const straight = make(seed);
+      let reloaded = make(seed);
+      let controls: Controls = NO_INPUT;
+      let changeIn = 0;
+      let reloadIn = 1;
+      let reloads = 0;
+      for (let i = 0; i < 12 / DT && straight.status.kind === 'active'; i++) {
+        if (changeIn-- <= 0) {
+          controls = { left: dice() < 0.3, right: dice() < 0.3, up: dice() < 0.35, down: dice() < 0.5 };
+          changeIn = dice() * 90;
+          const item = ITEM_IDS[Math.floor(dice() * 12)];
+          // The two that go home would end the trip early.
+          if (item && item !== 'recall' && item !== 'slingshot') for (const g of [straight, reloaded]) useItem(g, item);
+        }
+        for (const g of [straight, reloaded]) step(g, controls, DT);
+        if (reloadIn-- > 0 || reloaded.status.kind !== 'active') continue;
+        reloadIn = dice() * 120;
+        reloads += 1;
+        const before = contents(reloaded);
+        reloaded = reload(reloaded);
+        expect(contents(reloaded)).toEqual(before);
+        // The world is encoded in parts, and only where it changed. That must give the same text.
+        expect(JSON.parse(serialize(straight)).world).toBe(bytesToBase64(straight.world.cells));
+      }
+      expect(reloads).toBeGreaterThan(3);
+      expect(reloaded.status, `seed ${seed}`).toEqual(straight.status);
+      expect(contents(reloaded), `seed ${seed}`).toEqual(contents(straight));
+    }
+  });
+
+  /** Plays on from the same moment twice, once after a reload. */
+  const bothWays = (g: Game, seconds: number, input: Partial<Controls> = {}): readonly [Game, Game] => {
+    const copy = reload(g);
+    run(g, seconds, input);
+    run(copy, seconds, input);
+    return [g, copy];
+  };
+
+  it('does not stop a fall', () => {
+    const g = plainGame();
+    Object.assign(g.rig, { x: 3, y: -1, vy: 13, grounded: false, hull: 5 });
+    for (const after of bothWays(g, 1)) expect(after.status).toEqual({ kind: 'wrecked', cause: 'fall' });
+  });
+
+  it('does not stop a dig into gas', () => {
+    const g = plainGame();
+    putInCell(g, 10, 300);
+    setCell(g.world, 10, 301, CELL.gas);
+    run(g, 0.2, { down: true });
+    expect(g.rig.action.kind).toBe('digging');
+    for (const after of bothWays(g, 6)) expect(after.status).toEqual({ kind: 'wrecked', cause: 'gas' });
+  });
+
+  it('adds no fuel to a tank that is almost empty', () => {
+    const g = plainGame();
+    g.rig.fuel = 0.01;
+    for (const after of bothWays(g, 0.5)) expect(after.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+  });
+
+  it('adds nothing to the last bit of hull', () => {
+    const g = plainGame();
+    g.rig.hull = 0.05;
+    expect(reload(g).rig.hull).toBe(0.05);
+  });
+
+  it('keeps a charge burning', () => {
+    const g = plainGame();
+    putInCell(g, 10, 50);
+    g.items.breach = 1;
+    useItem(g, 'breach');
+    run(g, 0.3);
+    for (const after of bothWays(g, 1)) {
+      expect(after.items.breach).toBe(0);
+      expect(getCell(after.world, 12, 52)).toBe(CELL.empty);
+    }
+  });
+
+  it('lets the rig dig on where a blast has emptied the cell under its drill', () => {
+    const g = plainGame();
+    putInCell(g, 10, 300);
+    run(g, 0.2, { down: true });
+    setCell(g.world, 10, 301, CELL.empty);
+    expect(reload(g).rig.action).toEqual(g.rig.action);
+  });
+
+  it('keeps the damage dealt to the Keeper, and what it is about to do', () => {
+    const g = equipped(1);
+    Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 });
+    run(g, 0.1);
+    g.keeper.hp = 400;
+    g.keeper.attack = { kind: 'windup', next: 'shards', left: 0.1 };
+    const [, copy] = bothWays(g, 0.5);
+    expect(copy.keeper.hp).toBe(400);
+    expect(copy.keeper.shards.length).toBeGreaterThan(4);
+    expect(copy.keeper).toEqual(g.keeper);
+  });
+
+  it('never rolls the dice again', () => {
+    const g = createGame(3);
+    g.deepestRow = 200;
+    g.rng();
+    const copy = reload(g);
+    tremor(g);
+    tremor(copy);
+    expect(copy.world.cells).toEqual(g.world.cells);
+  });
+
+  it('remembers that the ending is still to come', () => {
+    const g = equipped(1);
+    Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 });
+    run(g, 0.1);
+    g.keeper.hp = 0.01;
+    g.items.breach = 1;
+    Object.assign(g.rig, { x: g.keeper.x, y: g.keeper.y - KEEPER.halfHeight - 0.4 });
+    useItem(g, 'breach');
+    run(g, 1);
+    expect(reload(g)).toMatchObject({ keeper: { mode: 'fallen' }, endingDue: true });
+    g.endingDue = false;
+    expect(reload(g).endingDue).toBe(false);
+  });
+});
+
+describe('a save from before the game saved below ground', () => {
+  const old = (g: Game): Game => reload(g, (data) => {
+    data['rig'] = { x: g.rig.x, fuel: g.rig.fuel, hull: g.rig.hull };
+    for (const key of ['charges', 'rng', 'fight', 'endingDue']) delete data[key];
+  });
+
+  it('puts the rig in town, with everything it had', () => {
+    const g = plainGame();
+    putInCell(g, 30, 200);
+    Object.assign(g, { cash: 777, echoes: 5 });
+    g.cargo[1] = 3;
+    const loaded = old(g);
+    expect(loaded.rig).toMatchObject({ x: 30.5, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
+    expect(loaded).toMatchObject({ cash: 777, echoes: 5, charges: [], keeper: { mode: 'asleep' }, endingDue: false });
+    expect(loaded.cargo[1]).toBe(3);
+    expect(loaded.rig.hull).toBe(g.rig.hull);
+  });
+
+  it('still gets a splash of fuel, because the rig may stand far from the depot', () => {
+    const g = plainGame();
+    g.rig.fuel = 0.1;
+    expect(old(g).rig.fuel).toBe(0.5);
+  });
+});
+
+describe('a damaged trip', () => {
+  type Data = Record<string, unknown>;
+  const edits: readonly [name: string, edit: (rig: Data, data: Data) => void][] = [
+    ['a rig inside solid ground', (rig) => { rig['y'] = 180.5; }],
+    ['a rig inside a building\'s foundation', (rig) => { Object.assign(rig, { x: 6.5, y: 0.5 }); }],
+    ['a height that is not a number', (rig) => { rig['y'] = 'deep'; }],
+    ['an action that does not exist', (rig) => { rig['action'] = { kind: 'dancing' }; }],
+    ['a dig that starts in the ground', (rig) => { rig['action'] = { kind: 'digging', dir: 'down', fromX: 5.5, fromY: 99.6, duration: 1, elapsed: 0 }; }],
+    ['a dig into something too hard', (rig, data) => {
+      Object.assign(rig, { x: 6.5, y: -0.36 });
+      rig['action'] = { kind: 'digging', dir: 'down', fromX: 6.5, fromY: -0.36, duration: 1, elapsed: 0 };
+      data['charges'] = [];
+    }],
+    ['a charge without a fuse', (_, data) => { data['charges'] = [{ x: 1, y: 1, radius: 1, keeperDamage: 1, maxRock: 1 }]; }],
+    ['a fight that makes no sense', (_, data) => { data['fight'] = { mode: 'fighting', attack: { kind: 'hug' } }; }],
+  ];
+
+  it.each(edits)('with %s puts the rig in town and keeps the rest', (_, edit) => {
+    const g = plainGame();
+    putInCell(g, 10, 200);
+    g.echoes = 7;
+    g.rig.fuel = 5;
+    const loaded = reload(g, (data) => {
+      const rig: Data = { ...g.rig };
+      data['rig'] = rig;
+      edit(rig, data);
+    });
+    expect(loaded.rig).toMatchObject({ x: WORLD.spawnX, y: -RIG.halfHeight, grounded: true, action: { kind: 'free' }, fuel: 5 });
+    expect(loaded).toMatchObject({ echoes: 7, charges: [], keeper: { mode: 'asleep' } });
+    expect(isInGround(loaded, loaded.rig.x, loaded.rig.y)).toBe(false);
+    run(loaded, 1);
+    expect(loaded.rig.y).toBeCloseTo(-RIG.halfHeight, 2);
+  });
+});
+
+describe('the quick way to save', () => {
+  it('notices every cell that changed since the last time, wherever it is', () => {
+    const g = createGame(3);
+    const texts = new Map<string, string>();
+    const store = { getItem: (key: string) => texts.get(key) ?? null, setItem: (key: string, text: string) => { texts.set(key, text); }, removeItem: () => {} };
+    saveGame(store, g);
+    const last = g.world.cells.length - 1;
+    for (const at of [0, 119, 120, 5_000, last]) {
+      g.world.cells[at] = g.world.cells[at] === CELL.empty ? CELL.soil : CELL.empty;
+      saveGame(store, g);
+      const loaded = loadGame(store);
+      if (loaded.kind !== 'loaded') throw new Error('save did not load');
+      // The town's foundations are laid again on every load.
+      expect(loaded.game.world.cells.subarray(WORLD.width)).toEqual(g.world.cells.subarray(WORLD.width));
+      expect(JSON.parse(serialize(g)).world).toBe(bytesToBase64(g.world.cells));
+    }
+  });
+
+  it('keeps two worlds apart', () => {
+    const [a, b] = [createGame(3), createGame(4)];
+    for (const g of [a, b, a]) expect(JSON.parse(serialize(g)).world).toBe(bytesToBase64(g.world.cells));
+  });
+
+  it('saves an outpost and the floor under it', () => {
+    const g = plainGame();
+    serialize(g);
+    putInCell(g, 10, 60);
+    buildOutpost(g);
+    expect(getCell(reload(g).world, 10, 61)).toBe(CELL.foundation);
+  });
+});
