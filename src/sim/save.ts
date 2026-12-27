@@ -1,16 +1,19 @@
 import { RIG, WORLD } from '../config';
+import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
-import { PART_IDS, PARTS } from '../data/parts';
+import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
+import { loseTrip, tierNeeded, type GearLine } from './gear';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad } from './jobs';
 import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
+import { newTrip, standsInTown, type Trip } from './trip';
 import { layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
@@ -35,6 +38,9 @@ export function serialize(g: Game): string {
     jobs: g.jobs,
     jobLevels: g.jobLevels,
     jobLooks: g.jobLooks,
+    gear: g.gear,
+    rocksCut: g.rocksCut,
+    trip: g.trip,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     echoes: g.echoes,
@@ -69,12 +75,17 @@ function list(source: Record<string, unknown>, key: string): readonly unknown[] 
   return v;
 }
 
-/** Copies counts by position. Ores or relics added after the save was made start at 0. */
-function fillCounts(target: number[], source: readonly unknown[]): void {
+/** Copies amounts by position. Ores or relics added after the save was made start at 0. */
+function fillAmounts(target: number[], source: readonly unknown[]): void {
   for (let i = 0; i < target.length; i++) {
     const v = source[i];
-    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
   }
+}
+
+function fillCounts(target: number[], source: readonly unknown[]): void {
+  fillAmounts(target, source);
+  target.forEach((v, i) => { target[i] = Math.floor(v); });
 }
 
 function parseMarker(value: unknown): Marker {
@@ -131,6 +142,38 @@ function parseJobLevels(g: Game, data: Record<string, unknown>): void {
     if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
     else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
   }
+}
+
+function parseGearLine(source: Record<string, unknown>, id: PartId): GearLine {
+  const line = record(source, id);
+  const step = Math.floor(num(line, 'step', 0, GEAR[id].length));
+  return { step, count: num(line, 'count'), ready: line['ready'] === true && step < GEAR[id].length };
+}
+
+/** A save from before equipment jobs starts at the first job of each line. */
+function parseGear(g: Game, data: Record<string, unknown>): void {
+  if (data['gear'] === undefined) return;
+  const gear = record(data, 'gear');
+  for (const id of PART_IDS) {
+    if (gear[id] === undefined) continue;
+    const line = parseGearLine(gear, id);
+    g.gear[id] = line;
+    if (line.ready && tierNeeded(g, id) !== null) throw new SaveError(`the ${id} job is done without its part`);
+  }
+  fillCounts(g.rocksCut, list(data, 'rocksCut'));
+  g.trip = parseTrip(record(data, 'trip'));
+}
+
+function parseTrip(source: Record<string, unknown>): Trip {
+  const trip = newTrip(source['away'] === true, source['ride'] === true);
+  trip.deepest = num(source, 'deepest');
+  trip.tiles = num(source, 'tiles');
+  trip.heat = num(source, 'heat');
+  trip.jerrycan = source['jerrycan'] === true;
+  fillCounts(trip.mined, list(source, 'mined'));
+  fillAmounts(trip.damage, list(source, 'damage'));
+  fillCounts(trip.carried, list(source, 'carried'));
+  return trip;
 }
 
 function parseOutpost(value: unknown): Outpost {
@@ -203,6 +246,9 @@ function parse(text: string): Game {
     g.stats.jobPay = num(stats, 'jobPay');
     parseJobLevels(g, data);
   }
+  parseGear(g, data);
+  // The rig is back in town, but it was on a trip. A reload must not count as a way home.
+  if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';
     g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);

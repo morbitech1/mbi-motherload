@@ -45,7 +45,7 @@ function pickRandom<T>(g: Game, list: readonly T[]): T | undefined {
 }
 
 /** What a job pays with the driver's permanent upgrades, rounded so the board shows clean numbers. */
-function payFor(g: Game, base: number): number {
+export function payFor(g: Game, base: number): number {
   const value = base * (1 + perkValue(g.perks, 'jobs'));
   const step = value < 1_000 ? 10 : value < 10_000 ? 50 : 500;
   return Math.round(value / step) * step;

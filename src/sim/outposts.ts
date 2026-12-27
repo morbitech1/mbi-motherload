@@ -4,6 +4,7 @@ import { perkValue } from '../data/perks';
 import { placeRig } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
+import { newTrip } from './trip';
 import { canDigOnFrom, getCell, setCell } from './world';
 
 /** The cell an outpost stands in. The cell under it can never be dug. */
@@ -59,8 +60,13 @@ export function gateAt(g: Game): Gate | null {
 export function travel(g: Game, outpost: Outpost): boolean {
   const gate = gateAt(g);
   if (!gate || !g.outposts.includes(outpost)) return false;
-  if (gate.kind === 'pad') placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
-  else placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  if (gate.kind === 'pad') {
+    placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
+    g.trip = newTrip(true, true);
+  } else {
+    placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+    g.trip.ride = true;
+  }
   g.events.push({ kind: 'traveled' });
   return true;
 }

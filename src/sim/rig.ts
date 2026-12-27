@@ -136,6 +136,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
+  g.trip.tiles += 1;
   noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   g.events.push({ kind: 'dug', ...at });
@@ -145,6 +146,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
         g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
+        g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
         g.events.push({ kind: 'ore', index: tile.index, ...at });
       }
       return;
@@ -159,16 +161,20 @@ function finishDig(g: Game, tx: number, ty: number): void {
       return;
     }
     case 'magma':
+      g.trip.heat += 1;
       g.events.push({ kind: 'magma', ...at });
       damageRig(g, heatDamage(g, 46), 'magma');
       return;
     case 'gas':
+      g.trip.heat += 1;
       g.events.push({ kind: 'gas', ...at });
       damageRig(g, heatDamage(g, 30 + ty * 0.16), 'gas');
       return;
+    case 'rock':
+      g.rocksCut[tile.index] = (g.rocksCut[tile.index] ?? 0) + 1;
+      return;
     case 'soil':
     case 'empty':
-    case 'rock':
     case 'foundation':
     case 'bedrock':
       return;

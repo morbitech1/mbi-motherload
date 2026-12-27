@@ -5,13 +5,15 @@ import type { JobKind } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
-import type { Rock } from '../data/rocks';
+import { ROCKS, type Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
 import { NO_LOOK, refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
+import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
+import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
 
 export type DigDirection = 'left' | 'right' | 'down';
@@ -117,6 +119,10 @@ export interface Game {
   readonly jobLevels: Record<JobKind, number>;
   /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
   readonly jobLooks: Record<JobKind, number>;
+  /** The jobs for each part of the rig. */
+  readonly gear: Record<PartId, GearLine>;
+  /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
+  readonly rocksCut: number[];
   readonly outposts: Outpost[];
   readonly keeper: Keeper;
   readonly radioLog: string[];
@@ -127,6 +133,8 @@ export interface Game {
   /** Drained by the UI after every frame. */
   readonly events: GameEvent[];
   status: Status;
+  /** The trip the rig is on, or the last one while it is in town. */
+  trip: Trip;
   cash: number;
   /** Found in this run, and not cashed in yet. */
   echoes: number;
@@ -177,6 +185,10 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobs: [],
     jobLevels: { delivery: 1, survey: 1, gallery: 1 },
     jobLooks: { delivery: NO_LOOK, survey: NO_LOOK, gallery: NO_LOOK },
+    gear: {
+      drill: newGearLine(), hull: newGearLine(), engine: newGearLine(), tank: newGearLine(), cooling: newGearLine(), bay: newGearLine(),
+    },
+    rocksCut: ROCKS.map(() => 0),
     outposts: [],
     keeper: createKeeper(),
     radioLog: [],
@@ -185,6 +197,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
+    trip: newTrip(),
     cash: 20,
     echoes: 0,
     deepestRow: 0,
@@ -201,6 +214,8 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
   const taken = amount * (1 - perkValue(g.perks, 'armor'));
   g.rig.hull = Math.max(0, g.rig.hull - taken);
+  const band = bandOf(rigRow(g));
+  g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;
   g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
 }

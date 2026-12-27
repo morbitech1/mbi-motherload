@@ -136,6 +136,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .roomy { display: grid; }
 .roomy > * { grid-area: 1 / 1; }
 .ghost { visibility: hidden; }
+.gear { grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); }
+.gear .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; align-content: start; }
 @media (max-width: 480px) {
   .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; }
 }

@@ -1,7 +1,9 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
+import { PART_IDS, PARTS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
+import { gearPay } from '../sim/gear';
 import { describeJob, describeProgress, isJobReady } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
@@ -106,6 +108,13 @@ export class Hud {
       const ready = isJobReady(g, job);
       return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) };
     });
+    const done = PART_IDS.filter((id) => g.gear[id].ready);
+    const [first] = done;
+    if (first) {
+      const cash = done.reduce((sum, id) => sum + gearPay(g, id), 0);
+      const title = done.length === 1 ? `${PARTS[first].label} job done` : `${done.length} equipment jobs done`;
+      rows.push({ title, ready: true, note: `Collect ${formatCash(cash)} at the job board` });
+    }
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
     this.jobsShown = next;

@@ -1,0 +1,197 @@
+import { WORLD } from '../config';
+import { GEAR, type GearGoal, type GearStep } from '../data/gear';
+import { ITEMS } from '../data/items';
+import { ORES } from '../data/ores';
+import { PART_IDS, PARTS, type PartId } from '../data/parts';
+import { ROCKS } from '../data/rocks';
+import { formatCash, formatInt, pick } from '../util';
+import { orePrice } from './game';
+import { payFor } from './jobs';
+import { cargoUnits, type Game } from './state';
+import { bandOf, newTrip, stepTrip } from './trip';
+
+/** How far the driver is with the jobs for one part. */
+export interface GearLine {
+  /** Position in GEAR of the job that is next. After the last one it is the length of the line. */
+  step: number;
+  /** How much of it is done, now or on the last trip. */
+  count: number;
+  /** Done, and not paid yet. */
+  ready: boolean;
+}
+
+export const newGearLine = (step = 0): GearLine => ({ step, count: 0, ready: false });
+
+/** The next job of a line, open or not, or null after the last one. */
+export const gearStep = (g: Pick<Game, 'gear'>, id: PartId): GearStep | null => GEAR[id][g.gear[id].step] ?? null;
+
+/** The name of the tier that a line waits for, or null if it waits for none. */
+export function tierNeeded(g: Pick<Game, 'gear' | 'upgrades'>, id: PartId): string | null {
+  const { step } = g.gear[id];
+  return gearStep(g, id) && g.upgrades[id] < step ? pick(PARTS[id].tiers, step).name : null;
+}
+
+const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock';
+
+/** Units of an ore in the bay that this trip dug up. */
+const haul = (g: Game, ore: number): number => Math.min(g.cargo[ore] ?? 0, g.trip.mined[ore] ?? 0);
+
+function progress(g: Game, goal: GearGoal): number {
+  const { trip } = g;
+  switch (goal.kind) {
+    case 'tiles': return goal.oneTank && (trip.jerrycan || trip.ride) ? 0 : trip.tiles;
+    case 'depth': return goal.oneTank && (trip.jerrycan || trip.ride) ? 0 : trip.deepest;
+    case 'rock': return g.rocksCut[goal.rock] ?? 0;
+    case 'damage': return trip.damage.slice(bandOf(goal.fromRow)).reduce((a, b) => a + b, 0);
+    case 'lift': return trip.ride ? 0 : Math.min(trip.carried[bandOf(goal.fromRow)] ?? 0, cargoUnits(g));
+    case 'heat': return trip.heat;
+    case 'units': return ORES.reduce((sum, _, ore) => sum + haul(g, ore), 0);
+    case 'kinds': return ORES.filter((_, ore) => haul(g, ore) >= goal.units).length;
+    case 'worth': return ORES.reduce((sum, _, ore) => sum + haul(g, ore) * orePrice(g, ore), 0);
+    default: {
+      const _exhaustive: never = goal;
+      return _exhaustive;
+    }
+  }
+}
+
+export function goalAmount(goal: GearGoal): number {
+  switch (goal.kind) {
+    case 'tiles':
+    case 'rock':
+    case 'heat':
+    case 'units':
+    case 'kinds': return goal.count;
+    case 'depth': return goal.row;
+    case 'damage': return goal.amount;
+    case 'lift': return goal.units;
+    case 'worth': return goal.cash;
+    default: {
+      const _exhaustive: never = goal;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Counts for the open job of a line. Returns true if that job just got done. */
+function countFor(g: Game, id: PartId, isHome: boolean): boolean {
+  const line = g.gear[id];
+  const step = gearStep(g, id);
+  if (!step || line.ready || tierNeeded(g, id) !== null) return false;
+  const inRun = countsInRun(step.goal);
+  if (!inRun && !g.trip.away && !isHome) return false;
+  const before = line.count;
+  line.count = progress(g, step.goal);
+  const amount = goalAmount(step.goal);
+  if (line.count >= amount) {
+    line.ready = inRun || isHome;
+    if (!line.ready && before < amount) g.events.push({ kind: 'job', ready: false, text: `${PARTS[id].label} job: now get home` });
+  } else if (inRun && line.count > before && line.count % 5 === 0) {
+    g.events.push({ kind: 'job', ready: false, text: describeCount(step.goal, line.count) });
+  }
+  return line.ready;
+}
+
+/** Follows the trip and counts for every open equipment job. The driver does not have to take them. */
+export function stepGear(g: Game): void {
+  const isHome = stepTrip(g);
+  const done = PART_IDS.filter((id) => countFor(g, id, isHome));
+  const [first] = done;
+  if (!first) return;
+  const text = done.length === 1 ? `${PARTS[first].label} job done` : `${done.length} equipment jobs done`;
+  g.events.push({ kind: 'job', ready: true, text: `${text}. Collect at the board.` });
+}
+
+/** Forgets a trip whose rig is back in town without having gone there, and what the trip counted. */
+export function loseTrip(g: Game): void {
+  g.trip = newTrip();
+  for (const id of PART_IDS) {
+    const step = gearStep(g, id);
+    if (step && !g.gear[id].ready && !countsInRun(step.goal)) g.gear[id].count = 0;
+  }
+}
+
+/** The cash for the job a line is at, with the driver's permanent upgrades. */
+export const gearPay = (g: Game, id: PartId): number => payFor(g, gearStep(g, id)?.cash ?? 0);
+
+/** Pays for a finished job and goes on to the next. Returns the cash. */
+export function collectGear(g: Game, id: PartId): number {
+  const line = g.gear[id];
+  const step = gearStep(g, id);
+  if (!line.ready || !step) return 0;
+  const pay = gearPay(g, id);
+  g.cash += pay;
+  g.stats.jobsDone += 1;
+  g.stats.jobPay += pay;
+  if (step.item) g.items[step.item] += 1;
+  g.gear[id] = newGearLine(line.step + 1);
+  // Rock cut earlier in the run counts at once.
+  countFor(g, id, false);
+  return pay;
+}
+
+const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;
+const rockTiles = (count: number | string, rock: number): string => {
+  const { plural } = pick(ROCKS, rock);
+  return plural === 'boulders' ? `${count} boulders` : `${count} tiles of ${plural}`;
+};
+
+/** For example "12 of 25 tiles". */
+export function describeCount(goal: GearGoal, count: number): string {
+  const done = Math.min(Math.floor(count), goalAmount(goal));
+  switch (goal.kind) {
+    case 'tiles':
+    case 'heat': return `${done} of ${goal.count} tiles`;
+    case 'depth': return `${formatInt(done * WORLD.metersPerRow)} of ${meters(goal.row)}`;
+    case 'rock': return `${done} of ${rockTiles(goal.count, goal.rock)}`;
+    case 'damage': return `${done} of ${goal.amount} damage`;
+    case 'lift': return `${done} of ${goal.units} units`;
+    case 'units': return `${done} of ${goal.count} units`;
+    case 'kinds': return `${done} of ${goal.count} kinds`;
+    case 'worth': return `${formatCash(done)} of ${formatCash(goal.cash)}`;
+    default: {
+      const _exhaustive: never = goal;
+      return _exhaustive;
+    }
+  }
+}
+
+const ON_ONE_TANK = 'No jerrycan, and no way home but flying.';
+
+function describeGoal(goal: GearGoal): { readonly title: string; readonly detail: string } {
+  switch (goal.kind) {
+    case 'tiles': return goal.oneTank
+      ? { title: `Dig ${goal.count} tiles on one tank`, detail: ON_ONE_TANK }
+      : { title: `Dig ${goal.count} tiles in one trip`, detail: 'Any kind of ground counts.' };
+    case 'depth': return goal.oneTank
+      ? { title: `Go to ${meters(goal.row)} and back on one tank`, detail: ON_ONE_TANK }
+      : { title: `Read the heat at ${meters(goal.row)}`, detail: 'Go that deep and come home.' };
+    case 'rock': return { title: `Cut ${rockTiles(goal.count, goal.rock)}`, detail: 'With the drill, on as many trips as you like.' };
+    case 'damage': return { title: `Take ${goal.amount} damage in one trip`, detail: `Only below ${meters(goal.fromRow)}. Then bring the rig home.` };
+    case 'lift': return { title: `Fly ${goal.units} units up from ${meters(goal.fromRow)}`, detail: 'No slingshot, recall line, or outpost.' };
+    case 'heat': return { title: `Drill ${goal.count} ${goal.count === 1 ? 'tile' : 'tiles'} of magma or gas`, detail: 'In one trip. Then bring the rig home.' };
+    case 'units': return { title: `Bring home ${goal.count} units of ore`, detail: 'All dug up in one trip.' };
+    case 'kinds': return { title: `Bring home ${goal.count} kinds of ore`, detail: `At least ${goal.units} units of each, from one trip.` };
+    case 'worth': return { title: `Bring home ore worth ${formatCash(goal.cash)}`, detail: 'All dug up in one trip.' };
+    default: {
+      const _exhaustive: never = goal;
+      return _exhaustive;
+    }
+  }
+}
+
+export function describeGear({ goal, item }: GearStep): { readonly title: string; readonly detail: string } {
+  const { title, detail } = describeGoal(goal);
+  return { title, detail: item ? `${detail} Also pays one ${ITEMS[item].name.toLowerCase()}.` : detail };
+}
+
+/** For example "Last trip: 12 of 25 tiles". The board is in town, so a trip is always over there. */
+export function describeGearProgress({ goal }: GearStep, count: number): string {
+  const text = describeCount(goal, count);
+  return countsInRun(goal) || count === 0 ? text : `Last trip: ${text}`;
+}
+
+export const isGearDone = (g: Pick<Game, 'gear'>, id: PartId): boolean => gearStep(g, id) === null;
+
+export const gearLabel = (g: Pick<Game, 'gear'>, id: PartId): string =>
+  `${PARTS[id].label}, ${isGearDone(g, id) ? 'finished' : `${g.gear[id].step + 1} of ${GEAR[id].length}`}`;
