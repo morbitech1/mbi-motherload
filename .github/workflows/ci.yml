@@ -143,8 +143,6 @@ jobs:
           fi
           # Not the file from the pull request, because it could make wrangler run a command.
           echo '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }' > wrangler.json
-          # Wrangler adds to this file, but it can also fail before that.
-          : > "$WRANGLER_OUTPUT_FILE_PATH"
           if ! said=$(npx --yes "$WRANGLER" preview --name "$PREVIEW" --tag "${COMMIT::7}" --message "Pull request $NUMBER" 2>&1); then
             echo "$said"
             if [[ $said =~ "No access to the specified resource"|"Unable to authenticate request"|[A-Z][^$'\n']*"[code: "(6003|9106|9109|10000|10405)"]" ]]; then
