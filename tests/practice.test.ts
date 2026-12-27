@@ -28,6 +28,8 @@ window.history.replaceState(null, '', '/?practice=choir');
 const { begin, button, currentGame, down, menuTitle, play, tap } = await import('./page');
 
 const screen = (): string => document.querySelector('#screen')?.textContent ?? '';
+/** Whether an achievement is on the screen, or waits for a place there. */
+const hasBanner = (): boolean => !document.querySelector<HTMLElement>('#banner')!.hidden;
 const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell of c.bells) hurtBell(currentGame(), c, bell, 1e6); };
 
 describe('the page with ?practice=choir', () => {
@@ -52,13 +54,17 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBeNull();
       const g = currentGame();
       expect(g.bossNumber).toBe(1);
-      expect(document.querySelector('#hud')?.textContent).toContain('Nothing counts');
+      expect(document.querySelector('.purse')?.textContent).toMatch(/^Practice.*Nothing counts/);
       Object.assign(g.rig, { y: WORLD.soilRows + 3, hull: 1e6 });
       play(1);
       expect(g.boss.mode).toBe('fighting');
+      expect(hasBanner()).toBe(false);
       play(12);
+      expect(hasBanner()).toBe(false);
       breakAll();
-      play(4);
+      play(1);
+      expect(hasBanner()).toBe(false);
+      play(3);
       expect(menuTitle()).toBe('Practice: the Choir');
       expect(screen()).toMatch(/You beat the Choir in \d/);
       expect(button('start').textContent).toBe('Try again');

@@ -164,7 +164,27 @@ describe('a run that is won', () => {
     damageRig(game, 50, 'fall');
     wreck(game, 'fuel');
     expect(game.status.kind).toBe('won');
-    expect(game.rig).toMatchObject({ hull: 1, fuel: 0.001 });
+    // Without mercy, because a rig that was just hit blinks.
+    expect(game.rig).toMatchObject({ hull: 1, fuel: 0.001, mercy: 0 });
+  });
+
+  it('gets no warning about its fuel', () => {
+    beat(game);
+    play(1 / 60);
+    game.rig.fuel = 0.5;
+    for (let i = 0; i < 25; i++) {
+      play(0.2);
+      expect(text('#toast:not([hidden])')).toBe('');
+    }
+  });
+
+  it('is not paused when the window loses the focus, so the story still comes', () => {
+    beat(game);
+    play(1);
+    window.dispatchEvent(new Event('blur'));
+    expect(menuTitle()).toBeNull();
+    play(5.5);
+    expect(menuTitle()).toBe('Under the crystal');
   });
 
   it('still lets the rig fly around, but not dig', () => {
@@ -175,6 +195,7 @@ describe('a run that is won', () => {
     run(game, 0.5, { right: true, up: true });
     expect(game.rig.x).toBeGreaterThan(x + 1);
     expect(game.rig.grounded).toBe(false);
+    game.upgrades.drill = 5; // The first drill cannot cut the ground down there anyway.
     putInCell(game, 10, 400);
     setCell(game.world, 10, 401, CELL.echo);
     run(game, 4, { down: true });
@@ -332,6 +353,8 @@ describe('a run from before a win ended it', () => {
     click('title');
     saveGame(localStorage, old);
     localStorage.removeItem(PROFILE);
+    // Another tab was the last one to hold this save.
+    localStorage.setItem('gravelheart.page', 'another tab');
     click('new');
     expect(text('.menu-body')).toContain('has beaten the Keeper, so you keep its echoes, 502 in all');
     expect(text('.menu-body')).not.toContain('You also lose');
