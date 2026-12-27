@@ -3,7 +3,7 @@ import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import type { Game, GameEvent } from '../sim/state';
-import { clamp, formatInt, pick } from '../util';
+import { clamp, formatEchoes, formatInt, pick } from '../util';
 import { disc, type Ctx } from './canvas';
 
 interface Particle {
@@ -83,7 +83,7 @@ export class Effects {
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'echo':
         this.burst(event.x, event.y, 22, ['#d8c4ff', '#ffffff', '#8f7bff'], 3.4, { gravity: -1 });
-        this.label(event.x, event.y - 0.6, event.amount === 1 ? '1 echo' : `${event.amount} echoes`, '#d8c4ff', 2);
+        this.label(event.x, event.y - 0.6, event.amount < event.most ? `${event.amount} of ${event.most} echoes` : formatEchoes(event.amount), '#d8c4ff', 2);
         return;
       case 'relic':
         this.burst(event.x, event.y, 26, ['#ffe9a8', '#ffffff', '#f2a541'], 4, { gravity: 1 });

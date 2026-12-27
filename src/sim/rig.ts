@@ -1,5 +1,5 @@
 import { BURN, DIG, RIG, WORLD } from '../config';
-import { echoesAt } from '../data/echoes';
+import { echoesAt, mostEchoesAt } from '../data/echoes';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
@@ -149,9 +149,9 @@ function finishDig(g: Game, tx: number, ty: number): void {
       g.events.push({ kind: 'relic', relic: tile.relic, ...at });
       return;
     case 'echo': {
-      const amount = echoesAt(ty);
+      const amount = echoesAt(ty, g.upgrades.drill);
       g.echoes += amount;
-      g.events.push({ kind: 'echo', amount, ...at });
+      g.events.push({ kind: 'echo', amount, most: mostEchoesAt(ty), ...at });
       return;
     }
     case 'magma':

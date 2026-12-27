@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
+import { ROCKS } from './rocks';
 
-/** Echoes are crystals that only a drill can take out whole. They pay for upgrades that outlast a run. */
+/** Echoes are crystals that only a drill can collect. They pay for upgrades that outlast a run. */
 export const ECHO = {
   /** A new rig runs dry before it gets here, even with every permanent upgrade, so wrecking new rigs earns nothing. */
   firstRow: 100,
@@ -8,8 +9,13 @@ export const ECHO = {
   lastRow: WORLD.soilRows - 3,
   /** Share of plain ground that holds one. */
   share: 0.014,
-  /** Every this many rows, a crystal is worth one echo more, so a long run earns more per minute than short ones. */
-  rowsPerStep: 15,
+  /** What a crystal gives, by how many kinds of rock occur at its depth that the drill can cut. */
+  worth: [1, 3, 8, 20, 45],
 } as const;
 
-export const echoesAt = (row: number): number => 1 + Math.floor((row - ECHO.firstRow) / ECHO.rowsPerStep);
+/** A driver can dive deep right away with a bay full of fuel cans, so depth alone earns little. It takes the drill as well. */
+export const echoesAt = (row: number, drill: number): number =>
+  ECHO.worth[ROCKS.filter((rock) => rock.firstRow <= row && rock.minDrill <= drill).length] ?? 1;
+
+/** What the best drill gets out of a crystal in this row. */
+export const mostEchoesAt = (row: number): number => echoesAt(row, Infinity);
