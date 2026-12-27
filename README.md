@@ -44,7 +44,7 @@ On a phone or tablet, the game shows a joypad on the right, and an icon on the l
 
 ## Rules
 
-- The rig is lost if it runs out of fuel or hull. That ends the run for good. A rig that stands still in town burns no fuel.
+- The rig is lost if it runs out of fuel or hull. That ends the run for good. In town, standing and driving burn no fuel, and flying never takes the last half liter, so a rig that made it home always gets to the depot.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.

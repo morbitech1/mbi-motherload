@@ -35,6 +35,9 @@ export const RIG = {
 /** Liters per second. */
 export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as const;
 
+/** Liters that flying over town never takes, so that a slip into a shaft on the way to the depot is not the end. */
+export const TOWN_RESERVE = 0.5;
+
 export const DIG = {
   baseSeconds: 0.75,
   /** Every this many rows the ground gets one step harder. */

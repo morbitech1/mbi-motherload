@@ -1,4 +1,4 @@
-import { BURN, DIG, RIG, WORLD } from '../config';
+import { BURN, DIG, RIG, TOWN_RESERVE, WORLD } from '../config';
 import { betterEchoes, echoesAt } from '../data/echoes';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
@@ -235,16 +235,19 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
 
 function burnFuel(g: Game, dt: number): void {
   const { rig } = g;
-  // Otherwise a rig left alone in town would end the run after a few minutes.
-  if (rig.grounded && rig.y <= 0 && !rig.driving && !rig.thrusting && rig.action.kind === 'free') return;
+  // A rig that made it home always gets to the depot. So driving there is free, and hopping over a shaft on
+  // the way leaves something in the tank.
+  const inTown = rig.y <= 0 && rig.action.kind === 'free';
+  if (inTown && rig.grounded && !rig.thrusting) return;
   let rate: number = BURN.idle;
   if (rig.action.kind === 'digging') rate += BURN.dig;
   else {
     if (rig.thrusting) rate += BURN.thrust;
     if (rig.driving) rate += BURN.drive;
   }
-  rig.fuel = Math.max(0, rig.fuel - rate * (1 - perkValue(g.perks, 'fuel')) * dt);
-  if (rig.fuel <= 0) wreck(g, 'fuel');
+  const least = inTown ? Math.min(rig.fuel, TOWN_RESERVE) : 0;
+  rig.fuel = Math.max(least, rig.fuel - rate * (1 - perkValue(g.perks, 'fuel')) * dt);
+  if (rig.fuel <= 0 && !inTown) wreck(g, 'fuel');
 }
 
 export function stepRig(g: Game, input: Controls, dt: number): void {

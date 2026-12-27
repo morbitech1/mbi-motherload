@@ -247,7 +247,7 @@ function parse(text: string): Game {
   if (rig['y'] === undefined) {
     // A save from when the game saved in town only.
     g.rig.x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
-    g.rig.fuel = num(rig, 'fuel', 0.5, maxFuel(g));
+    g.rig.fuel = num(rig, 'fuel', 0, maxFuel(g));
     g.rig.hull = num(rig, 'hull', 1, maxHull(g));
   } else {
     // Not a drop is added here. A reload just before the end would be worth it otherwise.

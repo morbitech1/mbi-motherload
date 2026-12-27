@@ -192,10 +192,10 @@ describe('a save from before the game saved below ground', () => {
     expect(loaded.rig.hull).toBe(g.rig.hull);
   });
 
-  it('still gets a splash of fuel, because the rig may stand far from the depot', () => {
+  it('keeps the fuel it had, because a rig in town always gets to the depot', () => {
     const g = plainGame();
     g.rig.fuel = 0.1;
-    expect(old(g).rig.fuel).toBe(0.5);
+    expect(old(g).rig.fuel).toBe(0.1);
   });
 });
 
