@@ -27,6 +27,21 @@ Set this up once:
 
 Until the secrets exist, the publishing job shows a warning and does nothing else.
 
+GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
+
+## Preview a pull request
+
+Every pull request, drafts included, gets a preview that you can play. A comment on the pull request has the link: `https://pr-<number>-gravelheart.<your subdomain>.workers.dev`. The short address `https://gravelheart.<your subdomain>.workers.dev/<number>` leads to it too.
+
+- The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
+- Anyone with the address can open it. The repository stays private.
+- It has its own address, so it has its own save. It cannot reach the save of the published game.
+- When you merge or close the pull request, GitHub deletes the preview.
+
+GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
+
+If the preview job cannot publish, its error says why and what to do. Then open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+
 ## Controls
 
 | Key | Action |
@@ -73,6 +88,7 @@ On a phone or tablet, the game shows a joypad on the right, and an icon on the l
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
+| `worker` | The script that leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
