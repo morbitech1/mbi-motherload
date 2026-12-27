@@ -100,11 +100,11 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
     describe: (v) => `${v} tiles to each side`,
     tiers: [
       { name: 'Candle jar', price: 0, value: 6 },
-      { name: 'Bicycle lamp', price: 600, value: 8 },
-      { name: "Miner's lamp", price: 2_400, value: 10 },
-      { name: 'Arc light', price: 12_000, value: 13 },
-      { name: 'Lighthouse lens', price: 60_000, value: 16 },
-      { name: 'Second sun', price: 700_000, value: 20 },
+      { name: 'Bicycle lamp', price: 500, value: 8 },
+      { name: "Miner's lamp", price: 2_000, value: 10 },
+      { name: 'Arc light', price: 9_000, value: 13 },
+      { name: 'Lighthouse lens', price: 45_000, value: 16 },
+      { name: 'Second sun', price: 500_000, value: 20 },
     ],
   },
 };
