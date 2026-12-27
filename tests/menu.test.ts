@@ -16,6 +16,7 @@ function parkAt(id: BuildingId): void {
 }
 
 beforeEach(() => {
+  localStorage.clear(); // A run that an earlier test ended would stay ended.
   game = begin(createGame(1));
   game.cash = 1e6;
   game.cargo[0] = 5;
@@ -188,18 +189,19 @@ describe('keys and menus', () => {
     wreck(game, 'fall');
     play(2);
     expect(menuTitle()).toBe('Rig lost');
-    place('load', 0, 0, 400);
+    place('new', 0, 0, 400);
     place('title', 0, 50, 400);
     for (let i = 0; i < 20; i++) down(code, true);
     up(code);
     expect(menuTitle()).toBe('Rig lost');
-    expect(document.activeElement).toBe(button('load'));
+    expect(document.activeElement).toBe(button('new'));
   });
 
   it('let go of everything when the window loses the focus', () => {
     down('Space');
     play(0.8);
     window.dispatchEvent(new Event('blur'));
+    tap('Escape');
     play(0.6);
     expect(game.rig.vy).toBeGreaterThan(0);
   });
