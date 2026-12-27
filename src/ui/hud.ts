@@ -3,7 +3,7 @@ import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import { describeJob, describeProgress, isJobReady } from '../sim/jobs';
-import { KEEPER } from '../sim/keeper';
+import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h } from './dom';
@@ -97,6 +97,7 @@ export class Hud {
     if (prompt) setText(this.prompt, `Press E to ${prompt}`);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
   }
 

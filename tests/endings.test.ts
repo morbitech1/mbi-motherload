@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { betterEchoes, echoesAt } from '../src/data/echoes';
 import { PERKS } from '../src/data/perks';
 import { ORES } from '../src/data/ores';
 import { Effects } from '../src/render/fx';
+import { buildOutpost } from '../src/sim/outposts';
 import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { formatCash } from '../src/util';
+import { putInCell } from './helpers';
 import { begin, button, currentGame, menuTitle, play, tap } from './page';
 
 let game: Game;
@@ -32,6 +33,22 @@ function enter(id: BuildingId): void {
   play(0.2);
   tap('KeyE');
 }
+
+function standInNewOutpost(): void {
+  putInCell(game, 10, 40);
+  buildOutpost(game);
+  play(0.2);
+}
+
+/** Every trip or visit that saves the run: what comes before it, and the step that saves. */
+const SAVES: readonly [name: string, before: () => void, step: () => void][] = [
+  ['entering a building', () => {}, () => enter('depot')],
+  ['leaving a building', () => enter('depot'), () => tap('Escape')],
+  ['traveling up', standInNewOutpost, () => tap('KeyE')],
+  ['traveling down', () => { standInNewOutpost(); tap('KeyE'); play(0.2); }, () => tap('KeyE')],
+  ['heading home after the ending', () => { game.events.push({ kind: 'keeperFell', x: 20, y: 515 }); play(8); },
+    () => { while (menuTitle() !== null) tap('Enter'); }],
+];
 
 /** Plays a run with some echoes, saves it, and opens the title. */
 function quitWith(echoes: number): void {
@@ -145,6 +162,18 @@ describe('a run that has ended', () => {
     saveGame(localStorage, game);
   }
 
+  /** Another tab ends this run and starts a newer one. */
+  function replaceElsewhere(): void {
+    endElsewhere();
+    const newer = createGame(2);
+    newer.cash = 5_555;
+    saveGame(localStorage, newer);
+  }
+
+  const newerRunIsSaved = (): void => {
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 2, cash: 5_555 } });
+  };
+
   it('is not on the title, even if its save is back', () => {
     tap('Escape');
     endElsewhere();
@@ -176,6 +205,22 @@ describe('a run that has ended', () => {
     saysItEnded();
   });
 
+  it('says so when you enter a building in a tab where it still runs', () => {
+    endElsewhere();
+    enter('depot');
+    saysItEnded();
+  });
+
+  it('leads to the title when you press Esc, where the newer run waits', () => {
+    replaceElsewhere();
+    tap('Escape');
+    expect(menuTitle()).toBe('This run has ended');
+    tap('Escape');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(true);
+    newerRunIsSaved();
+  });
+
   it('adds nothing when it ends elsewhere while you look at the last question', () => {
     game.echoes = 7;
     lose();
@@ -186,28 +231,11 @@ describe('a run that has ended', () => {
     expect(loadProfile(localStorage)).toMatchObject({ echoes: 7, runsEnded: 1 });
   });
 
-  it.each(['a building', 'an outpost', 'the way home after the ending'])('never replaces the save of a newer run, by %s', (by) => {
-    const outpost = { x: 10, row: 40 };
-    game.outposts.push(outpost);
-    game.echoes = 7;
-    cashIn(localStorage, game);
-    const newer = createGame(2);
-    newer.cash = 5_555;
-    saveGame(localStorage, newer);
-    if (by === 'a building') {
-      enter('depot');
-      saysItEnded();
-    } else if (by === 'an outpost') {
-      Object.assign(game.rig, { x: WORLD.spawnX });
-      play(0.2);
-      tap('KeyE');
-      expect(game.rig.y).toBeGreaterThan(0);
-    } else {
-      game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
-      play(8);
-      while (menuTitle() !== null) tap('Enter');
-    }
-    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 2, cash: 5_555 } });
+  it.each(SAVES)('never replaces the save of a newer run, by %s', (_, before, step) => {
+    before();
+    replaceElsewhere();
+    step();
+    newerRunIsSaved();
   });
 
   it('does not open from a title that was already on the screen', () => {
@@ -224,6 +252,45 @@ describe('a run that has ended', () => {
     begin(createGame(2));
     play(8);
     expect(menuTitle()).toBeNull();
+  });
+});
+
+describe('the run after one that has ended', () => {
+  beforeEach(() => {
+    game.echoes = 1;
+    lose();
+    click('end', 'end', 'start');
+    game = currentGame();
+  });
+
+  it('is saved as soon as it starts', () => {
+    expect(game.seed).not.toBe(1);
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: game.seed } });
+  });
+
+  it.each(SAVES)('is saved by %s', (_, before, step) => {
+    before();
+    game.cash = 777;
+    step();
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: game.seed, cash: 777 } });
+  });
+
+  it('hears in the bunkhouse whether the browser stored the save', () => {
+    enter('bunk');
+    expect(text('.menu-body')).toContain('Game saved');
+    tap('Escape');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    enter('bunk');
+    expect(text('.menu-body')).toContain('The browser refused to store the save');
+  });
+
+  it('shows the usual menus when you enter a building, pause, or lose the rig', () => {
+    enter('depot');
+    expect(menuTitle()).toBe('Fuel depot');
+    tap('Escape', 2);
+    expect(menuTitle()).toBe('Paused');
+    tap('Escape');
+    lose();
   });
 });
 
