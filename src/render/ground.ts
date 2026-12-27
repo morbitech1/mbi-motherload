@@ -1,4 +1,5 @@
 import { ORES, RELICS } from '../data/ores';
+import { ROCKS } from '../data/rocks';
 import { STRATA, type Stratum } from '../data/strata';
 import { makeRng, pick } from '../util';
 import { disc, makeCanvas, poly, type Ctx } from './canvas';
@@ -15,7 +16,8 @@ export interface GroundSprites {
   readonly corners: readonly (readonly HTMLCanvasElement[])[];
   readonly ores: readonly (readonly HTMLCanvasElement[])[];
   readonly relics: readonly HTMLCanvasElement[];
-  readonly boulders: readonly HTMLCanvasElement[];
+  /** By rock index, then variant. */
+  readonly rocks: readonly (readonly HTMLCanvasElement[])[];
   readonly magma: HTMLCanvasElement;
   readonly glow: HTMLCanvasElement;
 }
@@ -140,6 +142,110 @@ function paintBoulder(tile: number, variant: number): HTMLCanvasElement {
   return canvas;
 }
 
+/** Flat plates of dark iron with rust between them. */
+function paintIronstone(tile: number, variant: number): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(tile, tile);
+  const rng = makeRng(940 + variant);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = tile * 0.045;
+  ctx.strokeStyle = '#1f1614';
+  for (let i = 0; i < 3; i++) {
+    const y = tile * (0.06 + i * 0.3);
+    const inset = tile * (0.04 + rng() * 0.09);
+    ctx.beginPath();
+    ctx.roundRect(inset, y, tile - inset * 2 - tile * rng() * 0.06, tile * 0.29, tile * 0.07);
+    ctx.fillStyle = ['#5d5a63', '#716d78', '#4c4952'][i] ?? '#5d5a63';
+    ctx.fill();
+    ctx.fillStyle = '#b5623a';
+    ctx.fillRect(inset + tile * 0.06, y + tile * 0.2, tile * (0.4 + rng() * 0.35), tile * 0.045);
+    ctx.stroke();
+    for (const x of [0.2, 0.8]) {
+      disc(ctx, tile * x, y + tile * 0.1, tile * 0.035);
+      ctx.fillStyle = '#d9b9a0';
+      ctx.fill();
+    }
+  }
+  return canvas;
+}
+
+/** Sharp black glass with a cold edge light. */
+function paintObsidian(tile: number, variant: number): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(tile, tile);
+  const t = tile;
+  if (variant % 2) { ctx.translate(t, 0); ctx.scale(-1, 1); }
+  const lean = variant * 0.03;
+  const shards: [readonly (readonly [number, number])[], string][] = [
+    [[[0.04, 0.95], [0.12, 0.36], [0.34, 0.12 + lean], [0.42, 0.95]], '#1c1a2c'],
+    [[[0.3, 0.96], [0.4, 0.2], [0.62, 0.03], [0.74, 0.5], [0.7, 0.96]], '#2a2742'],
+    [[[0.6, 0.96], [0.68, 0.42 - lean], [0.88, 0.22], [0.97, 0.95]], '#15131f'],
+  ];
+  ctx.lineJoin = 'round';
+  for (const [points, color] of shards) {
+    poly(ctx, points.map(([x, y]): [number, number] => [x * t, y * t]));
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.lineWidth = t * 0.04;
+    ctx.strokeStyle = '#7fd4e8';
+    ctx.stroke();
+  }
+  ctx.lineWidth = t * 0.035;
+  ctx.strokeStyle = '#e4fbff';
+  ctx.beginPath();
+  ctx.moveTo(t * 0.46, t * 0.62);
+  ctx.lineTo(t * 0.58, t * 0.18);
+  ctx.moveTo(t * 0.17, t * 0.72);
+  ctx.lineTo(t * 0.27, t * 0.34);
+  ctx.stroke();
+  return canvas;
+}
+
+/** A heavy pale block, split by veins of gold. */
+function paintCrownrock(tile: number, variant: number): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(tile, tile);
+  const t = tile;
+  const block: readonly (readonly [number, number])[] = [
+    [0.2, 0.04], [0.8, 0.04], [0.97, 0.3], [0.97, 0.75], [0.78, 0.97], [0.2, 0.97], [0.03, 0.72], [0.03, 0.28],
+  ];
+  const outline = block.map(([x, y]): [number, number] => [x * t, y * t]);
+  if (variant % 2) { ctx.translate(t, 0); ctx.scale(-1, 1); }
+  poly(ctx, outline);
+  ctx.fillStyle = '#cfc3ae';
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  poly(ctx, [[0, 0], [t, 0], [t * 0.7, t * 0.28], [t * 0.26, t * 0.34], [0, t * 0.6]]);
+  ctx.fillStyle = '#f1e8d6';
+  ctx.fill();
+  poly(ctx, [[t, t * 0.3], [t, t], [t * 0.3, t], [t * 0.68, t * 0.7]]);
+  ctx.fillStyle = '#93866f';
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  const bend = 0.44 + variant * 0.05;
+  for (const [width, color] of [[0.1, '#7a4a12'], [0.055, '#ffc24d']] as const) {
+    ctx.beginPath();
+    ctx.moveTo(0, t * 0.4);
+    ctx.lineTo(t * bend, t * 0.55);
+    ctx.lineTo(t, t * 0.38);
+    ctx.moveTo(t * bend, t * 0.55);
+    ctx.lineTo(t * 0.56, t);
+    ctx.lineWidth = t * width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ctx.restore();
+  poly(ctx, outline);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = t * 0.06;
+  ctx.strokeStyle = '#33241b';
+  ctx.stroke();
+  return canvas;
+}
+
+function paintRock(index: number, tile: number, variant: number): HTMLCanvasElement {
+  const paint = pick([paintBoulder, paintIronstone, paintObsidian, paintCrownrock], index);
+  return paint(tile, variant);
+}
+
 function paintMagma(tile: number): HTMLCanvasElement {
   const { canvas, ctx } = makeCanvas(tile, tile);
   ctx.beginPath();
@@ -186,7 +292,7 @@ export function buildGroundSprites(tile: number): GroundSprites {
     corners: STRATA.map((s) => paintCorners(s, tile)),
     ores: ORES.map((ore) => Array.from({ length: ORE_VARIANTS }, (_, v) => paintOreTile(ore, tile, v))),
     relics: RELICS.map((_, i) => paintRelic(i, tile)),
-    boulders: [0, 1, 2].map((v) => paintBoulder(tile, v)),
+    rocks: ROCKS.map((_, i) => [0, 1, 2].map((v) => paintRock(i, tile, v))),
     magma: paintMagma(tile),
     glow: paintGlow(),
   };

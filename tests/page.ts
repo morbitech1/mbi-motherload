@@ -1,0 +1,87 @@
+import html from '../index.html?raw';
+import type { Game } from '../src/sim/state';
+
+/**
+ * Runs the real game page in jsdom, with its menus, keys, saves and main loop. jsdom cannot draw or
+ * play sound, so those calls go to an object that accepts everything and does nothing. Frames run only
+ * when a test asks for them. Files that use this start with `// @vitest-environment jsdom`.
+ */
+const nothing: unknown = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : nothing),
+  apply: () => nothing,
+  construct: () => Object(nothing),
+});
+
+let nextFrame: FrameRequestCallback = () => {};
+
+document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
+Object.assign(window, {
+  AudioContext: nothing,
+  requestAnimationFrame: (callback: FrameRequestCallback) => { nextFrame = callback; return 0; },
+});
+
+await import('../src/main');
+// The page starts its own clock while it loads, so this one has to start after it.
+let now = performance.now();
+const dev: { readonly game: Game; begin(game: Game): void } = Reflect.get(window, 'dev');
+
+export const currentGame = (): Game => dev.game;
+
+/** Puts a game on the page and closes any menu. */
+export function begin(game: Game): Game {
+  dev.begin(game);
+  return game;
+}
+
+/** Lets the page run for some seconds of game time. */
+export function play(seconds: number): void {
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    now += 1000 / 60;
+    nextFrame(now);
+  }
+}
+
+let armed: Element | null = null;
+
+/** Presses a key the way a browser does. Enter clicks the focused button, and Space does when it comes up. */
+export function down(code: string, repeat = false): void {
+  const target = document.activeElement ?? document.body;
+  const event = new KeyboardEvent('keydown', { code, repeat, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  if (event.defaultPrevented || !(target instanceof HTMLButtonElement)) return;
+  if (code === 'Enter' || code === 'NumpadEnter') target.click();
+  if (code === 'Space') armed = target;
+}
+
+export function up(code: string): void {
+  const target = document.activeElement ?? document.body;
+  target.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+  if (code !== 'Space') return;
+  if (armed === target && target instanceof HTMLButtonElement) target.click();
+  armed = null;
+}
+
+/** Keeps a key down for a while, with the repeats that a browser sends. */
+export function hold(code: string, repeats = 20): void {
+  down(code);
+  for (let i = 0; i < repeats; i++) down(code, true);
+}
+
+export function tap(code: string, times = 1): void {
+  for (let i = 0; i < times; i++) { down(code); up(code); }
+}
+
+/** The title of the open menu, or null when no menu is open. */
+export const menuTitle = (): string | null => document.querySelector('#screen:not([hidden]) h2')?.textContent ?? null;
+
+export function button(key: string): HTMLButtonElement {
+  const found = document.querySelector(`#screen button[data-key="${key}"]`);
+  if (!(found instanceof HTMLButtonElement)) throw new Error(`no button ${key} in ${menuTitle() ?? 'any menu'}`);
+  return found;
+}
+
+/** jsdom has no layout. Arrow keys need one, so tests say where the buttons are. */
+export function place(key: string, left: number, top: number, width: number): void {
+  button(key).getBoundingClientRect = () => new DOMRect(left, top, width, 40);
+}

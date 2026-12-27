@@ -150,6 +150,7 @@ export class Sound {
       case 'explosion': this.hiss(1100, 0.8 + event.radius * 0.2, 0.9); this.tone(100, 28, 0.7, 0.7, 'sine'); return;
       case 'chargeSet': [0, 0.2, 0.4, 0.55].forEach((d) => this.tone(1200, 1200, 0.05, 0.12, 'square', d)); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
+      case 'rockHeld':
       case 'itemRefused': this.tone(200, 170, 0.12, 0.14, 'square'); return;
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;

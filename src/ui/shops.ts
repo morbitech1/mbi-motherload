@@ -4,6 +4,7 @@ import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
+import { ROCKS } from '../data/rocks';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, dropOre,
   quoteFuel, quoteRepair, sellAll, takeCharity,
@@ -83,6 +84,12 @@ function assay(k: ShopHooks): MenuView {
   };
 }
 
+/** Adds the rock a drill tier unlocks, for example "2.5x cut, cuts boulders". */
+function tierEffect(id: PartId, tier: number, value: number): string {
+  const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
+  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '');
+}
+
 let openPart: PartId = 'drill';
 
 function works(k: ShopHooks): MenuView {
@@ -97,7 +104,7 @@ function works(k: ShopHooks): MenuView {
     const fitted = i === g.upgrades[openPart];
     return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
       h('span', { class: 'tier-n' }, String(i + 1)),
-      h('span', { class: 'grow' }, tier.name, h('small', {}, part.describe(tier.value))),
+      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(openPart, i, tier.value))),
       owned
         ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
         : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ORES } from '../src/data/ores';
+import { ROCKS } from '../src/data/rocks';
 import { cargoUnits, createGame } from '../src/sim/state';
-import { CELL, oreCell } from '../src/sim/tiles';
+import { CELL, oreCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
 
@@ -38,13 +39,50 @@ describe('digging', () => {
     expect(getCell(g.world, 10, 19)).toBe(CELL.soil);
   });
 
-  it('cannot cut boulders or building foundations', () => {
+  it('never cuts foundations, even with the best drill', () => {
     const g = plainGame();
+    g.upgrades.drill = 5;
     putInCell(g, 10, 60);
-    setCell(g.world, 10, 61, CELL.boulder);
+    setCell(g.world, 10, 61, CELL.foundation);
     const events = run(g, 2, { down: true });
-    expect(getCell(g.world, 10, 61)).toBe(CELL.boulder);
+    expect(getCell(g.world, 10, 61)).toBe(CELL.foundation);
     expect(events.some((e) => e.kind === 'blocked')).toBe(true);
+  });
+
+  it.each(ROCKS.map((rock, i) => [rock.name, i, rock.minDrill] as const))('cuts %s only from its minimum drill up', (_, index, minDrill) => {
+    const attempt = (drill: number, dir: 'down' | 'right') => {
+      const g = plainGame();
+      g.upgrades.drill = drill;
+      putInCell(g, 10, 60);
+      const [x, y] = dir === 'down' ? [10, 61] : [11, 60];
+      setCell(g.world, x, y, rockCell(index));
+      const events = run(g, 3, { [dir]: true });
+      return { cut: getCell(g.world, x, y) === CELL.empty, events };
+    };
+    for (const dir of ['down', 'right'] as const) {
+      expect(attempt(minDrill, dir).cut).toBe(true);
+      const tooWeak = attempt(minDrill - 1, dir);
+      expect(tooWeak.cut).toBe(false);
+      expect(tooWeak.events).toContainEqual(expect.objectContaining({ kind: 'blocked', rock: ROCKS[index] }));
+    }
+  });
+
+  it('takes longer to cut rock than soil, and less so with a drill above the minimum', () => {
+    const seconds = (cell: number, drill: number): number => {
+      const g = plainGame();
+      g.upgrades.drill = drill;
+      putInCell(g, 10, 60);
+      setCell(g.world, 10, 61, cell);
+      let t = 0;
+      while (getCell(g.world, 10, 61) !== CELL.empty && t < 10) { run(g, 0.02, { down: true }); t += 0.02; }
+      return t;
+    };
+    const extra = (drill: number): number => seconds(rockCell(0), drill) / seconds(CELL.soil, drill);
+    // Five times as long with the minimum drill, then three, then about one and a half.
+    for (const [drill, times] of [[2, 5], [3, 3], [4, 1.6], [5, 1.6]] as const) {
+      expect(extra(drill) / times, `drill ${drill}`).toBeGreaterThan(0.85);
+      expect(extra(drill) / times, `drill ${drill}`).toBeLessThan(1.15);
+    }
   });
 
   it('loads ore until the bay is full, then loses it', () => {
