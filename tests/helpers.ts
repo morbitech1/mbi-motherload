@@ -1,5 +1,6 @@
 import { RIG } from '../src/config';
 import { step } from '../src/sim/game';
+import type { Job } from '../src/sim/jobs';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
@@ -30,4 +31,26 @@ export function plainGame(seed = 1): Game {
 export function putInCell(g: Game, x: number, y: number): void {
   setCell(g.world, x, y, CELL.empty);
   Object.assign(g.rig, { x: x + 0.5, y: y + 1 - RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+}
+
+/** Takes a job and does everything it asks for, without the work. */
+export function finishJob(g: Game, job: Job): void {
+  job.accepted = true;
+  switch (job.kind) {
+    case 'delivery':
+      for (const load of job.second ? [job, job.second] : [job]) g.cargo[load.ore] = (g.cargo[load.ore] ?? 0) + load.units;
+      job.place?.found.splice(0, 2, job.units, job.second?.units ?? 0);
+      return;
+    case 'survey':
+      for (const marker of job.markers) marker.reached = true;
+      return;
+    case 'gallery':
+      job.dug = job.tiles;
+      job.columns.push(...Array(job.width).keys());
+      return;
+    default: {
+      const _exhaustive: never = job;
+      return _exhaustive;
+    }
+  }
 }

@@ -1,13 +1,26 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
-import { isJobReady } from '../sim/jobs';
+import { columnsOf, isJobReady } from '../sim/jobs';
 import type { Game } from '../sim/state';
 import { disc, poly, type Ctx } from './canvas';
 
 const TEAL = '#4fd1b5';
 const INK = '#1d1626';
 
-/** Survey markers and the edges of a gallery band. Units are tiles. */
+/** A dashed line around the place where a job counts. */
+function border(ctx: Ctx, from: readonly [x: number, y: number], to: readonly [x: number, y: number]): void {
+  ctx.save();
+  ctx.lineWidth = 0.06;
+  ctx.strokeStyle = TEAL;
+  ctx.setLineDash([0.35, 0.3]);
+  ctx.beginPath();
+  ctx.moveTo(...from);
+  ctx.lineTo(...to);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Survey markers, and the edges of a gallery and of the place a delivery comes from. Units are tiles. */
 export function drawJobSites(ctx: Ctx, g: Game, time: number): void {
   for (const job of g.jobs) {
     if (!job.accepted) continue;
@@ -35,17 +48,15 @@ export function drawJobSites(ctx: Ctx, g: Game, time: number): void {
         ctx.globalAlpha = 1;
       }
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
-      ctx.save();
-      ctx.lineWidth = 0.06;
-      ctx.strokeStyle = TEAL;
-      ctx.setLineDash([0.35, 0.3]);
-      for (const y of [job.fromRow, job.fromRow + GALLERY.rows]) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(WORLD.width, y);
-        ctx.stroke();
+      for (const y of [job.fromRow, job.fromRow + GALLERY.rows]) border(ctx, [0, y], [WORLD.width, y]);
+    } else if (job.kind === 'delivery' && job.place && !isJobReady(g, job)) {
+      const { fromRow, side } = job.place;
+      const [first, last] = columnsOf(side);
+      if (fromRow > 0) border(ctx, [first, fromRow], [last + 1, fromRow]);
+      if (side) {
+        const x = side === 'left' ? last + 1 : first;
+        border(ctx, [x, fromRow], [x, WORLD.soilRows]);
       }
-      ctx.restore();
     }
   }
 }

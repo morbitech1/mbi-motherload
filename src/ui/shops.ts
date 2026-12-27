@@ -1,12 +1,12 @@
-import { PRICES } from '../config';
+import { PRICES, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
-import { JOB_KINDS, type JobKind } from '../data/jobs';
-import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard, type Job } from '../sim/jobs';
+import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
+import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
@@ -14,7 +14,7 @@ import {
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
-import { formatCash, formatInt, formatTime } from '../util';
+import { formatCash, formatInt, formatTime, pick } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -110,47 +110,116 @@ function tierEffect(id: PartId, tier: number, value: number): string {
 
 let dropping: JobKind | null = null;
 
+const NEXT_OFFER = 'It is never a better deal than this one, and it only pays more if you have gone deeper or bought parts since.';
+
 function confirmDrop(k: ShopHooks, job: Job): MenuView {
-  const { done, goal } = jobProgress(k.game, job);
   const back = (): void => { dropping = null; k.sound.click(); k.refresh(); };
   return {
     title: 'Drop this job?', onClose: back,
     body: [
-      h('p', {}, `${describeJob(job).title}: ${done} of ${goal} done. `, job.kind === 'delivery'
-        ? 'The ore stays in your bay, and you can sell it.'
-        : 'You lose this progress. The job stays on the board, and you can start it again.'),
+      h('p', {}, `${describeJob(job).title}: ${describeProgress(k.game, job)} done. `, job.kind === 'delivery'
+        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board offers the same level again. '
+        : 'You lose this progress. The board then offers the same level in another place. ', NEXT_OFFER),
       h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
       h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
     ],
   };
 }
 
+interface JobTexts {
+  readonly title: string;
+  readonly detail: string;
+  readonly progress: string;
+}
+
+const FULL_BAY = { cargo: ORES.map(() => 99) };
+const jobTexts = (job: Job): JobTexts => ({ ...describeJob(job), progress: describeProgress(FULL_BAY, job) });
+const lastRow = WORLD.soilRows - 1;
+const longestName = ORES.reduce((best, ore, i) => (ore.name.length > pick(ORES, best).name.length ? i : best), 0);
+const biggest = { pay: 0, accepted: true };
+
+const NO_DELIVERY: JobTexts = { title: 'No delivery job right now', detail: 'Sell the ore in your bay, and the next one goes up.', progress: '' };
+const closedTexts = (meters: number): JobTexts => ({ title: `Opens at ${formatInt(meters)} m`, detail: 'Go that deep once, and the next job goes up.', progress: '' });
+const FINISHED: JobTexts = { title: `All ${JOB_LEVEL.max} levels done`, detail: 'There is no more work of this kind in this run.', progress: '' };
+
+/** The longest texts a row can ever show. They hold its place, so the board keeps its size when a job changes. */
+const LONGEST_TEXTS: Readonly<Record<JobKind, readonly JobTexts[]>> = {
+  delivery: [
+    NO_DELIVERY,
+    jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20 }),
+    ...ORES.map((_, ore) => jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20, second: { ore, units: 20 } })),
+    jobTexts({ ...biggest, kind: 'delivery', ore: 0, units: 20, place: { fromRow: lastRow, side: 'right', found: [99, 0] } }),
+  ],
+  survey: SURVEY_SHAPES.map((shape) => jobTexts({
+    ...biggest, kind: 'survey', shape, markers: Array.from({ length: SURVEY.markers[1] }, (_, i) => ({ x: i, row: lastRow - i, reached: true })),
+  })),
+  gallery: [jobTexts({
+    ...biggest, kind: 'gallery', fromRow: lastRow - GALLERY.rows, tiles: 50, dug: 50, width: WORLD.width, columns: Array.from({ length: WORLD.width }, (_, x) => x),
+  })],
+};
+
+const NOT_TAKEN = 'Not taken';
+/** For a delivery from one part of the map. */
+const NOT_TAKEN_YET = 'Not taken. Only new ore counts.';
+const DONE = 'Done. Collect your pay.';
+
+/** Text in a place that is large enough for each of the other texts too. */
+function roomy(className: string, text: string, others: readonly string[]): HTMLElement {
+  return h('span', { class: `roomy ${className}` }, h('span', {}, text),
+    ...[...new Set(others)].map((other) => {
+      const ghost = h('span', { class: 'ghost' }, other);
+      ghost.setAttribute('aria-hidden', 'true');
+      return ghost;
+    }));
+}
+
+function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
+  const { game: g } = k;
+  const longest = LONGEST_TEXTS[kind];
+  const always = [...longest, FINISHED, closedTexts(Math.max(...JOB_OPENS[kind]) * WORLD.metersPerRow)];
+  const title = always.map((t) => t.title);
+  const detail = always.map((t) => t.detail);
+  const row = (texts: JobTexts, pay: string, button: HTMLElement, taken: boolean): HTMLElement =>
+    h('div', { class: taken ? 'offer taken' : 'offer' },
+      h('span', { class: 'offer-top' }, h('span', { class: 'offer-level' }, jobLabel(g, kind)), h('span', { class: 'price' }, pay)),
+      roomy('offer-title', texts.title, title),
+      roomy('offer-detail', texts.detail, detail),
+      roomy('offer-progress', texts.progress, [NOT_TAKEN, ...(kind === 'delivery' ? [NOT_TAKEN_YET] : []), DONE, ...longest.map((t) => t.progress)]),
+      button);
+
+  const job = g.jobs.find((j) => j.kind === kind);
+  if (!job) {
+    const closed = opensAtMeters(g, kind);
+    const texts = isLineDone(g, kind) ? FINISHED : closed === null ? NO_DELIVERY : closedTexts(closed);
+    return row(texts, '', h('button', { class: 'ghost', disabled: true }, 'Take job'), false);
+  }
+  const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
+  const click = k.sound.click.bind(k.sound);
+  const ready = isJobReady(g, job);
+  const button = ready
+    ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
+    : job.accepted
+      ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
+      : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
+  const progress = ready ? DONE : job.accepted ? describeProgress(g, job) : job.kind === 'delivery' && job.place ? NOT_TAKEN_YET : NOT_TAKEN;
+  return row({ ...describeJob(job), progress }, formatCash(job.pay), button, job.accepted);
+}
+
+const HOW_JOBS_WORK = `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`;
+const ALL_DONE = `You have done all ${JOB_KINDS.length * JOB_LEVEL.max} of these jobs. Nothing more goes up here in this run.`;
+
 function jobBoard(k: ShopHooks): MenuView {
   const { game: g } = k;
+  const isAllDone = JOB_KINDS.every((kind) => isLineDone(g, kind));
   refreshBoard(g);
   const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
   if (leaving) return confirmDrop(k, leaving);
-  const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
   return {
     title: 'Job board', className: 'large', onClose: k.close,
     body: [
       purse(g),
-      h('div', { class: 'tiers' }, ...JOB_KINDS.map((kind) => {
-        const job = g.jobs.find((j) => j.kind === kind);
-        if (!job) return h('div', { class: 'tier' }, h('span', { class: 'grow' }, 'No delivery job right now', h('small', {}, 'Sell the ore in your bay, and the next one goes up.')));
-        const { title, detail } = describeJob(job);
-        const { done, goal } = jobProgress(g, job);
-        const click = k.sound.click.bind(k.sound);
-        const button = isJobReady(g, job)
-          ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
-          : job.accepted
-            ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
-            : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
-        return h('div', { class: job.accepted ? 'tier fitted' : 'tier' },
-          h('span', { class: 'grow' }, title, h('small', {}, job.accepted ? `${detail} ${done} of ${goal} done.` : detail)),
-          h('span', { class: 'price' }, formatCash(job.pay)), button);
-      })),
-      h('p', { class: 'dim' }, 'You can take all three at once. Come back here for your pay. Offers you leave change after your next sale.'),
+      h('div', { class: 'offers' }, ...JOB_KINDS.map((kind) => jobRow(k, kind))),
+      h('p', { class: 'dim' }, roomy('', isAllDone ? ALL_DONE : HOW_JOBS_WORK, [HOW_JOBS_WORK])),
     ],
   };
 }

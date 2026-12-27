@@ -5,7 +5,7 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { heldForDelivery, stepJobs } from './jobs';
+import { heldForDelivery, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
@@ -111,7 +111,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   }
   stepTremor(g, dt);
   const row = rigRow(g);
-  g.deepestRow = Math.max(g.deepestRow, row);
+  noteDepth(g, row);
   sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
     && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.keeper.mode !== 'fallen')));
 }
@@ -232,6 +232,7 @@ export function sellAll(g: Game): number {
 
 export function dropOre(g: Game, index: number): void {
   g.cargo[index] = Math.max(0, (g.cargo[index] ?? 0) - 1);
+  noteThrown(g, index);
 }
 
 export function buyPart(g: Game, id: PartId, tier: number): boolean {

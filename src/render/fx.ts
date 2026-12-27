@@ -148,7 +148,8 @@ export class Effects {
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
     } else if (event.kind === 'job') {
-      this.label(x, y - 0.7, event.text, '#8ff0da', event.ready ? 2.6 : 1.4);
+      // A whole sentence takes longer to read than a count.
+      this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
     } else if (event.kind === 'traveled' || (event.kind === 'itemUsed' && ['slingshot', 'recall', 'outpost'].includes(event.id))) {
       this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
     } else if (event.kind === 'wrecked') {
