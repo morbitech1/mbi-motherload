@@ -1,12 +1,13 @@
 import { DIG, RIG, SIGHT, WORLD } from '../config';
 import { ITEM_IDS } from '../data/items';
+import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
-import { refreshBoard, type Job, type Marker } from './jobs';
+import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
 import { isInGround } from './rig';
@@ -61,6 +62,9 @@ export function serialize(g: Game): string {
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
     jobs: g.jobs,
+    jobLevels: g.jobLevels,
+    jobLooks: g.jobLooks,
+    dropShares: g.dropShares,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     echoes: g.echoes,
@@ -115,18 +119,62 @@ function parseMarker(value: unknown): Marker {
   };
 }
 
+function parseLoad(source: Record<string, unknown>): OreLoad {
+  return { ore: Math.floor(num(source, 'ore', 0, ORES.length - 1)), units: Math.floor(num(source, 'units')) };
+}
+
+function parsePlace(source: Record<string, unknown>): OrePlace {
+  const { side } = source;
+  if (side !== null && side !== 'left' && side !== 'right') throw new SaveError('unknown side of the map');
+  const found = [0, 0];
+  fillCounts(found, list(source, 'found'));
+  return { fromRow: Math.floor(num(source, 'fromRow', 0, WORLD.soilRows - 1)), side, found };
+}
+
+function parseShape(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'survey' }>, 'shape'> {
+  if (source['shape'] === undefined) return {};
+  const shape = SURVEY_SHAPES.find((s) => s === source['shape']);
+  if (!shape) throw new SaveError('unknown survey shape');
+  return { shape };
+}
+
+function parseColumns(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'gallery' }>, 'width' | 'columns'> {
+  if (source['width'] === undefined) return { width: 0, columns: [] };
+  const columns = list(source, 'columns').filter((x): x is number => Number.isInteger(x) && Number(x) >= 0 && Number(x) < WORLD.width);
+  return { width: Math.floor(num(source, 'width', 0, WORLD.width)), columns: [...new Set(columns)] };
+}
+
+/** Jobs from before job levels have no share, no second ore, no place, no shape, and no columns. */
 function parseJob(value: unknown): Job {
   if (!isRecord(value)) throw new SaveError('job is not an object');
-  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true };
+  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true, ...(value['share'] !== undefined && { share: num(value, 'share') }) };
   switch (value['kind']) {
     case 'delivery':
-      return { ...base, kind: 'delivery', ore: Math.floor(num(value, 'ore', 0, ORES.length - 1)), units: Math.floor(num(value, 'units', 1)) };
+      return {
+        ...base, kind: 'delivery', ...parseLoad(value), ...(value['second'] !== undefined && { second: parseLoad(record(value, 'second')) }),
+        ...(value['place'] !== undefined && { place: parsePlace(record(value, 'place')) }),
+      };
     case 'survey':
-      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker) };
+      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), ...parseShape(value) };
     case 'gallery':
-      return { ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles', 1)), dug: Math.floor(num(value, 'dug')) };
+      return {
+        ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles')), dug: Math.floor(num(value, 'dug')),
+        ...parseColumns(value),
+      };
     default:
       throw new SaveError(`unknown job kind ${String(value['kind'])}`);
+  }
+}
+
+/** A save from before job levels starts at level 1 of each kind and keeps the jobs on its board. */
+function parseJobLevels(g: Game, data: Record<string, unknown>): void {
+  for (const kind of JOB_KINDS) {
+    if (data['jobLevels'] !== undefined) g.jobLevels[kind] = Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max + 1));
+    if (data['dropShares'] !== undefined) g.dropShares[kind] = num(record(data, 'dropShares'), kind);
+    const job = g.jobs.find((j) => j.kind === kind);
+    if (job && isLineDone(g, kind)) throw new SaveError(`the ${kind} jobs are finished`);
+    if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
+    else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
   }
 }
 
@@ -302,6 +350,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
     g.jobsTrip = num(data, 'jobsTrip');
     g.stats.jobsDone = num(stats, 'jobsDone');
     g.stats.jobPay = num(stats, 'jobPay');
+    parseJobLevels(g, data);
   }
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
+import { ORES } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
@@ -11,7 +12,7 @@ import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
-import { plainGame, putInCell } from './helpers';
+import { finishJob, plainGame, putInCell } from './helpers';
 import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
@@ -918,6 +919,16 @@ describe('the places of the controls', () => {
     return count * height + px(panel, 'padding-top') + px(panel, 'padding-bottom');
   };
 
+  /** Takes three jobs with the longest texts. */
+  function takeJobs(): void {
+    const names = ORES.map((ore, i) => ({ i, length: ore.name.length })).sort((a, b) => b.length - a.length).map(({ i }) => i);
+    const base = { pay: 976_000, accepted: true };
+    game.jobs.splice(0, game.jobs.length,
+      { ...base, kind: 'delivery', ore: names[0] ?? 0, units: 10, second: { ore: names[1] ?? 0, units: 6 }, place: { fromRow: 518, side: 'right', found: [0, 0] } },
+      { ...base, kind: 'survey', markers: [{ x: 0, row: 500, reached: false }] },
+      { ...base, kind: 'gallery', fromRow: 500, tiles: 39, dug: 20, width: 32, columns: Array.from({ length: 20 }, (_, x) => x) });
+  }
+
   /** The width of an average letter, as a share of the font size. In a browser, the texts here take 0.46 to 0.48. */
   const LETTER = 0.5;
   const textWidth = (text: string, selector: string): number => text.length * LETTER * px(selector, 'font-size');
@@ -984,6 +995,46 @@ describe('the places of the controls', () => {
     return boxes;
   }
 
+  it('give each job one short line', () => {
+    const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
+    takeJobs();
+    play(0.1);
+    // The ore only counts in one place, so the line first says where that is.
+    // A phone of 640 pixels has 234 for a line, and a letter takes 6.4 of them.
+    const fits = (): void => { for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36); };
+    expect(lines()).toEqual(['Delivery right side, 2,590 m+', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    fits();
+    for (const [x, row] of [[5, 518], [30, 100]] as const) {
+      putInCell(game, x, row);
+      play(0.1);
+      expect(lines()[0]).toBe('Delivery right side, 2,590 m+');
+    }
+    putInCell(game, 30, 518);
+    play(0.1);
+    expect(lines()[0]).toBe('0/10 Cobalt thread, 0/6 Dusk quartz ');
+    fits();
+    // Once something counts, the count stays on the way home.
+    const [delivery] = game.jobs;
+    if (delivery?.kind !== 'delivery' || !delivery.second || !delivery.place) throw new Error('no delivery');
+    game.cargo[delivery.ore] = 10;
+    game.cargo[delivery.second.ore] = 5;
+    delivery.place.found.splice(0, 2, 10, 5);
+    play(0.1);
+    expect(lines()[0]).toBe('10/10 Cobalt thread, 5/6 Dusk quartz ');
+    putInCell(game, 20, 30);
+    play(0.1);
+    expect(lines()[0]).toBe('10/10 and 5/6 right side, 2,590 m+');
+    fits();
+    const { second: _, ...one } = delivery;
+    game.jobs[0] = { ...one, units: 12, place: { fromRow: 0, side: 'right', found: [10, 0] } };
+    play(0.1);
+    expect(lines()[0]).toBe('10/12 Cobalt thread right side');
+    game.jobs[0] = delivery;
+    finishJob(game, delivery);
+    play(0.1);
+    expect(lines()[0]).toBe('Delivery Collect $976,000');
+  });
+
   const PASSING = new Set(['#radio', '#toast']);
   /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
   const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
@@ -994,7 +1045,7 @@ describe('the places of the controls', () => {
 
   it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
     'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
-      for (const job of game.jobs) job.accepted = true;
+      takeJobs();
       game.echoes = 123;
       refuseOutpost();
       offerOutpost();
