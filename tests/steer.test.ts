@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
 import { NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
@@ -1025,6 +1026,88 @@ describe('menus and presses on the game', () => {
     expect(game.rig.grounded).toBe(true);
     expect(game.stats.tilesDug).toBe(0);
     expect(game.rig.action.kind).toBe('free');
+  });
+});
+
+describe('achievements and presses on the game', () => {
+  beforeEach(() => { start(); onTop(); });
+  const badge = (): HTMLButtonElement => button(`badge-${ACHIEVEMENT_IDS.indexOf('tiles')}`);
+  const detail = (): string => find('.badge-detail').textContent ?? '';
+
+  it('do not mix: the banner takes neither a held press nor a new one', () => {
+    press(3, -3);
+    pass(0.3);
+    game.stats.tilesDug = 1_000;
+    pass(0.3);
+    expect(isShown('#banner') && find('#banner').textContent).toContain(ACHIEVEMENTS.tiles.name);
+    expect(isShown('.steer-mark')).toBe(true);
+    expect(game.rig.thrusting).toBe(true);
+    lift(3, -3);
+    pass(0.3);
+    press(-3, 0);
+    pass(0.4);
+    expect(isShown('#banner')).toBe(true);
+    expect(game.rig.vx).toBeLessThan(0);
+    // Whatever is in the banner, the browser gives the press to the game below it.
+    for (const part of [find('#banner'), ...find('#banner').querySelectorAll('*')]) expect(getComputedStyle(part).pointerEvents).toBe('none');
+  });
+
+  it.each([['finger', FINGER], ['mouse', MOUSE]] as const)('do not mix: the board lets go of a %s that steers, and nothing on the board steers', (kind, who) => {
+    game.stats.tilesDug = 1_000;
+    press(3, 0, who);
+    pass(0.3);
+    expect(game.rig.vx).toBeGreaterThan(1);
+    tap('Escape');
+    if (kind === 'finger') touchScreen();
+    clock += 1000;
+    mouseClick('achievements');
+    expect(menuTitle()).toBe('Achievements');
+    expect(isShown('.steer-mark') || isShown('.steer-arrow')).toBe(false);
+    const { x } = game.rig;
+    // The first finger or button is still down on the game.
+    slide(-3, 0, who);
+    const other = kind === 'finger' ? SECOND : { ...MOUSE, buttons: 0 };
+    for (const event of ['pointerenter', 'pointermove'] as const) badge().dispatchEvent(new PointerEvent(event, { ...other, bubbles: event === 'pointermove' }));
+    expect(detail()).toContain(ACHIEVEMENTS.tiles.how);
+    button('badge-0').dispatchEvent(new PointerEvent('pointerenter', other));
+    expect(detail()).toBe('Not unlocked yet');
+    clock += 1000;
+    for (const event of ['pointerdown', 'pointerup'] as const) badge().dispatchEvent(new PointerEvent(event, { ...other, bubbles: true }));
+    badge().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    expect(detail()).toContain(ACHIEVEMENTS.tiles.how);
+    pass(1);
+    for (const key of ['close', 'resume']) { clock += 1000; mouseClick(key); }
+    expect(menuTitle()).toBeNull();
+    game.rig.vx = 0;
+    slide(-3, 0, who);
+    pass(1);
+    expect(game.rig).toMatchObject({ x, vx: 0, action: { kind: 'free' } });
+    lift(-3, 0, who);
+    press(-3, 0, who);
+    pass(0.4);
+    expect(game.rig.vx).toBeLessThan(-1);
+  });
+
+  it('do not mix: a lost rig lets go at once, and its menu lists what is new', () => {
+    game.echoes = 4;
+    press(3, -3);
+    pass(0.3);
+    wreck(game, 'fall');
+    pass(0.02);
+    expect(isShown('.steer-mark') || isShown('.steer-arrow')).toBe(false);
+    slide(-3, -3);
+    pass(2);
+    expect(menuTitle()).toBe('Rig lost');
+    expect(find('.notices').textContent).toContain(ACHIEVEMENTS.lost.name);
+    clock += 1000;
+    mouseClick('new');
+    game = currentGame();
+    expect(menuTitle()).toBeNull();
+    const { x } = game.rig;
+    slide(-3, 0);
+    pass(1);
+    expect(isShown('.steer-mark')).toBe(false);
+    expect(game.rig).toMatchObject({ x, vx: 0 });
   });
 });
 

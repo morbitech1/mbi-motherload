@@ -6,6 +6,7 @@ import { Effects } from './render/fx';
 import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
+import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { startRadio, step, useItem } from './sim/game';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
@@ -13,6 +14,7 @@ import { placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
@@ -66,8 +68,10 @@ const sound = new Sound();
 const menu = new MenuHost();
 const radio = new RadioPanel();
 const toast = new Toast();
+const banner = new AchievementBanner(() => sound.unlock());
 
 let game: Game = createGame(20260);
+let watch: Watch | null = null;
 let phase: Phase = 'title';
 let wreckTimer = 0;
 let afterWreck: () => void = showTitle;
@@ -136,8 +140,12 @@ function closeMenu(): void {
 }
 
 function begin(next: Game): void {
+  if (next.seed !== game.seed) banner.empty();
   game = next;
   takeSave(store, page);
+  const watched = watchGame(store, game, page);
+  watch = watched.watch;
+  banner.addEarlier(watched.earlier.length);
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -154,7 +162,11 @@ function begin(next: Game): void {
 
 /** Whether the run has ended or goes on in another tab. The save may hold something newer then. */
 const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
-const save = (): boolean => !isTaken() && saveGame(store, game);
+/** What happened since the last frame has to count first, or a reload would forget it. */
+function save(): boolean {
+  drainEvents();
+  return !isTaken() && saveGame(store, game);
+}
 
 /** Saves while the game runs. If the browser refuses, the player hears it once and not at every step. */
 function autosave(): void {
@@ -283,6 +295,10 @@ function controlsView(onClose: () => void): MenuView {
   };
 }
 
+/** Opens the board over a menu. Closing it goes back to that menu. */
+const boardButton = (back: () => void): HTMLElement =>
+  achievementsButton(store, () => openMenu(() => achievementsView(store, back)));
+
 function showTitle(): void {
   phase = 'title';
   hud.show(false);
@@ -299,6 +315,7 @@ function showTitle(): void {
       profile.echoes > 0 || profile.runsEnded > 0
         ? h('button', { class: 'wide', key: 'perks', onClick: showPerks }, 'Permanent upgrades')
         : null,
+      boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
     ],
   }));
@@ -343,6 +360,7 @@ function showPause(): void {
       // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
+      boardButton(showPause),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
@@ -387,6 +405,7 @@ function showWreck(cause: WreckCause): void {
     return;
   }
   const canSpend = loadProfile(store).echoes > 0;
+  const unseen = banner.empty();
   openMenu(() => ({
     title: 'Rig lost',
     body: [
@@ -398,6 +417,8 @@ function showWreck(cause: WreckCause): void {
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      // Last, because a small phone would scroll past the reason to get to the main button otherwise.
+      noticesView(unseen),
     ],
   }));
 }
@@ -488,6 +509,7 @@ function dock(): void {
     refresh: refreshAndSave,
     close: () => { save(); closeMenu(); },
     save,
+    achievementsButton: () => boardButton(open),
     hiddenLight: () => scene.hiddenLight(game),
     showAllLight: () => {
       scene.showAllLight(game);
@@ -495,7 +517,8 @@ function dock(): void {
       menu.ignoreSecondClick(); // The button goes away, and another one can take its place.
     },
   };
-  openMenu(() => shopView(building.id, hooks));
+  const open = (): void => openMenu(() => shopView(building.id, hooks));
+  open();
   save(); // After the menu, because reading the job board can post new jobs.
 }
 
@@ -535,6 +558,8 @@ function warnAboutFuel(dt: number): void {
 
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
 function drainEvents(): boolean {
+  // First, because a lost rig ends the run below, and an ended run unlocks nothing more.
+  if (watch) banner.add(checkAchievements(store, game, watch));
   const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
   for (const event of game.events) {
     fx.onEvent(event);
@@ -599,6 +624,8 @@ function frame(now: number): void {
   const entry = gate ? gateEntry(gate) : near && buildingEntry(near);
   hud.update(game, entry, dt);
   corner.offer(entry);
+  // Comes after everything that it makes room for.
+  banner.update(dt, !menu.isOpen);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }

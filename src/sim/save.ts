@@ -11,7 +11,7 @@ import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type 
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, wreck, type Charge, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { getCell, layFoundations, scatterEchoes } from './world';
 
@@ -70,6 +70,7 @@ export function serialize(g: Game): string {
     echoes: g.echoes,
     perks: g.perks,
     stats: g.stats,
+    feats: g.feats,
     playTime: g.playTime,
     keeperFallen: g.keeper.mode === 'fallen',
     keeperX: g.keeper.x,
@@ -102,12 +103,13 @@ function list(source: Record<string, unknown>, key: string): readonly unknown[] 
   return v;
 }
 
+/** A whole number from 0 up. Anything else counts as 0. */
+export const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
+
 /** Copies counts by position. Ores or relics added after the save was made start at 0. */
 function fillCounts(target: number[], source: readonly unknown[]): void {
-  for (let i = 0; i < target.length; i++) {
-    const v = source[i];
-    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-  }
+  for (let i = 0; i < target.length; i++) target[i] = count(source[i]);
 }
 
 function parseMarker(value: unknown): Marker {
@@ -249,6 +251,15 @@ function parseFight(k: Record<string, unknown>): Keeper {
   };
 }
 
+/** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
+function parseFeats(value: unknown): Feats {
+  const feats = isRecord(value) ? value : {};
+  return {
+    deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false,
+  };
+}
+
 /** Puts the rig back in the middle of what it was doing, with the charges that burn and the Keeper's fight. */
 function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const rig = record(data, 'rig');
@@ -266,6 +277,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   });
   g.charges.push(...charges);
   if (fight) Object.assign(g.keeper, fight);
+  Object.assign(g.feats, parseFeats(data['feats']));
 }
 
 /** The explored map in a save, or null when it is missing or damaged. */

@@ -123,6 +123,7 @@ export class Effects {
       // onRigEvent draws the first four. The rest have no particles.
       case 'job':
       case 'traveled':
+      case 'sold':
       case 'landed':
       case 'wrecked':
       case 'digStart':

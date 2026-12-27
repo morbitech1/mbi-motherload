@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
@@ -553,6 +554,23 @@ describe('buttons on a touchscreen', () => {
     expect(game.rig.thrusting).toBe(true);
   });
 
+  it('show what an achievement is about, without drawing the menu again', () => {
+    game.stats.tilesDug = 1_000;
+    play(0.1);
+    lift(tool('Pause'));
+    lift(button('achievements'));
+    const [tiles, locked] = [ACHIEVEMENT_IDS.indexOf('tiles'), ACHIEVEMENT_IDS.indexOf('beat')].map((i) => button(`badge-${i}`));
+    if (!tiles || !locked) throw new Error('no badges');
+    expect(find('.badge-detail').textContent).toContain('Tap an icon');
+    lift(tiles);
+    expect(find('.badge-detail').textContent).toContain('You dug 1,000 tiles in one run.');
+    lift(locked, { alone: false });
+    expect(find('.badge-detail').textContent).toBe('Not unlocked yet');
+    expect(tiles.isConnected).toBe(true);
+    lift(find('#screen .close'));
+    expect(menuTitle()).toBe('Paused');
+  });
+
   it('leave a finger on its own in a menu to the browser, which knows when it scrolls', () => {
     lift(tool('Pause'));
     lift(button('sound'), { y: 25 });
@@ -879,6 +897,7 @@ describe('the places of the controls', () => {
     expect(reach('.hotbar', 'start')).toBe(sides);
     expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
     for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
+    expect(px('#banner', 'left') + px('#banner', 'max-width')).toBeLessThanOrEqual(sides);
   });
 
   it('match what the camera keeps clear on a computer', () => {
@@ -967,6 +986,17 @@ describe('the places of the controls', () => {
     expect(label()).toContain('2,545 m');
   }
 
+  /** The two buttons that take the place of the joypad once it has stepped back. The one to enter is above the other. */
+  function corner(screen: Size): [string, Box][] {
+    if (getComputedStyle(find('.corner')).display === 'none') return [];
+    const tall = px('.corner .tool', 'height');
+    const back = box('.corner', screen, tall, px('.corner .tool', 'width'));
+    const wide = textWidth(find('.enter').textContent ?? '', '.enter') + px('.enter .icon', 'width')
+      + ['gap', 'padding-left', 'padding-right'].reduce((sum, part) => sum + px('.enter', part), 0);
+    const enter = box('.corner', screen, tall + px('.corner', 'gap') + px('.enter', 'height'), wide);
+    return [['.corner .tool', back], ['.enter', { ...enter, bottom: enter.top + px('.enter', 'height') }]];
+  }
+
   /** Everything on the screen, with three jobs, all items, and $999,999,999. */
   function layout(screen: Size): Map<string, Box> {
     const [width, height] = screen;
@@ -978,6 +1008,7 @@ describe('the places of the controls', () => {
     const noteWidth = getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast;
     const note = box('#toast', screen, 0, noteWidth);
     const boxes = new Map([
+      ...corner(screen),
       ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), Math.min(px('.gauges', 'width'), width - Number(besideGauges)))],
       ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + lines(1, '.stratum') + lines(1, '.echoes'), 134)],
       ['.stick', stick],
@@ -987,10 +1018,12 @@ describe('the places of the controls', () => {
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
       ['#toast', box('#toast', screen, lines(linesIn('#toast', note.right - note.left), '#toast'), noteWidth)],
+      ['#banner', box('#banner', screen, lines(width > height ? 3 : 2, '#banner') + 4)],
     ]);
     for (const selector of boxes.keys()) {
       const element = find(selector);
-      if (element.hidden || getComputedStyle(element).display === 'none') boxes.delete(selector);
+      const { display, visibility } = getComputedStyle(element);
+      if (element.hidden || display === 'none' || visibility === 'hidden') boxes.delete(selector);
     }
     return boxes;
   }
@@ -1035,33 +1068,41 @@ describe('the places of the controls', () => {
     expect(lines()[0]).toBe('Delivery Collect $976,000');
   });
 
-  const PASSING = new Set(['#radio', '#toast']);
+  const PASSING = new Set(['#radio', '#toast', '#banner']);
   /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
   const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
+  /** Only the name of an outpost below 1,000 m is wider than the side of the screen. The rig is in the middle of town then. */
+  const WIDE_NAME = ['.enter on the rig', '.enter and #radio', '.enter and .hotbar'];
   const SCREENS = {
     sideways: [[844, 390], [812, 375], [667, 331], [640, 360]],
-    upright: [[390, 664], [375, 812], [360, 640], [320, 568]],
+    upright: [[390, 844], [390, 664], [375, 812], [360, 640], [320, 568]],
   } as const;
 
-  it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
-    'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
+  it.each((['sideways', 'upright'] as const).flatMap((way) => ['right', 'left'].flatMap((side) => ['joypad', 'small joypad'].map((control) => [way, control, side] as const))))(
+    'keep the middle clear and never cover the rig or each other, held %s with the %s on the %s', (way, control, side) => {
       takeJobs();
       game.echoes = 123;
       refuseOutpost();
       offerOutpost();
       document.body.classList.toggle('lefty', side === 'left');
+      document.body.classList.toggle('joypad-away', control === 'small joypad');
+      const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
       holdPhone(way);
       // Held upright, there is no room for a message and the red note side by side.
-      const allowed = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
+      const beside = [...ALLOWED, ...WIDE_NAME, ...(way === 'upright' ? ['#radio and #toast'] : [])];
       find('#toast').hidden = false;
-      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio']]) {
-        for (const selector of ['#radio', '.boss']) find(selector).hidden = !more.includes(selector);
+      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio'], ['#banner'], ['#banner', '#radio'], ['#banner', '.boss'], ['#banner', '.boss', '#radio']]) {
+        for (const selector of ['#radio', '.boss', '#banner']) find(selector).hidden = !more.includes(selector);
+        // In the Keeper fight the banner has the same place as the messages, and waits for them.
+        const waits = way === 'upright' && more.includes('.boss');
+        const allowed = waits ? [...beside, '#radio and #banner', '#toast and #banner'] : beside;
         for (const [width, height] of SCREENS[way]) {
           Object.assign(window, { innerWidth: width, innerHeight: height });
           const boxes = [...layout([width, height])];
           const names = boxes.map(([name]) => name);
           const seen = `at ${width} x ${height} with ${more.join(' and ') || 'nothing more'}`;
-          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', '.stick', '.stick-label', '.hotbar', '#toast', ...more]));
+          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', ...steering, '.hotbar', '#toast', ...more]));
+          expect(names, seen).not.toContain(control === 'joypad' ? '.enter' : '.stick');
 
           const tile = tileSize(width, height);
           const ring = (3 + RIG.halfWidth) * tile;
@@ -1078,5 +1119,6 @@ describe('the places of the controls', () => {
           expect(wrong, seen).toEqual([]);
         }
       }
+      document.body.classList.remove('joypad-away');
     });
 });

@@ -71,3 +71,5 @@ export const unpackBits = (bytes: Uint8Array, length: number): Uint8Array =>
   Uint8Array.from({ length }, (_, i) => ((bytes[i >> 3] ?? 0) >> (i & 7)) & 1);
 
 export const formatEchoes = (n: number): string => (n === 1 ? '1 echo' : `${formatInt(n)} echoes`);
+const dayFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+export const formatDay = (at: number): string => dayFormat.format(at);
