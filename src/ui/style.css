@@ -92,6 +92,9 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 }
 #banner.waiting { visibility: hidden; }
 #banner .badge-icon { width: 36px; height: 36px; flex: none; --tile: var(--ink); }
+.notices { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; }
+.notices > div { display: flex; align-items: center; gap: 8px; line-height: 1.25; }
+.notices .badge-icon { width: 32px; height: 32px; flex: none; --tile: var(--ink); }
 .badge-icon svg { width: 100%; height: 100%; display: block; }
 .badge-icon svg .gap { stroke: var(--tile); }
 

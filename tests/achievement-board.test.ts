@@ -4,10 +4,12 @@ import { Sound } from '../src/audio/audio';
 import { WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../src/data/achievements';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { ITEM_IDS } from '../src/data/items';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
-import { saveGame } from '../src/sim/save';
+import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { begin, button, currentGame, menuTitle, place, play, tap } from './page';
+import { putInCell } from './helpers';
+import { begin, button, currentGame, down, menuTitle, place, play, reload, tap, up } from './page';
 
 let game: Game;
 const ring = vi.spyOn(Sound.prototype, 'unlock');
@@ -275,18 +277,6 @@ describe('the banner', () => {
     expect(banner()).toBe('1 achievement from your earlier digging');
   });
 
-  /** Ends the run with some echoes and starts the next one. */
-  function endRun(): void {
-    game.echoes = 4;
-    saveGame(localStorage, game);
-    wreck(game, 'fall');
-    play(3);
-    button('end').click();
-    button('end').click();
-    button('start').click();
-    game = currentGame();
-  }
-
   /** Everything that the banner says while time passes. */
   function watchBanner(seconds: number): Set<string> {
     const seen = new Set<string>();
@@ -294,15 +284,6 @@ describe('the banner', () => {
     seen.delete('');
     return seen;
   }
-
-  it('comes with the next run for the first one you end, and never again', () => {
-    endRun();
-    expect(loadProfile(localStorage).achievements.runEnded?.run?.number).toBe(1);
-    expect(watchBanner(20)).toEqual(new Set(['AchievementSame moon, new rig']));
-    endRun();
-    expect(loadProfile(localStorage).runsEnded).toBe(2);
-    expect(watchBanner(20)).toEqual(new Set());
-  });
 
   it('leaves the line of the run before behind, but keeps what unlocked', () => {
     Object.assign(game.stats, { tilesDug: 1_000, jobsDone: 10, oreSold: 5 });
@@ -329,16 +310,33 @@ describe('the banner', () => {
     expect(ring).toHaveBeenCalledTimes(2);
   });
 
-  it('still tells what unlocked just before the rig was lost when the player loads the last save', () => {
-    saveGame(localStorage, game);
-    game.deepestRow = 100;
-    play(1);
-    wreck(game, 'fuel');
+  it('waits for the pause menu that opens in the middle of a trip, and nothing comes twice', () => {
+    putInCell(game, 17, 30);
+    game.stats.tilesDug = 1_000;
+    saveGame(localStorage, game); // From before the game had achievements.
+    reload('kill');
+    button('continue').click();
+    expect(menuTitle()).toBe('Paused');
     play(3);
-    button('load').click();
-    const names = ['Still in one piece', 'Old signals', 'Company property'];
-    expect(watchBanner(20)).toEqual(new Set(names.map((name) => `Achievement${name}`)));
-    expect(ring).toHaveBeenCalledTimes(3);
+    expect(banner()).toBeNull();
+    tap('Escape');
+    expect(watchBanner(10)).toEqual(new Set(['1 achievement from your earlier digging', 'AchievementStill in one piece']));
+    reload();
+    button('continue').click();
+    tap('Escape');
+    expect(watchBanner(10)).toEqual(new Set());
+    expect(ring).toHaveBeenCalledOnce();
+  });
+
+  it('does not come for a run that goes on in another tab, not even when the rig is lost here', () => {
+    takeSave(localStorage, 'another tab');
+    game.echoes = 4;
+    game.deepestRow = 100;
+    wreck(game, 'fall');
+    play(3);
+    expect(menuTitle()).toBe('Open in another tab');
+    expect(ring).not.toHaveBeenCalled();
+    expect(loadProfile(localStorage).achievements).toEqual({});
   });
 
   it('does not come for a run that ended in another tab', () => {
@@ -354,4 +352,77 @@ describe('the banner', () => {
     expect(ring).not.toHaveBeenCalled();
     expect(localStorage.getItem('gravelheart.profile')).toBe(before);
   });
+});
+
+describe('a lost rig', () => {
+  const lose = (): string[] => {
+    wreck(game, 'fall');
+    play(3);
+    expect(menuTitle()).toBe('Rig lost');
+    return [...document.querySelectorAll('.notices > div')].map((notice) => notice.textContent?.replace('Achievement', '') ?? '');
+  };
+
+  it('unlocks before the run ends, because an ended run unlocks nothing', () => {
+    game.echoes = 4;
+    wreck(game, 'fall');
+    play(1 / 60);
+    const { runsEnded, achievements } = loadProfile(localStorage);
+    expect(runsEnded).toBe(1);
+    expect(Object.keys(achievements).sort()).toEqual(['echo', 'lost', 'runEnded']);
+    expect(achievements.lost?.run?.number).toBe(1);
+  });
+
+  it('opens a menu with everything that the banner had no time for, and only there', () => {
+    game.stats.tilesDug = 1_000;
+    play(5);
+    expect(banner()).toBeNull();
+    game.echoes = 4;
+    game.deepestRow = 20;
+    expect(lose()).toEqual(['Still in one piece', 'What was that?', 'Same moon, new rig', 'Company property']);
+    expect(document.querySelectorAll('.notices svg')).toHaveLength(4);
+    window.dispatchEvent(new Event('resize')); // Draws the menu again.
+    expect(document.querySelectorAll('.notices > div')).toHaveLength(4);
+    ring.mockClear();
+    button('perks').click();
+    button('start').click();
+    game = currentGame();
+    play(10);
+    expect(banner()).toBeNull();
+    expect(ring).not.toHaveBeenCalled();
+    game.echoes = 1;
+    expect(lose()).toEqual([]);
+    expect(document.querySelector('.notices')).toBeNull();
+  });
+
+  it('is all that unlocks when the run had no echoes', () => {
+    expect(lose()).toEqual(['Company property']);
+  });
+});
+
+describe('a page that closes', () => {
+  it('right after a slingshot, before the next frame, still knows about it', () => {
+    game.items.slingshot = 1;
+    putInCell(game, 17, 30);
+    play(0.1);
+    tap(`Digit${ITEM_IDS.indexOf('slingshot') + 1}`);
+    expect(game.items.slingshot).toBe(0);
+    tap('Escape');
+    reload('kill');
+    button('continue').click();
+    tap('Escape');
+    game = currentGame();
+    expect(game.rig.grounded).toBe(false);
+    for (let i = 0; i < 400 && !game.rig.grounded; i++) {
+      if (game.rig.vy > 4) down('ArrowUp'); else up('ArrowUp');
+      play(1 / 60);
+    }
+    up('ArrowUp');
+    expect(loadProfile(localStorage).achievements.landing).toBeDefined();
+  });
+});
+
+it('has its place in the pause menu after the two buttons that a phone held sideways shows first', () => {
+  tap('Escape');
+  const keys = [...document.querySelectorAll<HTMLElement>('#screen .menu-body button')].map((b) => b.dataset['key']);
+  expect(keys.slice(0, 3)).toEqual(['resume', 'title', 'achievements']);
 });

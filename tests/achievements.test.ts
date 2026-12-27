@@ -12,11 +12,11 @@ import { acceptJob, collectJob } from '../src/sim/jobs';
 import { hurtKeeper } from '../src/sim/keeper';
 import { placeRig } from '../src/sim/rig';
 import { buyPerk, cashIn, loadProfile } from '../src/sim/profile';
-import { loadGame, saveGame, serialize } from '../src/sim/save';
+import { loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { formatInt } from '../src/util';
+import { formatInt, makeRng } from '../src/util';
 import { DT, makeStore, plainGame, putInCell, type TestStore } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
@@ -30,7 +30,7 @@ class Driver {
   readonly got: AchievementId[] = [];
 
   constructor(readonly store: TestStore = makeStore(), readonly g: Game = plainGame()) {
-    const { watch, earlier } = watchGame(store, g);
+    const { watch, earlier } = watchGame(store, g, 'this tab');
     this.watch = watch;
     this.earlier = earlier;
   }
@@ -101,6 +101,16 @@ function digEcho(d: Driver, row: number, drill: number): void {
   putInCell(d.g, 10, row);
   setCell(d.g.world, 10, row + 1, CELL.echo);
   d.drive(4, () => ({ down: true }));
+}
+
+/** Closes the page and goes on from the save. A test may change what is in it. */
+function reopen(d: Driver, edit: (data: Record<string, unknown>) => void = () => {}): Driver {
+  const data = JSON.parse(serialize(d.g));
+  edit(data);
+  d.store.data.set('gravelheart.save', JSON.stringify(data));
+  const result = loadGame(d.store);
+  if (result.kind !== 'loaded') throw new Error(`the save is ${result.kind}`);
+  return new Driver(d.store, result.game);
 }
 
 function sellOre(d: Driver, ...kinds: number[]): void {
@@ -208,8 +218,8 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     now: (d) => { digEcho(d, 470, 5); expect(d.g.echoes).toBe(578); },
   },
   runEnded: {
-    almost: (d) => { d.g.echoes = 5; wreck(d.g, 'scuttle'); d.look(); },
-    now: (d) => { expect(cashIn(d.store, d.g)).toBe(true); },
+    almost: (d) => { d.g.echoes = 1; d.g.rig.hull = 0.1; d.look(); },
+    now: (d) => { wreck(d.g, 'scuttle'); d.look(); },
   },
   topPart: {
     almost: (d) => { for (const id of PART_IDS) d.g.upgrades[id] = PARTS[id].tiers.length - 2; d.look(); },
@@ -227,11 +237,11 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   fumes: {
     almost: (d) => {
       d.visit(10, 19);
-      d.g.rig.fuel = 0.52;
+      d.g.rig.fuel = 0.6;
       d.comeHome();
-      expect(d.g.rig.fuel, 'the rest is burned while it stands in town').toBeGreaterThan(0.5);
-      d.drive(2);
-      expect(d.g.rig.fuel).toBeLessThan(0.5);
+      expect(d.g.rig.fuel).toBeGreaterThan(0.5);
+      d.g.rig.fuel = 0.5;
+      d.drive(0.5);
       d.visit(20, 18);
       d.comeHome();
     },
@@ -266,7 +276,18 @@ describe('every achievement', () => {
     expect(d.has(id), 'just before').toBe(false);
     CASES[id].now(d);
     expect(d.has(id), 'now').toBe(true);
-    if (id !== 'runEnded') expect(d.got.filter((got) => got === id)).toEqual([id]);
+    expect(d.got.filter((got) => got === id)).toEqual([id]);
+  });
+
+  it.each(ACHIEVEMENT_IDS)('%s unlocks just the same when the page closes right before', (id) => {
+    const d = new Driver();
+    CASES[id].almost(d);
+    const later = reopen(d);
+    expect(later.g.feats).toEqual(d.g.feats);
+    expect(later.earlier).toEqual([]);
+    expect(later.has(id)).toBe(false);
+    CASES[id].now(later);
+    expect(later.got.filter((got) => got === id)).toEqual([id]);
   });
 
   it('has a name and a text of its own', () => {
@@ -365,6 +386,34 @@ describe('coming back to town', () => {
     expect(d.got).toEqual(['depth100', 'fumes', 'scraps']);
   });
 
+  /** Flies up a shaft from row 12, which is 60 m, after a trip deep enough to count. */
+  function flyHome(liters: number, half = (d: Driver): Driver => d): Driver {
+    const start = new Driver();
+    start.visit(10, 25);
+    for (let y = 0; y < 12; y++) setCell(start.g.world, 17, y, CELL.empty);
+    putInCell(start.g, 17, 11);
+    start.g.rig.fuel = liters;
+    start.drive(1, () => ({ up: true }));
+    const d = half(start);
+    expect(d.g.rig.y, 'still on the way').toBeGreaterThan(0);
+    d.drive(6, ({ rig }) => ({ up: rig.x < 19 ? rig.y > -1.5 : rig.vy > 3, right: rig.y < -0.6 && rig.x < 19.5 }));
+    expect(d.g.rig.grounded && d.g.rig.y < 0, 'in town').toBe(true);
+    return d;
+  }
+
+  it.each([[0.6, 0.5], [0.51, 0.5], [0.3, 0.3]])('with %d L at 60 m brings %d L to town, which counts', (liters, left) => {
+    for (const d of [flyHome(liters), flyHome(liters, reopen)]) {
+      expect(d.g.rig.fuel).toBe(left);
+      expect(d.has('fumes')).toBe(true);
+    }
+  });
+
+  it('with 1.5 L at 60 m brings too much', () => {
+    const d = flyHome(1.5);
+    expect(d.g.rig.fuel).toBeGreaterThan(0.5);
+    expect(d.has('fumes')).toBe(false);
+  });
+
   it('is measured by the size of the hull', () => {
     const d = new Driver();
     d.g.upgrades.hull = 5;
@@ -438,6 +487,149 @@ describe('beating the Keeper without charges', () => {
     hurtKeeper(d.g, 1);
     d.look();
     expect(d.has('quiet')).toBe(true);
+  });
+});
+
+describe('a page that closes in the middle', () => {
+  const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(1); };
+  const finish = (d: Driver): void => {
+    hurtKeeper(d.g, d.g.keeper.hp);
+    d.look();
+    expect(d.has('beat')).toBe(true);
+  };
+
+  it('of a trip keeps both edges and how deep it was', () => {
+    let d = new Driver();
+    d.visit(0, 40);
+    d = reopen(d);
+    d.visit(WORLD.width - 1, 40);
+    expect(d.got).toEqual(['edges']);
+    d.visit(10, 5);
+    Object.assign(d.g.rig, { fuel: 0.4, hull: 1 });
+    d = reopen(d);
+    d.comeHome();
+    expect(d.got).toEqual(['fumes', 'scraps']);
+  });
+
+  it('of a flight with the slingshot keeps it, but not after a hit', () => {
+    for (const hit of [false, true]) {
+      let d = new Driver();
+      putInCell(d.g, 10, 30);
+      d.g.items.slingshot = 1;
+      useItem(d.g, 'slingshot');
+      d.drive(0.2);
+      if (hit) damageRig(d.g, 1, 'gas');
+      d.look();
+      d = reopen(d);
+      expect(d.g.rig.grounded).toBe(false);
+      d.drive(4, brake);
+      expect(d.g.rig.grounded).toBe(true);
+      expect(d.has('landing')).toBe(!hit);
+    }
+  });
+
+  it('of the fight with the Keeper keeps whether a charge went off', () => {
+    const d = new Driver();
+    wakeKeeper(d);
+    useCap(d);
+    const loud = reopen(d);
+    finish(loud);
+    expect(loud.has('quiet')).toBe(false);
+
+    const start = new Driver();
+    wakeKeeper(start);
+    const quiet = reopen(start);
+    finish(quiet);
+    expect(quiet.has('quiet')).toBe(true);
+  });
+
+  it.each([
+    ['is missing, as in an older save', undefined],
+    ['is damaged', { deepest: 'x', leftEdge: null, rightEdge: -5, flung: 1, blasted: 'no' }],
+    ['is something else', 'feats'],
+  ])('costs nothing but what cannot be proved when the note about it %s', (_, feats) => {
+    const start = new Driver();
+    wakeKeeper(start);
+    const d = reopen(start, (data) => { data['feats'] = feats; });
+    expect(d.g.keeper.mode).toBe('fighting');
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true });
+    finish(d);
+    expect(d.has('quiet')).toBe(false);
+  });
+
+  it('proves no way home when the rest of the trip is damaged', () => {
+    const start = new Driver();
+    start.visit(10, 40);
+    Object.assign(start.g.rig, { fuel: 0.3, hull: 1 });
+    const d = reopen(start, (data) => { data['charges'] = 'none'; });
+    expect(d.g.rig.y).toBeLessThan(0);
+    d.drive(0.5);
+    expect(d.got).toEqual([]);
+  });
+
+  /** One step of a trip that a driver could take in any order. */
+  const MOVES: readonly ((d: Driver) => void)[] = [
+    (d) => d.visit(0, 30),
+    (d) => d.visit(WORLD.width - 1, 30),
+    (d) => d.visit(10, 60),
+    (d) => { d.g.rig.fuel = 0.45; },
+    (d) => { d.g.rig.hull = 1.5; },
+    (d) => { d.comeHome(); Object.assign(d.g.rig, { fuel: 10, hull: 20 }); },
+    (d) => { d.g.items.slingshot = 1; useItem(d.g, 'slingshot'); d.drive(0.1); },
+    (d) => d.drive(1, brake),
+    (d) => d.drive(1, brake),
+    (d) => { damageRig(d.g, 1, 'gas'); d.look(); },
+    (d) => { if (d.g.keeper.mode !== 'fallen') wakeKeeper(d); },
+    useCap,
+    useCap,
+    (d) => { if (d.g.keeper.mode === 'fighting') finish(d); },
+  ];
+
+  it('changes nothing about what unlocks, whatever the driver does and whenever it happens', () => {
+    const seen = new Set<AchievementId>();
+    for (let seed = 1; seed <= 12; seed++) {
+      const dice = makeRng(seed);
+      const straight = new Driver();
+      let closed = new Driver();
+      const got: AchievementId[] = [];
+      for (let i = 0; i < 40 && straight.g.status.kind === 'active'; i++) {
+        const move = MOVES[Math.floor(dice() * MOVES.length)];
+        for (const d of [straight, closed]) move?.(d);
+        if (dice() < 0.6 || closed.g.status.kind !== 'active') continue;
+        got.push(...closed.got);
+        closed = reopen(closed);
+        expect(closed.earlier).toEqual([]);
+      }
+      got.push(...closed.got);
+      expect(got, `seed ${seed}`).toEqual(straight.got);
+      expect(closed.g.feats, `seed ${seed}`).toEqual(straight.g.feats);
+      if (straight.has('beat') && !straight.has('quiet')) seen.add('beat');
+      for (const id of got) if (id !== 'beat') seen.add(id);
+    }
+    expect([...seen], 'the play was varied enough').toEqual(expect.arrayContaining(['edges', 'fumes', 'scraps', 'landing', 'quiet', 'beat', 'lost']));
+  });
+});
+
+describe('the end of a run', () => {
+  it('without echoes is a lost rig and nothing more', () => {
+    const d = new Driver();
+    wreck(d.g, 'fall');
+    d.look();
+    expect(cashIn(d.store, d.g)).toBe(true);
+    expect(d.got).toEqual(['lost']);
+    expect(new Driver(d.store, plainGame(2)).earlier).toEqual([]);
+    expect(Object.keys(loadProfile(d.store).achievements)).toEqual(['lost']);
+  });
+
+  it('with echoes unlocks both, in the run that ended', () => {
+    const d = new Driver();
+    d.g.echoes = 1;
+    d.look();
+    wreck(d.g, 'fall');
+    d.look();
+    cashIn(d.store, d.g);
+    expect(d.got).toEqual(['echo', 'runEnded', 'lost']);
+    expect(loadProfile(d.store).achievements.runEnded?.run?.number).toBe(1);
   });
 });
 
@@ -518,8 +710,8 @@ describe('a new achievement', () => {
     expect(cashIn(d.store, d.g)).toBe(true);
     expect(buyPerk(d.store, 'fuel')).toBe(true);
     const { achievements, oresSold, relicsFound } = loadProfile(d.store);
-    expect(achievements).toEqual({ ...first.achievements, runEnded: { at: expect.any(Number), run: { number: 1, seconds: 0 } } });
-    expect(Object.keys(first.achievements).sort()).toEqual(['depth100', 'echo', 'lost', 'sale']);
+    expect(achievements).toEqual(first.achievements);
+    expect(Object.keys(first.achievements).sort()).toEqual(['depth100', 'echo', 'lost', 'runEnded', 'sale']);
     expect({ oresSold, relicsFound }).toEqual({ oresSold: [2], relicsFound: [1] });
   });
 
@@ -608,6 +800,18 @@ describe('another tab', () => {
     expect(d.store.data.get(PROFILE)).toBe(before);
   });
 
+  it('that goes on with this run stops it too, also from losing the rig', () => {
+    const d = new Driver();
+    takeSave(d.store, 'another tab');
+    d.visit(10, 40);
+    sellOre(d, 1);
+    d.g.echoes = 4;
+    wreck(d.g, 'fall');
+    d.look();
+    expect(d.got).toEqual([]);
+    expect(d.store.data.has(PROFILE)).toBe(false);
+  });
+
   it('that unlocked the same thing first keeps its date, and it is not announced twice', () => {
     const store = makeStore();
     const [first, second] = [new Driver(store), new Driver(store, plainGame(2))];
@@ -675,11 +879,15 @@ describe('an old save', () => {
     expect(new Driver(makeStore(), beaten).earlier).toEqual(['wake', 'beat']);
   });
 
-  it('comes with a profile whose ended runs prove a little more', () => {
+  it.each([
+    ['echoes', { echoes: 3, perks: {} }, ['echo', 'runEnded', 'lost']],
+    ['an upgrade that took the last echo', { echoes: 0, perks: { fuel: 2 } }, ['echo', 'runEnded', 'lost']],
+    ['neither', { echoes: 0, perks: {} }, ['lost']],
+  ])('comes with a profile whose ended runs prove a little more, with %s', (_, kept, earlier) => {
     const store = makeStore();
-    store.data.set(PROFILE, JSON.stringify({ echoes: 3, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [77] }));
-    expect(new Driver(store).earlier).toEqual(['echo', 'runEnded', 'lost']);
-    expect(loadProfile(store)).toMatchObject({ echoes: 3, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [77] });
+    store.data.set(PROFILE, JSON.stringify({ ...kept, runsEnded: 1, endedSeeds: [77] }));
+    expect(new Driver(store).earlier).toEqual(earlier);
+    expect(loadProfile(store)).toMatchObject({ ...kept, runsEnded: 1, endedSeeds: [77] });
   });
 });
 

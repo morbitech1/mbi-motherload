@@ -138,7 +138,8 @@ export class Sound {
       case 'relic': [0, 7, 12, 19].forEach((s, i) => this.tone(330 * 2 ** (s / 12), 330 * 2 ** (s / 12), 0.5, 0.16, 'sine', i * 0.11)); return;
       case 'bayFull': this.tone(220, 160, 0.16, 0.16, 'square'); return;
       case 'dug': this.hiss(900, 0.1, 0.16); return;
-      case 'blocked': {
+      case 'blocked':
+      case 'digRefused': {
         const now = this.ctx?.currentTime ?? 0;
         if (now - this.lastClank < 0.22) return;
         this.lastClank = now;

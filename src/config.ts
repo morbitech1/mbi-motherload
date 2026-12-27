@@ -35,6 +35,20 @@ export const RIG = {
 /** Liters per second. */
 export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as const;
 
+/**
+ * When the game says to turn back. `seconds` of digging on fit in, which are 3 to react and 2 to finish the
+ * dig and get going. `slack` is for a flight home that is not perfect. `bend` is the liters that it takes to
+ * stop and get going again wherever a shaft turns.
+ */
+export const TURN_BACK = { seconds: 5, slack: 1.2, bend: 0.1 } as const;
+
+/**
+ * Flying over town, and down to so many rows below it, never takes the last liters. So a rig that made it home
+ * can hop over a shaft on the way to the depot, and get out of one that it slips into. Digging takes them, but
+ * there the rig does not start a dig that the tank cannot finish.
+ */
+export const TOWN_RESERVE = { liters: 0.5, rows: 12 } as const;
+
 export const DIG = {
   baseSeconds: 0.75,
   /** Every this many rows the ground gets one step harder. */

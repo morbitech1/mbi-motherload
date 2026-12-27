@@ -72,12 +72,26 @@ export interface Stats {
   jobPay: number;
 }
 
+/** What the rig did in this trip and in this fight. Only achievements ask for it, and a reload must not forget it. */
+export interface Feats {
+  /** Deepest rows since the rig last stood in town: anywhere, and at the left and right edge of the map. */
+  deepest: number;
+  leftEdge: number;
+  rightEdge: number;
+  /** Used a slingshot, and not hurt since. */
+  flung: boolean;
+  /** A charge went off since the Keeper woke up. */
+  blasted: boolean;
+}
+
 export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
   /** A charge went off and was too weak for this rock. */
   | { readonly kind: 'rockHeld'; readonly x: number; readonly y: number; readonly rock: Rock }
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
+  /** Near town, the rig does not start a dig that would empty its tank. Comes at every step while the key is down. */
+  | { readonly kind: 'digRefused' }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
   | { readonly kind: 'echo'; readonly amount: number; readonly better: BetterEchoes | null; readonly x: number; readonly y: number }
@@ -123,6 +137,7 @@ export interface Game {
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
   readonly stats: Stats;
+  readonly feats: Feats;
   readonly rng: Rng;
   /** Drained by the UI after every frame. */
   readonly events: GameEvent[];
@@ -135,6 +150,8 @@ export interface Game {
   jobsTrip: number;
   tremorIn: number;
   tremorLeft: number;
+  /** The Keeper has fallen, and the player has not seen the ending through yet. */
+  endingDue: boolean;
   playTime: number;
 }
 
@@ -182,6 +199,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -191,6 +209,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobsTrip: 0,
     tremorIn: 300,
     tremorLeft: 0,
+    endingDue: false,
     playTime: 0,
   };
   refreshBoard(g);

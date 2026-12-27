@@ -107,6 +107,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.keeper.mode === 'fallen' && !g.radioLog.includes('fall')) {
     sendRadio(g, (t) => t.kind === 'keeperFalls');
     g.cash += WAGES_FOR_QUILL;
+    g.endingDue = true;
   }
   stepTremor(g, dt);
   const row = rigRow(g);

@@ -1,7 +1,7 @@
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../data/achievements';
 import { loadProfile, type Unlock } from '../sim/profile';
 import type { SaveStore } from '../sim/save';
-import { formatDay, formatDuration } from '../util';
+import { formatDay, formatTime } from '../util';
 import { badgeIcon } from './badges';
 import { byId, h } from './dom';
 import type { MenuView } from './menu';
@@ -14,7 +14,7 @@ export const achievementsButton = (store: SaveStore, onClick: () => void): HTMLE
   h('button', { class: 'wide', key: 'achievements', onClick }, h('span', {}, 'Achievements'), h('span', { class: 'dim' }, countText(store)));
 
 const whenText = ({ at, run }: Unlock): string => (run
-  ? `Run ${run.number}, ${formatDuration(run.seconds)} in, on ${formatDay(at)}`
+  ? `Run ${run.number}, ${formatTime(run.seconds)} in, on ${formatDay(at)}`
   : `From your earlier digging, added on ${formatDay(at)}`);
 
 /** Nothing here may tell what a locked achievement is, except for the shape of its icon. That goes for attributes too. */
@@ -51,6 +51,13 @@ interface Notice {
   readonly text: string;
 }
 
+const noticeView = ({ icon, text }: Notice): readonly HTMLElement[] =>
+  [badgeIcon(icon), h('div', {}, icon && h('small', {}, 'Achievement'), text)];
+
+/** For a menu that comes before the banner is done. */
+export const noticesView = (notices: readonly Notice[]): HTMLElement | null =>
+  (notices.length > 0 ? h('div', { class: 'notices' }, ...notices.map((notice) => h('div', {}, ...noticeView(notice)))) : null);
+
 /** Seconds that a notice stays. */
 const SHOWN_FOR = 4.5;
 /** Seconds that its place has to be free first. The radio leaves a short gap between two messages. */
@@ -61,7 +68,8 @@ const IN_THE_WAY = '#radio, #toast, #hud .prompt, #hud .stick, #hud .stick-label
 /** Shows what has just unlocked, one at a time. */
 export class AchievementBanner {
   private readonly root = byId('banner');
-  private readonly queue: Notice[] = [];
+  /** The first one is on the screen, or comes next. */
+  private readonly line: Notice[] = [];
   private left = 0;
   private wait = 0;
   private isNew = false;
@@ -69,25 +77,26 @@ export class AchievementBanner {
   constructor(private readonly ring: () => void) {}
 
   add(ids: readonly AchievementId[]): void {
-    for (const id of ids) this.queue.push({ icon: id, text: ACHIEVEMENTS[id].name });
+    for (const id of ids) this.line.push({ icon: id, text: ACHIEVEMENTS[id].name });
   }
 
   /** One quiet message for everything that an older save has proved. */
   addEarlier(count: number): void {
     if (count === 0) return;
-    this.queue.push({ icon: null, text: `${count} ${count === 1 ? 'achievement' : 'achievements'} from your earlier digging` });
+    this.line.push({ icon: null, text: `${count} ${count === 1 ? 'achievement' : 'achievements'} from your earlier digging` });
   }
 
-  /** Forgets everything that is still in line. */
-  clear(): void {
-    this.queue.length = 0;
+  /** Takes everything out that has not been on the screen for its full time. */
+  empty(): readonly Notice[] {
     this.left = 0;
     this.wait = 0;
+    return this.line.splice(0);
   }
 
   /** Time stands still for a notice while it cannot be seen. */
   update(dt: number, canShow: boolean): void {
-    if (this.left <= 0 && canShow) this.next();
+    const [notice] = this.line;
+    if (notice && this.left <= 0 && canShow) this.start(notice);
     this.root.hidden = this.left <= 0 || !canShow;
     if (this.root.hidden) return;
     const isBlocked = [...document.querySelectorAll(IN_THE_WAY)].some((other) => overlap(this.root, other));
@@ -97,12 +106,11 @@ export class AchievementBanner {
     if (this.isNew) this.ring();
     this.isNew = false;
     this.left -= dt;
+    if (this.left <= 0) this.line.shift();
   }
 
-  private next(): void {
-    const notice = this.queue.shift();
-    if (!notice) return;
-    this.root.replaceChildren(badgeIcon(notice.icon), h('div', {}, notice.icon && h('small', {}, 'Achievement'), notice.text));
+  private start(notice: Notice): void {
+    this.root.replaceChildren(...noticeView(notice));
     this.left = SHOWN_FOR;
     this.isNew = notice.icon !== null;
   }

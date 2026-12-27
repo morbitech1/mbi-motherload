@@ -14,7 +14,7 @@ import {
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
-import { formatCash, formatDuration, formatInt } from '../util';
+import { formatCash, formatInt, formatTime } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -227,10 +227,10 @@ function bunk(k: ShopHooks): MenuView {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [
       h('p', { class: saved ? 'good' : 'bad' }, saved
-        ? 'Game saved. It also saves each time you enter or leave a building, or travel to or from an outpost.'
+        ? 'Game saved. It also saves on its own at every step, so you can close the page anywhere and go on later.'
         : 'The browser refused to store the save. Check that this site may keep data.'),
       h('dl', { class: 'stats' },
-        h('dt', {}, 'Time played'), h('dd', {}, formatDuration(g.playTime)),
+        h('dt', {}, 'Time played'), h('dd', {}, formatTime(g.playTime)),
         h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(g.deepestRow * 5)} m`),
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),

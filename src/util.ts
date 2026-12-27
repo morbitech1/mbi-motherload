@@ -15,18 +15,22 @@ export function pick<T>(table: readonly [T, ...T[]] | readonly T[], index: numbe
   return value;
 }
 
-export type Rng = () => number;
+export interface Rng {
+  (): number;
+  /** Where the sequence stands. A save keeps it, so a reload never rolls the dice again. */
+  state: number;
+}
 
 /** Small seeded generator (mulberry32). The same seed gives the same sequence. */
 export function makeRng(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
+  const rng: Rng = Object.assign(() => {
+    rng.state = (rng.state + 0x6d2b79f5) >>> 0;
+    let t = rng.state;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  }, { state: seed >>> 0 });
+  return rng;
 }
 
 /** Stable pseudo-random number in [0, 1) for a grid cell. */
@@ -39,6 +43,8 @@ export function hash2(x: number, y: number, salt = 0): number {
 const cashFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const formatCash = (n: number): string => `$${cashFormat.format(Math.floor(n))}`;
 export const formatInt = (n: number): string => cashFormat.format(Math.round(n));
+export const formatTime = (seconds: number): string =>
+  (seconds < 60 ? `${Math.floor(seconds)} s` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`);
 
 export function bytesToBase64(bytes: Uint8Array): string {
   let out = '';
@@ -65,7 +71,5 @@ export const unpackBits = (bytes: Uint8Array, length: number): Uint8Array =>
   Uint8Array.from({ length }, (_, i) => ((bytes[i >> 3] ?? 0) >> (i & 7)) & 1);
 
 export const formatEchoes = (n: number): string => (n === 1 ? '1 echo' : `${formatInt(n)} echoes`);
-/** For example "1 h 5 min". */
-export const formatDuration = (seconds: number): string => `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;
 const dayFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 export const formatDay = (at: number): string => dayFormat.format(at);

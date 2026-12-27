@@ -1,4 +1,4 @@
-import { RIG, SIGHT, WORLD } from '../config';
+import { DIG, RIG, SIGHT, WORLD } from '../config';
 import { ITEM_IDS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
@@ -7,10 +7,12 @@ import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { refreshBoard, type Job, type Marker } from './jobs';
+import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
-import { createGame, maxFuel, maxHull, type Game } from './state';
-import { isKnownCell } from './tiles';
-import { layFoundations, scatterEchoes } from './world';
+import { isInGround } from './rig';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
+import { isDiggable, isKnownCell, tileOf } from './tiles';
+import { getCell, layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
 /** A save from before the lamp gets the tier that shows about as much as the screen did then. */
@@ -19,6 +21,29 @@ const KEY = 'gravelheart.save';
 
 /** The part of localStorage the game needs, so tests can pass a stand-in. */
 export type SaveStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The text of each map that was saved before, in parts of three rows, and the cells it was made from. */
+const encoded = new WeakMap<Uint8Array, { readonly cells: Uint8Array; readonly parts: string[] }>();
+
+/**
+ * A map with one number for each cell, as base64. The game saves at every step, and a step changes a few
+ * cells, so this encodes only the parts that changed. Three rows are always whole groups of 3 bytes, also
+ * when 8 cells go into a byte, so the parts join up.
+ */
+function mapText(cells: Uint8Array, toBytes: (rows: Uint8Array) => Uint8Array = (rows) => rows): string {
+  const size = WORLD.width * 3;
+  const last = encoded.get(cells) ?? { cells: cells.slice(), parts: [] };
+  encoded.set(cells, last);
+  for (let part = 0, from = 0; from < cells.length; part++, from += size) {
+    let changed = last.parts[part] === undefined;
+    for (let i = from; i < from + size && !changed; i++) changed = cells[i] !== last.cells[i];
+    if (!changed) continue;
+    const rows = cells.subarray(from, from + size);
+    last.cells.set(rows, from);
+    last.parts[part] = bytesToBase64(toBytes(rows));
+  }
+  return last.parts.join('');
+}
 
 export function serialize(g: Game): string {
   return JSON.stringify({
@@ -29,7 +54,9 @@ export function serialize(g: Game): string {
     items: g.items,
     cargo: g.cargo,
     relics: g.relics,
-    rig: { x: g.rig.x, fuel: g.rig.fuel, hull: g.rig.hull },
+    rig: g.rig,
+    charges: g.charges,
+    rng: g.rng.state,
     deepestRow: g.deepestRow,
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
@@ -39,11 +66,14 @@ export function serialize(g: Game): string {
     echoes: g.echoes,
     perks: g.perks,
     stats: g.stats,
+    feats: g.feats,
     playTime: g.playTime,
     keeperFallen: g.keeper.mode === 'fallen',
     keeperX: g.keeper.x,
-    world: bytesToBase64(g.world.cells),
-    seen: bytesToBase64(packBits(g.seen)),
+    fight: g.keeper.mode === 'fighting' ? g.keeper : undefined,
+    endingDue: g.endingDue,
+    world: mapText(g.world.cells),
+    seen: mapText(g.seen, packBits),
   });
 }
 
@@ -69,12 +99,13 @@ function list(source: Record<string, unknown>, key: string): readonly unknown[] 
   return v;
 }
 
+/** A whole number from 0 up. Anything else counts as 0. */
+export const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
+
 /** Copies counts by position. Ores or relics added after the save was made start at 0. */
 function fillCounts(target: number[], source: readonly unknown[]): void {
-  for (let i = 0; i < target.length; i++) {
-    const v = source[i];
-    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-  }
+  for (let i = 0; i < target.length; i++) target[i] = count(source[i]);
 }
 
 function parseMarker(value: unknown): Marker {
@@ -117,15 +148,106 @@ function parsePerks(value: unknown): PerkLevels {
   return levels;
 }
 
-function parseSeen(value: unknown, { deepestRow, seen }: Game): Uint8Array {
-  if (value === undefined) return seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
-  if (typeof value !== 'string') throw new SaveError('seen is not text');
-  const bits = base64ToBytes(value);
-  if (bits.length !== Math.ceil(seen.length / 8)) throw new SaveError('seen does not fit this version');
-  return unpackBits(bits, seen.length);
+/** A number that can be negative, such as a speed. */
+const signed = (source: Record<string, unknown>, key: string, most = WORLD.soilRows * 2): number => num(source, key, -most, most);
+
+const records = (source: Record<string, unknown>, key: string): readonly Record<string, unknown>[] =>
+  list(source, key).map((v) => {
+    if (!isRecord(v)) throw new SaveError(`${key} holds something else`);
+    return v;
+  });
+
+function parseAction(g: Game, value: Record<string, unknown>): RigAction {
+  const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
+  if (kind === 'free') return { kind };
+  if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down')) throw new SaveError('unknown rig action');
+  const fromX = num(value, 'fromX');
+  const fromY = signed(value, 'fromY');
+  const tx = Math.floor(fromX) + (dir === 'down' ? 0 : dir === 'left' ? -1 : 1);
+  const ty = Math.floor(fromY) + (dir === 'down' ? 1 : 0);
+  // A blast can empty the cell while the rig still digs in it.
+  const tile = tileOf(getCell(g.world, tx, ty));
+  if (tile.kind !== 'empty' && !isDiggable(tile, g.upgrades.drill)) throw new SaveError('the rig digs where it cannot');
+  const duration = num(value, 'duration', DIG.minSeconds);
+  return { kind, dir, tx, ty, fromX, fromY, duration, elapsed: num(value, 'elapsed', 0, duration) };
 }
 
-function parse(text: string): Game {
+const parseCharge = (c: Record<string, unknown>): Charge => ({
+  x: num(c, 'x'), y: signed(c, 'y'), radius: c['radius'] === 2 ? 2 : 1,
+  keeperDamage: num(c, 'keeperDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse'),
+});
+
+function parseAttack(value: Record<string, unknown>): Attack {
+  const { kind, next } = { kind: value['kind'], next: value['next'] };
+  switch (kind) {
+    case 'stalk':
+    case 'spines': return { kind, left: num(value, 'left') };
+    case 'slam': return { kind, vy: signed(value, 'vy') };
+    case 'windup':
+      if (next === 'shards' || next === 'slam' || next === 'spines' || next === 'rockfall') return { kind, next, left: num(value, 'left') };
+      break;
+    default: break;
+  }
+  throw new SaveError('unknown attack');
+}
+
+function parseFight(k: Record<string, unknown>): Keeper {
+  return {
+    mode: 'fighting',
+    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: num(k, 'y'), hp: num(k, 'hp', 0, KEEPER.maxHp),
+    facing: k['facing'] === 1 ? 1 : -1, attack: parseAttack(record(k, 'attack')), attacksMade: num(k, 'attacksMade'),
+    saidHalf: k['saidHalf'] === true, hurtFlash: num(k, 'hurtFlash'), braced: num(k, 'braced', 0, KEEPER.braceSeconds),
+    shards: records(k, 'shards').map((s) => ({ x: signed(s, 'x'), y: num(s, 'y'), vx: signed(s, 'vx'), vy: signed(s, 'vy'), left: num(s, 'left') })),
+    waves: records(k, 'waves').map((w) => ({ x: signed(w, 'x'), dir: w['dir'] === 1 ? 1 : -1, left: num(w, 'left') })),
+    rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn') })),
+  };
+}
+
+/** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
+function parseFeats(value: unknown): Feats {
+  const feats = isRecord(value) ? value : {};
+  return {
+    deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false,
+  };
+}
+
+/** Puts the rig back in the middle of what it was doing, with the charges that burn and the Keeper's fight. */
+function resumeTrip(g: Game, data: Record<string, unknown>): void {
+  const rig = record(data, 'rig');
+  const x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
+  const y = num(rig, 'y', -WORLD.skyCeiling, g.world.height - RIG.halfHeight);
+  const action = parseAction(g, record(rig, 'action'));
+  // A rig that digs is on its way into solid ground. The place it started from has to be open.
+  const stands = action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x, y };
+  if (isInGround(g, stands.x, stands.y)) throw new SaveError('the rig is inside the ground');
+  const charges = records(data, 'charges').map(parseCharge);
+  const fight = data['fight'] === undefined ? null : parseFight(record(data, 'fight'));
+  Object.assign(g.rig, {
+    x, y, action, vx: signed(rig, 'vx', RIG.terminalFall), vy: signed(rig, 'vy', RIG.terminalFall),
+    facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onKeeper: rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
+  });
+  g.charges.push(...charges);
+  if (fight) Object.assign(g.keeper, fight);
+  Object.assign(g.feats, parseFeats(data['feats']));
+}
+
+/** The explored map in a save, or null when it is missing or damaged. */
+function readSeen(value: unknown, cells: number): Uint8Array | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const bits = base64ToBytes(value);
+    return bits.length === Math.ceil(cells / 8) ? unpackBits(bits, cells) : null;
+  } catch {
+    return null; // It is not base64.
+  }
+}
+
+/** No run is lost over its map. Without one, everything down to a bit below the deepest row counts as seen. */
+const parseSeen = (value: unknown, { deepestRow, seen }: Game): Uint8Array =>
+  readSeen(value, seen.length) ?? seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
+
+function parse(text: string): { game: Game; oldRules: boolean } {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
@@ -152,9 +274,23 @@ function parse(text: string): Game {
   fillCounts(g.relics, list(data, 'relics').slice(0, RELICS.length));
 
   const rig = record(data, 'rig');
-  g.rig.x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
-  g.rig.fuel = num(rig, 'fuel', 0.5, maxFuel(g));
-  g.rig.hull = num(rig, 'hull', 1, maxHull(g));
+  const oldRules = rig['y'] === undefined;
+  if (oldRules) {
+    // Back then the game saved in town only.
+    g.rig.x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
+    g.rig.fuel = num(rig, 'fuel', 0, maxFuel(g));
+    g.rig.hull = num(rig, 'hull', 1, maxHull(g));
+  } else {
+    // Not a drop is added here. A reload just before the end would be worth it otherwise.
+    g.rig.fuel = num(rig, 'fuel', 0, maxFuel(g));
+    g.rig.hull = num(rig, 'hull', 0, maxHull(g));
+    try {
+      resumeTrip(g, data);
+    } catch (error) {
+      // The rest of the run is fine, so only the trip is lost. A new rig already stands in town.
+      if (!(error instanceof SaveError)) throw error;
+    }
+  }
 
   g.deepestRow = num(data, 'deepestRow');
   g.seen.set(parseSeen(data['seen'], g));
@@ -182,27 +318,33 @@ function parse(text: string): Game {
   if (data['keeperFallen'] === true) {
     g.keeper.mode = 'fallen';
     g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);
+    g.endingDue = data['endingDue'] === true;
   }
-  return g;
+  if (data['rng'] !== undefined) g.rng.state = num(data, 'rng') >>> 0;
+  // The game never saves a lost rig. If such a save turns up anyway, the run ends at once.
+  if (g.rig.hull <= 0) wreck(g, 'fall');
+  return { game: g, oldRules };
 }
 
 export type LoadResult =
   | { readonly kind: 'none' }
-  | { readonly kind: 'loaded'; readonly game: Game }
+  /** `oldRules` is true for a save from when a lost rig could still come back. */
+  | { readonly kind: 'loaded'; readonly game: Game; readonly oldRules: boolean }
   | { readonly kind: 'broken'; readonly reason: string };
 
 export function loadGame(store: SaveStore): LoadResult {
   const text = store.getItem(KEY);
   if (text === null) return { kind: 'none' };
   try {
-    return { kind: 'loaded', game: parse(text) };
+    return { kind: 'loaded', ...parse(text) };
   } catch (error) {
     return { kind: 'broken', reason: error instanceof Error ? error.message : 'unreadable save' };
   }
 }
 
-/** Returns false if the browser refused to store the save, for example when storage is full or blocked. */
+/** Returns false for a lost run, or if the browser refused to store the save, for example when storage is full. */
 export function saveGame(store: SaveStore, g: Game): boolean {
+  if (g.status.kind !== 'active') return false;
   try {
     store.setItem(KEY, serialize(g));
     return true;
@@ -216,3 +358,20 @@ export function eraseSave(store: SaveStore): void {
 }
 
 export const hasSave = (store: SaveStore): boolean => store.getItem(KEY) !== null;
+
+const PAGE_KEY = 'gravelheart.page';
+
+/**
+ * Makes this page the only one that may save. Without this, a second tab with the same run could go on
+ * from before a trip that went wrong in the first one.
+ */
+export function takeSave(store: SaveStore, page: string): void {
+  try {
+    store.setItem(PAGE_KEY, page);
+  } catch {
+    store.removeItem(PAGE_KEY);
+  }
+}
+
+/** Whether no other page has opened a run since this one did. */
+export const holdsSave = (store: SaveStore, page: string): boolean => (store.getItem(PAGE_KEY) ?? page) === page;

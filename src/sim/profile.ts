@@ -1,7 +1,7 @@
 import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
-import { eraseSave, isRecord, loadGame, type SaveStore } from './save';
+import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import type { Game } from './state';
 
 const KEY = 'gravelheart.profile';
@@ -30,9 +30,6 @@ export interface Profile {
 }
 
 const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
-
-const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
 
@@ -158,7 +155,6 @@ export function cashIn(store: SaveStore, g: Game): boolean {
     echoes: profile.echoes + g.echoes,
     runsEnded: profile.runsEnded + 1,
     endedSeeds: [...profile.endedSeeds, g.seed],
-    achievements: withUnlocks(profile, ['runEnded'], g),
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);
   return kept;

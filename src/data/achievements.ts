@@ -1,3 +1,5 @@
+import { TOWN_RESERVE } from '../config';
+
 /** The order is the order on the board. Profiles store these names, so do not change one. */
 export const ACHIEVEMENT_IDS = [
   'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'edges',
@@ -23,12 +25,14 @@ export type Goal =
   | { readonly kind: 'outposts'; readonly all: boolean }
   | { readonly kind: 'echo' }
   | { readonly kind: 'bigEcho'; readonly amount: number }
+  /** Ended with at least one echo. */
   | { readonly kind: 'runEnded' }
   | { readonly kind: 'topPart' }
   /** Tiers count from 0 here, and from 1 on the screen. */
   | { readonly kind: 'everyPart'; readonly tier: number }
-  /** Back in town from this row or deeper, with less fuel or a smaller share of the hull than this. */
+  /** Back in town from this row or deeper, with this much fuel or less. */
   | { readonly kind: 'lowFuel'; readonly row: number; readonly liters: number }
+  /** Back in town from this row or deeper, with less than this share of the hull. */
   | { readonly kind: 'lowHull'; readonly row: number; readonly share: number }
   | { readonly kind: 'softLanding' }
   | { readonly kind: 'rigLost' };
@@ -61,10 +65,10 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   allOutposts: { name: 'Express line', how: 'You set up every outpost that one run can have.', goal: { kind: 'outposts', all: true } },
   echo: { name: 'What was that?', how: 'You drilled out your first echo.', goal: { kind: 'echo' } },
   bigEcho: { name: 'Loud and clear', how: 'You got 60 echoes out of a single crystal.', goal: { kind: 'bigEcho', amount: 60 } },
-  runEnded: { name: 'Same moon, new rig', how: 'You ended a run and kept its echoes.', goal: { kind: 'runEnded' } },
+  runEnded: { name: 'Same moon, new rig', how: 'You ended a run with echoes, and kept them.', goal: { kind: 'runEnded' } },
   topPart: { name: 'Top shelf', how: 'You fitted the last tier of a part.', goal: { kind: 'topPart' } },
   allParts: { name: 'No weak spots', how: 'You had every part of the rig at tier 3 or better.', goal: { kind: 'everyPart', tier: 2 } },
-  fumes: { name: 'Running on fumes', how: 'You came back to town from 100 m or deeper with less than half a liter of fuel.', goal: { kind: 'lowFuel', row: 20, liters: 0.5 } },
+  fumes: { name: 'Running on fumes', how: 'You came back to town from 100 m or deeper with half a liter of fuel or less.', goal: { kind: 'lowFuel', row: 20, liters: TOWN_RESERVE.liters } },
   scraps: { name: 'Held together by paint', how: 'You came back to town from 100 m or deeper with less than a tenth of your hull.', goal: { kind: 'lowHull', row: 20, share: 0.1 } },
   landing: { name: 'Light as a feather', how: 'You used a slingshot and landed without a scratch.', goal: { kind: 'softLanding' } },
   lost: { name: 'Company property', how: 'You lost your first rig. The tow truck does not go underground.', goal: { kind: 'rigLost' } },
