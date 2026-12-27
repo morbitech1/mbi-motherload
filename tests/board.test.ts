@@ -486,6 +486,12 @@ describe('the equipment jobs on the board', () => {
     // It comes after every button, so it pushes none of them away.
     const body = [...document.querySelectorAll('#screen .menu-body > *')];
     expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);
+    expect(document.querySelector('#screen .menu')?.textContent).toContain('Jobs for your equipment');
+    tap('Escape');
+    for (const id of PART_IDS) game.gear[id].step = 6;
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    expect(document.querySelector('#screen .menu')?.textContent).not.toContain('Jobs for your equipment');
   });
 
   it('show on the game screen that there is something to collect', () => {

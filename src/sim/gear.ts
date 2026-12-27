@@ -94,7 +94,7 @@ function isMet(g: Game, id: PartId): boolean {
 
 /** The parts whose job has all it asks for on this trip, and only needs the way home. */
 export const gearToBringHome = (g: Game): readonly PartId[] =>
-  g.trip.away ? PART_IDS.filter((id) => isMet(g, id) && !g.gear[id].ready && tierNeeded(g, id) === null) : [];
+  PART_IDS.filter((id) => isMet(g, id) && !g.gear[id].ready);
 
 /** For example "Drill job", or "2 equipment jobs". */
 export function gearName(ids: readonly PartId[]): string {

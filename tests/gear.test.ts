@@ -8,7 +8,7 @@ import { NO_PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
-import { collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
+import { bayFor, collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
 import { baySize, createGame, damageRig, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
@@ -269,6 +269,7 @@ describe('equipment jobs', () => {
       g.upgrades.engine = at - 1;
       expect(tierNeeded(g, 'engine')).toBe(PARTS.engine.tiers[at]?.name);
     }
+    expect([14, 15, 1000].map((units) => bayFor(units)?.name)).toEqual(['Crate', 'Hopper', undefined]);
   });
 
   it('are done only when the rig is home again, and the rock at once', () => {
@@ -671,6 +672,9 @@ describe('equipment jobs', () => {
     expect(texts(run(g, 0.05))).toEqual(['Fuel tank job: jerrycan used. Try again next trip.']);
     expect(gearToBringHome(g)).not.toContain('tank');
     expect(gearToBringHome(g)).toContain('engine');
+    // One that is done waits at the board, wherever the rig is.
+    finishGear(g, 'engine');
+    expect(gearToBringHome(g)).not.toContain('engine');
     g.rig.fuel = 1;
     expect(useItem(g, 'jerrycan')).toBe(true);
     expect(texts(run(g, 0.05))).toEqual([]);
@@ -869,6 +873,9 @@ describe('a save with equipment jobs', () => {
       expect(later.gear.tank, JSON.stringify(change)).toEqual({ step: 0, count: 0, ready: false });
       expect(later.gear.engine.ready).toBe(false);
     }
+    // A save from before the trip kept what it had said.
+    const older = reload(g, (data) => { Object.assign(data['trip'] as object, { told: undefined }); });
+    expect(older.trip).toEqual({ ...g.trip, told: [] });
   });
 
   it('keeps what a line has when the driver buys the next part', () => {
