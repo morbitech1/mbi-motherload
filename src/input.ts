@@ -38,7 +38,8 @@ export class Input {
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !isPlaying()) return;
+      // A key that just closed a menu has been used. Without this check it would open the menu again.
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !isPlaying()) return;
       if (HELD[e.code]) {
         this.held.add(e.code);
         e.preventDefault();
