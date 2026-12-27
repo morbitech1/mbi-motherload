@@ -114,10 +114,6 @@ function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean 
   line.count = progress(g, step.goal);
   if (isMet(g, id)) {
     line.ready = inRun || isHome;
-    if (!line.ready && !g.trip.told.includes(id)) {
-      g.trip.told.push(id);
-      g.events.push({ kind: 'job', ready: false, text: `${gearName([id])}: now get home` });
-    }
   } else if (step.goal.kind === 'rock' && line.count > before && line.count % 5 === 0) {
     g.events.push({ kind: 'job', ready: false, text: describeCount(step.goal, line.count) });
   }
@@ -129,6 +125,11 @@ export function stepGear(g: Game): void {
   const met = gearToBringHome(g);
   const isHome = stepTrip(g);
   announce(g, PART_IDS.filter((id) => countFor(g, id, isHome)));
+  const reached = gearToBringHome(g).filter((id) => !g.trip.told.includes(id));
+  if (reached.length > 0) {
+    g.trip.told.push(...reached);
+    g.events.push({ kind: 'job', ready: false, text: `${gearName(reached)}: now get home` });
+  }
   // Help sets a count back to 0. That is worth a word if the driver was already on the way home with it.
   const lost = met.filter((id) => !isMet(g, id) && isRuledOut(g.trip, gearStep(g, id)?.goal ?? { kind: 'units', count: 0 }));
   if (lost.length > 0) g.events.push({ kind: 'job', ready: false, text: `${gearName(lost)}: ${g.trip.ride ? 'you got a ride' : 'jerrycan used'}. Try again next trip.` });

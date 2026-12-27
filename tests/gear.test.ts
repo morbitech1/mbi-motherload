@@ -628,6 +628,20 @@ describe('equipment jobs', () => {
     expect(texts(events)).toEqual(['Cargo bay job: now get home']);
   });
 
+  it('share one message when several only need the way home at the same moment', () => {
+    const g = atStep('bay', 0);
+    visit(g, 6);
+    Object.assign(g.gear, { hull: { step: 0, count: 0, ready: false } });
+    g.upgrades.hull = 0;
+    const goal = GEAR.hull[0]?.goal;
+    if (goal?.kind !== 'damage') throw new Error('the first hull job asks for damage');
+    g.trip.damage.fill(goal.amount);
+    Object.assign(g.cargo, { 0: 7 });
+    g.trip.mined[0] = 7;
+    expect(texts(run(g, DT))).toEqual(['2 equipment jobs: now get home']);
+    expect(texts(run(g, DT))).toEqual([]);
+  });
+
   it('say once why a goal that was met does not count any more', () => {
     const outpost = { x: 20, row: 30 };
     const toDepth = (): Game => {
