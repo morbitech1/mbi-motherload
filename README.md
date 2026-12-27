@@ -31,7 +31,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 - The game saves to the browser's local storage when you enter or leave a building.
 - The rig digs only while it stands on the ground. Boulders need a blast cap or a breaching charge.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way up.
 - The Keeper waits in the chamber at 2,600 m.
 
 ## Find your way around the code
