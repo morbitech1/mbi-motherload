@@ -16,8 +16,9 @@ const nothing: unknown = new Proxy(function () {}, {
 let nextFrame: FrameRequestCallback = () => {};
 
 document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+export const css = readFileSync(`${import.meta.dirname}/../src/ui/style.css`, 'utf8');
 const style = document.createElement('style');
-style.textContent = readFileSync(`${import.meta.dirname}/../src/ui/style.css`, 'utf8');
+style.textContent = css;
 document.head.append(style);
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
 Object.assign(HTMLElement.prototype, { setPointerCapture: () => {} });

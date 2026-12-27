@@ -11,7 +11,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, down, holdUpright, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, holdUpright, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
@@ -24,6 +24,7 @@ function start(): void {
   clock += 1000;
   game = begin(createGame(1));
   find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
+  find('.knob').getBoundingClientRect = () => new DOMRect(53, 53, 54, 54);
   for (const id of [1, 2]) thumb('pointerup', 0, 0, id);
   lift(document.body);
   play(0.5);
@@ -48,15 +49,21 @@ function thumb(kind: Kind, x = 0, y = 0, pointerId = 1, isPrimary = false): void
   find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
 }
 
-/** A tap in the middle of the joypad, some time after the last one. A browser then sends a click, unless the page stops it. */
-function tapMiddle({ after = 1000, lasts = 80 } = {}): void {
+/** A thumb that went down on the knob lifts, with all that a browser sends. The page has to stop the click that would follow. */
+function letGo(x = 0, y = 0): void {
+  thumb('pointerup', x, y);
+  const goesOn = find('.knob').dispatchEvent(Object.assign(
+    new Event('touchend', { bubbles: true, cancelable: true }),
+    { changedTouches: [{ identifier: 1, clientX: 80 + x * 80, clientY: 80 + y * 80 }], touches: [] }));
+  expect(goesOn).toBe(false);
+}
+
+/** A tap in the middle of the joypad, some time after the last one. */
+function tapMiddle({ after = 1000 } = {}): void {
   clock += after;
   thumb('pointerdown');
-  clock += lasts;
-  thumb('pointerup');
-  const goesOn = find('.knob').dispatchEvent(Object.assign(
-    new Event('touchend', { bubbles: true, cancelable: true }), { changedTouches: [{ identifier: 1, clientX: 80, clientY: 80 }], touches: [] }));
-  expect(goesOn).toBe(false);
+  clock += 80;
+  letGo();
 }
 
 const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
@@ -247,10 +254,10 @@ describe('the middle of the joypad', () => {
   });
 
   it.each([
-    ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); thumb('pointerup'); }],
+    ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); letGo(); }],
     ['starts at the edge and ends in the middle', () => { thumb('pointerdown', 0.9, 0); thumb('pointerup'); }],
-    ['flicks to the side', () => { thumb('pointerdown'); thumb('pointerup', 0.6, 0); }],
-    ['rests in the middle', () => { thumb('pointerdown'); clock += 350; thumb('pointerup'); }],
+    ['flicks to the side', () => { thumb('pointerdown'); letGo(0.6, 0); }],
+    ['rests in the middle', () => { thumb('pointerdown'); clock += 350; letGo(); }],
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
   ])('does not enter when the thumb %s', (_, move) => {
     parkAt('depot');
@@ -589,6 +596,7 @@ describe('the icons for items', () => {
     play(1.6);
     expect(shown()).toBe('5');
     lift(item('Slingshot'));
+    play(0.1);
     expect(find('#toast').textContent).not.toBe('You are already up top');
     play(0.5);
     lift(item('Slingshot'));
@@ -742,6 +750,12 @@ describe('the places of the controls', () => {
       expect(blockHeight()).toBeLessThanOrEqual(free);
       expect(stickHeight()).toBeLessThanOrEqual(free);
     }
+  });
+
+  it('leave the money panel its room at 320 pixels', () => {
+    // jsdom does not change its width, so this reads the text of the rule. The panel is 134 pixels wide with $999,999,999 in it.
+    const [, taken] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
+    expect(Number(taken)).toBeGreaterThan(px('.gauges', 'left') + 134 + px('.purse', 'right'));
   });
 
   it('leave messages and the red note a place each, held sideways', () => {
