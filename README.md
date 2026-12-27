@@ -50,3 +50,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
+
+## Add a feature
+
+In Claude Code, run `/review-pr-loop <feature>`. It builds the feature, opens a draft pull request, and reviews and playtests it in rounds. Each round is a comment on the pull request. The pull request leaves draft when a round scores 8 or higher with no must-fix findings.

@@ -1,0 +1,122 @@
+---
+description: Build a feature, open it as a draft pull request, and review it in rounds until it scores 8 or higher with no must-fix findings
+argument-hint: <feature to build, or the number of an open pull request>
+---
+
+# Review PR loop
+
+Request: $ARGUMENTS
+
+If the request is the number of an open pull request, start at step 3. Otherwise start at step 1.
+
+A pull request is ready only when its latest review meets all three conditions:
+
+- The score is 8 or higher.
+- There are no must-fix findings.
+- The review covers the current head commit.
+
+Never mark a pull request ready on any other basis. Never merge it.
+
+## 1. Build the feature
+
+1. Create a branch from `master`. If the feature builds on an open pull request, branch from that one instead.
+2. Build the feature, with tests for each rule it adds or changes. Break each rule once on purpose and check that a test fails.
+3. Run `npm run build` and `npm test`.
+4. If players can see the change, look at it in the browser.
+
+## 2. Open a draft pull request
+
+Commit and push first. Then run `gh pr create --draft` as its own command.
+
+In the description, say what changes for the player, how to test it, and what nobody has checked yet. If the branch is stacked, use the branch below it as the base and name that pull request.
+
+## 3. Review it
+
+Start a new subagent for every round, so no reviewer defends an earlier opinion. Check out the head commit in a separate worktree for it.
+
+Put these in the brief:
+
+- The pull request link, the worktree path, and the head commit.
+- What the owner asked for, in the owner's words.
+- The comments from earlier rounds, and your reasons for anything you did not fix.
+- The rules for findings, playtests, and scores below.
+
+Do not tell the reviewer which score passes. The reviewer must not edit tracked files, commit, push, or post.
+
+### What the reviewer checks
+
+- **Bugs.** Wrong results, crashes, lost progress, saves that no longer load, and tests that would still pass without the change.
+- **The gameplay loop.** Whether the change does what the owner wanted, whether a player can get stuck or skip the game, whether the reward fits the effort at the start and at the end, and whether the player can tell what is going on.
+- **Claims.** Every number and statement in the description and the in-game text.
+
+### Playtest
+
+A playtest is required if the change affects gameplay: rules, prices, the generated world, controls, the HUD, menus, or saves. If you are not sure, playtest. A review without a required playtest does not count as a round.
+
+Do both parts:
+
+1. **Scripted play.** Drive the real rules with `step()` from `src/sim/game.ts`, as `tests/helpers.ts` does. Play several seeds, at the start, middle, and end of the game. Report measured numbers, such as money per minute, time per trip, and how often the player gets stuck.
+2. **Play in the browser.** Serve the review worktree with `npx vite --port <free port> --strictPort` and open `http://<name>.localhost:<port>`. Each host name has its own save. In dev builds, `window.dev` has `game` and `begin(game)` for jumping to a depth or an upgrade. Use the feature the way a player would, and read the console for errors.
+
+Never open `http://localhost:5178`, which holds the owner's save. Use the browser built into the app instead of starting a new Chrome. When you finish, stop only the server you started.
+
+### Findings
+
+| Severity | Meaning |
+|---|---|
+| Must-fix | A bug a player will hit, lost progress, a stuck player, or a gameplay problem that defeats the point of the change |
+| Should-fix | A real problem that a player or a developer will notice, but can live with for now |
+| Nit | Wording, naming, or polish |
+
+Each finding needs the file and line, what the player did, what happened, and whether the reviewer reproduced it.
+
+### Score
+
+| Score | Meaning |
+|---|---|
+| 9 to 10 | Ready to merge. Only nits are left. |
+| 8 | Good. The should-fix findings that are left can wait. |
+| 6 to 7 | It works, but players will notice the problems. |
+| 4 to 5 | A serious bug, or it misses its purpose in normal play. |
+| 1 to 3 | Broken. |
+
+A pull request with a must-fix finding cannot score above 7.
+
+## 4. Document the round on the pull request
+
+Post one comment for every round, including the rounds that fail. Write it to a file and send it with `gh pr comment <number> --body-file <file>`. Do not change the reviewer's score or severities.
+
+```markdown
+## Review round <n>: <score>/10
+
+Commit <short sha>, reviewed by a Claude subagent (<model>).
+
+**Changed since round <n - 1>:** <each finding, and the commit that fixed it or the reason it was not fixed>
+
+**Playtest:** <what was played, the measured results, or why none was needed>
+
+| Severity | Finding | Where |
+|---|---|---|
+| Must-fix | <what goes wrong for the player> | `src/file.ts:12` |
+
+**Result:** <"Passes" or "Another round is needed", and why>
+```
+
+Leave out the "Changed since" line in round 1.
+
+## 5. Fix the findings and repeat
+
+1. Reproduce each finding before you change anything.
+2. Fix every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one.
+3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix finding yourself.
+4. Run `npm run build` and `npm test`, then commit and push.
+5. If other branches are stacked on this one, merge it into each of them.
+6. Go back to step 3.
+
+If round 5 does not pass, stop. Leave the pull request as a draft and tell the owner what is blocking it.
+
+## 6. Mark it ready
+
+When a round passes, run `gh pr ready <number>`. Do not push anything after the passing review. If a later commit is needed, run `gh pr ready <number> --undo` and review again.
+
+Report the link, the score of each round, what was fixed, and what is still open.
