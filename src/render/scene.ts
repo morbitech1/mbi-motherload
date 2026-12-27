@@ -36,6 +36,8 @@ export class Scene {
   private readonly ctx: Ctx;
   private readonly fog = new Fog();
   private readonly terrain = new Terrain();
+  /** Where the label of each arrow is, by its target. */
+  private readonly labelPlaces = new Map<string, number>();
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
@@ -210,7 +212,7 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
-    if (!hideRig) drawPointers(ctx, g, text);
+    if (!hideRig) drawPointers(ctx, g, text, this.labelPlaces);
     fx.drawLabels(ctx, text);
 
     if (fx.flash > 0) {

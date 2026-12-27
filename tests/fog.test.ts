@@ -531,9 +531,9 @@ describe('the scene', () => {
   });
 
   /** The arrows and labels as they were drawn, as boxes with half their size, in tiles from the rig. */
-  function drawnPointers(g: Game, scale: number): { arrow: Box; label: Box }[] {
+  function drawnPointers(g: Game, scale: number, places?: Map<string, number>): { arrow: Box; label: Box }[] {
     const ctx = makeContext(100, 100);
-    drawPointers(ctx, g, scale);
+    drawPointers(ctx, g, scale, places);
     const moves = ctx.calls.filter((c) => c.name === 'translate').map(({ args: [x, y] }) => [Number(x), Number(y)] as const);
     return ctx.calls.filter((c) => c.name === 'fillText').map(({ args: [text] }, i) => {
       const [[x, y] = [NaN, NaN], [aside, down] = [NaN, NaN]] = moves.slice(i * 2);
@@ -599,6 +599,20 @@ describe('the scene', () => {
     }
   });
 
+  it('moves an arrow inward only as far as it has to, and never onto the rig', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    survey(g, [20, 303], [20, 304]);
+    const [inner = NaN, outer = NaN] = drawnPointers(g, 2.4).map(({ arrow }) => Math.hypot(arrow.x, arrow.y) / 2.4);
+    expect(outer - inner).toBeGreaterThan(0.5);
+    expect(outer - inner).toBeLessThan(0.6 + 1e-9);
+    // In the dark, a gallery can be out of the light right below the rig.
+    putInCell(g, 20, 500);
+    Object.assign(g.rig, { x: 20.4, y: 500.5 });
+    g.jobs.splice(0, g.jobs.length, { kind: 'gallery', fromRow: 502, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
+    expect(drawnPointers(g, 1).map(({ arrow }) => Math.hypot(arrow.x, arrow.y))).toEqual([expect.closeTo(0.8, 9)]);
+  });
+
   it('moves an arrow outward only where a closer one points in nearly the same direction', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
@@ -644,6 +658,70 @@ describe('the scene', () => {
     const top = Math.min(...lit);
     expect(sightAt(g, 20, top - GALLERY.rows + 1)).not.toBe('lit');
     expect([count(top - GALLERY.rows + 1), count(top - GALLERY.rows)]).toEqual([0, 1]);
+  });
+
+  it('keeps arrows apart that lie on one line, also when others lie next to them', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    const cells = [303, 308, 313, 318, 323].flatMap((row) => [21, 23, 25, 27, 29, 31].map((x) => [x, row] as const));
+    for (const [i, a] of cells.entries()) for (const b of cells.slice(i + 1)) {
+      survey(g, a, b);
+      g.jobs.push(
+        { kind: 'gallery', fromRow: 306, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
+        { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 309, side: null, found: [0, 0] }, pay: 1, accepted: true },
+      );
+      const drawn = drawnPointers(g, 1);
+      expect(drawn).toHaveLength(4);
+      expect(drawn.some((one, k) => drawn.slice(k + 1).some((other) => cover(one.arrow, other.arrow))), `${a} and ${b}`).toBe(false);
+    }
+  });
+
+  it('leaves a label where it was while that place is free, so it does not switch sides on the way', () => {
+    const g = plainGame();
+    const places = new Map<string, number>();
+    const labelsAt = (y: number, known?: Map<string, number>): number[] => {
+      Object.assign(g.rig, { x: 20.5, y });
+      survey(g, [20, 304], [20, 305]);
+      return drawnPointers(g, 1, known).map(({ arrow, label }) => Number((label.x - arrow.x).toFixed(3)));
+    };
+    expect(labelsAt(300.6, places)).toEqual([0, 0]);
+    // Close to both targets there is no room for the first label between the arrows.
+    const [aside = NaN, ahead] = labelsAt(301.8, places);
+    expect(aside).toBeGreaterThan(0.5);
+    expect(ahead).toBe(0);
+    expect(labelsAt(300.6, places)).toEqual([aside, 0]);
+    expect(labelsAt(300.6)).toEqual([0, 0]);
+    // The cell that shows a gallery moves along with the rig, and the label stays all the same.
+    const besideGallery = (x: number, y: number): number => {
+      Object.assign(g.rig, { x, y });
+      g.jobs.splice(0, g.jobs.length, { kind: 'gallery', fromRow: 305, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
+        { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 306, side: null, found: [0, 0] }, pay: 1, accepted: true });
+      const [first] = drawnPointers(g, 1, places);
+      return first ? first.label.x - first.arrow.x : NaN;
+    };
+    expect(besideGallery(20.9, 300.6)).toBeCloseTo(0, 9);
+    expect(besideGallery(20.9, 302.4)).toBeGreaterThan(0.5);
+    expect(besideGallery(21.1, 300.6)).toBeGreaterThan(0.5);
+  });
+
+  it('keeps the places of the labels from one frame to the next', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = plainGame();
+    const fx = new Effects();
+    const labelAt = (y: number): unknown => {
+      Object.assign(g.rig, { x: 20.5, y });
+      survey(g, [20, 304], [20, 305]);
+      const { calls } = contextOf(canvas);
+      calls.length = 0;
+      frame(scene, g, fx);
+      const text = calls.findIndex((c) => c.name === 'fillText' && String(c.args[0]).endsWith(' m'));
+      return calls.slice(0, text).findLast((c) => c.name === 'translate')?.args[0];
+    };
+    expect(labelAt(300.6)).toBeCloseTo(0, 9);
+    const aside = labelAt(301.8);
+    expect(aside).toBeGreaterThan(0.5);
+    expect(labelAt(300.6)).toBeCloseTo(Number(aside), 9);
   });
 
   it('puts the label of a single arrow ahead of it on every side', () => {
@@ -697,15 +775,16 @@ describe('the scene', () => {
     expect(colors[0]).not.toBe(colors[1]);
   });
 
-  it('finds a free place for each of three labels too', () => {
+  it('finds a free place for each of three labels too, whatever place they had before', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
     const cells = [303, 304, 305].flatMap((row) => [18, 19, 20, 21, 22].map((x) => [x, row] as const));
+    const places = new Map<string, number>();
     let groups = 0;
     for (const [i, a] of cells.entries()) for (const [j, b] of cells.entries()) for (const c of cells.slice(j + 1)) {
       if (j <= i) continue;
       survey(g, a, b, c);
-      const drawn = drawnPointers(g, 1.6);
+      const drawn = drawnPointers(g, 1.6, places);
       expect(drawn).toHaveLength(3);
       groups++;
       for (const [k, { label }] of drawn.entries()) {
