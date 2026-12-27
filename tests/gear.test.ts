@@ -11,7 +11,7 @@ import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, createGame, damageRig, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, createGame, damageRig, depthMeters, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreIndexAt, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
@@ -154,12 +154,22 @@ describe('a trip', () => {
     visit(g, 2, 25);
     visit(g, 3, 25);
     comeHome(g);
+    // On its way down the rig passes 19 m, and that is not deep enough yet.
+    setCell(g.world, 25, 3, CELL.empty);
+    Object.assign(g.rig, { y: 3.8 - RIG.halfHeight, grounded: false });
+    run(g, DT);
+    expect(depthMeters(g)).toBe(19);
+    expect(g.trip.away).toBe(false);
     expect(g.trip).toMatchObject({ away: false, deepest: 12, tiles: 9 });
     expect(g.gear.drill.count).toBe(9);
     g.rig.x = 25.5;
     for (let i = 0; !g.trip.away && i < 100; i++) run(g, 0.05, { down: true });
     expect(g.trip).toMatchObject({ away: true, tiles: 1 });
   });
+    const deeper = plainGame();
+    visit(deeper, 4, 25);
+    expect(depthMeters(deeper)).toBe(20);
+    expect(deeper.trip).toMatchObject({ away: true, tiles: 0 });
 
   it('starts over with a ride from an outpost to town and with the ride back', () => {
     const g = plainGame();

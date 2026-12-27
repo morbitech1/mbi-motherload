@@ -1,19 +1,19 @@
 import { ORES } from '../data/ores';
 import type { PartId } from '../data/parts';
 import { WORLD } from '../config';
-import { cargoUnits, rigRow, type Game } from './state';
+import { cargoUnits, depthMeters, rigRow, type Game } from './state';
 
 /** Rows in a band. Damage and cargo are kept for each band. */
 export const BAND = 10;
 const BANDS = Math.ceil((WORLD.soilRows + WORLD.chamberRows) / BAND) + 1;
 export const bandOf = (row: number): number => Math.max(0, Math.floor(row / BAND));
 
-/** A rig above this row that has not dug may have slipped into a shaft in town. */
-const START_ROW = 4;
+/** A rig that has not dug and is not this deep may have slipped into a shaft in town. */
+const START_METERS = 20;
 
 /**
  * What happened since the rig left town. A trip starts with the first tile that the rig digs or when it gets
- * to START_ROW, and ends when it stands in town again. A ride from an outpost to town ends a trip, and the
+ * to START_METERS, and ends when it stands in town again. A ride from an outpost to town ends a trip, and the
  * ride back starts the next. In town the numbers of the last trip stay.
  */
 export interface Trip {
@@ -50,7 +50,7 @@ export function startTrip(g: Game): void {
 
 /** Follows the rig. Returns true in the step in which it comes home. */
 export function stepTrip(g: Game): boolean {
-  if (g.rig.y > START_ROW) startTrip(g);
+  if (depthMeters(g) >= START_METERS) startTrip(g);
   const { trip } = g;
   if (!trip.away) return false;
   const row = rigRow(g);
