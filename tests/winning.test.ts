@@ -87,6 +87,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     click('perks');
     expect(text('.menu-body')).toContain('509 echoes');
+    expect(text('.menu-body')).toMatch(/get echoes .*digging.* beating a boss/);
     click('start');
     expect(menuTitle()).toBeNull();
     expect(currentGame()).toMatchObject({ bossNumber: 1, cash: 20, echoes: 0, status: { kind: 'active' } });

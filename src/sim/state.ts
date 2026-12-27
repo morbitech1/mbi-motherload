@@ -128,7 +128,7 @@ export type GameEvent =
   /** The shock hit the rig. */
   | { readonly kind: 'shocked' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
-  | { readonly kind: 'bossFell'; readonly x: number; readonly y: number; readonly reward: number }
+  | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 
 export interface Game {
@@ -295,7 +295,7 @@ export function win(g: Game, x: number, y: number): void {
   rig.mercy = 0;
   // A dig has no end anymore, so the rig goes back to where it started.
   if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY, action: { kind: 'free' } });
-  g.events.push({ kind: 'bossFell', x, y, reward: bossReward(g.bossNumber) });
+  g.events.push({ kind: 'bossFell', x, y });
 }
 
 /** What the driver keeps when the run ends now: the echoes found, and the ones for the boss if it has fallen. */

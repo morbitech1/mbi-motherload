@@ -76,9 +76,9 @@ describe('the page with ?practice=choir', () => {
       expect(screen()).toContain('The Choir shook the rig to pieces.');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
-      for (let round = 1; round < ROUNDS; round++) {
+      for (const meeting of ['second', 'third', 'fourth']) {
         button('round').click();
-        expect(screen()).toContain('Back for the');
+        expect(button('round').textContent).toBe(`StrengthAs at the ${meeting} meeting`);
       }
       button('start').click();
       play(0.1);

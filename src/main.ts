@@ -228,7 +228,7 @@ function showPractice(number: number, note?: string): void {
       h('button', { class: 'wide primary', key: 'start', onClick: () => startPractice(number) }, note ? 'Try again' : 'Start'),
       h('button', { class: 'wide', key: 'boss', onClick: () => showPractice(other) }, h('span', {}, 'Boss'), h('span', { class: 'price' }, `The ${bossName(number)}`)),
       h('button', { class: 'wide', key: 'round', onClick: () => showPractice(((round + 1) % ROUNDS) * kinds + (number % kinds)) },
-        h('span', {}, 'Strength'), h('span', { class: 'price' }, round === 0 ? 'As at the first meeting' : `Back for the ${pick(['second', 'third', 'fourth'], round - 1)} time`)),
+        h('span', {}, 'Strength'), h('span', { class: 'price' }, `As at the ${pick(['first', 'second', 'third', 'fourth'], round)} meeting`)),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(() => showPractice(number))) }, 'Controls'),
       h('button', { class: 'wide', key: 'leave', onClick: () => window.location.assign(window.location.pathname) }, 'Back to the real game'),
     ],

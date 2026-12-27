@@ -33,6 +33,11 @@ describe('the radio in every run', () => {
     for (const number of [1, 3, 5]) for (const id of ['d255', 'd470']) expect(say(number, id), `${number} ${id}`).toMatch(/tuning fork/i);
   });
 
+  it('says before the fight what a win costs and what it pays', () => {
+    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
+    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);
+  });
+
   it('tells about the lost rig, the nine years, and the savings of Quill in the first run only', () => {
     const old = /nine years|savings|lost that rig|that is my rig|get me out/i;
     expect(all(0)).toMatch(old);
@@ -73,6 +78,15 @@ describe('the bosses in turn', () => {
     expect(NUMBERS.slice(0, 6).map(bossKind)).toEqual([...BOSS_KINDS, ...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map(bossKind));
     expect(NUMBERS.map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000]);
+  });
+
+  it('have a quarter more health and are 7% faster each time around, up to the fourth', () => {
+    const strengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(bossStrength);
+    const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => [round, round]);
+    for (const [i, { health, pace }] of strengths.entries()) {
+      expect(health, `boss ${i}`).toBeCloseTo(expected[i]![0]!, 6);
+      expect(pace, `boss ${i}`).toBeCloseTo(expected[i]![1]!, 6);
+    }
   });
 
   it('get stronger each time around, up to a limit', () => {
