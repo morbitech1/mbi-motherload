@@ -469,6 +469,25 @@ describe('the equipment jobs on the board', () => {
     }
   });
 
+  it('show below ground what only needs the way home, and list the others in the pause menu', () => {
+    // Below ground, a goal that is met stays on the screen until the rig is home.
+    putInCell(game, 20, 15);
+    play(0.1);
+    expect(text('.jobs')).toBe('Fuel tank jobGet home to finish it');
+    game.trip.tiles = 25;
+    play(0.1);
+    expect(text('.jobs')).toBe('2 equipment jobsGet home to finish them');
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    const goals = [...document.querySelectorAll('#screen .goals > *')].map((goal) => [...goal.children].map((part) => part.textContent));
+    expect(goals).toHaveLength(7);
+    expect(goals[0]).toEqual(['Dig 25 tiles in one trip', '25 of 25 tiles']);
+    expect(goals[3]).toEqual(['Go to 75 m and back on one tank', '75 of 75 m']);
+    // It comes after every button, so it pushes none of them away.
+    const body = [...document.querySelectorAll('#screen .menu-body > *')];
+    expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);
+  });
+
   it('show on the game screen that there is something to collect', () => {
     const sign = (): string => { tap('Escape'); play(0.1); return text('.jobs'); };
     game.gear.drill.count = 12;

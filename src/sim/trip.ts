@@ -1,4 +1,5 @@
 import { ORES } from '../data/ores';
+import type { PartId } from '../data/parts';
 import { WORLD } from '../config';
 import { cargoUnits, rigRow, type Game } from './state';
 
@@ -32,11 +33,13 @@ export interface Trip {
   readonly damage: number[];
   /** Units in the bay when the rig was last in this band. It flies up through all of them. */
   readonly carried: number[];
+  /** Parts whose job said that it only needs the way home. */
+  readonly told: PartId[];
 }
 
 export const newTrip = (away = false, ride = false): Trip => ({
   away, deepest: 0, tiles: 0, heat: 0, jerrycan: false, ride,
-  mined: ORES.map(() => 0), damage: Array<number>(BANDS).fill(0), carried: Array<number>(BANDS).fill(0),
+  mined: ORES.map(() => 0), damage: Array<number>(BANDS).fill(0), carried: Array<number>(BANDS).fill(0), told: [],
 });
 
 export const standsInTown = (g: Game): boolean => g.rig.grounded && g.rig.y < 0;

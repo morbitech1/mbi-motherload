@@ -8,10 +8,10 @@ import { NO_PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
-import { collectGear, describeGear, describeGearProgress, gearPay, gearStep, goalAmount, tierNeeded } from '../src/sim/gear';
+import { collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, createGame, damageRig, maxFuel, maxHull, partValue, type Game } from '../src/sim/state';
+import { baySize, createGame, damageRig, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreIndexAt, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
@@ -602,6 +602,94 @@ describe('equipment jobs', () => {
       expect(sent()).toEqual([id]);
       expect(sent()).toEqual([]);
     }
+  });
+
+  const texts = (events: readonly GameEvent[]): string[] => events.flatMap((e) => (e.kind === 'job' ? [e.text] : []));
+
+  it('say once a trip that it is time to go home, also when the count goes up and down', () => {
+    const g = atStep('bay', 0);
+    const events: GameEvent[] = [];
+    const load = (units: number): void => { g.cargo[0] = units; g.trip.mined[0] = units; events.push(...run(g, DT)); };
+    visit(g, 6);
+    for (const units of [7, 6, 7, 6, 7]) load(units);
+    expect(texts(events)).toEqual(['Cargo bay job: now get home']);
+    expect(gearToBringHome(g)).toEqual(['bay']);
+    const later = reload(g);
+    later.cargo[0] = 6;
+    run(later, DT);
+    later.cargo[0] = 7;
+    expect(texts(run(later, DT))).toEqual([]);
+    load(6);
+    comeHome(g);
+    expect(gearToBringHome(g)).toEqual([]);
+    visit(g, 6);
+    events.length = 0;
+    for (const units of [7, 6, 7]) load(units);
+    expect(texts(events)).toEqual(['Cargo bay job: now get home']);
+  });
+
+  it('say once why a goal that was met does not count any more', () => {
+    const outpost = { x: 20, row: 30 };
+    const toDepth = (): Game => {
+      const g = atStep('tank', 0);
+      g.outposts.push(outpost);
+      g.cargo[0] = 6;
+      visit(g, 12);
+      visit(g, 31);
+      g.rig.fuel = 1;
+      Object.assign(g.items, { jerrycan: 2, slingshot: 1, recall: 1 });
+      expect(gearToBringHome(g)).toEqual(expect.arrayContaining(['engine', 'tank']));
+      return g;
+    };
+    const rides: Record<string, (g: Game) => boolean> = {
+      slingshot: (g) => useItem(g, 'slingshot'), recall: (g) => useItem(g, 'recall'), outpost: (g) => travel(g, outpost),
+    };
+    for (const [name, ride] of Object.entries(rides)) {
+      const g = toDepth();
+      expect(ride(g), name).toBe(true);
+      g.events.length = 0;
+      const said = texts(run(g, 0.05)).filter((text) => text.includes('next trip'));
+      expect(said, name).toEqual(['2 equipment jobs: you got a ride. Try again next trip.']);
+      expect(texts(run(g, 3)).filter((text) => text.includes('next trip')), name).toEqual([]);
+    }
+    const g = toDepth();
+    expect(useItem(g, 'jerrycan')).toBe(true);
+    expect(texts(run(g, 0.05))).toEqual(['Fuel tank job: jerrycan used. Try again next trip.']);
+    expect(gearToBringHome(g)).not.toContain('tank');
+    expect(gearToBringHome(g)).toContain('engine');
+    g.rig.fuel = 1;
+    expect(useItem(g, 'jerrycan')).toBe(true);
+    expect(texts(run(g, 0.05))).toEqual([]);
+    // Nothing is lost with a goal that was not met yet.
+    const early = atStep('tank', 0);
+    visit(early, 10);
+    early.rig.fuel = 1;
+    early.items.jerrycan = 1;
+    expect(useItem(early, 'jerrycan')).toBe(true);
+    expect(texts(run(early, 0.05))).toEqual([]);
+  });
+
+  it('list what is open and how far it is, for the pause menu', () => {
+    const g = atStep('tank', 1);
+    g.gear.hull.step = 1;
+    g.gear.drill.step = 6;
+    visit(g, 6);
+    g.trip.tiles = 12;
+    run(g, DT);
+    const list = (game: Game): Record<string, string> => Object.fromEntries(openGearJobs(game).map(({ title, progress }) => [title, progress]));
+    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Read the heat at 100 m': '30 of 100 m' });
+    // The finished line and the one that waits for its part are not open.
+    expect(openGearJobs(g)).toHaveLength(5);
+    seenFrom(g, 10).fill(1, 0, 77);
+    expect(list(g)['Light up 300 tiles from 50 m down']).toBe('77 of 300 tiles');
+    g.rig.fuel = 1;
+    g.items.jerrycan = 1;
+    useItem(g, 'jerrycan');
+    expect(list(g)['Dig 50 tiles on one tank']).toBe('Not on this trip. You had help.');
+    comeHome(g);
+    expect(list(g)['Read the heat at 100 m']).toBe('Last trip: 30 of 100 m');
+    finishGear(g, 'bay');
+    expect(list(g)['Bring home 7 units of ore']).toBe('Done. Collect your pay at the job board.');
   });
 
   it('say on the way that it is time to go home, and count several in one message', () => {

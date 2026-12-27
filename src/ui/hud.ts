@@ -1,9 +1,9 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
-import { PART_IDS, PARTS } from '../data/parts';
+import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
-import { gearPay } from '../sim/gear';
+import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
@@ -31,6 +31,17 @@ interface Slot {
 const KEEP_PLACE = 1.5;
 /** Seconds without an answer after the items did move, for a tap that was already on its way. */
 const SETTLE = 0.4;
+
+/** Lines of jobs that a phone has room for. */
+const PHONE_LINES = 3;
+
+interface JobLine {
+  readonly ready: boolean;
+  readonly title: string;
+  readonly note: string;
+  /** A phone shows the lines with the lowest ranks. */
+  readonly rank: number;
+}
 
 class Gauge {
   private readonly fill = h('div', { class: 'gauge-fill' });
@@ -151,20 +162,17 @@ export class Hud {
   }
 
   private updateJobs(g: Game): void {
-    const rows = takenJobs(g).map((job) => {
+    const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
-      if (usesTouch()) return { ready, ...describeShort(g, job) };
+      const rank = ready ? 1 : 3;
+      if (usesTouch()) return { ready, rank, ...describeShort(g, job) };
       const place = job.kind === 'delivery' && job.place && !ready ? `, ${describePlace(job.place)}` : '';
-      return { ready, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
+      return { ready, rank, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
     });
-    const done = PART_IDS.filter((id) => g.gear[id].ready);
-    const [first] = done;
-    if (first) {
-      const cash = done.reduce((sum, id) => sum + gearPay(g, id), 0);
-      const name = done.length === 1 ? `${PARTS[first].label} job` : `${done.length} equipment jobs`;
-      if (!usesTouch()) rows.push({ ready: true, title: `${name} done`, note: `Collect ${formatCash(cash)} at the job board` });
-      // A phone has room for three lines. Below ground the driver needs the numbers of the three jobs.
-      else if (rows.length < 3 || g.rig.y < 0) rows.splice(2, 1, { ready: true, title: name, note: `Collect ${formatCash(cash)}` });
+    const rows = [...jobs, ...gearLines(g)];
+    if (usesTouch()) {
+      const kept = [...rows].sort((a, b) => a.rank - b.rank).slice(0, PHONE_LINES);
+      rows.splice(0, rows.length, ...rows.filter((row) => kept.includes(row)));
     }
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
@@ -173,6 +181,22 @@ export class Hud {
     this.jobs.replaceChildren(...rows.map((row) =>
       h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
+}
+
+/** One line for the equipment jobs that only need the way home, and one for those to collect. */
+function gearLines(g: Game): readonly JobLine[] {
+  const met = gearToBringHome(g);
+  const done = PART_IDS.filter((id) => g.gear[id].ready);
+  const collect = `Collect ${formatCash(done.reduce((sum, id) => sum + gearPay(g, id), 0))}`;
+  const finish = met.length === 1 ? 'Get home to finish it' : `Get home to finish${usesTouch() ? '' : ' them'}`;
+  return [
+    ...(met.length > 0 ? [{ ready: true, rank: 2, title: gearName(met), note: finish }] : []),
+    // Below ground, the driver needs the numbers of the other jobs more than this.
+    ...(done.length > 0 ? [{
+      ready: true, rank: g.rig.y < 0 ? 0 : 4,
+      ...(usesTouch() ? { title: gearName(done), note: collect } : { title: `${gearName(done)} done`, note: `${collect} at the job board` }),
+    }] : []),
+  ];
 }
 
 function setText(el: HTMLElement, text: string): void {

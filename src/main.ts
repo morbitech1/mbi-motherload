@@ -7,6 +7,7 @@ import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
+import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { rideHome } from './sim/rig';
@@ -323,8 +324,19 @@ function showPause(): void {
         h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
+      ...gearGoals(),
     ],
   }));
+}
+
+/** Below ground nothing else shows how the equipment jobs go. They come last, so every button keeps its place. */
+function gearGoals(): readonly HTMLElement[] {
+  const open = openGearJobs(game);
+  if (open.length === 0) return [];
+  return [
+    h('h3', {}, 'Jobs for your equipment'),
+    h('div', { class: 'goals' }, ...open.map(({ title, progress }) => h('div', {}, h('span', {}, title), h('span', { class: 'dim' }, progress)))),
+  ];
 }
 
 /** The run ends at the moment the rig is lost, not when the menu about it opens. */

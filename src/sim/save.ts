@@ -230,6 +230,8 @@ function parseTrip(source: Record<string, unknown>): Trip {
   fillCounts(trip.mined, list(source, 'mined'));
   fillAmounts(trip.damage, list(source, 'damage'));
   fillCounts(trip.carried, list(source, 'carried'));
+  const told = source['told'] === undefined ? [] : list(source, 'told');
+  trip.told.push(...told.flatMap((value) => PART_IDS.filter((id) => id === value)));
   return trip;
 }
 

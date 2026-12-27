@@ -8,7 +8,7 @@ import { formatCash, formatInt, pick } from '../util';
 import { orePrice } from './game';
 import { payFor } from './jobs';
 import { cargoUnits, partValue, type Game } from './state';
-import { bandOf, newTrip, stepTrip } from './trip';
+import { bandOf, newTrip, stepTrip, type Trip } from './trip';
 
 /** How far the driver is with the jobs for one part. */
 export interface GearLine {
@@ -41,14 +41,21 @@ const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock' || goal.ki
 /** Units of an ore in the bay that this trip dug up. */
 const haul = (g: Game, ore: number): number => Math.min(g.cargo[ore] ?? 0, g.trip.mined[ore] ?? 0);
 
+/** Whether this trip had help that a goal does not allow. */
+function isRuledOut({ jerrycan, ride }: Trip, goal: GearGoal): boolean {
+  if (goal.kind === 'lift') return ride;
+  return (goal.kind === 'tiles' || goal.kind === 'depth') && goal.oneTank && (jerrycan || ride);
+}
+
 function progress(g: Game, goal: GearGoal): number {
   const { trip } = g;
+  if (isRuledOut(trip, goal)) return 0;
   switch (goal.kind) {
-    case 'tiles': return goal.oneTank && (trip.jerrycan || trip.ride) ? 0 : trip.tiles;
-    case 'depth': return goal.oneTank && (trip.jerrycan || trip.ride) ? 0 : trip.deepest;
+    case 'tiles': return trip.tiles;
+    case 'depth': return trip.deepest;
     case 'rock': return g.rocksCut[goal.rock] ?? 0;
     case 'damage': return trip.damage.slice(bandOf(goal.fromRow)).reduce((a, b) => a + b, 0);
-    case 'lift': return trip.ride ? 0 : Math.min(trip.carried[bandOf(goal.fromRow)] ?? 0, cargoUnits(g));
+    case 'lift': return Math.min(trip.carried[bandOf(goal.fromRow)] ?? 0, cargoUnits(g));
     case 'heat': return trip.heat;
     case 'units': return ORES.reduce((sum, _, ore) => sum + haul(g, ore), 0);
     case 'kinds': return ORES.filter((_, ore) => haul(g, ore) >= goal.units).length;
@@ -80,6 +87,21 @@ export function goalAmount(goal: GearGoal): number {
   }
 }
 
+function isMet(g: Game, id: PartId): boolean {
+  const step = gearStep(g, id);
+  return step !== null && g.gear[id].count >= goalAmount(step.goal);
+}
+
+/** The parts whose job has all it asks for on this trip, and only needs the way home. */
+export const gearToBringHome = (g: Game): readonly PartId[] =>
+  g.trip.away ? PART_IDS.filter((id) => isMet(g, id) && !g.gear[id].ready && tierNeeded(g, id) === null) : [];
+
+/** For example "Drill job", or "2 equipment jobs". */
+export function gearName(ids: readonly PartId[]): string {
+  const [first, ...others] = ids;
+  return first && others.length === 0 ? `${PARTS[first].label} job` : `${ids.length} equipment jobs`;
+}
+
 /** Counts for the open job of a line. `isNew` is for a job that just opened. Returns true if the job just got done. */
 function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean {
   const line = g.gear[id];
@@ -90,10 +112,12 @@ function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean 
   if (step.goal.kind === 'light' ? !isHome && !isNew : !inRun && !g.trip.away && !isHome) return false;
   const before = line.count;
   line.count = progress(g, step.goal);
-  const amount = goalAmount(step.goal);
-  if (line.count >= amount) {
+  if (isMet(g, id)) {
     line.ready = inRun || isHome;
-    if (!line.ready && before < amount) g.events.push({ kind: 'job', ready: false, text: `${PARTS[id].label} job: now get home` });
+    if (!line.ready && !g.trip.told.includes(id)) {
+      g.trip.told.push(id);
+      g.events.push({ kind: 'job', ready: false, text: `${gearName([id])}: now get home` });
+    }
   } else if (step.goal.kind === 'rock' && line.count > before && line.count % 5 === 0) {
     g.events.push({ kind: 'job', ready: false, text: describeCount(step.goal, line.count) });
   }
@@ -102,15 +126,16 @@ function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean 
 
 /** Follows the trip and counts for every open equipment job. The driver does not have to take them. */
 export function stepGear(g: Game): void {
+  const met = gearToBringHome(g);
   const isHome = stepTrip(g);
   announce(g, PART_IDS.filter((id) => countFor(g, id, isHome)));
+  // Help sets a count back to 0. That is worth a word if the driver was already on the way home with it.
+  const lost = met.filter((id) => !isMet(g, id) && isRuledOut(g.trip, gearStep(g, id)?.goal ?? { kind: 'units', count: 0 }));
+  if (lost.length > 0) g.events.push({ kind: 'job', ready: false, text: `${gearName(lost)}: ${g.trip.ride ? 'you got a ride' : 'jerrycan used'}. Try again next trip.` });
 }
 
 function announce(g: Game, done: readonly PartId[]): void {
-  const [first] = done;
-  if (!first) return;
-  const text = done.length === 1 ? `${PARTS[first].label} job done` : `${done.length} equipment jobs done`;
-  g.events.push({ kind: 'job', ready: true, text: `${text}. Collect at the board.` });
+  if (done.length > 0) g.events.push({ kind: 'job', ready: true, text: `${gearName(done)} done. Collect at the board.` });
 }
 
 /** Forgets a trip whose rig stands in town without having come home, and what the trip counted. */
@@ -207,6 +232,22 @@ export function describeGear({ goal, item }: GearStep): { readonly title: string
 export function describeGearProgress({ goal }: GearStep, count: number): string {
   const text = describeCount(goal, count);
   return countsInRun(goal) || count === 0 ? text : `Last trip: ${text}`;
+}
+
+/** The open jobs, each with how far this trip or the last one got. */
+export function openGearJobs(g: Game): readonly { readonly id: PartId; readonly title: string; readonly progress: string }[] {
+  return PART_IDS.flatMap((id) => {
+    const step = gearStep(g, id);
+    if (!step || tierNeeded(g, id) !== null) return [];
+    const { count, ready } = g.gear[id];
+    const { goal } = step;
+    const text = ready ? 'Done. Collect your pay at the job board.'
+      : !g.trip.away ? describeGearProgress(step, count)
+      : isRuledOut(g.trip, goal) ? 'Not on this trip. You had help.'
+      // The light of this trip counts at the end of it.
+      : describeCount(goal, goal.kind === 'light' ? progress(g, goal) : count);
+    return [{ id, title: describeGear(step).title, progress: text }];
+  });
 }
 
 export const isGearDone = (g: Pick<Game, 'gear'>, id: PartId): boolean => gearStep(g, id) === null;
