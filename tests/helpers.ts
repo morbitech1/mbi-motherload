@@ -1,5 +1,6 @@
 import { RIG } from '../src/config';
 import { step } from '../src/sim/game';
+import type { SaveStore } from '../src/sim/save';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
@@ -30,4 +31,16 @@ export function plainGame(seed = 1): Game {
 export function putInCell(g: Game, x: number, y: number): void {
   setCell(g.world, x, y, CELL.empty);
   Object.assign(g.rig, { x: x + 0.5, y: y + 1 - RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+}
+
+export interface TestStore extends SaveStore { readonly data: Map<string, string>; full: boolean }
+/** Stands in for localStorage. Set `full` to make it refuse everything. */
+export function makeStore(): TestStore {
+  const data = new Map<string, string>();
+  return {
+    data, full: false,
+    getItem: (key) => data.get(key) ?? null,
+    setItem(key, value) { if (this.full) throw new Error('storage is full'); data.set(key, value); },
+    removeItem: (key) => { data.delete(key); },
+  };
 }

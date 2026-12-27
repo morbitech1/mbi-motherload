@@ -12,18 +12,7 @@ import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/s
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, scatterEchoes, setCell } from '../src/sim/world';
-import { plainGame, putInCell, run } from './helpers';
-
-interface TestStore extends SaveStore { readonly data: Map<string, string>; full: boolean }
-function makeStore(): TestStore {
-  const data = new Map<string, string>();
-  return {
-    data, full: false,
-    getItem: (key) => data.get(key) ?? null,
-    setItem(key, value) { if (this.full) throw new Error('storage is full'); data.set(key, value); },
-    removeItem: (key) => { data.delete(key); },
-  };
-}
+import { makeStore, plainGame, putInCell, run } from './helpers';
 
 /** Ends a run that found some echoes. */
 function endRun(store: SaveStore, seed: number, echoes: number): Game {
@@ -214,7 +203,7 @@ describe('permanent upgrades', () => {
   it('survive a damaged profile as far as possible', () => {
     const store = makeStore();
     store.data.set('gravelheart.profile', '{"echoes":-4,"perks":{"fuel":99,"dig":"x"},"runsEnded":2,"endedSeeds":"x"}');
-    expect(loadProfile(store)).toEqual({ echoes: 0, perks: { ...NO_PERKS, fuel: 5 }, runsEnded: 2, endedSeeds: [] });
+    expect(loadProfile(store)).toMatchObject({ echoes: 0, perks: { ...NO_PERKS, fuel: 5 }, runsEnded: 2, endedSeeds: [] });
     store.data.set('gravelheart.profile', '{broken');
     expect(loadProfile(store).echoes).toBe(0);
   });

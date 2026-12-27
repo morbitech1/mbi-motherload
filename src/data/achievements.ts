@@ -1,0 +1,71 @@
+/** The order is the order on the board. Profiles store these names, so do not change one. */
+export const ACHIEVEMENT_IDS = [
+  'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'edges',
+  'sale', 'tiles', 'ores', 'relics', 'job', 'tenJobs', 'payday', 'outpost', 'allOutposts',
+  'echo', 'bigEcho', 'runEnded', 'topPart', 'allParts', 'fumes', 'scraps', 'landing', 'lost',
+] as const;
+export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
+
+/** What a driver has to do. The numbers in the texts below have to match these. */
+export type Goal =
+  | { readonly kind: 'depth'; readonly row: number }
+  | { readonly kind: 'keeperAwake' }
+  /** `quiet` means that no charge went off during the fight. */
+  | { readonly kind: 'keeperBeaten'; readonly quiet: boolean }
+  /** Both edges of the map in one trip, at this row or deeper. */
+  | { readonly kind: 'edges'; readonly row: number }
+  | { readonly kind: 'sale' }
+  | { readonly kind: 'tiles'; readonly count: number }
+  | { readonly kind: 'everyOre' }
+  | { readonly kind: 'everyRelic' }
+  | { readonly kind: 'jobs'; readonly count: number }
+  | { readonly kind: 'everyJobReady' }
+  | { readonly kind: 'outposts'; readonly all: boolean }
+  | { readonly kind: 'echo' }
+  | { readonly kind: 'bigEcho'; readonly amount: number }
+  | { readonly kind: 'runEnded' }
+  | { readonly kind: 'topPart' }
+  /** Tiers count from 0 here, and from 1 on the screen. */
+  | { readonly kind: 'everyPart'; readonly tier: number }
+  /** Back in town from this row or deeper, with less fuel or a smaller share of the hull than this. */
+  | { readonly kind: 'lowFuel'; readonly row: number; readonly liters: number }
+  | { readonly kind: 'lowHull'; readonly row: number; readonly share: number }
+  | { readonly kind: 'softLanding' }
+  | { readonly kind: 'rigLost' };
+
+export interface Achievement {
+  readonly name: string;
+  /** Says how the driver got it. Nothing on the page may show it, or the name, before that. */
+  readonly how: string;
+  readonly goal: Goal;
+}
+
+export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
+  depth100: { name: 'Still in one piece', how: 'You reached 100 m.', goal: { kind: 'depth', row: 20 } },
+  depth500: { name: 'Old signals', how: 'You reached 500 m.', goal: { kind: 'depth', row: 100 } },
+  depth1000: { name: 'Warm underfoot', how: 'You reached 1,000 m, where the magma starts.', goal: { kind: 'depth', row: 200 } },
+  depth1600: { name: 'Company record', how: 'You reached 1,600 m.', goal: { kind: 'depth', row: 320 } },
+  depth2000: { name: 'Close enough to feel it', how: 'You reached 2,000 m.', goal: { kind: 'depth', row: 400 } },
+  wake: { name: 'Sorry to wake you', how: 'You broke into the chamber at 2,600 m and woke the Keeper.', goal: { kind: 'keeperAwake' } },
+  beat: { name: 'Nine years late', how: 'You beat the Keeper and got Quill out.', goal: { kind: 'keeperBeaten', quiet: false } },
+  quiet: { name: 'No loud noises', how: 'You beat the Keeper with the drill alone. No charge went off in the fight.', goal: { kind: 'keeperBeaten', quiet: true } },
+  edges: { name: 'Wall to wall', how: 'You touched the left and the right edge of the map in one trip, both at 100 m or deeper.', goal: { kind: 'edges', row: 20 } },
+  sale: { name: 'Open for business', how: 'You sold your first ore at the assay office.', goal: { kind: 'sale' } },
+  tiles: { name: 'Moving the moon', how: 'You dug 1,000 tiles in one run.', goal: { kind: 'tiles', count: 1_000 } },
+  ores: { name: 'One of everything', how: 'You sold each of the ten ores at the assay office at least once.', goal: { kind: 'everyOre' } },
+  relics: { name: 'Lost and found', how: 'You dug up all four kinds of relic.', goal: { kind: 'everyRelic' } },
+  job: { name: 'Odd job', how: 'You finished a job from the board and collected the pay.', goal: { kind: 'jobs', count: 1 } },
+  tenJobs: { name: 'Model employee', how: 'You collected the pay for ten jobs in one run.', goal: { kind: 'jobs', count: 10 } },
+  payday: { name: 'Payday', how: 'You had all three jobs from the board done at once, with the pay still waiting.', goal: { kind: 'everyJobReady' } },
+  outpost: { name: 'Home away from home', how: 'You set up your first outpost.', goal: { kind: 'outposts', all: false } },
+  allOutposts: { name: 'Express line', how: 'You set up every outpost that one run can have.', goal: { kind: 'outposts', all: true } },
+  echo: { name: 'What was that?', how: 'You drilled out your first echo.', goal: { kind: 'echo' } },
+  bigEcho: { name: 'Loud and clear', how: 'You got 60 echoes out of a single crystal.', goal: { kind: 'bigEcho', amount: 60 } },
+  runEnded: { name: 'Same moon, new rig', how: 'You ended a run and kept its echoes.', goal: { kind: 'runEnded' } },
+  topPart: { name: 'Top shelf', how: 'You fitted the last tier of a part.', goal: { kind: 'topPart' } },
+  allParts: { name: 'No weak spots', how: 'You had every part of the rig at tier 3 or better.', goal: { kind: 'everyPart', tier: 2 } },
+  fumes: { name: 'Running on fumes', how: 'You came back to town from 100 m or deeper with less than half a liter of fuel.', goal: { kind: 'lowFuel', row: 20, liters: 0.5 } },
+  scraps: { name: 'Held together by paint', how: 'You came back to town from 100 m or deeper with less than a tenth of your hull.', goal: { kind: 'lowHull', row: 20, share: 0.1 } },
+  landing: { name: 'Light as a feather', how: 'You used a slingshot and landed without a scratch.', goal: { kind: 'softLanding' } },
+  lost: { name: 'Company property', how: 'You lost your first rig. The tow truck does not go underground.', goal: { kind: 'rigLost' } },
+};

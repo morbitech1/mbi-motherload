@@ -55,3 +55,7 @@ export function base64ToBytes(text: string): Uint8Array {
   return bytes;
 }
 export const formatEchoes = (n: number): string => (n === 1 ? '1 echo' : `${formatInt(n)} echoes`);
+/** For example "1 h 5 min". */
+export const formatDuration = (seconds: number): string => `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;
+const dayFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+export const formatDay = (at: number): string => dayFormat.format(at);

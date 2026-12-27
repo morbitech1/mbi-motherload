@@ -220,6 +220,7 @@ export function sellAll(g: Game): number {
   g.stats.oreSold += cargoUnits(g) - held.reduce((a, b) => a + b, 0);
   g.stats.earned += total;
   g.stats.trips += 1;
+  g.events.push({ kind: 'sold', ores: [...g.cargo.keys()].filter((i) => (g.cargo[i] ?? 0) > (held[i] ?? 0)) });
   held.forEach((units, i) => { g.cargo[i] = units; });
   g.relics.fill(0);
   g.cash += total;

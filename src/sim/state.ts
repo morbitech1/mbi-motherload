@@ -91,6 +91,8 @@ export type GameEvent =
   | { readonly kind: 'itemRefused'; readonly reason: string }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'traveled' }
+  /** Kinds of ore sold at the assay office, by position in ORES. */
+  | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
   | { readonly kind: 'keeperWindup'; readonly attack: string }

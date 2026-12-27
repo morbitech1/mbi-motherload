@@ -1,8 +1,18 @@
+import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
+import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import type { Game } from './state';
 
 const KEY = 'gravelheart.profile';
+
+export interface Unlock {
+  /** Milliseconds since 1970. */
+  readonly at: number;
+  /** Which run it was, counted from 1, and how far into it. Null for what the driver did before the game kept track. */
+  readonly run: { readonly number: number; readonly seconds: number } | null;
+}
+export type Unlocks = Readonly<Partial<Record<AchievementId, Unlock>>>;
 
 /** What a driver keeps between runs. */
 export interface Profile {
@@ -11,12 +21,37 @@ export interface Profile {
   readonly runsEnded: number;
   /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
   readonly endedSeeds: readonly number[];
+  readonly achievements: Unlocks;
+  /** Kinds of ore sold and of relics found in any run, by position in ORES and RELICS. */
+  readonly oresSold: readonly number[];
+  readonly relicsFound: readonly number[];
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [] };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
 
 const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
+
+const kinds = (v: unknown, length: number): number[] =>
+  Array.from({ length }, (_, i) => i).filter((i) => Array.isArray(v) && v.includes(i));
+
+function parseUnlock(v: unknown): Unlock | null {
+  if (!isRecord(v)) return null;
+  const { at, run } = v;
+  if (typeof at !== 'number' || Number.isNaN(new Date(at).getTime())) return null;
+  const number = isRecord(run) ? count(run['number']) : 0;
+  return { at, run: isRecord(run) && number > 0 ? { number, seconds: count(run['seconds']) } : null };
+}
+
+function parseUnlocks(v: unknown): Unlocks {
+  const unlocks: Partial<Record<AchievementId, Unlock>> = {};
+  if (!isRecord(v)) return unlocks;
+  for (const id of ACHIEVEMENT_IDS) {
+    const unlock = parseUnlock(v[id]);
+    if (unlock) unlocks[id] = unlock;
+  }
+  return unlocks;
+}
 
 /** A damaged value counts as 0, so the rest of the profile survives. */
 export function loadProfile(store: SaveStore): Profile {
@@ -35,16 +70,25 @@ export function loadProfile(store: SaveStore): Profile {
     perks,
     runsEnded: count(data['runsEnded']),
     endedSeeds: Array.isArray(data['endedSeeds']) ? data['endedSeeds'].filter((seed) => typeof seed === 'number') : [],
+    achievements: parseUnlocks(data['achievements']),
+    oresSold: kinds(data['oresSold'], ORES.length),
+    relicsFound: kinds(data['relicsFound'], RELICS.length),
   };
 }
 
-function saveProfile(store: SaveStore, profile: Profile): boolean {
+export function saveProfile(store: SaveStore, profile: Profile): boolean {
   try {
     store.setItem(KEY, JSON.stringify(profile));
     return true;
   } catch {
     return false;
   }
+}
+
+/** Adds achievements to the ones a driver has. The first time counts. Without a game they are from before the game kept track. */
+export function withUnlocks(profile: Profile, ids: readonly AchievementId[], g: Game | null): Unlocks {
+  const run = g && { number: profile.runsEnded + 1, seconds: Math.floor(g.playTime) };
+  return { ...Object.fromEntries(ids.map((id) => [id, { at: Date.now(), run }])), ...profile.achievements };
 }
 
 /** Price of the next level, or null at the last one. */
@@ -88,6 +132,7 @@ export function cashIn(store: SaveStore, g: Game): boolean {
     echoes: profile.echoes + g.echoes,
     runsEnded: profile.runsEnded + 1,
     endedSeeds: [...profile.endedSeeds, g.seed],
+    achievements: withUnlocks(profile, ['runEnded'], g),
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);
   return kept;

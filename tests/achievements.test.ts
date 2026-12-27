@@ -1,0 +1,594 @@
+import { describe, expect, it, vi } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../src/data/achievements';
+import { JOB_KINDS } from '../src/data/jobs';
+import { ORES, RELICS } from '../src/data/ores';
+import { OUTPOST } from '../src/data/outposts';
+import { PART_IDS, PARTS } from '../src/data/parts';
+import { NO_PERKS } from '../src/data/perks';
+import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
+import { sellAll, step, useItem } from '../src/sim/game';
+import { acceptJob, collectJob } from '../src/sim/jobs';
+import { hurtKeeper } from '../src/sim/keeper';
+import { placeRig } from '../src/sim/rig';
+import { buyPerk, cashIn, loadProfile } from '../src/sim/profile';
+import { loadGame, saveGame, serialize } from '../src/sim/save';
+import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
+import { DT, makeStore, plainGame, putInCell, type TestStore } from './helpers';
+
+const PROFILE = 'gravelheart.profile';
+const TOWN = -RIG.halfHeight - 0.02;
+
+/** A game that is watched the way the page does it. */
+class Driver {
+  readonly watch: Watch;
+  readonly earlier: readonly AchievementId[];
+  /** Everything that was reported while driving. */
+  readonly got: AchievementId[] = [];
+
+  constructor(readonly store: TestStore = makeStore(), readonly g: Game = plainGame()) {
+    const { watch, earlier } = watchGame(store, g);
+    this.watch = watch;
+    this.earlier = earlier;
+  }
+
+  look(): void {
+    this.got.push(...checkAchievements(this.store, this.g, this.watch));
+    this.g.events.length = 0;
+  }
+
+  drive(seconds: number, input: (g: Game) => Partial<Controls> = () => ({})): void {
+    for (let t = 0; t < seconds; t += DT * 2) {
+      step(this.g, { ...NO_INPUT, ...input(this.g) }, DT);
+      step(this.g, { ...NO_INPUT, ...input(this.g) }, DT);
+      this.look();
+    }
+  }
+
+  /** Stands the rig in a cell for a moment. */
+  visit(x: number, y: number): void {
+    putInCell(this.g, x, y);
+    this.drive(0.05);
+  }
+
+  comeHome(): void {
+    placeRig(this.g, WORLD.spawnX, TOWN);
+    this.drive(0.2);
+  }
+
+  has(id: AchievementId): boolean { return loadProfile(this.store).achievements[id] !== undefined; }
+}
+
+const depth = (row: number): Case => ({
+  almost: (d) => d.visit(10, row - 2),
+  now: (d) => {
+    d.visit(10, row - 1);
+    expect(depthMeters(d.g)).toBe(row * WORLD.metersPerRow);
+  },
+});
+
+/** Drops the rig next to the Keeper and wakes it. */
+function wakeKeeper(d: Driver): void {
+  Object.assign(d.g.rig, { x: 5.5, y: WORLD.soilRows + 3, vy: 0, grounded: false, mercy: 1e6 });
+  d.drive(0.05);
+  expect(d.g.keeper.mode).toBe('fighting');
+}
+
+/** Leaves the Keeper with one point. */
+function wearKeeperDown(d: Driver): void {
+  wakeKeeper(d);
+  hurtKeeper(d.g, d.g.keeper.hp - 1);
+  d.look();
+}
+
+/** Finishes jobs the way a driver leaves them: done, and not collected yet. */
+function finishJobs(g: Game, kinds: readonly string[] = JOB_KINDS): void {
+  for (const job of g.jobs) {
+    acceptJob(g, job.kind);
+    if (!kinds.includes(job.kind)) continue;
+    if (job.kind === 'delivery') g.cargo[job.ore] = job.units;
+    if (job.kind === 'survey') for (const marker of job.markers) marker.reached = true;
+    if (job.kind === 'gallery') job.dug = job.tiles;
+  }
+}
+
+function digEcho(d: Driver, row: number, drill: number): void {
+  d.g.upgrades.drill = drill;
+  Object.assign(d.g.rig, { fuel: 12, action: { kind: 'free' } });
+  putInCell(d.g, 10, row);
+  setCell(d.g.world, 10, row + 1, CELL.echo);
+  d.drive(4, () => ({ down: true }));
+}
+
+function sellOre(d: Driver, ...kinds: number[]): void {
+  for (const i of kinds) d.g.cargo[i] = 1;
+  sellAll(d.g);
+  d.look();
+}
+
+const brake = (g: Game): Partial<Controls> => ({ up: g.rig.vy > 6 });
+
+function fling(d: Driver, input: (g: Game) => Partial<Controls>): void {
+  putInCell(d.g, 10, 30);
+  d.g.rig.hull = 20;
+  d.g.items.slingshot = 1;
+  expect(useItem(d.g, 'slingshot')).toBe(true);
+  d.drive(4, input);
+  expect(d.g.rig.grounded).toBe(true);
+}
+
+function setUpOutposts(d: Driver, from: number, to: number): void {
+  for (let i = from; i < to; i++) {
+    putInCell(d.g, 10, 40 + i * 40);
+    d.g.items.outpost = 1;
+    d.look();
+    expect(useItem(d.g, 'outpost')).toBe(true);
+    d.look();
+  }
+}
+
+interface Case {
+  /** Goes as far as possible without unlocking it. */
+  readonly almost: (d: Driver) => void;
+  /** Does the rest. */
+  readonly now: (d: Driver) => void;
+}
+
+const CASES: Readonly<Record<AchievementId, Case>> = {
+  depth100: depth(20),
+  depth500: depth(100),
+  depth1000: depth(200),
+  depth1600: depth(320),
+  depth2000: depth(400),
+  wake: {
+    almost: (d) => d.visit(10, WORLD.soilRows - 1),
+    now: wakeKeeper,
+  },
+  beat: {
+    almost: wearKeeperDown,
+    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+  },
+  quiet: {
+    almost: wearKeeperDown,
+    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+  },
+  edges: {
+    almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
+    now: (d) => d.visit(WORLD.width - 1, 19),
+  },
+  sale: {
+    almost: (d) => { d.g.relics[0] = 1; expect(sellAll(d.g)).toBeGreaterThan(0); d.look(); },
+    now: (d) => sellOre(d, 0),
+  },
+  tiles: {
+    almost: (d) => { d.g.stats.tilesDug = 998; putInCell(d.g, 10, 5); d.drive(1.2, () => ({ down: true })); expect(d.g.stats.tilesDug).toBe(999); },
+    now: (d) => { d.drive(1, () => ({ down: true })); expect(d.g.stats.tilesDug).toBe(1_000); },
+  },
+  ores: {
+    almost: (d) => { for (let i = 0; i < ORES.length - 1; i++) sellOre(d, i, 0); },
+    now: (d) => sellOre(d, ORES.length - 1),
+  },
+  relics: {
+    almost: (d) => {
+      for (let i = 0; i < RELICS.length - 1; i++) { d.g.relics[i] = 2; d.look(); }
+      sellAll(d.g);
+      d.look();
+    },
+    now: (d) => { d.g.relics[RELICS.length - 1] = 1; d.look(); },
+  },
+  job: {
+    almost: (d) => { finishJobs(d.g, ['gallery']); d.look(); },
+    now: (d) => { expect(collectJob(d.g, 'gallery')).toBeGreaterThan(0); d.look(); },
+  },
+  tenJobs: {
+    almost: (d) => { d.g.stats.jobsDone = 9; finishJobs(d.g, ['gallery']); d.look(); },
+    now: (d) => { collectJob(d.g, 'gallery'); d.look(); },
+  },
+  payday: {
+    almost: (d) => { finishJobs(d.g, ['delivery', 'survey']); d.look(); },
+    now: (d) => { finishJobs(d.g); d.look(); },
+  },
+  outpost: {
+    almost: (d) => { d.g.items.outpost = 1; d.visit(10, 40); },
+    now: (d) => { expect(useItem(d.g, 'outpost')).toBe(true); d.look(); },
+  },
+  allOutposts: {
+    almost: (d) => { setUpOutposts(d, 0, OUTPOST.prices.length - 1); d.g.items.outpost = 1; d.look(); },
+    now: (d) => setUpOutposts(d, OUTPOST.prices.length - 1, OUTPOST.prices.length),
+  },
+  echo: {
+    almost: (d) => { putInCell(d.g, 10, 120); d.drive(2, () => ({ down: true })); expect(d.g.echoes).toBe(0); },
+    now: (d) => digEcho(d, 130, 0),
+  },
+  bigEcho: {
+    almost: (d) => { d.g.echoes = 500; digEcho(d, 450, 4); expect(d.g.echoes).toBe(518); },
+    now: (d) => { digEcho(d, 470, 5); expect(d.g.echoes).toBe(578); },
+  },
+  runEnded: {
+    almost: (d) => { d.g.echoes = 5; wreck(d.g, 'scuttle'); d.look(); },
+    now: (d) => { expect(cashIn(d.store, d.g)).toBe(true); },
+  },
+  topPart: {
+    almost: (d) => { for (const id of PART_IDS) d.g.upgrades[id] = PARTS[id].tiers.length - 2; d.look(); },
+    now: (d) => { d.g.upgrades.tank += 1; d.look(); },
+  },
+  allParts: {
+    almost: (d) => { for (const id of PART_IDS) d.g.upgrades[id] = 3; d.g.upgrades.bay = 1; d.look(); },
+    now: (d) => { d.g.upgrades.bay = 2; d.look(); },
+  },
+  fumes: {
+    almost: (d) => {
+      d.visit(10, 19);
+      d.g.rig.fuel = 0.52;
+      d.comeHome();
+      expect(d.g.rig.fuel, 'the rest is burned while it stands in town').toBeGreaterThan(0.5);
+      d.drive(2);
+      expect(d.g.rig.fuel).toBeLessThan(0.5);
+      d.visit(20, 18);
+      d.comeHome();
+    },
+    now: (d) => { d.visit(10, 19); d.comeHome(); },
+  },
+  scraps: {
+    almost: (d) => {
+      d.visit(10, 19);
+      d.g.rig.hull = 2;
+      d.comeHome();
+      d.g.rig.hull = 1.9;
+      d.drive(1);
+      d.visit(20, 18);
+      d.comeHome();
+    },
+    now: (d) => { d.visit(10, 19); d.comeHome(); },
+  },
+  landing: {
+    almost: (d) => { fling(d, () => ({})); expect(d.g.rig.hull).toBeLessThan(20); expect(d.g.status.kind).toBe('active'); },
+    now: (d) => { fling(d, brake); expect(d.g.rig.hull).toBe(20); },
+  },
+  lost: {
+    almost: (d) => { d.g.rig.hull = 0.1; d.look(); },
+    now: (d) => { wreck(d.g, 'fall'); d.look(); },
+  },
+};
+
+describe('every achievement', () => {
+  it.each(ACHIEVEMENT_IDS)('%s unlocks at the right moment, and not just before', (id) => {
+    const d = new Driver();
+    CASES[id].almost(d);
+    expect(d.has(id), 'just before').toBe(false);
+    CASES[id].now(d);
+    expect(d.has(id), 'now').toBe(true);
+    if (id !== 'runEnded') expect(d.got.filter((got) => got === id)).toEqual([id]);
+  });
+
+  it('has a name and a text of its own', () => {
+    const texts = ACHIEVEMENT_IDS.flatMap((id) => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how]);
+    expect(new Set(texts).size).toBe(ACHIEVEMENT_IDS.length * 2);
+    for (const id of ACHIEVEMENT_IDS) expect(ACHIEVEMENTS[id].how, id).toMatch(/^You .*\.$/);
+  });
+});
+
+describe('coming back to town', () => {
+  /** Uses up nearly everything on a deep trip. */
+  function limpHome(d: Driver): void {
+    d.visit(10, 40);
+    Object.assign(d.g.rig, { fuel: 0.3, hull: 1 });
+    d.comeHome();
+  }
+
+  it('counts only with a rig that still runs', () => {
+    const d = new Driver();
+    d.visit(10, 40);
+    Object.assign(d.g.rig, { hull: 1, fuel: 0.3 });
+    placeRig(d.g, WORLD.spawnX, -10, 0, 8);
+    d.drive(2);
+    expect(d.g.status).toEqual({ kind: 'wrecked', cause: 'fall' });
+    expect(d.got).toEqual(['depth100', 'lost']);
+  });
+
+  it('starts a new trip, so the edges have to come in one', () => {
+    const d = new Driver();
+    d.visit(0, 40);
+    d.comeHome();
+    d.visit(WORLD.width - 1, 40);
+    expect(d.has('edges')).toBe(false);
+    d.visit(0, 50);
+    expect(d.has('edges')).toBe(true);
+  });
+
+  it('does not end a trip while the rig only flies over the shaft', () => {
+    const d = new Driver();
+    d.visit(0, 40);
+    placeRig(d.g, 5.5, -6);
+    d.drive(0.1);
+    d.visit(WORLD.width - 1, 40);
+    expect(d.has('edges')).toBe(true);
+  });
+
+  it('can bring both close calls at once', () => {
+    const d = new Driver();
+    limpHome(d);
+    expect(d.got).toEqual(['depth100', 'fumes', 'scraps']);
+  });
+
+  it('is measured by the size of the hull', () => {
+    const d = new Driver();
+    d.g.upgrades.hull = 5;
+    d.visit(10, 40);
+    d.g.rig.hull = 25;
+    d.comeHome();
+    expect(d.has('scraps')).toBe(true);
+  });
+});
+
+describe('a landing after a slingshot', () => {
+  it('does not count after a hit on the way, or when the rig fell from somewhere else', () => {
+    const d = new Driver();
+    fling(d, (g) => { if (g.rig.y > -4 && g.rig.hull === 20) damageRig(g, 1, 'gas'); return brake(g); });
+    placeRig(d.g, WORLD.spawnX, -8);
+    d.drive(4, brake);
+    expect(d.g.rig.hull).toBeGreaterThan(15);
+    expect(d.has('landing')).toBe(false);
+  });
+});
+
+describe('beating the Keeper without charges', () => {
+  it('does not count when a charge went off in the fight, even next to it', () => {
+    const d = new Driver();
+    wakeKeeper(d);
+    d.g.items.cap = 1;
+    useItem(d.g, 'cap');
+    d.drive(1);
+    wearKeeperDown(d);
+    hurtKeeper(d.g, 1);
+    d.look();
+    expect(d.has('beat')).toBe(true);
+    expect(d.has('quiet')).toBe(false);
+  });
+
+  it('does not count when the last blow is a charge', () => {
+    const d = new Driver();
+    wearKeeperDown(d);
+    Object.assign(d.g.rig, { x: d.g.keeper.x, y: d.g.keeper.y - 2.5 });
+    d.g.items.cap = 1;
+    useItem(d.g, 'cap');
+    for (let i = 0; i < 100 && d.g.keeper.mode === 'fighting'; i++) d.drive(0.01);
+    expect(d.has('beat')).toBe(true);
+    expect(d.has('quiet')).toBe(false);
+  });
+
+  it('counts when a charge opened the way in, or went off in an earlier fight', () => {
+    const d = new Driver();
+    wakeKeeper(d);
+    d.g.items.cap = 2;
+    useItem(d.g, 'cap');
+    d.drive(1);
+    // Far above the chamber the Keeper goes back to sleep.
+    putInCell(d.g, 10, WORLD.soilRows - 20);
+    useItem(d.g, 'cap');
+    d.drive(1);
+    expect(d.g.keeper.mode).toBe('asleep');
+    wearKeeperDown(d);
+    hurtKeeper(d.g, 1);
+    d.look();
+    expect(d.has('quiet')).toBe(true);
+  });
+});
+
+describe('outposts with the kit from the permanent upgrades', () => {
+  it('take one more to have them all', () => {
+    const d = new Driver(makeStore(), createGame(1, { ...NO_PERKS, kit: 1 }));
+    for (let i = 0; i < d.g.world.cells.length; i++) if (i < WORLD.width * WORLD.soilRows) d.g.world.cells[i] = CELL.soil;
+    setUpOutposts(d, 0, OUTPOST.prices.length);
+    expect(d.has('allOutposts')).toBe(false);
+    setUpOutposts(d, OUTPOST.prices.length, OUTPOST.prices.length + 1);
+    expect(d.has('allOutposts')).toBe(true);
+  });
+});
+
+describe('a new achievement', () => {
+  it('remembers the run, how far into it, and the day', () => {
+    const store = makeStore();
+    store.data.set(PROFILE, JSON.stringify({ echoes: 0, perks: {}, runsEnded: 2, endedSeeds: [] }));
+    const d = new Driver(store);
+    d.g.playTime = 4_000.7;
+    const before = Date.now();
+    d.visit(10, 40);
+    const at = loadProfile(store).achievements.depth100;
+    expect(at?.run).toEqual({ number: 3, seconds: 4_000 });
+    expect(at?.at).toBeGreaterThanOrEqual(before);
+    expect(at?.at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('is kept at once, also when the rig is lost before the next save', () => {
+    const d = new Driver();
+    saveGame(d.store, d.g);
+    d.visit(10, 40);
+    wreck(d.g, 'fall');
+    d.look();
+    const saved = loadGame(d.store);
+    if (saved.kind !== 'loaded') throw new Error('no save');
+    expect(saved.game.deepestRow).toBe(0);
+    const next = new Driver(d.store, saved.game);
+    expect(next.has('depth100')).toBe(true);
+    expect(next.earlier).toEqual([]);
+    next.visit(10, 41);
+    expect(next.got).toEqual([]);
+  });
+
+  it('pays nothing and changes nothing in the game', () => {
+    const [watched, alone] = [new Driver(), plainGame()];
+    finishJobs(watched.g);
+    finishJobs(alone);
+    for (const g of [watched.g, alone]) Object.assign(g.stats, { tilesDug: 5_000, oreSold: 3, jobsDone: 20 });
+    watched.look();
+    expect(watched.got).toEqual(['sale', 'tiles', 'job', 'tenJobs', 'payday']);
+    expect(serialize(watched.g)).toBe(serialize(alone));
+  });
+
+  it('stays when the driver buys an upgrade and ends a run', () => {
+    const d = new Driver();
+    d.g.echoes = 9;
+    d.visit(10, 40);
+    sellOre(d, 2);
+    d.g.relics[1] = 1;
+    wreck(d.g, 'fall');
+    d.look();
+    const first = loadProfile(d.store);
+    expect(cashIn(d.store, d.g)).toBe(true);
+    expect(buyPerk(d.store, 'fuel')).toBe(true);
+    const { achievements, oresSold, relicsFound } = loadProfile(d.store);
+    expect(achievements).toEqual({ ...first.achievements, runEnded: { at: expect.any(Number), run: { number: 1, seconds: 0 } } });
+    expect(Object.keys(first.achievements).sort()).toEqual(['depth100', 'echo', 'lost', 'sale']);
+    expect({ oresSold, relicsFound }).toEqual({ oresSold: [2], relicsFound: [1] });
+  });
+
+  it('collects ores and relics over several runs', () => {
+    const store = makeStore();
+    const half = ORES.length / 2;
+    const first = new Driver(store);
+    sellOre(first, ...[...ORES.keys()].slice(0, half));
+    first.g.relics.fill(1, 0, 2);
+    first.look();
+    const second = new Driver(store, plainGame(2));
+    second.g.relics.fill(1, 2);
+    second.look();
+    expect(second.got).toEqual(['relics']);
+    sellOre(second, ...[...ORES.keys()].slice(half));
+    expect(second.got).toEqual(['relics', 'ores']);
+  });
+
+  it('counts no ore that stays in the bay for a delivery', () => {
+    const d = new Driver();
+    d.g.jobs.splice(0, d.g.jobs.length, { kind: 'delivery', ore: 3, units: 2, pay: 100, accepted: true });
+    d.g.cargo[3] = 2;
+    d.g.cargo[1] = 1;
+    sellAll(d.g);
+    d.look();
+    expect(loadProfile(d.store).oresSold).toEqual([1]);
+  });
+});
+
+describe('storage', () => {
+  it('is never read or written while nothing is new', () => {
+    const d = new Driver();
+    d.visit(10, 40);
+    const read = vi.spyOn(d.store, 'getItem');
+    const write = vi.spyOn(d.store, 'setItem');
+    d.drive(3, () => ({ right: true }));
+    expect(d.g.stats.tilesDug).toBeGreaterThan(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('that refuses is asked once and not every frame, and unlocks nothing', () => {
+    const d = new Driver();
+    d.store.full = true;
+    const write = vi.spyOn(d.store, 'setItem');
+    d.visit(10, 40);
+    d.drive(1);
+    expect(d.got).toEqual([]);
+    expect(write).toHaveBeenCalledOnce();
+    d.store.full = false;
+    expect(new Driver(d.store, d.g).earlier).toEqual(['depth100']);
+  });
+});
+
+describe('another tab', () => {
+  it('that ended this run stops it from unlocking anything', () => {
+    const d = new Driver();
+    d.g.echoes = 4;
+    d.look();
+    cashIn(d.store, d.g);
+    const before = d.store.data.get(PROFILE);
+    d.visit(10, 40);
+    sellOre(d, 1);
+    wreck(d.g, 'fall');
+    d.look();
+    expect(d.got).toEqual(['echo']);
+    expect(d.store.data.get(PROFILE)).toBe(before);
+  });
+
+  it('that unlocked the same thing first keeps its date, and it is not announced twice', () => {
+    const store = makeStore();
+    const [first, second] = [new Driver(store), new Driver(store, plainGame(2))];
+    first.g.playTime = 100;
+    first.visit(10, 40);
+    second.g.playTime = 900;
+    second.visit(10, 101);
+    expect(second.got).toEqual(['depth500']);
+    expect(loadProfile(store).achievements.depth100?.run?.seconds).toBe(100);
+  });
+});
+
+describe('an old save', () => {
+  /** A run that got far before the game had achievements. */
+  function veteran(): Game {
+    const g = plainGame();
+    Object.assign(g, { deepestRow: 350, echoes: 12, playTime: 9_000 });
+    Object.assign(g.stats, { tilesDug: 2_345, oreSold: 80, jobsDone: 11 });
+    for (const id of PART_IDS) g.upgrades[id] = 3;
+    g.upgrades.drill = 5;
+    g.relics[2] = 1;
+    g.outposts.push({ x: 10, row: 40 });
+    return g;
+  }
+
+  it('unlocks what it proves, without a time', () => {
+    const d = new Driver(makeStore(), veteran());
+    expect(d.earlier).toEqual(['depth100', 'depth500', 'depth1000', 'depth1600', 'sale', 'tiles', 'job', 'tenJobs', 'outpost', 'echo', 'topPart', 'allParts']);
+    expect(loadProfile(d.store).achievements.tiles).toEqual({ at: expect.any(Number), run: null });
+    expect(loadProfile(d.store).relicsFound).toEqual([2]);
+    d.look();
+    expect(d.got).toEqual([]);
+    expect(new Driver(d.store, d.g).earlier).toEqual([]);
+  });
+
+  it('proves the Keeper, both that it woke and that it fell', () => {
+    const woken = plainGame();
+    woken.radioLog.push('wake');
+    expect(new Driver(makeStore(), woken).earlier).toEqual(['wake']);
+    const beaten = plainGame();
+    beaten.keeper.mode = 'fallen';
+    expect(new Driver(makeStore(), beaten).earlier).toEqual(['wake', 'beat']);
+  });
+
+  it('comes with a profile whose ended runs prove a little more', () => {
+    const store = makeStore();
+    store.data.set(PROFILE, JSON.stringify({ echoes: 3, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [77] }));
+    expect(new Driver(store).earlier).toEqual(['echo', 'runEnded', 'lost']);
+    expect(loadProfile(store)).toMatchObject({ echoes: 3, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [77] });
+  });
+});
+
+describe('a damaged profile', () => {
+  const load = (data: object): ReturnType<typeof loadProfile> => {
+    const store = makeStore();
+    store.data.set(PROFILE, JSON.stringify({ echoes: 8, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [7], ...data }));
+    const profile = loadProfile(store);
+    expect(profile).toMatchObject({ echoes: 8, perks: { fuel: 2 }, runsEnded: 1, endedSeeds: [7] });
+    return profile;
+  };
+
+  it('from before achievements loads as before', () => {
+    expect(load({})).toMatchObject({ achievements: {}, oresSold: [], relicsFound: [] });
+  });
+
+  it('loses only the achievements that are damaged', () => {
+    const good = { at: 1_700_000_000_000, run: { number: 2, seconds: 60 } };
+    const achievements = {
+      depth100: good, depth500: 'yes', wake: null, beat: { at: 'noon' }, edges: { at: 1e300, run: null }, nonsense: good,
+      sale: { at: 5, run: 'first' }, tiles: { at: 5, run: { number: 0 } }, job: { at: 5, run: { number: 1, seconds: 'x' } },
+    };
+    expect(load({ achievements }).achievements).toEqual({
+      depth100: good, sale: { at: 5, run: null }, tiles: { at: 5, run: null }, job: { at: 5, run: { number: 1, seconds: 0 } },
+    });
+    expect(load({ achievements: [good] }).achievements).toEqual({});
+  });
+
+  it('loses only the kinds of ore and relic that do not exist', () => {
+    expect(load({ oresSold: [1, 99, 'x', 1, -1, 0.5, 3], relicsFound: 'all' })).toMatchObject({ oresSold: [1, 3], relicsFound: [] });
+  });
+});
