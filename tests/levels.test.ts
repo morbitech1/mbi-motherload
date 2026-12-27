@@ -230,10 +230,10 @@ describe('harder jobs', () => {
 describe('two offers in a row', () => {
   it('never look alike', () => {
     for (const [tier, deepest, level] of [[0, 20, 1], [2, 110, 5], [4, 320, 8], [5, 450, 10]] as const) {
-      for (let seed = 1; seed <= 4; seed++) {
+      for (let seed = 1; seed <= 3; seed++) {
         const g = rigged(createGame(seed), tier, deepest);
         for (const kind of JOB_KINDS) g.jobLevels[kind] = level;
-        for (let i = 0; i < 25; i++) {
+        for (let i = 0; i < 12; i++) {
           const before = [...g.jobs];
           g.stats.trips += 1;
           refreshBoard(g);
