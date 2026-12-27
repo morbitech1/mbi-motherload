@@ -17,7 +17,7 @@ import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
-import { Stick } from './ui/stick';
+import { Stick, type Entry } from './ui/stick';
 import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { formatEchoes, formatInt, pick } from './util';
 
@@ -57,13 +57,13 @@ loadSide(store);
 const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
-const stick = new Stick((controls) => { input.stick = controls; });
+const stick = new Stick((controls) => { input.stick = controls; }, send({ kind: 'dock' }));
 const hud = new Hud({
   onItem: (id) => send({ kind: 'item', id })(),
   onDock: send({ kind: 'dock' }),
   onCargo: send({ kind: 'cargo' }),
   onPause: send({ kind: 'pause' }),
-}, stick.root);
+}, stick);
 
 function nearBuilding(g: Game): Building | null {
   if (!g.rig.grounded || g.rig.y > 0) return null;
@@ -150,10 +150,9 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Joypad up', 'Fly. You cannot dig upward'),
           ...row('Joypad down', 'Dig down'),
-          ...row('Yellow button', 'Enter a building, or travel to and from an outpost'),
-          ...row('Icons', 'Use an item'),
-          ...row('Cargo', 'Open the cargo bay'),
-          ...row('Pause', 'Pause, turn the sound on or off, or move the joypad to the other side'),
+          ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+          ...row('Icons', 'Open the cargo bay, pause, or use an item'),
+          ...row('Pause menu', 'Move the joypad to the other side, or turn the sound on or off'),
         ] : [
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
@@ -346,11 +345,15 @@ function useGate(gate: Gate): void {
   else openMenu(gateView);
 }
 
-function gatePrompt(gate: Gate): string {
-  if (gate.kind === 'outpost') return 'go up to town';
+function gateEntry(gate: Gate): Entry {
+  if (gate.kind === 'outpost') return { prompt: 'go up to town', label: 'Town', icon: 'up' };
   const [only, ...others] = game.outposts;
-  return only && others.length === 0 ? `go to your outpost at ${formatInt(outpostMeters(only))} m` : 'choose an outpost';
+  if (!only || others.length > 0) return { prompt: 'choose an outpost', label: 'Outposts', icon: 'down' };
+  const depth = `${formatInt(outpostMeters(only))} m`;
+  return { prompt: `go to your outpost at ${depth}`, label: `Outpost, ${depth}`, icon: 'down' };
 }
+
+const buildingEntry = (b: Building): Entry => ({ prompt: b.prompt, label: b.name, icon: 'door' });
 
 function dock(): void {
   const gate = gateAt(game);
@@ -441,7 +444,7 @@ function frame(now: number): void {
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
   const gate = running ? gateAt(game) : null;
-  hud.update(game, gate ? gatePrompt(gate) : near?.prompt ?? null, dt);
+  hud.update(game, gate ? gateEntry(gate) : near && buildingEntry(near), dt);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }

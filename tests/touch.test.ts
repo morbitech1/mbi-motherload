@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { BUILDINGS } from '../src/data/buildings';
+import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
@@ -35,7 +35,7 @@ function find(selector: string): HTMLElement {
   return found;
 }
 const tool = (label: string): HTMLElement => {
-  const found = [...document.querySelectorAll('.tool')].find((b) => b.textContent === label);
+  const found = document.querySelector(`.tool[title="${label}"]`);
   if (!(found instanceof HTMLElement)) throw new Error(`no ${label} button`);
   return found;
 };
@@ -46,6 +46,24 @@ type Kind = 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
 /** A thumb on the joypad, from -1 to 1 in both directions. The joypad is 160 pixels wide in these tests. */
 function thumb(kind: Kind, x = 0, y = 0, pointerId = 1, isPrimary = false): void {
   find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
+}
+
+/** A tap in the middle of the joypad, some time after the last one. A browser then sends a click, unless the page stops it. */
+function tapMiddle({ after = 1000, lasts = 80 } = {}): void {
+  clock += after;
+  thumb('pointerdown');
+  clock += lasts;
+  thumb('pointerup');
+  const goesOn = find('.knob').dispatchEvent(Object.assign(
+    new Event('touchend', { bubbles: true, cancelable: true }), { changedTouches: [{ identifier: 1, clientX: 80, clientY: 80 }], touches: [] }));
+  expect(goesOn).toBe(false);
+}
+
+const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
+
+function parkAt(id: BuildingId): void {
+  game.rig.x = (BUILDINGS.find((b) => b.id === id)?.x ?? 0) + 1.5;
+  play(0.1);
 }
 
 /**
@@ -61,7 +79,11 @@ function lift(target: HTMLElement, { x = 50, y = 20, alone = true, after = 1000,
   ));
   touch('touchstart', 50, 20);
   const goesOn = touch('touchend', x, y);
-  if (alone && goesOn && x === 50 && y === 20) target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  if (!alone || !goesOn || x !== 50 || y !== 20) return;
+  // The browser clicks what is under the finger by now, and the button can have moved away.
+  const { left, right } = target.getBoundingClientRect();
+  const under = x >= left && x <= right ? target : document.body;
+  under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 // This one runs first, because the page starts its sound only once.
@@ -92,6 +114,7 @@ describe('the joypad', () => {
     ['right', 0.5, 0, { right: true }],
     ['up', 0.1, -1, { up: true }],
     ['down', 0.2, 1, { down: true }],
+    ['down, a little too far left', -0.8, 1, { down: true }],
     ['up and left', -0.7, -0.7, { up: true, left: true }],
     ['up and right', 0.7, -0.7, { up: true, right: true }],
     ['right, a little too high', 1, -0.4, { right: true }],
@@ -196,6 +219,89 @@ describe('the joypad', () => {
   });
 });
 
+describe('the middle of the joypad', () => {
+  beforeEach(start);
+
+  it('enters the building in front of the rig with a short tap', () => {
+    expect(label()).toBeNull();
+    parkAt('depot');
+    expect(label()).toBe('Fuel depot');
+    expect(find('.knob').title).toBe('Enter the fuel depot');
+    expect(find('.stick').classList.contains('ready')).toBe(true);
+    tapMiddle();
+    expect(menuTitle()).toBe('Fuel depot');
+    expect(find('#screen .close').textContent).toBe('Close');
+  });
+
+  it('is plain and does nothing where there is nothing to enter', () => {
+    parkAt('depot');
+    game.rig.x = 20;
+    play(0.1);
+    expect(label()).toBeNull();
+    expect(find('.stick').classList.contains('ready')).toBe(false);
+    expect(find('.knob').childElementCount).toBe(0);
+    tapMiddle();
+    play(0.3);
+    expect(menuTitle()).toBeNull();
+    expect(game.rig).toMatchObject({ x: 20, vx: 0, thrusting: false });
+  });
+
+  it.each([
+    ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); thumb('pointerup'); }],
+    ['starts at the edge and ends in the middle', () => { thumb('pointerdown', 0.9, 0); thumb('pointerup'); }],
+    ['flicks to the side', () => { thumb('pointerdown'); thumb('pointerup', 0.6, 0); }],
+    ['rests in the middle', () => { thumb('pointerdown'); clock += 350; thumb('pointerup'); }],
+    ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+  ])('does not enter when the thumb %s', (_, move) => {
+    parkAt('depot');
+    clock += 1000;
+    move();
+    play(0.1);
+    expect(menuTitle()).toBeNull();
+    expect(label()).toBe('Fuel depot');
+  });
+
+  it('does not let a second tap press something in the menu that opened', () => {
+    parkAt('depot');
+    game.rig.fuel = 1;
+    game.cash = 1000;
+    tapMiddle();
+    lift(button('fill'), { after: 200 });
+    expect(game.cash).toBe(1000);
+    lift(button('fill'), { after: 600 });
+    expect(game.cash).toBeLessThan(1000);
+  });
+
+  it('does not enter again with the finger that closed the menu', () => {
+    parkAt('depot');
+    tapMiddle();
+    lift(button('close'));
+    play(0.1);
+    tapMiddle({ after: 200 });
+    expect(menuTitle()).toBeNull();
+    tapMiddle({ after: 600 });
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('travels, and does not let a double tap travel back', () => {
+    game = begin(plainGame());
+    putInCell(game, 10, 60);
+    game.items.outpost = 1;
+    play(0.5);
+    lift(item('Outpost kit'));
+    play(0.2);
+    expect(label()).toBe('Town');
+    tapMiddle();
+    play(0.2);
+    expect(game.rig.y).toBeLessThan(0);
+    expect(label()).toBe('Outpost, 305 m');
+    tapMiddle({ after: 200 });
+    expect(game.rig.y).toBeLessThan(0);
+    tapMiddle({ after: 400 });
+    expect(game.rig.y).toBeGreaterThan(50);
+  });
+});
+
 describe('buttons on a touchscreen', () => {
   beforeEach(start);
 
@@ -238,8 +344,7 @@ describe('buttons on a touchscreen', () => {
     const click = (el: HTMLElement): boolean => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     click(item('Jerrycan'));
     expect(game.items.jerrycan).toBe(4);
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'depot')?.x ?? 0) + 1.5;
-    play(0.1);
+    parkAt('depot');
     click(find('.prompt'));
     expect(menuTitle()).toBe('Fuel depot');
   });
@@ -251,14 +356,12 @@ describe('buttons on a touchscreen', () => {
     expect(game.items.jerrycan).toBe(4);
   });
 
-  it('enter the building in front of the rig', () => {
-    expect(find('.prompt').hidden).toBe(true);
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'depot')?.x ?? 0) + 1.5;
-    play(0.1);
-    expect(find('.prompt').textContent).toBe('Enter the fuel depot');
-    lift(find('.prompt'));
-    expect(menuTitle()).toBe('Fuel depot');
-    expect(find('#screen .close').textContent).toBe('Close');
+  it('give up the focus, so a key does not press them again', () => {
+    needFuel();
+    item('Jerrycan').focus();
+    expect(document.activeElement).toBe(item('Jerrycan'));
+    lift(item('Jerrycan'));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('do not let a double tap press something in the menu that opens', () => {
@@ -283,28 +386,12 @@ describe('buttons on a touchscreen', () => {
     expect(game.items.jerrycan).toBe(4);
   });
 
-  it('do not let a double tap travel back', () => {
-    game = begin(plainGame());
-    putInCell(game, 10, 60);
-    game.items.outpost = 1;
-    lift(item('Outpost kit'));
-    play(0.2);
-    expect(find('.prompt').textContent).toBe('Go up to town');
-    lift(find('.prompt'));
-    play(0.2);
-    expect(game.rig.y).toBeLessThan(0);
-    lift(find('.prompt'), { after: 300 });
-    expect(game.rig.y).toBeLessThan(0);
-    lift(find('.prompt'), { after: 300 });
-    expect(game.rig.y).toBeGreaterThan(50);
-  });
-
   it('answer in a menu while the thumb still rests on the joypad', () => {
     thumb('pointerdown', 0, -1);
     lift(tool('Pause'), { alone: false });
-    lift(button('sound'), { alone: false, y: 38 });
+    lift(button('sound'), { alone: false, y: 33 });
     expect(button('sound').textContent).toBe('SoundOn');
-    lift(button('sound'), { alone: false, y: 25 });
+    lift(button('sound'), { alone: false, y: 31 });
     expect(button('sound').textContent).toBe('SoundOff');
     lift(button('sound'), { alone: false });
     lift(button('resume'), { alone: false });
@@ -325,10 +412,9 @@ describe('buttons on a touchscreen', () => {
   it('press nothing in a menu when they cannot be used', () => {
     lift(tool('Pause'));
     lift(button('resume'));
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5;
     game.cash = 0;
-    play(0.1);
-    lift(find('.prompt'));
+    parkAt('works');
+    tapMiddle();
     const dear = [...document.querySelectorAll('#screen button')].find((b) => b instanceof HTMLButtonElement && b.disabled);
     if (!(dear instanceof HTMLButtonElement)) throw new Error('every button works');
     const clicked = vi.fn();
@@ -338,7 +424,7 @@ describe('buttons on a touchscreen', () => {
   });
 
   it('open the cargo bay and pause the game, but not over another menu', () => {
-    lift(tool('Cargo'));
+    lift(tool('Cargo bay'));
     expect(menuTitle()).toBe('Cargo bay');
     lift(tool('Pause'));
     expect(menuTitle()).toBe('Cargo bay');
@@ -359,6 +445,17 @@ describe('the controls on the screen', () => {
     expect(document.body.classList.contains('touch')).toBe(false);
     lift(document.body);
     expect(document.body.classList.contains('touch')).toBe(true);
+  });
+
+  it('name the key of an item in the store only for a player with a keyboard', () => {
+    parkAt('supply');
+    tapMiddle();
+    expect(menuTitle()).toBe('Odds & Ends');
+    expect(find('#screen .tiers').textContent).not.toContain('key');
+    tap('Escape');
+    play(0.1);
+    tap('KeyE');
+    expect(find('#screen .tiers').textContent).toContain('key 1');
   });
 
   it('explain the joypad or the keys, whichever is in use', () => {
@@ -392,8 +489,8 @@ describe('the camera', () => {
   const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
 
   it.each([
-    [320, 568, 140, 162], [375, 553, 140, 162], [360, 640, 140, 162], [390, 844, 140, 162],
-    [568, 320, 162, 80], [667, 331, 162, 80], [844, 390, 162, 80], [1024, 768, 162, 80],
+    [320, 568, 0, 162], [375, 553, 0, 162], [360, 640, 0, 162], [390, 844, 0, 162],
+    [568, 320, 162, 88], [667, 331, 162, 88], [844, 390, 162, 88], [1024, 768, 162, 88],
   ])('keeps the rig clear of the controls on both sides and at the bottom at %i x %i', (width, height, sides, bottom) => {
     for (const x of [0.36, 3, 20, 37, 39.64]) {
       for (const y of [-0.36, 30, floor]) {
@@ -502,9 +599,8 @@ describe('the icons for items', () => {
   it('show an item as soon as it is bought', () => {
     own({});
     game.cash = 1e6;
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'supply')?.x ?? 0) + 1.5;
-    play(0.1);
-    lift(find('.prompt'));
+    parkAt('supply');
+    tapMiddle();
     lift(button('item-foam'));
     play(0.1);
     expect(shown()).toBe('2');
@@ -581,58 +677,89 @@ describe('the places of the controls', () => {
   /** How far something reaches in from its side of the screen. */
   const reach = (selector: string, side: 'start' | 'end', width = px(selector, 'width')): number => px(selector, `inset-inline-${side}`) + width;
   const COLUMNS = 3;
-  const itemRows = (): number => {
-    const step = px('.slot', 'height') + px('.hotbar', 'gap');
-    return px('.hotbar', 'bottom') + Math.ceil(ITEM_IDS.length / COLUMNS) * step - px('.hotbar', 'gap');
-  };
+  /** The height of the block with every item, Cargo, and Pause. */
+  const blockHeight = (): number =>
+    px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 2) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
+  const stickHeight = (): number => px('.stick-label', 'bottom') + px('.stick-label', 'line-height') + 4;
+  /** Free pixels from an edge of the screen to three tiles from a rig in the middle. */
+  const room = (length: number, tile: number): number => length / 2 - (3 + RIG.halfWidth) * tile;
 
   it('take touches, and hide while the player uses the keyboard', () => {
-    for (const selector of ['.stick', '.slot', '.prompt', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    for (const selector of ['.stick', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
     expect(getComputedStyle(find('.stick')).display).toBe('grid');
-    expect(getComputedStyle(find('.tools')).display).toBe('flex');
+    expect(getComputedStyle(find('.tool')).display).toBe('block');
+    expect(getComputedStyle(find('.prompt')).display).toBe('none');
     tap('ArrowLeft');
     expect(usesTouch()).toBe(false);
+    parkAt('depot');
     expect(getComputedStyle(find('.stick')).display).toBe('none');
-    expect(getComputedStyle(find('.tools')).display).toBe('none');
+    expect(getComputedStyle(find('.tool')).display).toBe('none');
+    expect(getComputedStyle(find('.prompt')).display).not.toBe('none');
   });
 
   it('swap sides together', () => {
-    const mirrored = ['.stick', '.hotbar', '.tools', '.prompt', '#toast'];
-    for (const selector of mirrored) expect(getComputedStyle(find(selector)).direction, selector).toBe('ltr');
+    const directions = (): string[] => ['.stick', '.hotbar'].map((selector) => getComputedStyle(find(selector)).direction);
+    expect(directions()).toEqual(['ltr', 'ltr']);
     document.body.classList.add('lefty');
-    for (const selector of mirrored) expect(getComputedStyle(find(selector)).direction, selector).toBe('rtl');
+    expect(directions()).toEqual(['rtl', 'rtl']);
     document.body.classList.remove('lefty');
   });
 
-  it('leave room for buttons of 46 pixels in three columns', () => {
-    expect(px('.slot', 'width')).toBe(46);
-    expect(px('.slot', 'height')).toBe(46);
+  it('start with Cargo and Pause, so items that come and go never move them', () => {
+    expect([...find('.hotbar').children].slice(0, 2)).toEqual([tool('Cargo bay'), tool('Pause')]);
+    expect(getComputedStyle(find('.hotbar')).flexWrap).toBe('wrap-reverse');
+  });
+
+  it('leave room for buttons of 46 pixels in three columns, also at 320 pixels', () => {
+    for (const selector of ['.slot', '.tool']) expect([px(selector, 'width'), px(selector, 'height')], selector).toEqual([46, 46]);
     expect(px('.hotbar', 'width')).toBe(COLUMNS * 46 + (COLUMNS - 1) * px('.hotbar', 'gap'));
     expect(reach('.hotbar', 'start') + reach('.stick', 'end')).toBeLessThanOrEqual(320);
   });
 
   it('match what the camera keeps clear, held sideways', () => {
     Object.assign(window, { innerWidth: 667, innerHeight: 331 });
-    const { sides, bottom } = coveredByControls();
+    const { sides } = coveredByControls();
     expect(reach('.hotbar', 'start')).toBe(sides);
     expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
-    expect(reach('.tools', 'end', 2 * px('.tool', 'width') + px('.tools', 'gap'))).toBeLessThanOrEqual(sides);
-    expect(px('.prompt', 'inset-inline-start')).toBeGreaterThanOrEqual(sides);
-    expect(px('.prompt', 'bottom') + px('.prompt', 'min-height')).toBeLessThanOrEqual(bottom);
+    for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
+  });
+
+  it('match what the camera keeps clear, held upright', () => {
+    Object.assign(window, { innerWidth: 390, innerHeight: 664 });
+    expect(blockHeight()).toBe(coveredByControls().bottom);
+    expect(px('.stick', 'height')).toBeLessThanOrEqual(coveredByControls().bottom);
+    expect(stickHeight()).toBeLessThanOrEqual(coveredByControls().bottom);
+  });
+
+  it('stay three tiles away from a rig in the middle', () => {
+    for (const [width, height] of [[844, 390], [812, 375], [667, 331], [640, 360]] as const) {
+      const free = room(width, tileSize(width, height));
+      expect(reach('.hotbar', 'start')).toBeLessThanOrEqual(free);
+      expect(reach('.stick', 'end')).toBeLessThanOrEqual(free);
+    }
+    for (const [width, height] of [[390, 664], [375, 812], [360, 640], [320, 568]] as const) {
+      const free = room(height, tileSize(width, height));
+      expect(blockHeight()).toBeLessThanOrEqual(free);
+      expect(stickHeight()).toBeLessThanOrEqual(free);
+    }
+  });
+
+  it('leave messages and the red note a place each, held sideways', () => {
+    expect(getComputedStyle(find('#toast')).top).toBe('auto');
+    expect(px('#toast', 'bottom')).toBeLessThan(20);
+    find('#radio').hidden = false;
+    expect(getComputedStyle(find('#radio')).top).toBe('auto');
+    expect(px('#radio', 'bottom')).toBeLessThan(8);
+    expect(getComputedStyle(find('#toast')).bottom).toBe('auto');
+    find('#radio').hidden = true;
   });
 
   // This one runs last, because the styles stay on.
-  it('match what the camera keeps clear, held upright', () => {
-    Object.assign(window, { innerWidth: 390, innerHeight: 664 });
+  it('leave the place above the items free, held upright', () => {
     holdUpright();
-    const { sides, bottom } = coveredByControls();
-    expect(itemRows()).toBe(bottom);
-    expect(px('.stick', 'height')).toBeLessThanOrEqual(bottom);
-    expect(reach('.prompt', 'start')).toBe(sides);
-    expect(reach('.tools', 'end', 2 * px('.tool', 'width') + px('.tools', 'gap'))).toBe(sides);
-    expect(reach('#toast', 'end')).toBeLessThanOrEqual(sides);
-    expect(px('.prompt', 'bottom')).toBeGreaterThanOrEqual(itemRows());
-    expect(px('.tools', 'bottom')).toBeGreaterThanOrEqual(px('.stick', 'height'));
-    expect(px('#toast', 'bottom')).toBeGreaterThanOrEqual(px('.tools', 'bottom') + px('.tool', 'min-height'));
+    for (const selector of ['#radio', '#toast', '.boss']) {
+      expect(getComputedStyle(find(selector)).bottom, selector).toBe('auto');
+      expect(px(selector, 'top'), selector).toBeLessThanOrEqual(150);
+    }
   });
 });

@@ -5,7 +5,7 @@ export const usesTouch = (): boolean => document.body.classList.contains('touch'
 
 const setTouch = (on: boolean): void => { document.body.classList.toggle('touch', on); };
 
-/** Where the joypad is. The items and the other buttons go to the opposite side. */
+/** Where the joypad is. The items, Cargo, and Pause go to the opposite side. */
 export type Side = 'left' | 'right';
 export const joypadSide = (): Side => (document.body.classList.contains('lefty') ? 'left' : 'right');
 
@@ -35,9 +35,8 @@ export interface Covered {
 /** CSS pixels at the edges of the screen that the controls cover, on whichever side they are. See style.css. */
 export function coveredByControls(): Covered {
   if (!usesTouch()) return { sides: 0, bottom: 0 };
-  // Upright, the joypad and the items cover the bottom, and the buttons above them the sides. Held sideways, the
-  // joypad and the items cover the sides, and what stands between them the bottom.
-  return window.innerHeight > window.innerWidth ? { sides: 140, bottom: 162 } : { sides: 162, bottom: 80 };
+  // Upright, the joypad and the items cover the bottom. Held sideways, they cover the sides, and messages the bottom.
+  return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162 } : { sides: 162, bottom: 88 };
 }
 
 /** A finger that moves further than this in a menu scrolls it and presses nothing. */
@@ -54,7 +53,8 @@ export function watchTouch(): void {
   }, { capture: true, passive: true });
   window.addEventListener('touchend', (e) => {
     const finger = e.changedTouches[0];
-    const button = e.target instanceof Element ? e.target.closest('button') : null;
+    const target = e.target instanceof Element ? e.target.closest('button') : null;
+    const button = target?.classList.contains('knob') ? null : target; // The joypad finds taps on its knob itself.
     // Looks at the button before the joypad shows, because that can move it.
     const pressed = finger && button && !button.disabled && isTap(button, finger, starts.get(finger.identifier));
     if (finger) starts.delete(finger.identifier);
