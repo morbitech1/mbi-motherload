@@ -194,8 +194,11 @@ export function canDigOnFrom(world: World, x: number, y: number, drill: number, 
 /**
  * The cells of the shortest open ways from a cell to the surface and to every other exit it can fly to, as
  * indexes into `cells`. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ * With `isKnown`, the ways lead only through cells that it accepts.
  */
-export function openWaysHome(world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean): ReadonlySet<number> {
+export function openWaysHome(
+  world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean, isKnown: (x: number, y: number) => boolean = () => true,
+): ReadonlySet<number> {
   const { width } = world;
   const start = fromY * width + fromX;
   const cameFrom = new Map([[start, start]]);
@@ -212,7 +215,7 @@ export function openWaysHome(world: World, fromX: number, fromY: number, isExit:
     if (onTop) { surfaced = true; continue; }
     for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
       const next = ny * width + nx;
-      if (cameFrom.has(next) || getCell(world, nx, ny) !== CELL.empty) continue;
+      if (cameFrom.has(next) || getCell(world, nx, ny) !== CELL.empty || !isKnown(nx, ny)) continue;
       cameFrom.set(next, cell);
       queue.push(next);
     }

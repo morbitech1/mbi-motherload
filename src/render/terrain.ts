@@ -1,4 +1,4 @@
-import { sightAt } from '../sim/sight';
+import { lightOf, sightAt, type Light } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
 import { getCell, isSolid, type World } from '../sim/world';
@@ -53,14 +53,15 @@ export class Terrain {
     };
     if (tile > LARGEST_SLAB_TILE) this.drop([...this.slabs], 0);
     if (seen.y1 < seen.y0) return;
+    const light = lightOf(g);
     ctx.fillStyle = DARK;
     ctx.fillRect(0, seen.y0 * tile - top, ctx.canvas.width, ctx.canvas.height);
     if (tile <= LARGEST_SLAB_TILE) {
-      this.drawSlabs(ctx, g, corner, seen, sprites);
+      this.drawSlabs(ctx, g, light, corner, seen, sprites);
       const away = [...this.slabs].filter(([, { area }]) => area.x1 < seen.x0 || area.x0 > seen.x1 || area.y1 < seen.y0 || area.y0 > seen.y1);
       this.drop(away, ctx.canvas.width * ctx.canvas.height);
-    } else paintCells(ctx, g.world, corner, seen, sprites, (x, y) => sightAt(g, x, y) === 'unseen');
-    drawMoving(ctx, g, corner, seen, sprites, time);
+    } else paintCells(ctx, g.world, corner, seen, sprites, (x, y) => sightAt(g, x, y, light) === 'unseen');
+    drawMoving(ctx, g, light, corner, seen, sprites, time);
   }
 
   /** Drops slabs from the start of the list until the rest of it has no more pixels than `spare`. */
@@ -74,7 +75,7 @@ export class Terrain {
     }
   }
 
-  private drawSlabs(ctx: Ctx, g: Game, corner: Corner, seen: Area, sprites: GroundSprites): void {
+  private drawSlabs(ctx: Ctx, g: Game, light: Light, corner: Corner, seen: Area, sprites: GroundSprites): void {
     const { left, top, tile } = corner;
     let budget = SLABS_PER_FRAME;
     for (let sy = Math.floor(seen.y0 / SLAB); sy <= Math.floor(seen.y1 / SLAB); sy++) {
@@ -95,7 +96,7 @@ export class Terrain {
           ctx.drawImage(slab.canvas, x0 * tile - left, y0 * tile - top, SLAB * tile, SLAB * tile);
         } else {
           const part = { x0: Math.max(x0, seen.x0), y0: Math.max(y0, seen.y0), x1: Math.min(x1, seen.x1), y1: Math.min(y1, seen.y1) };
-          paintCells(ctx, g.world, corner, part, sprites, (x, y) => sightAt(g, x, y) === 'unseen');
+          paintCells(ctx, g.world, corner, part, sprites, (x, y) => sightAt(g, x, y, light) === 'unseen');
         }
       }
     }
@@ -232,11 +233,11 @@ function drawTileFace(ctx: Ctx, sprites: GroundSprites, code: number, x: number,
   }
 }
 
-function drawMoving(ctx: Ctx, g: Game, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, time: number): void {
+function drawMoving(ctx: Ctx, g: Game, light: Light, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, time: number): void {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       const code = getCell(g.world, x, y);
-      if ((code !== CELL.echo && code !== CELL.gas) || sightAt(g, x, y) === 'unseen') continue;
+      if ((code !== CELL.echo && code !== CELL.gas) || sightAt(g, x, y, light) === 'unseen') continue;
       const sx = x * tile - left;
       const sy = y * tile - top;
       if (code === CELL.echo) {

@@ -8,6 +8,8 @@ export type RadioTrigger =
    * can dive far, so a big bonus waits for a better drill. After the ending it does not come anymore.
    */
   | { readonly kind: 'depth'; readonly row: number; readonly drill?: number }
+  /** The rig is below the depth of its lamp. */
+  | { readonly kind: 'dark' }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'echo' }
   /** Every job of a kind, or for a part of the rig, is done and paid. */
@@ -29,6 +31,7 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. A lost rig ends the run for good.' },
   { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
   { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. A Carbide helix cuts them. Until you can pay for one, go around, or buy blast caps at Odds & Ends. The rock only gets harder further down.' },
+  { id: 'dark', from: 'Bellwether', trigger: { kind: 'dark' }, text: 'Getting dark down there? Every lamp is made for a depth, and you are below yours. From here on it lights less and less. The Works in town sells lamps that reach deeper.' },
   { id: 'd60', from: 'Bellwether', trigger: { kind: 'depth', row: 60 }, text: '300 meters. That is a long way to fly for every load. Odds & Ends sells outpost kits. Set one up where the digging is good, and the landing pad takes you straight to it and back.' },
   { id: 'd80', from: 'Unknown signal', trigger: { kind: 'depth', row: 80 }, text: '...anyone on this band? If you hear it hum, that is normal. If you hear it stop, climb.' },
   { id: 'd100', from: 'Bellwether', trigger: { kind: 'depth', row: 100 }, bonus: 1_500, text: '500 meters. Bonus sent. You picked up a voice down there? The last driller on this claim was called Quill. We lost that rig nine years ago. Old signals bounce around.' },

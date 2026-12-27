@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { GEAR, type GearGoal } from '../src/data/gear';
 import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
-import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { NO_PERKS, PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
@@ -11,6 +11,7 @@ import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
+import { look } from '../src/sim/sight';
 import { baySize, createGame, damageRig, depthMeters, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreIndexAt, setCell } from '../src/sim/world';
@@ -754,17 +755,17 @@ describe('equipment jobs', () => {
     g.trip.tiles = 12;
     run(g, DT);
     const list = (game: Game): Record<string, string> => Object.fromEntries(openGearJobs(game).map(({ title, progress }) => [title, progress]));
-    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Read the heat at 100 m': '30 of 100 m' });
+    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Read the heat at 100\u00a0m': '30 of 100\u00a0m' });
     // The finished line and the one that waits for its part are not open.
     expect(openGearJobs(g)).toHaveLength(5);
     seenFrom(g, 10).fill(1, 0, 77);
-    expect(list(g)['Light up 300 tiles from 50 m down']).toBe('77 of 300 tiles');
+    expect(list(g)['Light up 300 tiles from 50\u00a0m down']).toBe('77 of 300 tiles');
     g.rig.fuel = 1;
     g.items.jerrycan = 1;
     useItem(g, 'jerrycan');
     expect(list(g)['Dig 50 tiles on one tank']).toBe('Not on this trip. You had help.');
     comeHome(g);
-    expect(list(g)['Read the heat at 100 m']).toBe('Last trip: 30 of 100 m');
+    expect(list(g)['Read the heat at 100\u00a0m']).toBe('Last trip: 30 of 100\u00a0m');
     finishGear(g, 'bay');
     expect(list(g)['Bring home 7 units of ore']).toBe('Done. Collect your pay at the job board.');
   });
@@ -783,6 +784,19 @@ describe('equipment jobs', () => {
 });
 
 describe('the rewards and amounts', () => {
+  it('ask for no more light than one shaft gives where the lamp of the job is bright', () => {
+    GEAR.lamp.forEach(({ goal }, at) => {
+      if (goal.kind !== 'light') throw new Error('no light');
+      const g = atStep('lamp', at);
+      const bright = LAMP_ROWS[at]?.bright ?? 0;
+      for (let row = goal.fromRow; row < bright; row++) {
+        putInCell(g, 20, row);
+        look(g);
+      }
+      expect(seenFrom(g, goal.fromRow).reduce((sum, seen) => sum + seen, 0), `lamp ${at + 1}`).toBeGreaterThan(goal.count);
+    });
+  });
+
   it('grow with every step and stay below the price of the next part', () => {
     for (const { id, at, cash } of STEPS) {
       expect(cash, `${id} ${at}`).toBeGreaterThan(GEAR[id][at - 1]?.cash ?? 0);

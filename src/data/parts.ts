@@ -96,15 +96,29 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   },
   lamp: {
     label: 'Lamp',
-    blurb: 'Lights more ground, mostly to the sides, so you find more echoes and relics.',
+    blurb: 'Shows the ground around you. Below its depth, a lamp lights less and less, until you see almost nothing.',
     describe: (v) => `${v} tiles to each side`,
     tiers: [
       { name: 'Candle jar', price: 0, value: 6 },
-      { name: 'Bicycle lamp', price: 600, value: 8 },
-      { name: "Miner's lamp", price: 2_400, value: 10 },
-      { name: 'Arc light', price: 12_000, value: 13 },
-      { name: 'Lighthouse lens', price: 60_000, value: 16 },
-      { name: 'Second sun', price: 700_000, value: 20 },
+      { name: 'Bicycle lamp', price: 500, value: 8 },
+      { name: "Miner's lamp", price: 2_000, value: 10 },
+      { name: 'Arc light', price: 9_000, value: 13 },
+      { name: 'Lighthouse lens', price: 45_000, value: 16 },
+      { name: 'Second sun', price: 500_000, value: 20 },
     ],
   },
 };
+
+/**
+ * The rows between which each lamp fades, by tier. It has all of its light down to `bright` and almost none
+ * from `dark` on, which is where the lamp two tiers better starts to fade. From the third lamp on, `bright` is
+ * the first row of the rock that the drill of the same tier does not cut. The last one is bright to the bottom.
+ */
+export const LAMP_ROWS: readonly { readonly bright: number; readonly dark: number }[] = [
+  { bright: 40, dark: 150 },
+  { bright: 80, dark: 270 },
+  { bright: 150, dark: 390 },
+  { bright: 270, dark: 520 },
+  { bright: 390, dark: 600 },
+  { bright: 520, dark: 600 },
+];
