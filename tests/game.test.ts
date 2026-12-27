@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { ROCKS } from '../src/data/rocks';
+import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
 import { hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
@@ -104,6 +104,18 @@ describe('items', () => {
     };
     expect(left('cap')).toEqual([2, 3]);
     expect(left('breach')).toEqual([]);
+  });
+
+  it('opens a whole shelf with one blast cap', () => {
+    for (const kind of [0, 1]) {
+      const g = plainGame();
+      for (let x = 0; x < g.world.width; x++) for (let dy = 1; dy <= SHELF_ROWS; dy++) setCell(g.world, x, 60 + dy, rockCell(kind));
+      putInCell(g, 10, 60);
+      g.items.cap = 1;
+      useItem(g, 'cap');
+      run(g, 6, { down: true });
+      expect(g.rig.y).toBeGreaterThan(60 + SHELF_ROWS + 1);
+    }
   });
 
   it('says which rock a charge was too weak for', () => {
