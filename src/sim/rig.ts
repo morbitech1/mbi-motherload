@@ -1,11 +1,12 @@
 import { BURN, DIG, RIG, WORLD } from '../config';
-import { approach, clamp, lerp } from '../util';
+import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
+import { approach, clamp, lerp, pick } from '../util';
 import { keeperPlatform } from './keeper';
 import {
   baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
 } from './state';
-import { CELL, isDiggable, tileOf } from './tiles';
+import { CELL, isDiggable, tileOf, type Tile } from './tiles';
 import { getCell, isSolid, setCell } from './world';
 
 const { halfWidth: HW, halfHeight: HH } = RIG;
@@ -76,16 +77,19 @@ function moveY(g: Game, dy: number): void {
   }
 }
 
-function startDig(g: Game, dir: DigDirection, tx: number, ty: number): void {
+function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile): void {
   const { rig } = g;
+  const slowdown = tile.kind === 'rock' ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1;
   rig.vx = 0;
   rig.vy = 0;
   rig.action = {
     kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0,
-    duration: digSeconds(ty, partValue(g, 'drill')),
+    duration: digSeconds(ty, partValue(g, 'drill')) * slowdown,
   };
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
+
+const rockOf = (tile: Tile): Rock | null => (tile.kind === 'rock' ? tile.rock : null);
 
 /** Starts a dig if the controls ask for one and the ground allows it. */
 function tryDig(g: Game, input: Controls): void {
@@ -96,14 +100,14 @@ function tryDig(g: Game, input: Controls): void {
 
   if (input.down) {
     const ty = Math.floor(rig.y + HH + SKIN);
-    const code = getCell(world, cx, ty);
-    if (code === CELL.empty) {
+    const tile = tileOf(getCell(world, cx, ty));
+    if (tile.kind === 'empty') {
       // Balanced on a ledge: slide over the gap so the rig drops in.
       rig.vx = clamp((cx + 0.5 - rig.x) * 8, -3, 3);
-    } else if (isDiggable(tileOf(code))) {
-      startDig(g, 'down', cx, ty);
+    } else if (isDiggable(tile, g.upgrades.drill)) {
+      startDig(g, 'down', cx, ty, tile);
     } else {
-      g.events.push({ kind: 'blocked', x: cx + 0.5, y: ty });
+      g.events.push({ kind: 'blocked', x: cx + 0.5, y: ty, rock: rockOf(tile) });
     }
     return;
   }
@@ -111,10 +115,10 @@ function tryDig(g: Game, input: Controls): void {
   const dir = input.left ? -1 : 1;
   const wall = input.left ? Math.floor(rig.x - HW - TOUCH) : Math.floor(rig.x + HW + TOUCH);
   if (wall !== cx + dir) return;
-  const code = getCell(world, wall, cy);
-  if (code === CELL.empty) return;
-  if (isDiggable(tileOf(code))) startDig(g, input.left ? 'left' : 'right', wall, cy);
-  else g.events.push({ kind: 'blocked', x: input.left ? wall + 1 : wall, y: cy + 0.5 });
+  const tile = tileOf(getCell(world, wall, cy));
+  if (tile.kind === 'empty') return;
+  if (isDiggable(tile, g.upgrades.drill)) startDig(g, input.left ? 'left' : 'right', wall, cy, tile);
+  else g.events.push({ kind: 'blocked', x: input.left ? wall + 1 : wall, y: cy + 0.5, rock: rockOf(tile) });
 }
 
 function heatDamage(g: Game, base: number): number {
@@ -150,7 +154,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
       return;
     case 'soil':
     case 'empty':
-    case 'boulder':
+    case 'rock':
     case 'foundation':
     case 'bedrock':
       return;

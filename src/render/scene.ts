@@ -189,7 +189,11 @@ export class Scene {
         return;
       }
       case 'relic': ctx.drawImage(pick(sprites.relics, t.index), sx, sy); return;
-      case 'boulder': ctx.drawImage(pick(sprites.boulders, Math.floor(hash2(x, y, 4) * 3)), sx, sy); return;
+      case 'rock': {
+        const sheet = pick(sprites.rocks, t.index);
+        ctx.drawImage(pick(sheet, Math.floor(hash2(x, y, 4) * sheet.length)), sx, sy);
+        return;
+      }
       case 'magma': ctx.drawImage(sprites.magma, sx, sy); return;
       case 'gas': {
         // Faint bubbles are the only warning.
