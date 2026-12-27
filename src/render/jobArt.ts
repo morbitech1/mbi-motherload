@@ -7,6 +7,9 @@ import { disc, poly, type Ctx } from './canvas';
 const TEAL = '#4fd1b5';
 const INK = '#1d1626';
 
+/** A job site, measured from the rig. */
+interface Target { readonly name: string; readonly dx: number; readonly dy: number }
+
 /** Survey markers and the edges of a gallery band. Units are tiles. */
 export function drawJobSites(ctx: Ctx, g: Game, time: number): void {
   for (const job of g.jobs) {
@@ -50,7 +53,7 @@ export function drawJobSites(ctx: Ctx, g: Game, time: number): void {
   }
 }
 
-function pointer(ctx: Ctx, g: Game, dx: number, dy: number, radius: number): void {
+function pointer(ctx: Ctx, g: Game, { dx, dy, name }: Target, radius: number): void {
   const distance = Math.hypot(dx, dy);
   const { x, y } = g.rig;
   const ux = dx / distance;
@@ -74,7 +77,7 @@ function pointer(ctx: Ctx, g: Game, dx: number, dy: number, radius: number): voi
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(20,14,28,0.85)';
-  const text = `${Math.round(distance * WORLD.metersPerRow)} m`;
+  const text = `${name}${Math.round(distance * WORLD.metersPerRow)} m`;
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = '#c9f5ea';
   ctx.fillText(text, 0, 0);
@@ -84,14 +87,14 @@ function pointer(ctx: Ctx, g: Game, dx: number, dy: number, radius: number): voi
 /** Arrows around the rig that point at job sites more than five tiles away. */
 export function drawJobPointers(ctx: Ctx, g: Game): void {
   const { rig } = g;
-  const targets: { dx: number; dy: number }[] = [];
+  const targets: Target[] = [];
   for (const job of g.jobs) {
     if (!job.accepted) continue;
     if (job.kind === 'survey') {
-      for (const m of job.markers) if (!m.reached) targets.push({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y });
+      for (const m of job.markers) if (!m.reached) targets.push({ name: '', dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y });
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
-      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y });
-      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y });
+      if (job.fromRow > rig.y) targets.push({ name: 'Gallery ', dx: 0, dy: job.fromRow - rig.y });
+      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ name: 'Gallery ', dx: 0, dy: job.fromRow + GALLERY.rows - rig.y });
     }
   }
   const far = targets.filter((t) => Math.hypot(t.dx, t.dy) > 5).sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
@@ -99,6 +102,6 @@ export function drawJobPointers(ctx: Ctx, g: Game): void {
     // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
     const angle = Math.atan2(t.dy, t.dx);
     const crowded = far.slice(0, i).filter((o) => Math.cos(Math.atan2(o.dy, o.dx) - angle) > 0.88).length;
-    pointer(ctx, g, t.dx, t.dy, 2.5 + crowded * 1.3);
+    pointer(ctx, g, t, 2.5 + crowded * 1.3);
   });
 }

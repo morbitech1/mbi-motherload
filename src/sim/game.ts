@@ -172,8 +172,10 @@ export function buyFuel(g: Game, liters: number): Quote {
   return quote;
 }
 
-export const canTakeCharity = (g: Game): boolean =>
-  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters && cargoUnits(g) === 0;
+export const needsCharity = (g: Game): boolean =>
+  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters;
+
+export const canTakeCharity = (g: Game): boolean => needsCharity(g) && cargoUnits(g) === 0;
 
 export function takeCharity(g: Game): void {
   if (canTakeCharity(g)) g.rig.fuel = PRICES.charityLiters;

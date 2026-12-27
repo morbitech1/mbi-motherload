@@ -115,6 +115,20 @@ describe('moving through the Works by keyboard', () => {
 });
 
 describe('reading a long menu by keyboard', () => {
+  it('visits every row of a scrolled cargo bay, and goes to Esc only from the first one', () => {
+    game.cargo.fill(1);
+    tap('KeyC');
+    place('close', 740, 10, 60);
+    const drops = game.cargo.map((_, i) => button(`drop${i}`));
+    // The list is scrolled down by four rows, so the first ones lie above Esc.
+    drops.forEach((_, i) => place(`drop${i}`, 690, 60 + (i - 4) * 50, 80));
+    drops.at(-1)?.focus();
+    const seen = drops.map(() => { tap('ArrowUp'); return document.activeElement; });
+    expect(seen).toEqual([...drops.slice(0, -1).reverse(), button('close')]);
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('close'));
+  });
+
   it('scrolls when there is no further button in that direction', () => {
     parkAt('bunk');
     tap('KeyE');
