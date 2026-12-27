@@ -436,7 +436,13 @@ describe('the middle of the joypad', () => {
     tapMiddle();
     play(0.2);
     expect(game.rig.y).toBeLessThan(0);
-    expect(label()).toBe('Outpost, 305 m');
+    expect(label()).toBe('Outpost');
+    const [built] = game.outposts.splice(0, 1, { x: 10, row: 70 });
+    play(0.1);
+    expect(find('.knob').title).toBe('Go to your outpost at 355 m');
+    if (built) game.outposts.splice(0, 1, built);
+    play(0.1);
+    expect(find('.knob').title).toBe('Go to your outpost at 305 m');
     tapMiddle({ after: 200 });
     expect(game.rig.y).toBeLessThan(0);
     tapMiddle({ after: 400 });
@@ -695,7 +701,7 @@ describe('the view', () => {
   it('is the same as before on computer screens', () => {
     for (const [w, height] of [[1280, 760], [1920, 1080], [1024, 768], [2560, 1080]] as const) {
       expect(tileSize(w, height)).toBe(Math.round(Math.max(w / 23, height / 13)));
-      expect(townLift(13, 0)).toBeCloseTo(2.73);
+      expect(townLift(13, 0, 1)).toBeCloseTo(2.73);
     }
   });
 
@@ -706,11 +712,11 @@ describe('the view', () => {
     expect(lowestMiddle(534, 13, 0)).toBe(529);
   });
 
-  it('keeps the rig in town above the items on an upright phone', () => {
+  it('keeps the rig in town above the items on an upright phone, with room to press below it', () => {
     for (const [w, height] of PHONES.filter(([a, b]) => b > a)) {
       const rows = height / (tileSize(w * 2, height * 2) / 2);
       const covered = 162 / height * rows;
-      expect(rows / 2 + townLift(rows, covered)).toBeLessThanOrEqual(rows - covered - 1 + 1e-9);
+      expect(rows / 2 + townLift(rows, covered, 3.5)).toBeLessThanOrEqual(rows - covered - 3.5 + 1e-9);
     }
   });
 });
@@ -979,12 +985,30 @@ describe('the places of the controls', () => {
     expect(find('#toast').textContent).toContain('would block the way down');
   }
 
-  /** Shows the longest name at the joypad, by standing on the landing pad with one outpost as deep as they go. */
-  function offerOutpost(): void {
+  /** Shows the longest name at the joypad. That can be a building, or one outpost as deep as they go. */
+  function offerLongestName(): void {
     game.outposts.push({ x: 20, row: OUTPOST.maxRow });
-    Object.assign(game.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true });
-    play(0.1);
-    expect(label()).toContain('2,545 m');
+    const places = [WORLD.spawnX, ...BUILDINGS.map((b) => b.x + b.width / 2)];
+    const lengthAt = (x: number): number => {
+      Object.assign(game.rig, { x, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+      play(0.1);
+      return label()?.length ?? 0;
+    };
+    const lengths = places.map(lengthAt);
+    expect(lengths).not.toContain(0);
+    const longest = Math.max(...lengths);
+    expect(lengthAt(places[lengths.indexOf(longest)] ?? NaN)).toBe(longest);
+  }
+
+  /** The two buttons that take the place of the joypad once it has stepped back. The one to enter is above the other. */
+  function corner(screen: Size): [string, Box][] {
+    if (getComputedStyle(find('.corner')).display === 'none') return [];
+    const tall = px('.corner .tool', 'height');
+    const back = box('.corner', screen, tall, px('.corner .tool', 'width'));
+    const wide = textWidth(find('.enter').textContent ?? '', '.enter') + px('.enter .icon', 'width')
+      + ['gap', 'padding-left', 'padding-right'].reduce((sum, part) => sum + px('.enter', part), 0);
+    const enter = box('.corner', screen, tall + px('.corner', 'gap') + px('.enter', 'height'), wide);
+    return [['.corner .tool', back], ['.enter', { ...enter, bottom: enter.top + px('.enter', 'height') }]];
   }
 
   const jobRows = (): number => document.querySelectorAll('.job').length;
@@ -999,6 +1023,7 @@ describe('the places of the controls', () => {
     const noteWidth = getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast;
     const note = box('#toast', screen, 0, noteWidth);
     const boxes = new Map([
+      ...corner(screen),
       ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), Math.min(px('.gauges', 'width'), width - Number(besideGauges)))],
       ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + lines(1, '.stratum') + lines(1, '.echoes'), 134)],
       ['.stick', stick],
@@ -1012,7 +1037,8 @@ describe('the places of the controls', () => {
     ]);
     for (const selector of boxes.keys()) {
       const element = find(selector);
-      if (element.hidden || getComputedStyle(element).display === 'none') boxes.delete(selector);
+      const { display, visibility } = getComputedStyle(element);
+      if (element.hidden || display === 'none' || visibility === 'hidden') boxes.delete(selector);
     }
     return boxes;
   }
@@ -1111,22 +1137,24 @@ describe('the places of the controls', () => {
   const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
   const SCREENS = {
     sideways: [[844, 390], [812, 375], [667, 331], [640, 360]],
-    upright: [[390, 664], [375, 812], [360, 640], [320, 568]],
+    upright: [[390, 844], [390, 664], [375, 812], [360, 640], [320, 568]],
   } as const;
 
-  it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
-    'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
+  it.each((['sideways', 'upright'] as const).flatMap((way) => ['right', 'left'].flatMap((side) => ['joypad', 'small joypad'].map((control) => [way, control, side] as const))))(
+    'keep the middle clear and never cover the rig or each other, held %s with the %s on the %s', (way, control, side) => {
       takeJobs();
       finishGear(game, 'tank');
       play(0.1);
       expect(jobRows()).toBe(4);
       game.echoes = 123;
       refuseOutpost();
-      offerOutpost();
+      offerLongestName();
       document.body.classList.toggle('lefty', side === 'left');
+      document.body.classList.toggle('joypad-away', control === 'small joypad');
+      const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
       holdPhone(way);
       // Held upright, there is no room for a message and the red note side by side.
-      const beside = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
+      const beside = [...ALLOWED, ...(way === 'upright' ? ['#radio and #toast'] : [])];
       find('#toast').hidden = false;
       for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio'], ['#banner'], ['#banner', '#radio'], ['#banner', '.boss'], ['#banner', '.boss', '#radio']]) {
         for (const selector of ['#radio', '.boss', '#banner']) find(selector).hidden = !more.includes(selector);
@@ -1138,7 +1166,8 @@ describe('the places of the controls', () => {
           const boxes = [...layout([width, height])];
           const names = boxes.map(([name]) => name);
           const seen = `at ${width} x ${height} with ${more.join(' and ') || 'nothing more'}`;
-          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', '.stick', '.stick-label', '.hotbar', '#toast', ...more]));
+          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', ...steering, '.hotbar', '#toast', ...more]));
+          expect(names, seen).not.toContain(control === 'joypad' ? '.enter' : '.stick');
 
           const tile = tileSize(width, height);
           const ring = (3 + RIG.halfWidth) * tile;
@@ -1155,5 +1184,6 @@ describe('the places of the controls', () => {
           expect(wrong, seen).toEqual([]);
         }
       }
+      document.body.classList.remove('joypad-away');
     });
 });

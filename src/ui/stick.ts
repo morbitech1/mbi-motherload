@@ -16,6 +16,8 @@ export interface Entry {
 const MIDDLE = 0.35;
 /** Most milliseconds of a tap. A thumb that stays longer only rests. */
 const MAX_TAP = 300;
+/** A press this many pixels beside the joypad was meant for it. */
+const MISSED = 32;
 /** Degrees from straight up or straight down. */
 const UP_ONLY = 25;
 const UP = 62;
@@ -95,13 +97,13 @@ export class Stick {
 
   /** Shows on the knob whether a tap enters something, and what. */
   offer(entry: Entry | null): void {
-    const label = entry?.label ?? '';
-    if (this.label.textContent === label && this.knob.title) return;
-    this.label.textContent = label;
+    const title = entry ? entry.prompt.charAt(0).toUpperCase() + entry.prompt.slice(1) : 'Nothing to enter here';
+    if (this.knob.title === title) return;
+    this.knob.title = title;
+    this.label.textContent = entry?.label ?? '';
     this.label.hidden = !entry;
     this.root.classList.toggle('ready', entry !== null);
     this.knob.replaceChildren(...(entry ? [controlIcon(entry.icon)] : []));
-    this.knob.title = entry ? entry.prompt.charAt(0).toUpperCase() + entry.prompt.slice(1) : 'Nothing to enter here';
   }
 
   private follow(e: PointerEvent): void {
@@ -117,6 +119,15 @@ export class Stick {
     const slip = tapFrom ? Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) : 0;
     if (slip > MAX_SLIP || Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
     this.onMove(stickControls(x, y));
+  }
+
+  get isHeld(): boolean { return this.finger !== null; }
+
+  /** Whether that is on the joypad or just misses it. While the joypad is away, its place stays the same. */
+  isNear({ x, y }: { readonly x: number; readonly y: number }): boolean {
+    const { left, top, width, height } = this.root.getBoundingClientRect();
+    // It is round. It has no size while the player uses the keyboard.
+    return width > 0 && Math.hypot(x - left - width / 2, y - top - height / 2) < width / 2 + MISSED;
   }
 
   /** Lets go, also while the finger still rests on the joypad. */

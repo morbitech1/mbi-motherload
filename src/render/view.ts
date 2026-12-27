@@ -34,9 +34,9 @@ const READABLE_TILE = 38;
 /** How much larger than its tile text has to be to stay readable, from 1 up. */
 export const textScale = (tile: number, ratio: number): number => Math.max(1, (READABLE_TILE * ratio) / tile);
 
-/** How many tiles below the middle of the screen the rig stands in town, to show more sky. */
-export function townLift(rows: number, coveredRows: number): number {
-  return Math.min(rows * 0.21, rows / 2 - coveredRows - 1);
+/** How many tiles below the middle of the screen the rig stands in town, to show more sky, with `clearRows` between it and the controls. */
+export function townLift(rows: number, coveredRows: number, clearRows: number): number {
+  return Math.min(rows * 0.21, rows / 2 - coveredRows - clearRows);
 }
 
 /** The lowest row the middle of the screen can show, so the controls never cover the floor of the chamber. */

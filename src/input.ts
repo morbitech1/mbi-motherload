@@ -44,6 +44,8 @@ export class Input {
   private readonly held = new Set<string>();
   /** What the joypad on a touchscreen asks for. It adds to the keys. */
   stick: Controls = NO_INPUT;
+  /** What a finger or the mouse on the game asks for. */
+  pointer: Controls = NO_INPUT;
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
@@ -65,7 +67,11 @@ export class Input {
   }
 
   get controls(): Controls {
-    const on = { ...this.stick };
+    const { stick, pointer } = this;
+    const on = {
+      left: stick.left || pointer.left, right: stick.right || pointer.right,
+      up: stick.up || pointer.up, down: stick.down || pointer.down,
+    };
     for (const code of this.held) {
       const key = HELD[code];
       if (key) on[key] = true;

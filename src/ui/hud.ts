@@ -236,16 +236,33 @@ export const TOAST_SECONDS = 2;
 export class Toast {
   private readonly root = byId('toast');
   private left = 0;
+  private next: (() => void) | null = null;
 
-  show(text: string): void {
+  show(text: string): void { this.set(text, TOAST_SECONDS, false); }
+
+  /** Good news, or something to know. It must not look like a refusal, and it waits until a message before it is gone. */
+  hint(text: string, seconds: number): void {
+    this.next = () => this.set(text, seconds, true);
+    if (this.left <= 0) this.showNext();
+  }
+
+  private showNext(): void {
+    this.next?.();
+    this.next = null;
+  }
+
+  private set(text: string, seconds: number, isHint: boolean): void {
     this.root.textContent = text;
+    this.root.classList.toggle('hint', isHint);
     this.root.hidden = false;
-    this.left = TOAST_SECONDS;
+    this.left = seconds;
   }
 
   update(dt: number): void {
     if (this.left <= 0) return;
     this.left -= dt;
-    if (this.left <= 0) this.root.hidden = true;
+    if (this.left > 0) return;
+    this.root.hidden = true;
+    this.showNext();
   }
 }

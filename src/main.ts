@@ -21,8 +21,10 @@ import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
+import { Corner } from './ui/corner';
+import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
-import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
+import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatTime, pick } from './util';
 
@@ -89,6 +91,7 @@ const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
 watchTouch();
 loadSide(store);
+loadJoypad(store);
 watchZoom(canvas, zoomBy);
 const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
@@ -100,6 +103,19 @@ const hud = new Hud({
   onCargo: send({ kind: 'cargo' }),
   onPause: send({ kind: 'pause' }),
 }, stick);
+const corner = new Corner(send({ kind: 'dock' }), () => useJoypad(true));
+const steer = new Steer(canvas, {
+  isPlaying,
+  isJoypadHeld: () => stick.isHeld,
+  isNearJoypad: (at) => stick.isNear(at),
+  isJoypadAway: joypadIsAway,
+  isSecondClick: () => menu.isSecondClick(),
+  canEnter: () => corner.canEnter,
+  onTapRig: () => corner.press(),
+  onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
+});
+byId('hud').prepend(...steer.marks);
+byId('hud').append(corner.root);
 
 function zoomBy(factor: number): void {
   scene.zoomBy(factor, game);
@@ -117,6 +133,7 @@ function nearBuilding(g: Game): Building | null {
 }
 
 function openMenu(render: () => MenuView): void {
+  steer.release(); // A finger can still rest on the game.
   menu.open(render);
 }
 
@@ -247,17 +264,27 @@ function controlsView(onClose: () => void): MenuView {
     body: [
       h('dl', { class: 'keys' },
         ...(usesTouch() ? [
-          ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
-          ...row('Joypad up', 'Fly. You cannot dig upward'),
-          ...row('Joypad down', 'Dig down'),
-          ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+          ...(joypadIsAway() ? [
+            ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
+            ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
+            ...row('Tap the game', 'Move about one tile, or dig one'),
+            ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
+            ...row('Small joypad', 'Tap it to get the joypad back'),
+          ] : [
+            ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
+            ...row('Joypad up', 'Fly. You cannot dig upward'),
+            ...row('Joypad down', 'Dig down'),
+            ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+            ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
+          ]),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
-          ...row('Pause menu', 'Move the joypad to the other side, zoom, or turn the sound on or off'),
+          ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
           ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
         ] : [
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
           ...row('Down', 'Dig down'),
+          ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...row('1 to 7', 'Use an item'),
           ...row('C', 'Open the cargo bay'),
@@ -315,6 +342,15 @@ function moveJoypad(): void {
   menu.refresh();
 }
 
+/** Brings the joypad back, or lets it step back for a player who steers by touching the game. */
+function useJoypad(on: boolean): void {
+  stick.release();
+  steer.forgetHabit();
+  if (!on) steer.joypadLeft();
+  const isFirst = setJoypadAway(store, !on);
+  if (isFirst && !on) toast.hint('Tap the small joypad to get it back', STILL_REACHES);
+}
+
 function showPause(): void {
   if (isTaken()) { showTaken(); return; }
   const saved = save();
@@ -335,6 +371,10 @@ function showPause(): void {
       usesTouch()
         ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
           h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
+        : null,
+      usesTouch()
+        ? h('button', { class: 'wide', key: 'steering', onClick: () => { useJoypad(joypadIsAway()); menu.refresh(); } },
+          h('span', {}, 'Steer with'), h('span', { class: 'price' }, joypadIsAway() ? 'Touches on the game' : 'The joypad'))
         : null,
       h('div', { class: 'pair' },
         h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
@@ -360,6 +400,7 @@ function gearGoals(): readonly HTMLElement[] {
 /** The run ends at the moment the rig is lost, not when the menu about it opens. */
 function loseRig(cause: WreckCause): void {
   phase = 'wrecked';
+  steer.release(); // The marks would stay on the screen until the menu opens.
   wreckTimer = 1.7;
   const taken = isTaken();
   afterWreck = taken ? showTaken : () => showWreck(cause);
@@ -464,8 +505,7 @@ function gateEntry(gate: Gate): Entry {
   if (gate.kind === 'outpost') return { prompt: 'go up to town', label: 'Town', icon: 'up' };
   const [only, ...others] = game.outposts;
   if (!only || others.length > 0) return { prompt: 'choose an outpost', label: 'Outposts', icon: 'down' };
-  const depth = `${formatInt(outpostMeters(only))} m`;
-  return { prompt: `go to your outpost at ${depth}`, label: `Outpost, ${depth}`, icon: 'down' };
+  return { prompt: `go to your outpost at ${formatInt(outpostMeters(only))} m`, label: 'Outpost', icon: 'down' };
 }
 
 const buildingEntry = (b: Building): Entry => ({ prompt: b.prompt, label: b.name, icon: 'door' });
@@ -565,6 +605,8 @@ function frame(now: number): void {
   const running = phase === 'playing' && !menu.isOpen;
 
   if (running) {
+    const { action, grounded, vy } = game.rig;
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind === 'active') {
       step(game, input.controls, STEP);
@@ -593,7 +635,9 @@ function frame(now: number): void {
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
   const gate = running ? gateAt(game) : null;
-  hud.update(game, gate ? gateEntry(gate) : near && buildingEntry(near), dt);
+  const entry = gate ? gateEntry(gate) : near && buildingEntry(near);
+  hud.update(game, entry, dt);
+  corner.offer(entry);
   // Comes after everything that it makes room for.
   banner.update(dt, !menu.isOpen);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
@@ -602,6 +646,7 @@ function frame(now: number): void {
 
 window.addEventListener('resize', () => {
   scene.resize();
+  if (way !== screenWay()) steer.release(); // The rig is somewhere else on the screen now, but the finger is not.
   way = screenWay();
   scene.zoom = zooms[way];
   menu.refresh(); // The menus tell how much the screen shows.
@@ -627,5 +672,5 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   // Lets the browser console inspect and change the running game during development.
-  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding, showTitle } });
+  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding, showTitle, rigOnScreen: () => scene.rigOnScreen(game) } });
 }

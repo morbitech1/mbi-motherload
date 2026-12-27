@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import html from '../index.html?raw';
 import { createGame, type Game } from '../src/sim/state';
+import type { RigOnScreen } from '../src/ui/steer';
 
 /**
  * Runs the real game page in jsdom, with its menus, keys, saves and main loop. jsdom cannot draw or
@@ -30,9 +31,13 @@ Object.assign(window, {
 await import('../src/main');
 // The page starts its own clock while it loads, so this one has to start after it.
 let now = performance.now();
-const dev: { readonly game: Game; begin(game: Game): void; showTitle(): void } = Reflect.get(window, 'dev');
+const dev: {
+  readonly game: Game; begin(game: Game): void; showTitle(): void; rigOnScreen(): RigOnScreen;
+} = Reflect.get(window, 'dev');
 
 export const currentGame = (): Game => dev.game;
+/** Where the camera shows the rig, in CSS pixels. */
+export const rigOnScreen = (): RigOnScreen => dev.rigOnScreen();
 
 /** Puts a game on the page and closes any menu. */
 export function begin(game: Game): Game {
