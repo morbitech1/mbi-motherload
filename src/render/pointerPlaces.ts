@@ -79,6 +79,8 @@ const STAY = 0.5;
 /** How fast arrows and labels move to a new place: at most this many units a second, and slower close to it. */
 const SPEED = 15;
 const EASE = 30;
+/** How fast the edge of the room can push them. That is more than the rig can fall, so only something new on the screen covers them for a moment. */
+const PUSH = 17;
 
 /** How far an arrow can go in a direction before its tip leaves the room. */
 function exitOf(x: number, y: number, room: Room): number {
@@ -196,11 +198,13 @@ function layBeside(target: Target, taken: readonly Box[], scale: number, room: R
   return beside === undefined ? null : placeAt(beside);
 }
 
-function toward(from: Point, to: Point, dt: number): Point {
+/** Goes from one point to another, but only this part of the way and this far. */
+function toward(from: Point, to: Point, most: number, share = 1): Point {
   const way = Math.hypot(to.x - from.x, to.y - from.y);
-  const part = Math.min(1 - Math.exp(-dt * EASE), way > 0 ? SPEED * dt / way : 1);
+  const part = way * share > most ? most / way : share;
   return { x: lerp(from.x, to.x, part), y: lerp(from.y, to.y, part) };
 }
+const glide = (from: Point, to: Point, dt: number): Point => toward(from, to, SPEED * dt, 1 - Math.exp(-dt * EASE));
 
 /** Moves an arrow back from a target that it would cover. That can happen while the rig goes past a close one. */
 function keepOff(target: Target, arrow: Point, scale: number): Point {
@@ -247,9 +251,11 @@ export function layPointers(targets: readonly Target[], scale: number, view: Roo
     if (!goal) return [];
     const last = before.get(target.key);
     // On the way to a new place, both still stay on the screen.
-    const arrow = last ? pushInside({ ...keepOff(target, toward(last.arrow, goal.arrow, dt), scale), w: TIP, h: TIP }, room) : goal.arrow;
-    const { x, y } = last ? pushInside(labelBox(target, arrow, toward(last.label, goal.label, dt)), room) : labelBox(target, arrow, goal.label);
-    const pointer = { ...goal, arrow, label: { x: x - arrow.x, y: y - arrow.y } };
+    const arrow = last
+      ? keepOff(target, toward(last.arrow, pushInside({ ...glide(last.arrow, goal.arrow, dt), w: TIP, h: TIP }, room), PUSH * dt), scale)
+      : goal.arrow;
+    const { x, y } = last ? pushInside(labelBox(target, arrow, glide(last.label, goal.label, dt)), room) : labelBox(target, arrow, goal.label);
+    const pointer = { ...goal, arrow, label: last ? toward(last.label, { x: x - arrow.x, y: y - arrow.y }, PUSH * dt) : goal.label };
     places.set(target.key, { ...pointer, age: last && (last.beside === null) === (goal.beside === null) ? last.age + dt : 0 });
     return [pointer];
   });

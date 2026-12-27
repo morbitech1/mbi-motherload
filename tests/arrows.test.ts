@@ -220,11 +220,12 @@ describe('the arrows around the rig', () => {
     const scene = new Scene(canvas);
     const g = plainGame();
     const fx = new Effects();
+    putInCell(g, 20, 300);
+    scene.snapTo(g);
     const labelAt = (y: number, frames = 60): unknown => {
       Object.assign(g.rig, { x: 20.5, y });
       survey(g, [20, 304], [20, 305]);
       const { calls } = contextOf(canvas);
-      scene.snapTo(g);
       for (let i = 1; i < frames; i++) frame(scene, g, fx);
       calls.length = 0;
       frame(scene, g, fx);
@@ -238,6 +239,24 @@ describe('the arrows around the rig', () => {
     const aside = labelAt(301.8);
     expect(aside).toBeGreaterThan(0.5);
     expect(labelAt(300.6)).toBeCloseTo(Number(aside), 9);
+  });
+
+  it('puts the arrows in place at once after a trip', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = plainGame();
+    survey(g, [20, 300]);
+    const arrowAt = (row: number): number => {
+      putInCell(g, 20, row);
+      scene.snapTo(g);
+      contextOf(canvas).calls.length = 0;
+      frame(scene, g);
+      const { calls } = contextOf(canvas);
+      const turn = calls.findIndex((c) => c.name === 'rotate' && Math.abs(Math.abs(Number(c.args[0])) - Math.PI / 2) < 1e-9);
+      return Number(calls.slice(0, turn).findLast((c) => c.name === 'translate')?.args[1]) - g.rig.y;
+    };
+    expect(arrowAt(280)).toBeCloseTo(2.5, 9);
+    expect(arrowAt(320)).toBeCloseTo(-2.5, 9);
   });
 
   it('puts the label of a single arrow ahead of it on every side', () => {
@@ -589,7 +608,7 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
     vi.spyOn(Terrain.prototype, 'draw').mockImplementation(() => {});
     vi.spyOn(Fog.prototype, 'draw').mockImplementation(() => {});
   });
-  afterEach(() => { document.body.classList.remove('touch'); });
+  afterEach(() => { document.body.classList.remove('touch'); document.getElementById('radio')?.remove(); });
 
   /** What is wrong with the arrows of one frame. */
   function problems(scene: Scene, g: Game, seen: readonly Seen[]): string[] {
@@ -635,6 +654,44 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
     }
     expect(arrows).toBeGreaterThan(3_000);
     expect(wrong).toEqual([]);
+  });
+
+  it('glide when something comes up at the edge: over town, at an outpost, and with a message', () => {
+    const radio = document.createElement('div');
+    radio.id = 'radio';
+    document.body.append(radio);
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = plainGame();
+    g.upgrades.lamp = 2;
+    g.jobs.splice(0, g.jobs.length, ...jobsAt(200));
+    g.outposts.push({ x: 20, row: 90 });
+    let changes = 0;
+    for (const [name, y, change] of [
+      ['town', 0.05, () => { g.rig.y = -0.05; }],
+      ['an outpost', 90.64, () => { g.rig.grounded = true; }],
+      ['a message', 60.6, () => { radio.hidden = false; }],
+    ] as const) {
+      Object.assign(g.rig, { x: 20.5, y, grounded: false });
+      radio.hidden = true;
+      scene.snapTo(g);
+      for (let i = 0; i < 60; i++) look(canvas, scene, g);
+      let last = look(canvas, scene, g);
+      const covered = JSON.stringify(coveredForArrows(g));
+      change();
+      if (JSON.stringify(coveredForArrows(g)) !== covered) changes++;
+      const unit = Math.max(scene.rigOnScreen(g).tile, 38);
+      for (let i = 0; i < 60; i++) {
+        const seen = look(canvas, scene, g);
+        for (const { text, place } of seen) {
+          const [x, down] = last.find((one) => one.text === text)?.place ?? place;
+          expect(Math.hypot(place[0] - x, place[1] - down) / unit, `${text} in frame ${i}, ${name}`).toBeLessThan(0.3);
+        }
+        last = seen;
+      }
+      expect(problems(scene, g, last), name).toEqual([]);
+    }
+    expect(changes).toBe(width > 1000 ? 2 : 1);
   });
 
   it('stay free to see on a long way down, and never tremble or jump', () => {

@@ -137,6 +137,7 @@ export class Scene {
     this.gliding = this.wanted(g);
     this.tile = Math.round(this.gliding);
     this.fog.clear();
+    this.arrowPlaces.clear();
     const [x, y] = this.target(g);
     this.camX = x;
     this.camY = y;

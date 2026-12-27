@@ -84,8 +84,8 @@ export function coveredForArrows(g: Game): { readonly top: number; readonly side
     // The jobs are at the top. A message is below them, or at the bottom of a phone held sideways.
     return sides > 0 ? { top: 70, sides, bottom: isMessage ? bottom : 0 } : { top: isMessage ? 215 : 170, sides, bottom };
   }
-  // In town the prompt comes and goes with every building, so its place stays free while the rig drives there.
-  if ((g.rig.grounded && g.rig.y < 0) || gateAt(g)) return { top: 0, sides: 0, bottom: 132 };
+  // In town the prompt comes and goes with every building, so its place always stays free there.
+  if (g.rig.y < 0 || gateAt(g)) return { top: 0, sides: 0, bottom: 132 };
   return { top: 0, sides: 0, bottom: Object.values(g.items).some((count) => count > 0) ? 72 : 0 };
 }
 

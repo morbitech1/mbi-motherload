@@ -1060,9 +1060,11 @@ describe('the places of the controls', () => {
       expect(covered(x, y)).toBeGreaterThanOrEqual(prompt);
       expect(covered(x, y)).toBeLessThan(prompt + 2);
     }
-    expect(covered(10, -2, false)).toBe(0);
+    // A jump in town must not move the arrows either.
+    expect(covered(10, -2, false)).toBe(covered(10, -RIG.halfHeight));
+    expect(covered(20.5, 0.4, false)).toBe(0);
     game.items.foam = 1;
-    expect([covered(20.5, 40.64), covered(10, -2, false)]).toEqual([items, items]);
+    expect([covered(20.5, 40.64), covered(20.5, 0.4, false)]).toEqual([items, items]);
   });
 
   it('give each job one short line', () => {
