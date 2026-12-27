@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { PARTS } from './parts';
 import { ROCKS } from './rocks';
 
 /** Echoes are crystals that only a drill can collect. They pay for upgrades that outlast a run. */
@@ -21,5 +22,12 @@ export const ECHO = {
 export const echoesAt = (row: number, drill: number): number =>
   ECHO.worth[ROCKS.filter((rock) => rock.firstRow <= row && rock.minDrill <= drill).length] ?? 1;
 
-/** What the best drill gets out of a crystal in this row. */
-export const mostEchoesAt = (row: number): number => echoesAt(row, Infinity);
+export interface BetterEchoes { readonly drill: number; readonly amount: number }
+
+/** The next drill that gets more out of a crystal in this row, or null if none does. */
+export function betterEchoes(row: number, drill: number): BetterEchoes | null {
+  for (let next = drill + 1; next < PARTS.drill.tiers.length; next++) {
+    if (echoesAt(row, next) > echoesAt(row, drill)) return { drill: next, amount: echoesAt(row, next) };
+  }
+  return null;
+}
