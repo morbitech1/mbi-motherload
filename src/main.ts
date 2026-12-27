@@ -376,10 +376,11 @@ function showWreck(cause: WreckCause): void {
         h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
         h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
         h('dt', {}, 'Echoes kept'), h('dd', {}, formatInt(game.echoes))),
-      noticesView(unseen),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      // Last, because a small phone would scroll past the reason to get to the main button otherwise.
+      noticesView(unseen),
     ],
   }));
 }

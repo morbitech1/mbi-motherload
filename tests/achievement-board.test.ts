@@ -423,6 +423,16 @@ describe('a lost rig', () => {
     expect(document.querySelector('.notices')).toBeNull();
   });
 
+  it('has a menu that opens at the reason on a small phone, because the list comes after the buttons', () => {
+    game.echoes = 4;
+    expect(lose()).toHaveLength(3);
+    const parts = [...find('.menu-body').children];
+    // The browser scrolls to the button with the focus. Only these two are above it, and they fit on the screen with it.
+    expect(document.activeElement).toBe(button('perks'));
+    expect(parts.slice(0, parts.indexOf(button('perks'))).map((part) => part.tagName)).toEqual(['P', 'DL']);
+    expect(parts.at(-1)?.className).toBe('notices');
+  });
+
   it('is all that unlocks when the run had no echoes', () => {
     expect(lose()).toEqual(['Company property']);
   });
