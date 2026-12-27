@@ -4,7 +4,7 @@ import { RIG, WORLD } from '../src/config';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
-import { drawPointers } from '../src/render/pointers';
+import { drawPointers, pointerTargets } from '../src/render/pointers';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
@@ -527,6 +527,76 @@ describe('the scene', () => {
         expect(x, `${away} away at ${scale}`).toBeGreaterThan(20.8);
       }
     }
+  });
+
+  /** The arrows and labels as they were drawn, as boxes with half their size, in tiles from the rig. */
+  function drawnPointers(g: Game, scale: number): { arrow: Box; label: Box }[] {
+    const ctx = makeContext(100, 100);
+    drawPointers(ctx, g, scale);
+    const moves = ctx.calls.filter((c) => c.name === 'translate').map(({ args: [x, y] }) => [Number(x), Number(y)] as const);
+    return ctx.calls.filter((c) => c.name === 'fillText').map(({ args: [text] }, i) => {
+      const [[x, y] = [NaN, NaN], [aside, down] = [NaN, NaN]] = moves.slice(i * 2);
+      const arrow = { x: x - g.rig.x, y: y - g.rig.y, w: 0.2 * scale, h: 0.2 * scale };
+      // The widest letters of this size are about 0.14 tiles wide.
+      return { arrow, label: { x: arrow.x + aside * scale, y: arrow.y + down * scale, w: String(text).length * 0.065 * scale, h: 0.12 * scale } };
+    });
+  }
+  interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+  const cover = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h;
+
+  it.each([1, 1.6, 2.4])('keeps every arrow and label free when targets lie close together, and every arrow on the line to its target: size %d', (scale) => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    const cells: [number, number][] = [[20, 320], [20, 330], [21, 331]];
+    for (let row = 296; row <= 306; row++) for (let x = 17; x <= 23; x++) if (Math.hypot(x - 20, row - 300) > 2.5) cells.push([x, row]);
+    let pairs = 0;
+    for (const [i, first] of cells.entries()) for (const second of cells.slice(i + 1)) {
+      g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [first, second].map(([x, row]) => ({ x, row, reached: false })), pay: 1, accepted: true });
+      const drawn = drawnPointers(g, scale);
+      if (drawn.length < 2) continue;
+      pairs++;
+      const name = `${first} and ${second}`;
+      const [a, b] = drawn;
+      if (!a || !b) throw new Error('two arrows were expected');
+      expect(cover(a.arrow, b.label) || cover(b.arrow, a.label) || cover(a.label, b.label), name).toBe(false);
+      expect(cover(a.arrow, b.arrow), name).toBe(false);
+      const targets = pointerTargets(g);
+      for (const [k, { arrow }] of drawn.entries()) {
+        const { dx, dy } = targets[k] ?? { dx: NaN, dy: NaN };
+        const [away, far] = [Math.hypot(arrow.x, arrow.y), Math.hypot(dx, dy)];
+        expect((arrow.x * dx + arrow.y * dy) / away / far, name).toBeCloseTo(1, 9);
+        expect(away + 0.3 * scale, name).toBeLessThan(far);
+      }
+    }
+    expect(pairs).toBeGreaterThan(1_000);
+  });
+
+  it('moves the arrow to the farther of two targets outward, where there is room', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [330, 320].map((row) => ({ x: 20, row, reached: false })), pay: 1, accepted: true });
+    const [closer, farther] = drawnPointers(g, 1).map(({ arrow }) => arrow.y);
+    expect(closer).toBeCloseTo(2.5, 9);
+    expect(farther).toBeCloseTo(3.8, 9);
+  });
+
+  it('finds a free place for each of three labels too', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    const cells = [303, 304, 305].flatMap((row) => [18, 19, 20, 21, 22].map((x) => ({ x, row, reached: false })));
+    let groups = 0;
+    for (const [i, a] of cells.entries()) for (const [j, b] of cells.entries()) for (const c of cells.slice(j + 1)) {
+      if (j <= i) continue;
+      g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [a, b, c], pay: 1, accepted: true });
+      const drawn = drawnPointers(g, 1.6);
+      expect(drawn).toHaveLength(3);
+      groups++;
+      for (const [k, { label }] of drawn.entries()) {
+        const others = drawn.filter((_, other) => other !== k);
+        expect(others.some((o) => cover(label, o.label) || cover(label, o.arrow)), [a, b, c].map((m) => `${m.x},${m.row}`).join(' ')).toBe(false);
+      }
+    }
+    expect(groups).toBe(455);
   });
 
   it('draws arrows and labels larger than the tiles when the camera is far away', () => {

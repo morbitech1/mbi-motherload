@@ -3,7 +3,7 @@ import { GALLERY } from '../data/jobs';
 import { columnsOf, isJobReady } from '../sim/jobs';
 import { lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
-import { clamp } from '../util';
+import { clamp, pick } from '../util';
 import { poly, type Ctx } from './canvas';
 
 const JOB_COLOR = '#4fd1b5';
@@ -25,15 +25,74 @@ interface Target {
 
 const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
 
-function pointer(ctx: Ctx, g: Game, target: Target, radius: number, scale: number): void {
-  const { x, y } = g.rig;
-  const ux = target.dx / distance(target);
-  const uy = target.dy / distance(target);
+const labelOf = (t: Target): string => `${t.name ?? ''}${Math.round(distance(t) * WORLD.metersPerRow)} m`;
+
+/** The middle of something on the screen and half its size. The rig is at 0, and arrows are always the same size here. */
+interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+const touch = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h;
+
+interface Pointer {
+  readonly target: Target;
+  readonly arrow: Box;
+  readonly label: Box;
+}
+
+/** Whether two targets lie in nearly the same direction. */
+const isCrowded = (a: Target, b: Target): boolean => (a.dx * b.dx + a.dy * b.dy) / distance(a) / distance(b) > 0.88;
+
+/**
+ * Puts every arrow on the line from the rig to its target. One in nearly the same direction as a closer one lies
+ * further out, so their labels stay readable.
+ */
+function layArrows(targets: readonly Target[], scale: number): { readonly target: Target; readonly arrow: Box }[] {
+  const nearest = 0.8 / scale;
+  const aims = targets.map((target, i) => {
+    const crowded = targets.slice(0, i).filter((closer) => isCrowded(closer, target)).length;
+    // In the dark a target can be so close that the arrow would point away from it.
+    return { target, reach: Math.min(2.5 + crowded * 1.3, Math.max(nearest, (distance(target) - 0.8) / scale)) };
+  });
+  // Where that leaves no room to move outward, the closer arrow moves inward.
+  for (const [i, aim] of [...aims.entries()].reverse()) {
+    for (const outer of aims.slice(i + 1)) {
+      if (isCrowded(aim.target, outer.target)) aim.reach = Math.min(aim.reach, Math.max(nearest, outer.reach - 1.3));
+    }
+  }
+  return aims.map(({ target, reach }) => {
+    const part = reach / distance(target);
+    return { target, arrow: { x: target.dx * part, y: target.dy * part, w: 0.3, h: 0.3 } };
+  });
+}
+
+/** Puts every label ahead of its arrow, or in the first free place around it. The arrows stay on their lines, so each one still points at its target. */
+function layPointers(targets: readonly Target[], scale: number): Pointer[] {
+  const arrows = layArrows(targets, scale);
+  const taken: Box[] = [{ x: 0, y: 0, w: 0.4 / scale, h: 0.4 / scale }, ...arrows.map(({ arrow }) => arrow)];
+  return arrows.map(({ target, arrow }) => {
+    const far = distance(target);
+    const w = labelOf(target).length * 0.07;
+    const aside = w + 0.35;
+    const places = [
+      [target.dx / far * 0.75, target.dy / far * 0.6], [aside, 0], [-aside, 0], [0, 0.5], [0, -0.5],
+      [aside, 0.35], [-aside, 0.35], [aside, -0.35], [-aside, -0.35],
+    ] as const;
+    const boxes = places.map(([x, y]): Box => ({ x: arrow.x + x, y: arrow.y + y, w, h: 0.16 }));
+    const label = boxes.find((box) => !taken.some((other) => other !== arrow && touch(box, other))) ?? pick(boxes, 0);
+    taken.push(label);
+    return { target, arrow, label };
+  });
+}
+
+function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale: number): void {
   ctx.save();
-  ctx.translate(x + ux * radius * scale, y + uy * radius * scale);
+  ctx.translate(g.rig.x + arrow.x * scale, g.rig.y + arrow.y * scale);
   ctx.scale(scale, scale);
   ctx.save();
-  ctx.rotate(Math.atan2(uy, ux));
+  ctx.rotate(Math.atan2(target.dy, target.dx));
   poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
   ctx.fillStyle = target.color;
   ctx.fill();
@@ -42,14 +101,14 @@ function pointer(ctx: Ctx, g: Game, target: Target, radius: number, scale: numbe
   ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.restore();
-  ctx.translate(ux * 0.75, uy * 0.6);
+  ctx.translate(label.x - arrow.x, label.y - arrow.y);
   ctx.scale(0.01, 0.01);
   ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(20,14,28,0.85)';
-  const text = `${target.name ?? ''}${Math.round(distance(target) * WORLD.metersPerRow)} m`;
+  const text = labelOf(target);
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = '#f4ecdc';
   ctx.fillText(text, 0, 0);
@@ -98,12 +157,5 @@ export function pointerTargets(g: Game): Target[] {
 
 /** Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size. */
 export function drawPointers(ctx: Ctx, g: Game, scale: number): void {
-  const far = pointerTargets(g);
-  far.forEach((target, i) => {
-    // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
-    const angle = Math.atan2(target.dy, target.dx);
-    const crowded = far.slice(0, i).filter((o) => Math.cos(Math.atan2(o.dy, o.dx) - angle) > 0.88).length;
-    // In the dark a target can be so close that the arrow would point away from it.
-    pointer(ctx, g, target, Math.min(2.5 + crowded * 1.3, Math.max(0.8, distance(target) - 0.8) / scale), scale);
-  });
+  for (const pointer of layPointers(pointerTargets(g), scale)) drawPointer(ctx, g, pointer, scale);
 }
