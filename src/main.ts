@@ -20,6 +20,7 @@ import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
 import { Stick, type Entry } from './ui/stick';
 import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
+import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatTime, pick } from './util';
 
 const STEP = 1 / 120;
@@ -51,13 +52,15 @@ type Phase = 'title' | 'playing' | 'wrecked';
 const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
 
-const scene = new Scene(canvas);
+const store = window.localStorage;
+const zooms = loadZooms(store);
+let way = screenWay();
+const scene = new Scene(canvas, zooms[way]);
 const fx = new Effects();
 const sound = new Sound();
 const menu = new MenuHost();
 const radio = new RadioPanel();
 const toast = new Toast();
-const store = window.localStorage;
 
 let game: Game = createGame(20260);
 let phase: Phase = 'title';
@@ -76,6 +79,7 @@ const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
 watchTouch();
 loadSide(store);
+watchZoom(canvas, zoomBy);
 const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
@@ -86,6 +90,16 @@ const hud = new Hud({
   onCargo: send({ kind: 'cargo' }),
   onPause: send({ kind: 'pause' }),
 }, stick);
+
+function zoomBy(factor: number): void {
+  scene.zoomBy(factor, game);
+  keepZoom();
+}
+
+function keepZoom(): void {
+  zooms[way] = scene.zoom;
+  saveZooms(store, zooms);
+}
 
 function nearBuilding(g: Game): Building | null {
   if (!g.rig.grounded || g.rig.y > 0) return null;
@@ -219,7 +233,8 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Joypad down', 'Dig down'),
           ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
-          ...row('Pause menu', 'Move the joypad to the other side, or turn the sound on or off'),
+          ...row('Pause menu', 'Move the joypad to the other side, zoom, or turn the sound on or off'),
+          ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
         ] : [
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
@@ -229,6 +244,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('C', 'Open the cargo bay'),
           ...row('Esc', 'Pause'),
           ...row('M', 'Sound on or off'),
+          ...row('+ and -', 'Zoom in and out. The mouse wheel does too'),
         ])),
       h('p', { class: 'dim' }, usesTouch() ? 'You can only dig while standing on the ground.' : 'W, A, S and D also work. You can only dig while standing on the ground.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
@@ -292,6 +308,10 @@ function showPause(): void {
         ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
           h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
         : null,
+      h('div', { class: 'pair' },
+        h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
+        h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
+        h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
@@ -423,6 +443,12 @@ function dock(): void {
     refresh: refreshAndSave,
     close: () => { save(); closeMenu(); },
     save,
+    hiddenLight: () => scene.hiddenLight(game),
+    showAllLight: () => {
+      scene.showAllLight(game);
+      keepZoom();
+      menu.ignoreSecondClick(); // The button goes away, and another one can take its place.
+    },
   };
   openMenu(() => shopView(building.id, hooks));
   save(); // After the menu, because reading the job board can post new jobs.
@@ -444,6 +470,7 @@ function onCommand(command: Command): void {
       sound.setMuted(!sound.muted);
       toast.show(sound.muted ? 'Sound off' : 'Sound on');
       return;
+    case 'zoom': zoomBy(command.closer ? ZOOM_STEP : 1 / ZOOM_STEP); return;
     case 'item': useItem(game, command.id); return;
     default: {
       const _exhaustive: never = command;
@@ -521,7 +548,12 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', () => scene.resize());
+window.addEventListener('resize', () => {
+  scene.resize();
+  way = screenWay();
+  scene.zoom = zooms[way];
+  menu.refresh(); // The menus tell how much the screen shows.
+});
 /**
  * The page may never come back once it is hidden, so this is the last sure moment to save. A window that only
  * loses the focus stays in view, but the keys no longer reach the rig. Often several of these events come together.

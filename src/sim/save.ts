@@ -1,11 +1,11 @@
-import { DIG, RIG, WORLD } from '../config';
+import { DIG, RIG, SIGHT, WORLD } from '../config';
 import { ITEM_IDS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
-import { base64ToBytes, bytesToBase64, clamp } from '../util';
+import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { refreshBoard, type Job, type Marker } from './jobs';
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
@@ -15,6 +15,8 @@ import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { getCell, layFoundations, scatterEchoes, type World } from './world';
 
 const VERSION = 1;
+/** A save from before the lamp gets the tier that shows about as much as the screen did then. */
+const OLD_LAMP = 2;
 const KEY = 'gravelheart.save';
 
 /** The part of localStorage the game needs, so tests can pass a stand-in. */
@@ -70,6 +72,7 @@ export function serialize(g: Game): string {
     fight: g.keeper.mode === 'fighting' ? g.keeper : undefined,
     endingDue: g.endingDue,
     world: worldText(g.world),
+    seen: bytesToBase64(packBits(g.seen)),
   });
 }
 
@@ -217,6 +220,14 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   if (fight) Object.assign(g.keeper, fight);
 }
 
+function parseSeen(value: unknown, { deepestRow, seen }: Game): Uint8Array {
+  if (value === undefined) return seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
+  if (typeof value !== 'string') throw new SaveError('seen is not text');
+  const bits = base64ToBytes(value);
+  if (bits.length !== Math.ceil(seen.length / 8)) throw new SaveError('seen does not fit this version');
+  return unpackBits(bits, seen.length);
+}
+
 function parse(text: string): { game: Game; oldRules: boolean } {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
@@ -235,7 +246,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
 
   g.cash = num(data, 'cash');
   const upgrades = record(data, 'upgrades');
-  for (const id of PART_IDS) g.upgrades[id] = Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
+  for (const id of PART_IDS) g.upgrades[id] = id === 'lamp' && upgrades[id] === undefined ? OLD_LAMP : Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
   const items = record(data, 'items');
   // Saves from before outposts have no kits and no list of them.
   for (const id of ITEM_IDS) g.items[id] = id === 'outpost' && items[id] === undefined ? 0 : Math.floor(num(items, id));
@@ -263,6 +274,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   }
 
   g.deepestRow = num(data, 'deepestRow');
+  g.seen.set(parseSeen(data['seen'], g));
   g.tremorIn = num(data, 'tremorIn');
   g.playTime = num(data, 'playTime');
   const known = new Set(RADIO.map((m) => m.id));
