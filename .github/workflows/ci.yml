@@ -157,11 +157,17 @@ jobs:
             echo "::error::The preview is published, but has no address. In the Cloudflare dashboard, open the Worker gravelheart, then Domains, and turn on Preview under Worker URL. Then run this job again."
             exit 1
           fi
-          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[\"(https://[^\"]+)\" ]]; then
+          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[(\"https://[^]]+)\] ]]; then
             echo "::error::Wrangler says that it published the preview, but this job cannot read the address. You do not need to change anything in Cloudflare. The likely cause is a new wrangler version in .github/workflows/ci.yml, because its output can change."
             exit 1
           fi
-          echo "address=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          # With a domain of your own, the preview can have two addresses, and that domain is the one to show.
+          IFS=, read -ra urls <<< "${BASH_REMATCH[1]//\"/}"
+          address=${urls[0]}
+          for url in "${urls[@]}"; do
+            if [[ $url != *.workers.dev ]]; then address=$url; fi
+          done
+          echo "address=$address" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

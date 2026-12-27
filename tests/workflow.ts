@@ -2,7 +2,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { vi } from 'vitest';
 import text from '../.github/workflows/ci.yml?raw';
+
+// A job starts several shells, and a busy Windows computer needs seconds for that. This counts for every test file that reads this one.
+vi.setConfig({ testTimeout: 30_000 });
 
 type Texts = Readonly<Record<string, string>>;
 

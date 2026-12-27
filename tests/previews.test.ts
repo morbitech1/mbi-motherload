@@ -126,6 +126,10 @@ describe('the built files', () => {
   const check = (github: Run, npm = ':'): ReturnType<typeof runJob> => runJob('checks', github, `npm() { ${npm}; }; npx() { :; }`);
   const files = { name: 'game', path: 'dist', 'if-no-files-found': 'error', 'retention-days': '7', overwrite: 'true' };
 
+  it('get enough time on a busy computer', ({ task }) => {
+    expect(task.timeout).toBe(30_000);
+  });
+
   it('go from the checks to the preview', () => {
     expect(check(pull(16, 'opened')).actions.at(-1)).toEqual(['actions/upload-artifact', files]);
     expect(preview('echo open b').actions).toEqual([...onlyNodeVersion, ['actions/download-artifact', { name: files.name, path: 'site' }]]);
@@ -137,7 +141,9 @@ describe('the built files', () => {
 });
 
 const address = 'https://pr-16-gravelheart.someone.workers.dev';
-const published = says({ type: 'preview', version: 1, worker_name: 'gravelheart', preview_name: 'pr-16', preview_urls: [address], deployment_urls: ['https://abc-gravelheart.someone.workers.dev'] });
+const publishedAt = (...urls: string[]): string =>
+  says({ type: 'preview', version: 1, worker_name: 'gravelheart', preview_name: 'pr-16', preview_urls: urls, deployment_urls: ['https://abc-gravelheart.someone.workers.dev'] });
+const published = publishedAt(address);
 
 /** `answer` is what GitHub says about the pull request, and `npx` what wrangler does. */
 function preview(answer: string, npx = published, token?: string): ReturnType<typeof runJob> & { uploads: string[]; comments: string[] } {
@@ -165,6 +171,11 @@ describe('publishing a preview', () => {
     expect({ ok, uploads, comments }).toEqual({ ok: true, uploads: [upload], comments: [`comment: Play this pull request: ${address}`] });
     expect(log).toContain('\nThis is commit b. ');
     expect(log).not.toMatch(/not found|No such file/);
+  });
+
+  const own = 'https://pr-16.gravelheart.example.com';
+  it.each([[[address, own]], [[own, address]], [[own]]])('names only the address on your own domain if there is one: %j', (urls) => {
+    expect(preview('echo open b', publishedAt(...urls))).toMatchObject({ ok: true, comments: [`comment: Play this pull request: ${own}`] });
   });
 
   it.each([['an older commit', 'echo open c'], ['a closed pull request', 'echo closed b']])('does not publish %s', (_, answer) => {
