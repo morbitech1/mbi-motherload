@@ -48,9 +48,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    # Two merges in a row publish one after the other, and the newest one last.
-    concurrency:
-      group: publish
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
@@ -70,7 +67,16 @@ jobs:
         run: npm ci
       - if: ${{ env.READY == 'true' }}
         run: npm run build
+      # The checks of two merges can finish in any order, and somebody can run an old job again.
+      # Only the newest commit on master publishes, so the page never goes back to an older version.
       - if: ${{ env.READY == 'true' }}
-        run: npx --yes "$WRANGLER" deploy
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice::Not published, because master has a newer commit: $newest"
+            exit 0
+          fi
+          npx --yes "$WRANGLER" deploy
         env:
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
