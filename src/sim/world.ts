@@ -179,25 +179,36 @@ export function reachableCells(world: World, drill: number, lastRow: number): Re
 }
 
 /**
- * The cells of the shortest open way from a cell to the surface or to another way home, as indexes
- * into `cells`. It is empty if there is none. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ * Whether a rig that comes to a cell can dig on until it is some rows deeper. It looks at a copy of the
+ * world in which the floor of the cell can no longer be dug.
  */
-export function openWayHome(world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean): ReadonlySet<number> {
+export function canDigOnFrom(world: World, x: number, y: number, drill: number, rows: number): boolean {
+  const sealed = { ...world, cells: world.cells.slice() };
+  setCell(sealed, x, y + 1, CELL.foundation);
+  let reached: ReadonlySet<number> = new Set([x]);
+  for (let row = y; row <= y + rows; row++) reached = nextRow(sealed, reached, row, drill);
+  return reached.size > 0;
+}
+
+/**
+ * The cells of the shortest open ways from a cell to the surface and to every other exit it can fly to, as
+ * indexes into `cells`. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ */
+export function openWaysHome(world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean): ReadonlySet<number> {
   const { width } = world;
   const start = fromY * width + fromX;
   const cameFrom = new Map([[start, start]]);
   const queue = [start];
+  const ways = new Set<number>();
+  let surfaced = false;
   for (const cell of queue) {
     const x = cell % width;
     const y = Math.floor(cell / width);
-    if (y <= 0 || isExit(x, y)) {
-      const way = new Set([cell]);
-      for (let at = cell; at !== start;) {
-        at = cameFrom.get(at) ?? start;
-        way.add(at);
-      }
-      return way;
+    const onTop = y <= 0;
+    if ((onTop && !surfaced) || isExit(x, y)) {
+      for (let at = cell; !ways.has(at); at = cameFrom.get(at) ?? start) ways.add(at);
     }
+    if (onTop) { surfaced = true; continue; }
     for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
       const next = ny * width + nx;
       if (cameFrom.has(next) || getCell(world, nx, ny) !== CELL.empty) continue;
@@ -205,7 +216,7 @@ export function openWayHome(world: World, fromX: number, fromY: number, isExit: 
       queue.push(next);
     }
   }
-  return new Set();
+  return ways;
 }
 
 /** Short random walks that leave small natural caves. */

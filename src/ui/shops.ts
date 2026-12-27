@@ -214,7 +214,7 @@ function bunk(k: ShopHooks): MenuView {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [
       h('p', { class: saved ? 'good' : 'bad' }, saved
-        ? 'Game saved. It also saves each time you enter or leave a building.'
+        ? 'Game saved. It also saves each time you enter or leave a building, or travel to or from an outpost.'
         : 'The browser refused to store the save. Check that this site may keep data.'),
       h('dl', { class: 'stats' },
         h('dt', {}, 'Time played'), h('dd', {}, `${hours} h ${minutes} min`),

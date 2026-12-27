@@ -10,7 +10,7 @@ import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outpost
 import { placeRig, stepRig } from './rig';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
-import { getCell, openWayHome, setCell } from './world';
+import { getCell, openWaysHome, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
 
@@ -63,11 +63,11 @@ function stepCharges(g: Game, dt: number): void {
 export function tremor(g: Game): void {
   const { world, rig } = g;
   const last = Math.min(world.soilRows - 3, g.deepestRow + 8);
-  const wayHome = openWayHome(world, Math.floor(rig.x), Math.floor(rig.y), (x, y) => isOutpostCell(g, x, y));
+  const waysHome = openWaysHome(world, Math.floor(rig.x), Math.floor(rig.y), (x, y) => isOutpostCell(g, x, y));
   for (let y = 3; y <= last; y++) {
     for (let x = 0; x < world.width; x++) {
       if (getCell(world, x, y) !== CELL.empty || g.rng() >= TREMOR.refillChance) continue;
-      if (Math.hypot(x + 0.5 - rig.x, y + 0.5 - rig.y) <= TREMOR.safeRadius || wayHome.has(y * world.width + x) || isOutpostCell(g, x, y)) continue;
+      if (Math.hypot(x + 0.5 - rig.x, y + 0.5 - rig.y) <= TREMOR.safeRadius || waysHome.has(y * world.width + x) || isOutpostCell(g, x, y)) continue;
       setCell(world, x, y, CELL.soil);
     }
   }
