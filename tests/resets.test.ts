@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BURN } from '../src/config';
+import { BURN, WORLD } from '../src/config';
 import { ECHO, mostEchoesAt } from '../src/data/echoes';
 import { OUTPOST } from '../src/data/outposts';
 import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
@@ -11,7 +11,7 @@ import { buyPerk, cashIn, dropEndedSave, loadProfile, perkPrice } from '../src/s
 import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
-import { getCell, setCell } from '../src/sim/world';
+import { getCell, scatterEchoes, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
 
 interface TestStore extends SaveStore { readonly data: Map<string, string>; full: boolean }
@@ -42,7 +42,7 @@ const withPerk = (id: PerkId, level: number, seed = 1): Game => {
 
 describe('echoes', () => {
   it('come from drilling, take no cargo space, and give more further down with a better drill', () => {
-    for (const [row, drill, worth] of [[120, 0, 1], [120, 2, 3], [160, 2, 3], [160, 3, 8], [450, 1, 1], [450, 5, 45]] as const) {
+    for (const [row, drill, worth] of [[120, 0, 1], [120, 5, 1], [160, 2, 1], [160, 3, 3], [300, 3, 3], [300, 4, 18], [450, 1, 1], [450, 4, 18], [450, 5, 60]] as const) {
       const g = plainGame();
       g.upgrades.drill = drill;
       putInCell(g, 10, row);
@@ -52,7 +52,7 @@ describe('echoes', () => {
       expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: worth, most: mostEchoesAt(row + 1) }));
       expect(g.cargo.every((units) => units === 0)).toBe(true);
     }
-    expect([120, 200, 300, 450].map(mostEchoesAt)).toEqual([3, 8, 20, 45]);
+    expect([120, 200, 300, 450].map(mostEchoesAt)).toEqual([1, 3, 18, 60]);
   });
 
   it('are lost in a blast, so charges cannot collect them', () => {
@@ -81,7 +81,7 @@ describe('echoes', () => {
       const g = createGame(seed);
       const rows = [...g.world.cells.keys()].filter((i) => g.world.cells[i] === CELL.echo).map((i) => Math.floor(i / g.world.width));
       expect(Math.min(...rows)).toBeGreaterThanOrEqual(ECHO.firstRow);
-      expect(Math.max(...rows)).toBeLessThanOrEqual(ECHO.lastRow);
+      expect(Math.max(...rows), 'the last two rows stay plain').toBeLessThan(WORLD.soilRows - 2);
       for (let from = ECHO.firstRow; from < 500; from += 100) {
         expect(rows.filter((row) => row >= from && row < from + 100).length, `seed ${seed}, from row ${from}`).toBeGreaterThan(4);
       }
@@ -89,6 +89,14 @@ describe('echoes', () => {
       for (let i = 0; i < 5; i++) tremor(g);
       expect(g.world.cells.filter((code) => code === CELL.echo).length).toBeLessThanOrEqual(before);
     }
+  });
+
+  it('take the place of plain ground only', () => {
+    const { world } = createGame(1);
+    const before = world.cells.slice();
+    for (let seed = 0; seed < 40; seed++) scatterEchoes(world, seed);
+    const replaced = new Set([...before].filter((code, i) => world.cells[i] !== code));
+    expect([...replaced]).toEqual([CELL.soil]);
   });
 
   it('bring a message about what they are for, once', () => {

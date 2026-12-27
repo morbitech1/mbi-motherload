@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERKS } from '../src/data/perks';
 import { ORES } from '../src/data/ores';
+import { Effects } from '../src/render/fx';
 import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
@@ -40,8 +41,12 @@ describe('losing the rig', () => {
     game.echoes = 4;
     saveGame(localStorage, game);
     game.echoes = 9;
+    tap('Escape');
+    expect(button('title').textContent).toContain('Loses 5 echoes');
+    tap('Escape');
     lose();
     expect(button('load').textContent).toContain('Loses 5 echoes');
+    expect(button('title').textContent).toContain('Loses 5 echoes');
     tap('Enter');
     expect(menuTitle()).toBeNull();
     expect(currentGame().echoes).toBe(4);
@@ -112,6 +117,17 @@ describe('a run that has ended', () => {
     expect(menuTitle()).toBe('Gravelheart');
     expect(has('continue')).toBe(false);
     expect(hasSave(localStorage)).toBe(false);
+  });
+
+  it('says so in a tab where it still runs, and adds nothing there', () => {
+    endElsewhere();
+    lose();
+    expect(button('end').textContent).toContain('already ended');
+    click('end');
+    expect(text('.menu-body')).toContain('already ended');
+    expect(text('.menu-body')).not.toContain('You keep');
+    click('end');
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 7, runsEnded: 1 });
   });
 
   it('does not open from a title that was already on the screen', () => {
@@ -194,6 +210,22 @@ describe('permanent upgrades', () => {
 });
 
 describe('echoes on the screen', () => {
+  it.each([
+    [1, 1, '1 echo'],
+    [18, 18, '18 echoes'],
+    [1, 3, '1 echo, 3 with a better drill'],
+    [3, 18, '3 echoes, 18 with a better drill'],
+  ])('say when a better drill would get more (%i of %i)', (amount, most, label) => {
+    const drawn: string[] = [];
+    const canvas = document.createElement('canvas').getContext('2d');
+    if (!canvas) throw new Error('no canvas');
+    const ctx = new Proxy(canvas, { get: (real, key) => (key === 'fillText' ? (shown: string) => drawn.push(shown) : Reflect.get(real, key)) });
+    const fx = new Effects();
+    fx.onEvent({ kind: 'echo', amount, most, x: 20, y: 120 });
+    fx.drawLabels(ctx);
+    expect(drawn).toEqual([label]);
+  });
+
   it('show next to the cash once you have some', () => {
     play(0.1);
     expect(document.querySelector<HTMLElement>('.echoes')?.hidden).toBe(true);

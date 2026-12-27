@@ -9,7 +9,7 @@ import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
 import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
 import { placeRig } from './sim/rig';
-import { cashIn, dropEndedSave, loadProfile } from './sim/profile';
+import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, loadGame, saveGame } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type WreckCause } from './sim/state';
 import { byId, h } from './ui/dom';
@@ -166,6 +166,18 @@ function showTitle(): void {
   }));
 }
 
+/** Echoes that no save has yet. Going back to the last save loses them. */
+function unsavedEchoes(): number {
+  const saved = loadGame(store);
+  return game.echoes - (saved.kind === 'loaded' ? saved.game.echoes : 0);
+}
+
+function quitButton(): HTMLElement {
+  const lost = unsavedEchoes();
+  return h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
+    h('span', { class: 'dim' }, lost > 0 ? `Loses ${formatEchoes(lost)}` : 'Goes back to your last save'));
+}
+
 function showPause(): void {
   openMenu(() => ({
     title: 'Paused', onClose: closeMenu,
@@ -176,15 +188,13 @@ function showPause(): void {
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
-        h('span', { class: 'dim' }, 'Goes back to your last save')),
+      quitButton(),
     ],
   }));
 }
 
 function showWreck(cause: WreckCause): void {
-  const saved = loadGame(store);
-  const unsaved = game.echoes - (saved.kind === 'loaded' ? saved.game.echoes : 0);
+  const unsaved = unsavedEchoes();
   openMenu(() => ({
     title: 'Rig lost',
     body: [
@@ -194,10 +204,9 @@ function showWreck(cause: WreckCause): void {
         unsaved > 0 ? h('span', { class: 'dim' }, `Loses ${formatEchoes(unsaved)}`) : null),
       game.echoes > 0
         ? h('button', { class: 'wide', key: 'end', onClick: () => confirmEnd(cause) }, h('span', {}, 'End this run'),
-          h('span', { class: 'dim' }, `Keep ${formatEchoes(game.echoes)} and start over`))
+          h('span', { class: 'dim' }, hasEnded(store, game) ? 'It has already ended in another tab' : `Keep ${formatEchoes(game.echoes)} and start over`))
         : null,
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
-        h('span', { class: 'dim' }, 'Goes back to your last save')),
+      quitButton(),
     ],
   }));
 }
@@ -219,7 +228,9 @@ function confirmEnd(cause: WreckCause): void {
   openMenu(() => ({
     title: 'End this run for good?', onClose: () => showWreck(cause),
     body: [
-      h('p', {}, `You keep ${formatEchoes(game.echoes)} and your permanent upgrades. Your save is erased, with the rig, the cash, and everything you built. You cannot undo this.`),
+      h('p', {}, hasEnded(store, game)
+        ? 'This run has already ended in another tab, and its echoes are stored. Ending it here adds nothing.'
+        : `You keep ${formatEchoes(game.echoes)} and your permanent upgrades. Your save is erased, with the rig, the cash, and everything you built. You cannot undo this.`),
       h('button', { class: 'wide primary', key: 'back', onClick: () => showWreck(cause) }, 'Go back'),
       h('button', { class: 'wide', key: 'end', onClick: () => endRun(cause) }, 'End the run'),
     ],
