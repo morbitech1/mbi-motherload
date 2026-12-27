@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERKS } from '../src/data/perks';
-import { loadProfile } from '../src/sim/profile';
+import { ORES } from '../src/data/ores';
+import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
+import { formatCash } from '../src/util';
 import { begin, button, currentGame, menuTitle, play, tap } from './page';
 
 let game: Game;
@@ -39,6 +41,7 @@ describe('losing the rig', () => {
     saveGame(localStorage, game);
     game.echoes = 9;
     lose();
+    expect(button('load').textContent).toContain('Loses 5 echoes');
     tap('Enter');
     expect(menuTitle()).toBeNull();
     expect(currentGame().echoes).toBe(4);
@@ -69,6 +72,13 @@ describe('losing the rig', () => {
     expect(loadProfile(localStorage).echoes).toBe(0);
   });
 
+  it('does not say that loading costs echoes when it costs none', () => {
+    game.echoes = 4;
+    saveGame(localStorage, game);
+    lose();
+    expect(button('load').textContent).toBe('Load last save');
+  });
+
   it('offers no end without echoes', () => {
     lose();
     expect(has('end')).toBe(false);
@@ -84,6 +94,40 @@ describe('losing the rig', () => {
     click('back');
     expect(menuTitle()).toBe('Rig lost');
     expect(hasSave(localStorage)).toBe(true);
+  });
+});
+
+describe('a run that has ended', () => {
+  /** Another tab ends this run, and a third one that is still open saves it again. */
+  function endElsewhere(): void {
+    game.echoes = 7;
+    cashIn(localStorage, game);
+    saveGame(localStorage, game);
+  }
+
+  it('is not on the title, even if its save is back', () => {
+    tap('Escape');
+    endElsewhere();
+    click('title');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(false);
+    expect(hasSave(localStorage)).toBe(false);
+  });
+
+  it('does not open from a title that was already on the screen', () => {
+    quitWith(7);
+    endElsewhere();
+    click('continue');
+    expect(currentGame().seed).not.toBe(game.seed);
+    expect(currentGame().echoes).toBe(0);
+  });
+
+  it('does not show its ending in the next game', () => {
+    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    play(1);
+    begin(createGame(2));
+    play(8);
+    expect(menuTitle()).toBeNull();
   });
 });
 
@@ -105,6 +149,7 @@ describe('scuttling the rig', () => {
 
   it('says so when there is nothing to keep', () => {
     tap('Escape');
+    expect(button('scuttle').textContent).toContain('You have no echoes yet');
     click('scuttle');
     expect(text('.menu-body')).toContain('no echoes');
   });
@@ -112,16 +157,26 @@ describe('scuttling the rig', () => {
 
 describe('permanent upgrades', () => {
   it('count in the next run, and not before', () => {
-    const [first] = PERKS.savings.levels;
-    game.echoes = 10;
+    const [first] = PERKS.price.levels;
+    game.echoes = 15;
     lose();
-    click('end', 'end', 'perk-savings');
-    expect(loadProfile(localStorage)).toMatchObject({ echoes: 10 - (first?.price ?? 0), perks: { savings: 1 } });
+    click('end', 'end', 'perk-price');
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 15 - (first?.price ?? 0), perks: { price: 1 } });
+    expect(game.perks.price).toBe(0);
     expect(button('perk-price').disabled).toBe(true);
     click('start');
     expect(menuTitle()).toBeNull();
-    expect(currentGame().cash).toBe(createGame(1).cash + (first?.value ?? 0));
+    expect(currentGame().perks.price).toBe(1);
     expect(currentGame().echoes).toBe(0);
+  });
+
+  it('show in the prices of the cargo bay', () => {
+    game = begin(createGame(1, { ...game.perks, price: 5 }));
+    game.cargo[3] = 2;
+    tap('KeyC');
+    const price = Math.round((ORES[3]?.value ?? 0) * 1.4);
+    expect(text('.cargo-row')).toContain(`2 x ${formatCash(price)}`);
+    expect(text('.cargo-row .price')).toBe(formatCash(price * 2));
   });
 
   it('are on the title only after a run has ended', () => {

@@ -74,9 +74,13 @@ function outpostTarget(g: Game): Target[] {
   return nearest && distance(nearest) < rig.y ? [nearest] : [];
 }
 
+/** What the arrows point at, nearest first. */
+export const pointerTargets = (g: Game): Target[] =>
+  [...jobTargets(g), ...outpostTarget(g)].filter((t) => distance(t) > NEAR).sort((a, b) => distance(a) - distance(b));
+
 /** Arrows around the rig that point at job sites and the way home. */
 export function drawPointers(ctx: Ctx, g: Game): void {
-  const far = [...jobTargets(g), ...outpostTarget(g)].filter((t) => distance(t) > NEAR).sort((a, b) => distance(a) - distance(b));
+  const far = pointerTargets(g);
   far.forEach((target, i) => {
     // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
     const angle = Math.atan2(target.dy, target.dx);

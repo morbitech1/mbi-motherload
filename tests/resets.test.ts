@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BURN } from '../src/config';
 import { ECHO, echoesAt } from '../src/data/echoes';
+import { OUTPOST } from '../src/data/outposts';
+import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../src/data/perks';
-import { cargoValue, sellAll, tremor, useItem } from '../src/sim/game';
+import { buyItem, cargoValue, itemPrice, orePrice, sellAll, tremor, useItem } from '../src/sim/game';
+import { rollJob } from '../src/sim/jobs';
 import { buyPerk, cashIn, dropEndedSave, loadProfile, perkPrice } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
@@ -39,7 +42,7 @@ const withPerk = (id: PerkId, level: number, seed = 1): Game => {
 
 describe('echoes', () => {
   it('come from drilling, take no cargo space, and are worth more further down', () => {
-    for (const row of [20, 120, 450]) {
+    for (const row of [100, 120, 450]) {
       const g = plainGame();
       putInCell(g, 10, row);
       setCell(g.world, 10, row + 1, CELL.echo);
@@ -48,7 +51,7 @@ describe('echoes', () => {
       expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: echoesAt(row + 1) }));
       expect(g.cargo.every((units) => units === 0)).toBe(true);
     }
-    expect([20, 120, 450].map(echoesAt)).toEqual([1, 2, 5]);
+    expect([100, 114, 115, 130, 445].map(echoesAt)).toEqual([1, 1, 2, 3, 24]);
   });
 
   it('are lost in a blast, so charges cannot collect them', () => {
@@ -62,7 +65,17 @@ describe('echoes', () => {
     expect(g.echoes).toBe(0);
   });
 
-  it('are spread over the whole map in every world, and a tremor never adds any', () => {
+  it('lie too deep for a new rig that never turns back, even with every upgrade', () => {
+    const levels = Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.length]));
+    const g = createGame(1, { ...NO_PERKS, ...levels });
+    g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
+    run(g, 200, { down: true });
+    expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(g.deepestRow).toBeGreaterThan(60);
+    expect(g.deepestRow).toBeLessThan(ECHO.firstRow);
+  });
+
+  it('are spread over the whole map below that in every world, and a tremor never adds any', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const g = createGame(seed);
       const rows = [...g.world.cells.keys()].filter((i) => g.world.cells[i] === CELL.echo).map((i) => Math.floor(i / g.world.width));
@@ -106,6 +119,29 @@ describe('ending a run', () => {
     expect(hasSave(store)).toBe(false);
   });
 
+  it('counts each run once, also after other runs have ended', () => {
+    const store = makeStore();
+    const first = endRun(store, 5, 12);
+    endRun(store, 6, 8);
+    saveGame(store, first);
+    cashIn(store, first);
+    expect(loadProfile(store)).toMatchObject({ echoes: 20, runsEnded: 2 });
+    saveGame(store, first);
+    dropEndedSave(store);
+    expect(hasSave(store)).toBe(false);
+  });
+
+  it('erases only the save of the run that ends', () => {
+    const store = makeStore();
+    const g = createGame(5);
+    g.echoes = 9;
+    // Another tab started a new run since.
+    saveGame(store, createGame(6));
+    expect(cashIn(store, g)).toBe(true);
+    expect(loadProfile(store).echoes).toBe(9);
+    expect(loadGame(store)).toMatchObject({ kind: 'loaded', game: { seed: 6 } });
+  });
+
   it('leaves the save of any other run alone', () => {
     const store = makeStore();
     endRun(store, 5, 12);
@@ -139,7 +175,7 @@ describe('permanent upgrades', () => {
     expect(loadProfile(store).echoes).toBe(3);
     expect(perkPrice(loadProfile(store), 'fuel')).toBeNull();
     expect(buyPerk(store, 'fuel')).toBe(false);
-    expect(buyPerk(store, 'savings')).toBe(false);
+    expect(buyPerk(store, 'jobs')).toBe(false);
     expect(loadProfile(store).echoes).toBe(3);
   });
 
@@ -155,34 +191,67 @@ describe('permanent upgrades', () => {
 
   it('survive a damaged profile as far as possible', () => {
     const store = makeStore();
-    store.data.set('gravelheart.profile', '{"echoes":-4,"perks":{"fuel":99,"dig":"x"},"runsEnded":2}');
-    expect(loadProfile(store)).toEqual({ echoes: 0, perks: { ...NO_PERKS, fuel: 5 }, runsEnded: 2, endedSeed: null });
+    store.data.set('gravelheart.profile', '{"echoes":-4,"perks":{"fuel":99,"dig":"x"},"runsEnded":2,"endedSeeds":"x"}');
+    expect(loadProfile(store)).toEqual({ echoes: 0, perks: { ...NO_PERKS, fuel: 5 }, runsEnded: 2, endedSeeds: [] });
     store.data.set('gravelheart.profile', '{broken');
     expect(loadProfile(store).echoes).toBe(0);
   });
 
-  it('give a new run more cash and an outpost kit', () => {
-    expect(withPerk('savings', 2).cash - createGame(1).cash).toBe(PERKS.savings.levels[1]?.value);
-    expect(withPerk('kit', 1).items.outpost).toBe(1);
+  it('give a new run an outpost kit on top of those in the store', () => {
+    const g = withPerk('kit', 1);
+    expect(g.items.outpost).toBe(1);
+    g.cash = 1e9;
+    OUTPOST.prices.forEach((price, i) => {
+      putInCell(g, 10, 40 + i * 40);
+      expect(useItem(g, 'outpost')).toBe(true);
+      expect(itemPrice(g, 'outpost')).toBe(price);
+      expect(buyItem(g, 'outpost')).toBe(true);
+    });
+    putInCell(g, 10, 200);
+    expect(useItem(g, 'outpost')).toBe(true);
+    expect(itemPrice(g, 'outpost')).toBeNull();
+  });
+
+  it('raise what every kind of job pays', () => {
+    for (const kind of JOB_KINDS) {
+      const [plain, better] = [0, 5].map((level) => rollJob(withPerk('jobs', level), kind).pay);
+      expect((better ?? 0) / (plain ?? 1), kind).toBeCloseTo(2, 1);
+    }
+  });
+
+  it('raise the pay for a delivery with the price of its ore', () => {
+    const [plain, better] = [0, 5].map((level) => rollJob(withPerk('price', level), 'delivery'));
+    if (plain?.kind !== 'delivery' || better?.kind !== 'delivery') throw new Error('rolled another job');
+    const { value } = ORES[plain.ore] ?? { value: 0 };
+    expect((better.pay - plain.pay) / (value * plain.units * JOB_PAY.delivery.priceFactor)).toBeCloseTo(0.4, 1);
+  });
+
+  it('count for the ore you sell while a delivery holds some back', () => {
+    const g = withPerk('price', 5);
+    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 3, units: 2, pay: 100, accepted: true });
+    g.cargo[3] = 5;
+    expect(sellAll(g)).toBe(orePrice(g, 3) * 3);
+    expect(g.cargo[3]).toBe(2);
   });
 
   it('make digging faster by the promised amount', () => {
     const tilesIn = (g: Game): number => { putInCell(g, 10, 50); run(g, 60, { down: true }); return g.stats.tilesDug; };
     const ratio = tilesIn(withPerk('dig', 5)) / tilesIn(withPerk('dig', 0));
-    expect(ratio).toBeGreaterThan(1.25);
-    expect(ratio).toBeLessThan(1.45);
+    expect(ratio).toBeGreaterThan(1.3);
+    expect(ratio).toBeLessThan(1.55);
   });
 
   it('save fuel by the promised amount', () => {
     const burned = (g: Game): number => { const { fuel } = g.rig; run(g, 10); return fuel - g.rig.fuel; };
     expect(burned(withPerk('fuel', 0))).toBeCloseTo(BURN.idle * 10, 1);
-    expect(burned(withPerk('fuel', 5)) / burned(withPerk('fuel', 0))).toBeCloseTo(0.7, 2);
+    expect(burned(withPerk('fuel', 5)) / burned(withPerk('fuel', 0))).toBeCloseTo(0.65, 2);
   });
 
   it('reduce every kind of damage', () => {
     const g = withPerk('armor', 5);
     damageRig(g, 10, 'fall');
     expect(g.rig.hull).toBeCloseTo(createGame(1).rig.hull - 6);
+    expect(g.events).toContainEqual({ kind: 'hurt', amount: 6, cause: 'fall' });
   });
 
   it('raise what ore sells for, but not relics', () => {
@@ -191,7 +260,7 @@ describe('permanent upgrades', () => {
     g.relics[0] = 1;
     const plain = createGame(1);
     plain.relics[0] = 1;
-    const expected = Math.round((ORES[3]?.value ?? 0) * 1.3) * 2 + cargoValue(plain);
+    const expected = Math.round((ORES[3]?.value ?? 0) * 1.4) * 2 + cargoValue(plain);
     expect(sellAll(g)).toBe(expected);
   });
 });
@@ -214,6 +283,14 @@ describe('saves', () => {
     expect(loaded.echoes).toBe(17);
     expect(loaded.perks).toEqual({ ...NO_PERKS, dig: 3 });
     expect(loaded.cash).toBe(g.cash);
+  });
+
+  it('get no new echoes, also where a tremor filled a dug one with soil', () => {
+    const g = createGame(4);
+    const dug = g.world.cells.indexOf(CELL.echo);
+    g.world.cells[dug] = CELL.soil;
+    const loaded = reload(reload(g));
+    expect(loaded.world.cells).toEqual(g.world.cells);
   });
 
   it('from before echoes still load, and get echoes in untouched ground only', () => {

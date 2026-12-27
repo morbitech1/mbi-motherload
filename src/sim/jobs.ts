@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
 import { GALLERY, JOB_DEPTH, JOB_KINDS, JOB_PAY, SURVEY, type JobKind } from '../data/jobs';
 import { ORES } from '../data/ores';
+import { perkValue } from '../data/perks';
 import { pick } from '../util';
 import { baySize, cargoUnits, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
@@ -24,8 +25,9 @@ export type Job =
 
 const meters = (row: number): number => row * WORLD.metersPerRow;
 
-/** Rounds pay so the board shows clean numbers. */
-function roundPay(value: number): number {
+/** What a job pays with the driver's permanent upgrades, rounded so the board shows clean numbers. */
+function payFor(g: Game, base: number): number {
+  const value = base * (1 + perkValue(g.perks, 'jobs'));
   const step = value < 1_000 ? 10 : value < 10_000 ? 50 : 500;
   return Math.round(value / step) * step;
 }
@@ -88,21 +90,21 @@ export function rollJob(g: Game, kind: JobKind): Job {
       const units = Math.min(baySize(g) - 2, 4 + Math.floor(g.rng() * 4));
       const ore = deliveryOre(g, row, units, reachable);
       const { priceFactor, feeUnits, minFee } = JOB_PAY.delivery;
-      const pay = pick(ORES, ore).value * units * priceFactor + Math.max(minFee, oreValueAt(row) * feeUnits);
-      return { kind, ore, units, pay: roundPay(pay), accepted: false };
+      const pay = pick(ORES, ore).value * (1 + perkValue(g.perks, 'price')) * units * priceFactor + Math.max(minFee, oreValueAt(row) * feeUnits);
+      return { kind, ore, units, pay: payFor(g, pay), accepted: false };
     }
     case 'survey': {
       const spread = Math.min(SURVEY.maxSpread, SURVEY.spread + g.upgrades.tank * SURVEY.spreadPerTank);
       const middle = spread + 1 + g.rng() * (WORLD.width - 3 - spread * 2);
       const markers = [-spread, 0, spread].map((dx) => markerNear(g, Math.round(middle + dx), row, reachable));
       const pay = Math.max(JOB_PAY.survey.min, oreValueAt(row) * JOB_PAY.survey.units);
-      return { kind, markers, pay: roundPay(pay), accepted: false };
+      return { kind, markers, pay: payFor(g, pay), accepted: false };
     }
     case 'gallery': {
       const tiles = GALLERY.tiles + g.upgrades.drill * GALLERY.tilesPerDrill;
       const fromRow = galleryRow(g, tiles, reachable);
       const pay = Math.max(JOB_PAY.gallery.min, oreValueAt(fromRow) * JOB_PAY.gallery.units);
-      return { kind, fromRow, tiles, dug: 0, pay: roundPay(pay), accepted: false };
+      return { kind, fromRow, tiles, dug: 0, pay: payFor(g, pay), accepted: false };
     }
     default: {
       const _exhaustive: never = kind;

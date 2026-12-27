@@ -9,11 +9,11 @@ export interface Profile {
   readonly echoes: number;
   readonly perks: Readonly<Record<PerkId, number>>;
   readonly runsEnded: number;
-  /** Seed of the last run that was cashed in. A save with this seed no longer opens. */
-  readonly endedSeed: number | null;
+  /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
+  readonly endedSeeds: readonly number[];
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeed: null };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [] };
 
 const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
@@ -34,7 +34,7 @@ export function loadProfile(store: SaveStore): Profile {
     echoes: count(data['echoes']),
     perks,
     runsEnded: count(data['runsEnded']),
-    endedSeed: typeof data['endedSeed'] === 'number' ? data['endedSeed'] : null,
+    endedSeeds: Array.isArray(data['endedSeeds']) ? data['endedSeeds'].filter((seed) => typeof seed === 'number') : [],
   };
 }
 
@@ -61,25 +61,31 @@ export function buyPerk(store: SaveStore, id: PerkId): boolean {
   });
 }
 
+function savedSeed(store: SaveStore): number | null {
+  const result = loadGame(store);
+  return result.kind === 'loaded' ? result.game.seed : null;
+}
+
 /** Erases a save whose run was cashed in. Another open tab, or a page that closed too early, can leave one behind. */
 export function dropEndedSave(store: SaveStore): void {
-  const result = loadGame(store);
-  if (result.kind === 'loaded' && result.game.seed === loadProfile(store).endedSeed) eraseSave(store);
+  const seed = savedSeed(store);
+  if (seed !== null && loadProfile(store).endedSeeds.includes(seed)) eraseSave(store);
 }
 
 /**
  * Ends a run for good and keeps its echoes. The profile is written first and names the run, so the
  * echoes count once and the save stays closed even if the page goes away before the save is erased.
+ * Another tab may have put a different run in the save. That one stays.
  * Returns false if the browser refused to store the echoes. The save is still there then.
  */
 export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
-  const kept = profile.endedSeed === g.seed || saveProfile(store, {
+  const kept = profile.endedSeeds.includes(g.seed) || saveProfile(store, {
     ...profile,
     echoes: profile.echoes + g.echoes,
     runsEnded: profile.runsEnded + 1,
-    endedSeed: g.seed,
+    endedSeeds: [...profile.endedSeeds, g.seed],
   });
-  if (kept) eraseSave(store);
+  if (kept && savedSeed(store) === g.seed) eraseSave(store);
   return kept;
 }
