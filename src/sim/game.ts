@@ -9,6 +9,7 @@ import { heldForDelivery, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
+import { look } from './sight';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
@@ -92,6 +93,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.status.kind !== 'active') return;
   g.playTime += dt;
   stepRig(g, input, dt);
+  look(g);
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);

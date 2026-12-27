@@ -17,6 +17,9 @@ import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
+import { Stick, type Entry } from './ui/stick';
+import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
+import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, pick } from './util';
 
 const STEP = 1 / 120;
@@ -35,13 +38,15 @@ type Phase = 'title' | 'playing' | 'wrecked';
 const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
 
-const scene = new Scene(canvas);
+const store = window.localStorage;
+const zooms = loadZooms(store);
+let way = screenWay();
+const scene = new Scene(canvas, zooms[way]);
 const fx = new Effects();
 const sound = new Sound();
 const menu = new MenuHost();
 const radio = new RadioPanel();
 const toast = new Toast();
-const store = window.localStorage;
 
 let game: Game = createGame(20260);
 let phase: Phase = 'title';
@@ -50,8 +55,29 @@ let endingTimer = 0;
 
 const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
-const hud = new Hud((id) => { if (phase === 'playing' && !menu.isOpen) useItem(game, id); });
-const input = new Input(() => phase === 'playing' && !menu.isOpen, onCommand);
+watchTouch();
+loadSide(store);
+watchZoom(canvas, zoomBy);
+const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
+const input = new Input(isPlaying, onCommand);
+const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
+const stick = new Stick((controls) => { input.stick = controls; }, send({ kind: 'dock' }));
+const hud = new Hud({
+  onItem: (id) => send({ kind: 'item', id })(),
+  onDock: send({ kind: 'dock' }),
+  onCargo: send({ kind: 'cargo' }),
+  onPause: send({ kind: 'pause' }),
+}, stick);
+
+function zoomBy(factor: number): void {
+  scene.zoomBy(factor, game);
+  keepZoom();
+}
+
+function keepZoom(): void {
+  zooms[way] = scene.zoom;
+  saveZooms(store, zooms);
+}
 
 function nearBuilding(g: Game): Building | null {
   if (!g.rig.grounded || g.rig.y > 0) return null;
@@ -73,7 +99,7 @@ function begin(next: Game): void {
   phase = 'playing';
   fx.clear();
   radio.clear();
-  hud.syncCash(game);
+  hud.start(game);
   hud.show(true);
   menu.close();
   scene.snapTo(game);
@@ -134,15 +160,26 @@ function controlsView(onClose: () => void): MenuView {
     title: 'Controls', onClose,
     body: [
       h('dl', { class: 'keys' },
-        ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
-        ...row('Up or Space', 'Fly. You cannot dig upward'),
-        ...row('Down', 'Dig down'),
-        ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
-        ...row('1 to 7', 'Use an item'),
-        ...row('C', 'Open the cargo bay'),
-        ...row('Esc', 'Pause'),
-        ...row('M', 'Sound on or off')),
-      h('p', { class: 'dim' }, 'W, A, S and D also work. You can only dig while standing on the ground.'),
+        ...(usesTouch() ? [
+          ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
+          ...row('Joypad up', 'Fly. You cannot dig upward'),
+          ...row('Joypad down', 'Dig down'),
+          ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+          ...row('Icons', 'Open the cargo bay, pause, or use an item'),
+          ...row('Pause menu', 'Move the joypad to the other side, zoom, or turn the sound on or off'),
+          ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
+        ] : [
+          ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
+          ...row('Up or Space', 'Fly. You cannot dig upward'),
+          ...row('Down', 'Dig down'),
+          ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
+          ...row('1 to 7', 'Use an item'),
+          ...row('C', 'Open the cargo bay'),
+          ...row('Esc', 'Pause'),
+          ...row('M', 'Sound on or off'),
+          ...row('+ and -', 'Zoom in and out. The mouse wheel does too'),
+        ])),
+      h('p', { class: 'dim' }, usesTouch() ? 'You can only dig while standing on the ground.' : 'W, A, S and D also work. You can only dig while standing on the ground.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
     ],
   };
@@ -192,6 +229,12 @@ function showEnded(): void {
   }));
 }
 
+function moveJoypad(): void {
+  stick.release(); // A finger can still rest where the joypad was.
+  switchSide(store);
+  menu.refresh();
+}
+
 function showPause(): void {
   if (hasEnded(store, game)) { showEnded(); return; }
   openMenu(() => ({
@@ -201,6 +244,14 @@ function showPause(): void {
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
+      usesTouch()
+        ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
+          h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
+        : null,
+      h('div', { class: 'pair' },
+        h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
+        h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
+        h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
       quitButton(),
@@ -295,6 +346,7 @@ function travelTo(outpost: Outpost): void {
   if (!travel(game, outpost)) return;
   if (game.rig.y < 0) save();
   scene.snapTo(game);
+  menu.ignoreSecondClick(); // It would travel straight back.
 }
 
 function gateView(): MenuView {
@@ -313,11 +365,15 @@ function useGate(gate: Gate): void {
   else openMenu(gateView);
 }
 
-function gatePrompt(gate: Gate): string {
-  if (gate.kind === 'outpost') return 'go up to town';
+function gateEntry(gate: Gate): Entry {
+  if (gate.kind === 'outpost') return { prompt: 'go up to town', label: 'Town', icon: 'up' };
   const [only, ...others] = game.outposts;
-  return only && others.length === 0 ? `go to your outpost at ${formatInt(outpostMeters(only))} m` : 'choose an outpost';
+  if (!only || others.length > 0) return { prompt: 'choose an outpost', label: 'Outposts', icon: 'down' };
+  const depth = `${formatInt(outpostMeters(only))} m`;
+  return { prompt: `go to your outpost at ${depth}`, label: `Outpost, ${depth}`, icon: 'down' };
 }
+
+const buildingEntry = (b: Building): Entry => ({ prompt: b.prompt, label: b.name, icon: 'door' });
 
 function dock(): void {
   const gate = gateAt(game);
@@ -333,6 +389,12 @@ function dock(): void {
     refresh: () => menu.refresh(),
     close: () => { save(); closeMenu(); },
     save,
+    hiddenLight: () => scene.hiddenLight(game),
+    showAllLight: () => {
+      scene.showAllLight(game);
+      keepZoom();
+      menu.ignoreSecondClick(); // The button goes away, and another one can take its place.
+    },
   };
   openMenu(() => shopView(building.id, hooks));
 }
@@ -347,6 +409,7 @@ function onCommand(command: Command): void {
       sound.setMuted(!sound.muted);
       toast.show(sound.muted ? 'Sound off' : 'Sound on');
       return;
+    case 'zoom': zoomBy(command.closer ? ZOOM_STEP : 1 / ZOOM_STEP); return;
     case 'item': useItem(game, command.id); return;
     default: {
       const _exhaustive: never = command;
@@ -408,16 +471,22 @@ function frame(now: number): void {
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
   const gate = running ? gateAt(game) : null;
-  hud.update(game, gate ? gatePrompt(gate) : near?.prompt ?? null, dt);
+  hud.update(game, gate ? gateEntry(gate) : near && buildingEntry(near), dt);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', () => scene.resize());
+window.addEventListener('resize', () => {
+  scene.resize();
+  way = screenWay();
+  scene.zoom = zooms[way];
+  menu.refresh(); // The menus tell how much the screen shows.
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && phase === 'playing' && !menu.isOpen) showPause();
 });
-window.addEventListener('pointerdown', () => sound.start(), { once: true });
+// Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
+window.addEventListener('pointerup', () => sound.start());
 
 scene.snapTo(game);
 showTitle();

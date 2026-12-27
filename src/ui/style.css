@@ -15,8 +15,11 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); }
-canvas { display: block; width: 100vw; height: 100vh; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ink); }
+/* A long press or a quick second tap must not select text or zoom the page. */
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* Phones hide and show their address bar, and dvh follows it. */
+canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
 .panel { position: absolute; top: 16px; padding: 12px 14px; background: var(--panel); border-radius: 6px; }
@@ -45,20 +48,22 @@ canvas { display: block; width: 100vw; height: 100vh; }
 .echoes { font-size: 16px; margin-top: 6px; color: #d8c4ff; }
 
 .hotbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-.slot {
+.slot, .tool {
   position: relative; width: 56px; height: 56px; padding: 6px; pointer-events: auto;
   background: var(--panel); border: 2px solid var(--line); border-radius: 6px; color: var(--cream);
 }
-.slot .icon, .slot .icon svg { width: 100%; height: 100%; display: block; }
-.slot.none .icon { opacity: 0.28; }
+.slot .icon, .tool .icon, .icon svg { width: 100%; height: 100%; display: block; }
+/* The empty place of an item that just ran out. */
+.slot.none { opacity: 0; }
 .slot-key { position: absolute; top: 2px; left: 5px; font-size: 12px; color: var(--dim); }
 .slot-count { position: absolute; bottom: 1px; right: 5px; font-size: 14px; }
-.slot.none .slot-count { color: var(--dim); }
 
 .prompt {
   position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
-  padding: 9px 16px; background: var(--amber); color: var(--ink); font-size: 17px; border-radius: 6px; white-space: nowrap;
+  padding: 9px 16px; background: var(--amber); color: var(--ink); font: inherit; font-size: 17px; border: 0; border-radius: 6px; white-space: nowrap;
+  pointer-events: auto; cursor: pointer;
 }
+.stick, .tool { display: none; }
 
 .boss { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: min(420px, 34vw); text-align: center; font-size: 17px; }
 .boss-track { height: 14px; margin-top: 5px; background: #0f0a16; border: 2px solid var(--rose); border-radius: 3px; overflow: hidden; }
@@ -81,7 +86,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 }
 
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
-.menu { width: min(480px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
+.menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
 .menu header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 0; }
 .menu h2 { margin: 0; font-size: 26px; font-weight: 600; }
@@ -104,13 +109,17 @@ small { display: block; font-size: 14px; color: var(--dim); }
 #screen button.primary { background: var(--teal); border-color: var(--teal); color: var(--ink); }
 #screen button.primary .price, #screen button.primary .dim { color: inherit; }
 #screen button.wide { width: 100%; display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 12px 16px; text-align: left; }
+#screen .pair { display: grid; grid-template-columns: 1fr 48px 1fr; align-items: center; gap: 8px; margin-top: 8px; text-align: center; }
+#screen .pair button { padding: 12px 8px; }
 #screen button.close { padding: 4px 10px; font-size: 14px; color: var(--dim); }
 .price { color: var(--amber); white-space: nowrap; }
 
-.tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 14px; }
-#screen .tab { padding: 8px 4px; text-align: center; }
+.tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 14px; }
+#screen .tab { padding: 8px 2px; font-size: 15px; text-align: center; }
 #screen .tab.on { background: var(--cream); color: var(--ink); border-color: var(--cream); }
 .tab.on small { color: #5b4d68; }
+.hint { display: flex; align-items: center; gap: 12px; margin: 8px 0; line-height: 1.3; }
+.hint button { flex: none; }
 .tiers, .cargo { display: grid; gap: 4px; margin-top: 8px; }
 .tier, .cargo-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; background: var(--panel-raised); border-radius: 5px; min-height: 52px; }
 .tier.fitted { box-shadow: inset 4px 0 0 var(--teal); }
@@ -133,7 +142,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .menu.title p { font-size: 18px; text-shadow: 0 1px 8px #120e24; }
 #screen .menu.title button.wide { justify-content: center; font-size: 18px; }
 .menu.title .menu-body { overflow: visible; }
-#screen .menu.title button.wide { width: 300px; margin-inline: auto; }
+#screen .menu.title button.wide { width: min(300px, 100%); margin-inline: auto; }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 10px 0 16px; }
 .keys dt { color: var(--amber); }
 .keys dd { margin: 0; }
@@ -144,6 +153,66 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .purse { min-width: 110px; padding: 9px; }
   .cash { font-size: 20px; }
   .slot { width: 46px; height: 46px; padding: 8px; }
-  .tabs { grid-template-columns: repeat(3, 1fr); }
+  #screen .tab { padding: 6px 2px; font-size: 14px; }
+}
+
+/* Touchscreens. The joypad is bottom right, and a tap in its middle enters buildings. Cargo, Pause, and the items
+   are bottom left. With .lefty the two swap sides, so their places say start and end, not left and right.
+   Everything keeps to the edges, because the middle of the screen is for the rig. */
+.lefty :is(.stick, .hotbar) { direction: rtl; }
+.touch .gauges { top: 12px; left: 12px; width: min(200px, 100vw - 168px); padding: 9px; gap: 6px; }
+.touch .gauge { grid-template-columns: 42px 1fr 54px; gap: 6px; font-size: 13px; }
+.touch .purse { top: 12px; right: 12px; min-width: 116px; padding: 7px 9px; }
+.touch .cash { font-size: 20px; }
+.touch .depth { font-size: 15px; margin-top: 0; }
+.touch .echoes { font-size: 14px; margin-top: 0; }
+.touch .stick {
+  display: grid; place-items: center; position: absolute; inset-inline-end: 0; bottom: 0; width: 156px; height: 156px;
+  pointer-events: auto; touch-action: none;
+}
+.stick-base { display: grid; place-items: center; width: 124px; height: 124px; border-radius: 50%; background: rgba(27, 20, 36, 0.55); border: 2px solid var(--line); }
+.knob { display: grid; place-items: center; width: 54px; height: 54px; padding: 0; border: 0; border-radius: 50%; background: var(--cream); opacity: 0.8; touch-action: none; }
+.knob .icon { width: 32px; height: 32px; pointer-events: none; }
+.stick.ready .knob { background: var(--amber); opacity: 1; }
+.stick-label {
+  position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%); padding: 2px 8px;
+  background: var(--amber); color: var(--ink); font: inherit; font-size: 14px; line-height: 18px; border: 0; border-radius: 4px; white-space: nowrap;
+  touch-action: manipulation;
+}
+.touch .prompt { display: none; }
+/* Three columns that grow upward. Cargo and Pause come first, so they never move. */
+.touch .hotbar { left: auto; inset-inline-start: 8px; bottom: 8px; transform: none; width: 154px; flex-wrap: wrap-reverse; gap: 8px; }
+.touch .tool { display: block; }
+.touch :is(.slot, .tool) { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
+.touch .slot-key { display: none; }
+.touch #hud .jobs { top: 8px; left: 224px; right: 164px; width: auto; max-width: 420px; padding: 5px 9px; gap: 1px; font-size: 13px; line-height: 1.2; }
+.touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.touch .boss { top: 10px; left: 224px; right: 164px; width: auto; transform: none; font-size: 15px; }
+.touch:has(.boss:not([hidden])) #hud .jobs { display: none; }
+/* Messages go below the rig, between the controls. There is little room, so the sender is on the first line. */
+.touch #radio { bottom: 3px; left: 166px; right: 166px; width: auto; padding: 4px 10px 5px; font-size: 13px; line-height: 1.2; background: var(--ink); }
+.touch #radio p { display: inline; font-size: 13px; line-height: 1.2; }
+.touch .radio-from { display: inline; font-size: 13px; margin-right: 8px; }
+.touch .radio-bonus { margin-left: 8px; }
+.touch #toast { bottom: 8px; width: max-content; max-width: calc(100vw - 332px); padding: 5px 12px; font-size: 14px; text-align: center; }
+.touch #screen { padding: 10px; touch-action: pan-y; }
+.touch .menu { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+.touch #screen button { min-height: 44px; touch-action: manipulation; }
+@media (orientation: landscape) {
+  .touch:has(#radio:not([hidden])) #toast { top: 56px; bottom: auto; left: 224px; right: 164px; transform: none; width: auto; max-width: none; }
+}
+/* Upright, there is no room between the controls, so all of this goes below the gauges. */
+@media (orientation: portrait) {
+  .touch #hud .jobs, .touch #radio, .touch .boss, .touch #toast { top: 106px; bottom: auto; }
+  .touch #hud .jobs, .touch #radio, .touch .boss { left: 12px; right: 12px; max-width: none; }
+  .touch #toast { max-width: calc(100vw - 24px); }
+  .touch:has(#radio:not([hidden])) #hud .jobs { display: none; }
+  .touch:has(.boss:not([hidden])) #radio { top: 150px; }
+}
+/* A row that is too narrow puts its price and button under its text. */
+@media (max-width: 480px) {
+  .tabs { grid-template-columns: repeat(4, 1fr); }
+  .tier, .cargo-row { flex-wrap: wrap; justify-content: flex-end; }
+  .grow { flex-basis: 120px; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge-fill { animation: none !important; } }
