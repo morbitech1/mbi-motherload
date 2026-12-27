@@ -1024,12 +1024,16 @@ describe('the places of the controls', () => {
     expect(lines()[0]).toBe('10/10 Cobalt thread, 5/6 Dusk quartz ');
     putInCell(game, 20, 30);
     play(0.1);
-    expect(lines()[0]).toBe('10/10 and 5/6 right side, 2,590 m+');
+    expect(lines()[0]).toBe('5/6 Dusk quartz right side, 2,590 m+');
+    fits();
+    game.cargo[delivery.ore] = 9;
+    play(0.1);
+    expect(lines()[0]).toBe('9/10 and 5/6 right side, 2,590 m+');
     fits();
     const { second: _, ...one } = delivery;
     game.jobs[0] = { ...one, units: 12, place: { fromRow: 0, side: 'right', found: [10, 0] } };
     play(0.1);
-    expect(lines()[0]).toBe('10/12 Cobalt thread right side');
+    expect(lines()[0]).toBe('9/12 Cobalt thread right side');
     game.jobs[0] = delivery;
     finishJob(game, delivery);
     play(0.1);
