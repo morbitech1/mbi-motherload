@@ -1,5 +1,5 @@
 import { ITEM_IDS, type ItemId } from './data/items';
-import type { Controls } from './sim/state';
+import { NO_INPUT, type Controls } from './sim/state';
 
 export type Command =
   | { readonly kind: 'dock' }
@@ -38,6 +38,8 @@ function commandFor(code: string): Command | null {
  */
 export class Input {
   private readonly held = new Set<string>();
+  /** What the joypad on a touchscreen asks for. It adds to the keys. */
+  stick: Controls = NO_INPUT;
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
@@ -59,7 +61,7 @@ export class Input {
   }
 
   get controls(): Controls {
-    const on = { left: false, right: false, up: false, down: false };
+    const on = { ...this.stick };
     for (const code of this.held) {
       const key = HELD[code];
       if (key) on[key] = true;
