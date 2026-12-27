@@ -7,7 +7,7 @@ import { pointerTargets } from '../src/render/pointers';
 import { sellAll } from '../src/sim/game';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, createGame, maxFuel, type Game } from '../src/sim/state';
+import { baySize, createGame, depthMeters, maxFuel, type Game } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, reachableCells, setCell } from '../src/sim/world';
 import { finishJob, plainGame, putInCell, run } from './helpers';
@@ -124,6 +124,19 @@ describe('the next level', () => {
       }
       expect(opensAtMeters(g, kind)).toBeNull();
     }
+  });
+
+  it('opens when the depth on the screen is what the board says', () => {
+    const g = plainGame();
+    g.jobLevels.survey = 4;
+    const meters = opensAtMeters(g, 'survey') ?? 0;
+    putInCell(g, 20, meters / 5 - 2);
+    run(g, 0.1);
+    expect(opensAtMeters(g, 'survey')).toBe(meters);
+    putInCell(g, 20, meters / 5 - 1);
+    run(g, 0.1);
+    expect(depthMeters(g)).toBe(meters);
+    expect(opensAtMeters(g, 'survey')).toBeNull();
   });
 
   it('is open from the start three times, then opens further and further down, one kind at a time', () => {
