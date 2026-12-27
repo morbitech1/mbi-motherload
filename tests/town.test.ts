@@ -154,6 +154,6 @@ describe('fuel in town', () => {
     };
     expect(lost(5, { down: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
     expect(lost(5, { up: true }).status).toEqual({ kind: 'active' });
-    expect(lost(TOWN_RESERVE.rows + 4, { up: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(lost(16, { up: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 });

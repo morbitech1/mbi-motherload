@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RIG } from '../src/config';
+import { RIG, TOWN_RESERVE } from '../src/config';
 import { NO_PERKS, perkValue } from '../src/data/perks';
 import { step } from '../src/sim/game';
 import { fuelHome, fuelToTurnBack, FuelWatch } from '../src/sim/home';
@@ -77,6 +77,13 @@ describe('the fuel for the way home', () => {
   });
 });
 
+/** Near town, the last bit of fuel lasts forever. A warning in time does not need that. */
+function expectHomeWithoutReserve(g: Game): void {
+  expect(g.status).toEqual({ kind: 'active' });
+  expect(g.rig.y).toBeLessThanOrEqual(0);
+  expect(g.rig.fuel).toBeGreaterThan(TOWN_RESERVE.liters);
+}
+
 describe('the fuel to turn back with', () => {
   /** Digs three rows down, two cells aside, three rows down, two cells back, and so on. */
   function windingDig(g: Game): Partial<Controls> {
@@ -98,8 +105,7 @@ describe('the fuel to turn back with', () => {
     for (let t = 0; t < 3; t += DT) step(g, { ...NO_INPUT, ...windingDig(g) }, DT);
     expect(g.rig.y).toBeGreaterThan(15);
     flyHome(g);
-    expect(g.status).toEqual({ kind: 'active' });
-    expect(g.rig.y).toBeLessThanOrEqual(0);
+    expectHomeWithoutReserve(g);
   });
 
   it.each([1, 3, 4, 9])('gets a rig with good parts home from deep in a real world, with a pilot who wastes some fuel (%i)', (seed) => {
@@ -114,8 +120,7 @@ describe('the fuel to turn back with', () => {
     expect(g.rig.y).toBeGreaterThan(80);
     steer(g, pilot, (seconds) => seconds >= 3);
     flyHome(g);
-    expect(g.status).toEqual({ kind: 'active' });
-    expect(g.rig.y).toBeLessThanOrEqual(0);
+    expectHomeWithoutReserve(g);
   });
 
   it('covers 5 seconds of digging on, also with a drill that is far better than the engine', () => {
