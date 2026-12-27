@@ -671,6 +671,14 @@ describe('a line of jobs that cannot get stuck', () => {
     }
   });
 
+  it('moves the gallery even when only three tiles are left', () => {
+    const g = rigged(plainGame(), 0, 60);
+    clear(g, 90, [5, 6, 7].map((x) => [x, 20, CELL.soil]));
+    const { fromRow } = offer(g, 'gallery', 1);
+    g.jobLooks.gallery = fromRow;
+    expect(Math.abs(offer(g, 'gallery', 1).fromRow - fromRow)).toBeGreaterThanOrEqual(GALLERY.shift);
+  });
+
   it('looks further down when all the ground close by is gone', () => {
     const g = rigged(plainGame(), 0, 60);
     clear(g, 299);
