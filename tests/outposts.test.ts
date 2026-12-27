@@ -111,11 +111,33 @@ describe('outpost kits', () => {
       for (const gap of [null, 20]) {
         wall(gap);
         expect(build(g, 20, 120)).toBe(false);
-        expect(refusal(g)).toBe('Your drill cannot get further down from here');
+        expect(refusal(g)).toBe('An outpost here would block the way down. Try higher up');
       }
       wall(22);
       expect(build(g, 20, 120)).toBe(true);
     }
+  });
+
+  it('look 40 m down for that way, and leave the ground as it is', () => {
+    // One solid layer of hard rock, this many rows below the outpost.
+    for (const [below, allowed] of [[2, false], [8, false], [9, true]] as const) {
+      const g = plainGame();
+      for (let x = 0; x < g.world.width; x++) setCell(g.world, x, 120 + below, rockCell(3));
+      putInCell(g, 20, 120);
+      const before = g.world.cells.slice();
+      g.items.outpost = 1;
+      expect(useItem(g, 'outpost'), `rock ${below} rows below`).toBe(allowed);
+      if (allowed) before[121 * g.world.width + 20] = CELL.foundation;
+      expect(g.world.cells).toEqual(before);
+    }
+  });
+
+  it('need 12 tiles between two outposts', () => {
+    const g = plainGame();
+    expect(build(g, 10, 60)).toBe(true);
+    expect(build(g, 21, 60)).toBe(false);
+    expect(build(g, 10, 71)).toBe(false);
+    expect(build(g, 22, 60)).toBe(true);
   });
 });
 
@@ -139,11 +161,13 @@ describe('arrows', () => {
 });
 
 describe('the radio', () => {
-  it('mentions outpost kits at 300 m', () => {
-    const g = plainGame();
-    putInCell(g, 10, 60);
-    const heard = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message] : []));
-    expect(heard.some((m) => m.text.includes('outpost kits'))).toBe(true);
+  it('mentions outpost kits at 300 m, and not before', () => {
+    for (const [row, heard] of [[58, false], [59, true]] as const) {
+      const g = plainGame();
+      putInCell(g, 10, row);
+      const messages = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message] : []));
+      expect(messages.some((m) => m.text.includes('outpost kits')), `row ${row}`).toBe(heard);
+    }
   });
 });
 
@@ -220,6 +244,23 @@ describe('outposts', () => {
       tremor(g);
       for (const [x, y] of open) expect(getCell(g.world, x, y), `seed ${seed}, column ${x}, row ${y}`).toBe(CELL.empty);
     }
+  });
+
+  it('do not stop a tremor from closing a longer way to the surface', () => {
+    let closed = 0;
+    for (let seed = 1; seed <= 5; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 140;
+      for (let x = 11; x <= 30; x++) setCell(g.world, x, 130, CELL.empty);
+      for (let y = 0; y <= 130; y++) for (const x of [11, 30]) setCell(g.world, x, y, CELL.empty);
+      putInCell(g, 11, 130);
+      tremor(g);
+      for (let y = 0; y <= 130; y++) {
+        expect(getCell(g.world, 11, y), `seed ${seed}, row ${y}`).toBe(CELL.empty);
+        if (getCell(g.world, 30, y) !== CELL.empty) closed++;
+      }
+    }
+    expect(closed).toBeGreaterThan(0);
   });
 
   it('count as a way home when a tremor closes tunnels', () => {
