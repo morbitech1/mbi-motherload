@@ -1,0 +1,33 @@
+import { RIG } from '../src/config';
+import { step } from '../src/sim/game';
+import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
+
+export const DT = 1 / 120;
+
+/** Runs the game and returns every event it produced. */
+export function run(g: Game, seconds: number, input: Partial<Controls> = {}): GameEvent[] {
+  const controls = { ...NO_INPUT, ...input };
+  const seen: GameEvent[] = [];
+  for (let t = 0; t < seconds; t += DT) {
+    step(g, controls, DT);
+    seen.push(...g.events.splice(0));
+  }
+  return seen;
+}
+
+/** A game whose ground is plain soil, so tests control every special cell. */
+export function plainGame(seed = 1): Game {
+  const g = createGame(seed);
+  for (let y = 0; y < g.world.soilRows; y++) {
+    for (let x = 0; x < g.world.width; x++) setCell(g.world, x, y, CELL.soil);
+  }
+  return g;
+}
+
+/** Opens one cell and stands the rig in it. */
+export function putInCell(g: Game, x: number, y: number): void {
+  setCell(g.world, x, y, CELL.empty);
+  Object.assign(g.rig, { x: x + 0.5, y: y + 1 - RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+}

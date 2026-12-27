@@ -1,0 +1,134 @@
+import { RIG, WORLD } from '../config';
+import { ITEM_IDS } from '../data/items';
+import { ORES, RELICS } from '../data/ores';
+import { PART_IDS, PARTS } from '../data/parts';
+import { RADIO } from '../data/radio';
+import { base64ToBytes, bytesToBase64, clamp } from '../util';
+import { createGame, maxFuel, maxHull, type Game } from './state';
+import { isKnownCell } from './tiles';
+
+const VERSION = 1;
+const KEY = 'gravelheart.save';
+
+/** The part of localStorage the game needs, so tests can pass a stand-in. */
+export type SaveStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export function serialize(g: Game): string {
+  return JSON.stringify({
+    version: VERSION,
+    seed: g.seed,
+    cash: g.cash,
+    upgrades: g.upgrades,
+    items: g.items,
+    cargo: g.cargo,
+    relics: g.relics,
+    rig: { x: g.rig.x, fuel: g.rig.fuel, hull: g.rig.hull },
+    deepestRow: g.deepestRow,
+    tremorIn: g.tremorIn,
+    radioLog: g.radioLog,
+    stats: g.stats,
+    playTime: g.playTime,
+    keeperFallen: g.keeper.mode === 'fallen',
+    keeperX: g.keeper.x,
+    world: bytesToBase64(g.world.cells),
+  });
+}
+
+class SaveError extends Error {}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function record(source: Record<string, unknown>, key: string): Record<string, unknown> {
+  const v = source[key];
+  if (!isRecord(v)) throw new SaveError(`${key} is not an object`);
+  return v;
+}
+
+function num(source: Record<string, unknown>, key: string, lo = 0, hi = Number.MAX_SAFE_INTEGER): number {
+  const v = source[key];
+  if (typeof v !== 'number' || !Number.isFinite(v)) throw new SaveError(`${key} is not a number`);
+  return clamp(v, lo, hi);
+}
+
+function list(source: Record<string, unknown>, key: string): readonly unknown[] {
+  const v = source[key];
+  if (!Array.isArray(v)) throw new SaveError(`${key} is not a list`);
+  return v;
+}
+
+/** Copies counts by position. Ores or relics added after the save was made start at 0. */
+function fillCounts(target: number[], source: readonly unknown[]): void {
+  for (let i = 0; i < target.length; i++) {
+    const v = source[i];
+    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  }
+}
+
+function parse(text: string): Game {
+  const data: unknown = JSON.parse(text);
+  if (!isRecord(data)) throw new SaveError('save is not an object');
+  if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
+
+  const g = createGame(num(data, 'seed'));
+  const world = data['world'];
+  if (typeof world !== 'string') throw new SaveError('world is not text');
+  const cells = base64ToBytes(world);
+  if (cells.length !== g.world.cells.length || !cells.every(isKnownCell)) throw new SaveError('world does not fit this version');
+  g.world.cells.set(cells);
+
+  g.cash = num(data, 'cash');
+  const upgrades = record(data, 'upgrades');
+  for (const id of PART_IDS) g.upgrades[id] = Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
+  const items = record(data, 'items');
+  for (const id of ITEM_IDS) g.items[id] = Math.floor(num(items, id));
+  fillCounts(g.cargo, list(data, 'cargo').slice(0, ORES.length));
+  fillCounts(g.relics, list(data, 'relics').slice(0, RELICS.length));
+
+  const rig = record(data, 'rig');
+  g.rig.x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
+  g.rig.fuel = num(rig, 'fuel', 0.5, maxFuel(g));
+  g.rig.hull = num(rig, 'hull', 1, maxHull(g));
+
+  g.deepestRow = num(data, 'deepestRow');
+  g.tremorIn = num(data, 'tremorIn');
+  g.playTime = num(data, 'playTime');
+  const known = new Set(RADIO.map((m) => m.id));
+  for (const id of list(data, 'radioLog')) if (typeof id === 'string' && known.has(id)) g.radioLog.push(id);
+  const stats = record(data, 'stats');
+  g.stats.tilesDug = num(stats, 'tilesDug');
+  g.stats.oreSold = num(stats, 'oreSold');
+  g.stats.earned = num(stats, 'earned');
+  g.stats.trips = num(stats, 'trips');
+  if (data['keeperFallen'] === true) {
+    g.keeper.mode = 'fallen';
+    g.keeper.x = num(data, 'keeperX', 3, WORLD.width - 3);
+  }
+  return g;
+}
+
+export type LoadResult =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'loaded'; readonly game: Game }
+  | { readonly kind: 'broken'; readonly reason: string };
+
+export function loadGame(store: SaveStore): LoadResult {
+  const text = store.getItem(KEY);
+  if (text === null) return { kind: 'none' };
+  try {
+    return { kind: 'loaded', game: parse(text) };
+  } catch (error) {
+    return { kind: 'broken', reason: error instanceof Error ? error.message : 'unreadable save' };
+  }
+}
+
+/** Returns false if the browser refused to store the save, for example when storage is full or blocked. */
+export function saveGame(store: SaveStore, g: Game): boolean {
+  try {
+    store.setItem(KEY, serialize(g));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const hasSave = (store: SaveStore): boolean => store.getItem(KEY) !== null;

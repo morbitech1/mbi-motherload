@@ -1,0 +1,64 @@
+import { ORES, RELICS, type Ore, type Relic } from '../data/ores';
+
+/** World cells are stored as bytes. These codes are part of the save format. */
+export const CELL = {
+  empty: 0,
+  soil: 1,
+  boulder: 2,
+  magma: 3,
+  gas: 4,
+  foundation: 5,
+  bedrock: 6,
+} as const;
+const ORE_BASE = 16;
+const RELIC_BASE = 64;
+
+export type Tile =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'soil' }
+  | { readonly kind: 'boulder' }
+  | { readonly kind: 'magma' }
+  | { readonly kind: 'gas' }
+  | { readonly kind: 'foundation' }
+  | { readonly kind: 'bedrock' }
+  | { readonly kind: 'ore'; readonly index: number; readonly ore: Ore }
+  | { readonly kind: 'relic'; readonly index: number; readonly relic: Relic };
+
+const BEDROCK: Tile = { kind: 'bedrock' };
+
+const TABLE = new Map<number, Tile>([
+  [CELL.empty, { kind: 'empty' }],
+  [CELL.soil, { kind: 'soil' }],
+  [CELL.boulder, { kind: 'boulder' }],
+  [CELL.magma, { kind: 'magma' }],
+  [CELL.gas, { kind: 'gas' }],
+  [CELL.foundation, { kind: 'foundation' }],
+  [CELL.bedrock, BEDROCK],
+  ...ORES.map((ore, index): [number, Tile] => [ORE_BASE + index, { kind: 'ore', index, ore }]),
+  ...RELICS.map((relic, index): [number, Tile] => [RELIC_BASE + index, { kind: 'relic', index, relic }]),
+]);
+
+export const oreCell = (index: number): number => ORE_BASE + index;
+export const relicCell = (index: number): number => RELIC_BASE + index;
+export const isKnownCell = (code: number): boolean => TABLE.has(code);
+export const tileOf = (code: number): Tile => TABLE.get(code) ?? BEDROCK;
+
+export function isDiggable(tile: Tile): boolean {
+  switch (tile.kind) {
+    case 'soil':
+    case 'ore':
+    case 'relic':
+    case 'magma':
+    case 'gas':
+      return true;
+    case 'empty':
+    case 'boulder':
+    case 'foundation':
+    case 'bedrock':
+      return false;
+    default: {
+      const _exhaustive: never = tile;
+      return _exhaustive;
+    }
+  }
+}

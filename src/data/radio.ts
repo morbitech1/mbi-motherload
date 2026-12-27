@@ -1,0 +1,41 @@
+export type RadioTrigger =
+  | { readonly kind: 'start' }
+  | { readonly kind: 'depth'; readonly row: number }
+  | { readonly kind: 'tremor' }
+  | { readonly kind: 'keeperWakes' }
+  | { readonly kind: 'keeperHalf' }
+  | { readonly kind: 'keeperFalls' };
+
+export interface RadioMessage {
+  readonly id: string;
+  readonly from: 'Bellwether' | 'Quill' | 'Unknown signal';
+  readonly trigger: RadioTrigger;
+  readonly text: string;
+  readonly bonus?: number;
+}
+
+export const RADIO: readonly RadioMessage[] = [
+  { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The tow truck does not go underground.' },
+  { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
+  { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. Your drill will not cut them. Go around, or buy blast caps at Odds & Ends.' },
+  { id: 'd80', from: 'Unknown signal', trigger: { kind: 'depth', row: 80 }, text: '...anyone on this band? If you hear it hum, that is normal. If you hear it stop, climb.' },
+  { id: 'd100', from: 'Bellwether', trigger: { kind: 'depth', row: 100 }, bonus: 1_500, text: '500 meters. Bonus sent. You picked up a voice down there? The last driller on this claim was called Quill. We lost that rig nine years ago. Old signals bounce around.' },
+  { id: 'd195', from: 'Bellwether', trigger: { kind: 'depth', row: 195 }, bonus: 6_000, text: 'Heads up, there is magma below you. It glows, so you can steer around it. If you cannot, you want good cooling and a thick hull. Bonus sent.' },
+  { id: 'd255', from: 'Quill', trigger: { kind: 'depth', row: 255 }, text: 'Quill here. Gas pockets start at this depth. They look like plain ground until your drill lights them. Watch for thin bubbles in the rock.' },
+  { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
+  { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Take it and armor up.' },
+  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something guards the heart. I went down to look at it. I do not remember coming back up. Bring charges.' },
+  { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. Your shaft up may have gaps filled in, so keep some fuel spare for digging out.' },
+  { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is it. That is the Keeper. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
+  { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
+  { id: 'fall', from: 'Quill', trigger: { kind: 'keeperFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
+];
+
+export const WAGES_FOR_QUILL = 1_000_000;
+
+export const ENDING: readonly string[] = [
+  'The heartstone cracks, and the thing that called itself the Keeper settles onto the chamber floor. Under nine years of crystal is a mining rig with the same model plate as yours.',
+  'The hatch opens. Quill climbs out, thin and blinking, and asks what year it is.',
+  'Behind you the heart of the moon keeps beating. You could cut it out and sell it. Quill shakes their head, and you find you agree. You file the claim as empty.',
+  'Tallow & Finch pays out nine years of back wages. Quill splits the money with you.',
+];

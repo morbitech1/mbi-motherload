@@ -1,0 +1,174 @@
+import { MAX_ITEM_STACK, PRICES } from '../config';
+import type { BuildingId } from '../data/buildings';
+import { ITEM_IDS, ITEMS } from '../data/items';
+import { ORES, RELICS } from '../data/ores';
+import { PART_IDS, PARTS, type PartId } from '../data/parts';
+import { RADIO } from '../data/radio';
+import {
+  buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, dropOre,
+  quoteFuel, quoteRepair, sellAll, takeCharity,
+} from '../sim/game';
+import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
+import { formatCash, formatInt } from '../util';
+import { h } from './dom';
+import { itemIcon, oreIcon, relicIcon } from './icons';
+import type { MenuView } from './menu';
+
+export interface ShopHooks {
+  readonly game: Game;
+  readonly refresh: () => void;
+  readonly close: () => void;
+  readonly save: () => boolean;
+  readonly sound: { click(): void; buy(): void; sell(): void };
+}
+
+const purse = (g: Game): HTMLElement => h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatCash(g.cash)));
+
+function depot(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  const buy = (liters: number) => (): void => { buyFuel(g, liters); k.sound.buy(); k.refresh(); };
+  const row = (label: string, liters: number, key: string, primary = false): HTMLElement => {
+    const quote = quoteFuel(g, liters);
+    return h('button', { class: `wide ${primary ? 'primary' : ''}`, key, disabled: quote.amount < 0.05, onClick: buy(liters) },
+      h('span', {}, label), h('span', { class: 'price' }, `${quote.amount.toFixed(1)} L for ${formatCash(quote.cost)}`));
+  };
+  return {
+    title: 'Fuel depot', onClose: k.close,
+    body: [
+      purse(g),
+      h('p', {}, `Your tank holds ${g.rig.fuel.toFixed(1)} of ${maxFuel(g)} L. Fuel costs ${formatCash(PRICES.fuelPerLiter)} a liter.`),
+      row('Fill the tank', Infinity, 'fill', true),
+      row('Buy 5 L', 5, 'five'),
+      canTakeCharity(g)
+        ? h('button', { class: 'wide', key: 'charity', onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
+          h('span', {}, 'Ask for a free splash'), h('span', { class: 'price' }, `up to ${PRICES.charityLiters} L`))
+        : null,
+    ],
+  };
+}
+
+export function cargoRows(g: Game, onDrop?: (index: number) => void): HTMLElement {
+  const table = h('div', { class: 'cargo' });
+  ORES.forEach((ore, i) => {
+    const count = g.cargo[i] ?? 0;
+    if (count === 0) return;
+    table.append(h('div', { class: 'cargo-row' }, oreIcon(i),
+      h('span', { class: 'grow' }, ore.name),
+      h('span', { class: 'dim' }, `${count} x ${formatCash(ore.value)}`),
+      h('span', { class: 'price' }, formatCash(count * ore.value)),
+      onDrop ? h('button', { key: `drop${i}`, onClick: () => onDrop(i) }, 'Drop 1') : null));
+  });
+  RELICS.forEach((relic, i) => {
+    const count = g.relics[i] ?? 0;
+    if (count === 0) return;
+    table.append(h('div', { class: 'cargo-row' }, relicIcon(i),
+      h('span', { class: 'grow' }, relic.name, h('small', {}, relic.note)),
+      h('span', { class: 'price' }, formatCash(count * relic.value))));
+  });
+  if (!table.hasChildNodes()) table.append(h('p', { class: 'dim' }, 'The cargo bay is empty.'));
+  return table;
+}
+
+function assay(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  const total = cargoValue(g);
+  return {
+    title: 'Assay office', onClose: k.close,
+    body: [
+      purse(g),
+      cargoRows(g),
+      h('button', { class: 'wide primary', key: 'sell', disabled: total === 0, onClick: () => { sellAll(g); k.sound.sell(); k.refresh(); } },
+        h('span', {}, 'Sell everything'), h('span', { class: 'price' }, formatCash(total))),
+    ],
+  };
+}
+
+let openPart: PartId = 'drill';
+
+function works(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  const part = PARTS[openPart];
+  const repair = quoteRepair(g);
+  const tabs = h('div', { class: 'tabs' }, ...PART_IDS.map((id) =>
+    h('button', { class: id === openPart ? 'tab on' : 'tab', key: `tab-${id}`, onClick: () => { openPart = id; k.sound.click(); k.refresh(); } },
+      PARTS[id].label, h('small', {}, `Tier ${g.upgrades[id] + 1}`))));
+  const tiers = h('div', { class: 'tiers' }, ...part.tiers.map((tier, i) => {
+    const owned = i <= g.upgrades[openPart];
+    const fitted = i === g.upgrades[openPart];
+    return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
+      h('span', { class: 'tier-n' }, String(i + 1)),
+      h('span', { class: 'grow' }, tier.name, h('small', {}, part.describe(tier.value))),
+      owned
+        ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
+        : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },
+          formatCash(tier.price)));
+  }));
+  return {
+    title: 'The Works', className: 'large', onClose: k.close,
+    body: [
+      purse(g),
+      h('button', { class: 'wide', key: 'repair', disabled: repair.amount < 0.05, onClick: () => { buyRepair(g); k.sound.buy(); k.refresh(); } },
+        h('span', {}, `Repair hull (${formatInt(Math.ceil(g.rig.hull))} of ${maxHull(g)})`),
+        h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost))),
+      tabs,
+      h('p', { class: 'dim' }, part.blurb),
+      tiers,
+    ],
+  };
+}
+
+function supply(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  return {
+    title: 'Odds & Ends', className: 'large', onClose: k.close,
+    body: [
+      purse(g),
+      h('div', { class: 'tiers' }, ...ITEM_IDS.map((id, i) => {
+        const item = ITEMS[id];
+        const full = g.items[id] >= MAX_ITEM_STACK;
+        return h('div', { class: 'tier' }, itemIcon(id),
+          h('span', { class: 'grow' }, item.name, h('small', {}, item.blurb)),
+          h('span', { class: 'dim' }, `${g.items[id]} held, key ${i + 1}`),
+          h('button', { key: `item-${id}`, disabled: full || g.cash < item.price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
+            full ? 'Full' : formatCash(item.price)));
+      })),
+    ],
+  };
+}
+
+function bunk(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  const hours = Math.floor(g.playTime / 3600);
+  const minutes = Math.floor(g.playTime / 60) % 60;
+  const saved = k.save();
+  const log = RADIO.filter((m) => g.radioLog.includes(m.id));
+  return {
+    title: 'Bunkhouse', className: 'large', onClose: k.close,
+    body: [
+      h('p', { class: saved ? 'good' : 'bad' }, saved
+        ? 'Game saved. It also saves each time you enter or leave a building.'
+        : 'The browser refused to store the save. Check that this site may keep data.'),
+      h('dl', { class: 'stats' },
+        h('dt', {}, 'Time played'), h('dd', {}, `${hours} h ${minutes} min`),
+        h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(g.deepestRow * 5)} m`),
+        h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
+        h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
+        h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned))),
+      h('h3', {}, 'Radio log'),
+      h('div', { class: 'log' }, ...log.map((m) => h('p', {}, h('strong', {}, m.from), ' ', m.text))),
+    ],
+  };
+}
+
+const SHOPS: Readonly<Record<BuildingId, (k: ShopHooks) => MenuView>> = { depot, assay, works, supply, bunk };
+export const shopView = (id: BuildingId, hooks: ShopHooks): MenuView => SHOPS[id](hooks);
+
+export function cargoView(g: Game, refresh: () => void, close: () => void): MenuView {
+  return {
+    title: 'Cargo bay', onClose: close,
+    body: [
+      h('p', {}, `${cargoUnits(g)} of ${baySize(g)} units, worth ${formatCash(cargoValue(g))}.`),
+      cargoRows(g, (i) => { dropOre(g, i); refresh(); }),
+    ],
+  };
+}

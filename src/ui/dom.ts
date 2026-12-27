@@ -1,0 +1,33 @@
+type Child = Node | string | null;
+
+interface Props {
+  readonly class?: string;
+  readonly style?: string;
+  readonly title?: string;
+  /** Lets a menu put focus back on the same button after it redraws. */
+  readonly key?: string;
+  readonly disabled?: boolean;
+  readonly onClick?: () => void;
+}
+
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (props.class) el.className = props.class;
+  if (props.style) el.setAttribute('style', props.style);
+  if (props.title) el.title = props.title;
+  if (props.key) el.dataset['key'] = props.key;
+  if (el instanceof HTMLButtonElement) {
+    el.type = 'button';
+    el.disabled = props.disabled ?? false;
+  }
+  const { onClick } = props;
+  if (onClick) el.addEventListener('click', onClick);
+  el.append(...children.filter((c) => c !== null));
+  return el;
+}
+
+export function byId(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing #${id} in index.html`);
+  return el;
+}

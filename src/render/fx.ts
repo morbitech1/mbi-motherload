@@ -1,0 +1,201 @@
+import { ORES } from '../data/ores';
+import { STRATA, stratumIndexAt } from '../data/strata';
+import type { Game, GameEvent } from '../sim/state';
+import { formatInt, pick } from '../util';
+import { disc, type Ctx } from './canvas';
+
+interface Particle {
+  x: number; y: number; vx: number; vy: number;
+  gravity: number; drag: number;
+  size: number; grow: number;
+  age: number; life: number;
+  color: string;
+}
+
+interface Label { x: number; y: number; text: string; color: string; age: number; life: number }
+
+const MAX_PARTICLES = 700;
+
+/** Particles, floating labels and camera shake. Visual only, so it may use Math.random. */
+export class Effects {
+  private particles: Particle[] = [];
+  private labels: Label[] = [];
+  private shakePower = 0;
+  flash = 0;
+
+  clear(): void {
+    this.particles = [];
+    this.labels = [];
+    this.shakePower = 0;
+    this.flash = 0;
+  }
+
+  get shake(): number { return this.shakePower; }
+  addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
+
+  label(x: number, y: number, text: string, color: string, life = 1.3): void {
+    // Stack labels that would start on top of each other.
+    const crowd = this.labels.filter((l) => Math.abs(l.x - x) < 1.5 && l.age < 0.45).length;
+    this.labels.push({ x, y: y - crowd * 0.34, text, color, age: 0, life });
+  }
+
+  burst(x: number, y: number, count: number, colors: readonly string[], speed: number, options: Partial<Particle> = {}): void {
+    for (let i = 0; i < count && this.particles.length < MAX_PARTICLES; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.3 + Math.random() * 0.7);
+      this.particles.push({
+        x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        gravity: 9, drag: 1.2, size: 0.05 + Math.random() * 0.06, grow: -0.03,
+        age: 0, life: 0.5 + Math.random() * 0.5,
+        color: pick(colors, Math.floor(Math.random() * colors.length)),
+        ...options,
+      });
+    }
+  }
+
+  private smoke(x: number, y: number, count: number, color: string): void {
+    this.burst(x, y, count, [color], 1.2, { gravity: -1.2, drag: 2, size: 0.12, grow: 0.35, life: 0.9 });
+  }
+
+  onEvent(event: GameEvent): void {
+    switch (event.kind) {
+      case 'dug': {
+        const s = pick(STRATA, stratumIndexAt(event.y));
+        this.burst(event.x, event.y + 0.2, 9, [s.light, s.pebble, s.dark], 3);
+        return;
+      }
+      case 'ore': {
+        const ore = pick(ORES, event.index);
+        this.burst(event.x, event.y, 12, [ore.color, ore.light], 3.4, { gravity: 3 });
+        this.label(event.x, event.y - 0.5, `+1 ${ore.name}`, ore.light);
+        return;
+      }
+      case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
+      case 'relic':
+        this.burst(event.x, event.y, 26, ['#ffe9a8', '#ffffff', '#f2a541'], 4, { gravity: 1 });
+        this.label(event.x, event.y - 0.6, event.relic.name, '#ffe9a8', 2.4);
+        return;
+      case 'magma':
+        this.burst(event.x, event.y, 34, ['#ffd27a', '#ff7a2e', '#c22a10'], 5);
+        this.smoke(event.x, event.y, 8, 'rgba(60,40,50,0.5)');
+        this.addShake(0.2);
+        return;
+      case 'gas':
+        this.burst(event.x, event.y, 44, ['#d8ff8a', '#ffe08a', '#ff8a3a'], 7, { gravity: 0, drag: 3 });
+        this.smoke(event.x, event.y, 12, 'rgba(90,110,60,0.5)');
+        this.addShake(0.35);
+        return;
+      case 'explosion':
+        this.burst(event.x, event.y, 40 * event.radius, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7 + event.radius * 2, { gravity: 2, drag: 3, size: 0.11 });
+        this.smoke(event.x, event.y, 16 * event.radius, 'rgba(70,60,80,0.55)');
+        this.addShake(0.25 + event.radius * 0.12);
+        return;
+      case 'hurt':
+        if (event.amount < 0.5) return;
+        this.flash = 1;
+        this.addShake(Math.min(0.3, event.amount * 0.012));
+        return;
+      case 'tremor': this.addShake(0.3); return;
+      case 'keeperHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
+      case 'keeperSlam':
+        this.burst(event.x, event.y - 0.2, 40, ['#8a5a90', '#e08bb5', '#46284e'], 7);
+        this.addShake(0.4);
+        return;
+      case 'keeperFell':
+        this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
+        this.addShake(0.6);
+        return;
+      // onRigEvent draws the first two. The rest have no particles.
+      case 'landed':
+      case 'wrecked':
+      case 'digStart':
+      case 'blocked':
+      case 'chargeSet':
+      case 'itemUsed':
+      case 'itemRefused':
+      case 'radio':
+      case 'keeperWindup':
+        return;
+      default: {
+        const _exhaustive: never = event;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Effects that need the rig's position. */
+  onRigEvent(g: Game, event: GameEvent): void {
+    const { x, y } = g.rig;
+    if (event.kind === 'landed' && event.speed > 5) {
+      this.burst(x, y + 0.36, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
+    } else if (event.kind === 'hurt' && event.amount >= 0.5) {
+      this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
+    } else if (event.kind === 'itemUsed' && (event.id === 'slingshot' || event.id === 'recall')) {
+      this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
+    } else if (event.kind === 'wrecked') {
+      this.burst(x, y, 90, ['#fff0c0', '#ffb04a', '#ff6a2e', '#4a4356'], 9);
+      this.smoke(x, y, 24, 'rgba(50,42,60,0.6)');
+      this.addShake(0.5);
+    }
+  }
+
+  emitRigTrail(g: Game, dt: number): void {
+    const { rig } = g;
+    if (rig.thrusting && Math.random() < dt * 28) {
+      const side = Math.random() < 0.5 ? -0.24 : 0.22;
+      this.burst(rig.x + side * rig.facing, rig.y + 0.36, 1, ['rgba(200,190,215,0.4)'], 0.5, { gravity: -0.5, drag: 1, size: 0.06, grow: 0.22, life: 0.6, vy: 2.4 });
+    }
+    if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
+      const s = pick(STRATA, stratumIndexAt(rig.action.ty));
+      const dx = rig.action.dir === 'left' ? -0.42 : rig.action.dir === 'right' ? 0.42 : 0;
+      const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
+      this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });
+    }
+  }
+
+  step(dt: number): void {
+    this.shakePower = Math.max(0, this.shakePower - dt * (0.35 + this.shakePower * 1.6));
+    this.flash = Math.max(0, this.flash - dt * 3);
+    for (const p of this.particles) {
+      p.age += dt;
+      p.vy += p.gravity * dt;
+      const keep = Math.exp(-p.drag * dt);
+      p.vx *= keep;
+      p.vy *= keep;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.size = Math.max(0, p.size + p.grow * dt);
+    }
+    this.particles = this.particles.filter((p) => p.age < p.life && p.size > 0);
+    for (const l of this.labels) { l.age += dt; l.y -= dt * 0.7; }
+    this.labels = this.labels.filter((l) => l.age < l.life);
+  }
+
+  draw(ctx: Ctx): void {
+    for (const p of this.particles) {
+      ctx.globalAlpha = Math.max(0, 1 - p.age / p.life);
+      disc(ctx, p.x, p.y, p.size);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawLabels(ctx: Ctx): void {
+    for (const l of this.labels) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
+      ctx.translate(l.x, l.y);
+      ctx.scale(0.01, 0.01);
+      ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(20,14,28,0.85)';
+      ctx.strokeText(l.text, 0, 0);
+      ctx.fillStyle = l.color;
+      ctx.fillText(l.text, 0, 0);
+      ctx.restore();
+    }
+  }
+}

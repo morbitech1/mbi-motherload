@@ -1,0 +1,52 @@
+# Gravelheart
+
+Gravelheart is a browser game about mining a moon. You dig up ore, haul it to the surface, sell it, buy better parts, and go deeper. It takes its core loop from XGen Studios' 2004 Flash game Motherload. The name, setting, story, art, ores, parts, and sound are original.
+
+## Run the game
+
+You need Node.js 22 or later.
+
+1. Install the dependencies: `npm install`
+2. Start the development server: `npm run dev`
+3. Open `http://localhost:5178`.
+
+To check a change, run `npm test` and `npm run build`. The build also checks types.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Left, Right, A, D | Drive. Push against a wall to dig sideways. |
+| Up, W, Space | Fly. The rig cannot dig upward. |
+| Down, S | Dig down. |
+| E, Enter | Enter a building. |
+| 1 to 6 | Use an item. |
+| C, Tab | Open the cargo bay. |
+| Esc, P | Pause. |
+| M | Turn the sound on or off. |
+
+## Rules
+
+- The rig is lost if it runs out of fuel or hull. You then continue from the last save.
+- The game saves to the browser's local storage when you enter or leave a building.
+- The rig digs only while it stands on the ground. Boulders need a blast cap or a breaching charge.
+- Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes.
+- The Keeper waits in the chamber at 2,600 m.
+
+## Find your way around the code
+
+`src/sim` holds the rules and never touches the page, so the tests run it directly. The other folders read its state and draw it, play it, or send it input.
+
+| Path | Contents |
+| --- | --- |
+| `src/data` | Ores, parts, items, ground layers, buildings, and radio messages |
+| `src/config.ts` | Physics, fuel use, dig speed, and prices for fuel and repair |
+| `src/sim` | World generation, rig movement, trade, the Keeper, and saves |
+| `src/render` | Canvas drawing. All art is drawn in code. |
+| `src/ui` | Gauges, menus, and shops |
+| `src/audio` | Synthesized sound and music |
+
+To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
+
+In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.

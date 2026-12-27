@@ -1,0 +1,240 @@
+import { describe, expect, it } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { ITEM_IDS, ITEMS } from '../src/data/items';
+import { ORES } from '../src/data/ores';
+import { PART_IDS, PARTS } from '../src/data/parts';
+import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
+import { hurtKeeper, KEEPER } from '../src/sim/keeper';
+import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
+import { cargoUnits, createGame, maxFuel } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { plainGame, putInCell, run } from './helpers';
+
+function memoryStore(): SaveStore {
+  const data = new Map<string, string>();
+  return {
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => { data.set(k, v); },
+    removeItem: (k) => { data.delete(k); },
+  };
+}
+
+describe('trade', () => {
+  it('pays the listed price and empties the bay', () => {
+    const g = createGame(1);
+    g.cash = 0;
+    g.cargo[0] = 3;
+    g.cargo[2] = 2;
+    const expected = 3 * (ORES[0]?.value ?? 0) + 2 * (ORES[2]?.value ?? 0);
+    expect(sellAll(g)).toBe(expected);
+    expect(g.cash).toBe(expected);
+    expect(cargoUnits(g)).toBe(0);
+  });
+
+  it('never sells more fuel or repair than the driver can pay for', () => {
+    const g = createGame(1);
+    g.cash = 7;
+    g.rig.fuel = 1;
+    buyFuel(g, Infinity);
+    expect(g.rig.fuel).toBeCloseTo(4.5);
+    expect(g.cash).toBe(0);
+    g.rig.hull = 5;
+    buyRepair(g);
+    expect(g.rig.hull).toBe(5);
+  });
+
+  it('gives a broke driver enough fuel to earn again', () => {
+    const g = createGame(1);
+    g.cash = 0;
+    g.rig.fuel = 0.5;
+    takeCharity(g);
+    expect(g.rig.fuel).toBe(4);
+    g.cash = 1_000;
+    g.rig.fuel = 1;
+    takeCharity(g);
+    expect(g.rig.fuel).toBe(1);
+  });
+
+  it('sells each part once, for its price', () => {
+    const g = createGame(1);
+    expect(buyPart(g, 'drill', 1)).toBe(false);
+    g.cash = 1_000;
+    expect(buyPart(g, 'drill', 1)).toBe(true);
+    expect(g.cash).toBe(100);
+    expect(buyPart(g, 'drill', 1)).toBe(false);
+  });
+
+  it('makes every part tier cost more and do more than the one before', () => {
+    for (const id of PART_IDS) {
+      PARTS[id].tiers.forEach((tier, i, all) => {
+        const before = all[i - 1];
+        if (!before) return;
+        expect(tier.price).toBeGreaterThan(before.price);
+        expect(tier.value).toBeGreaterThan(before.value);
+      });
+    }
+  });
+});
+
+describe('items', () => {
+  it('clears boulders with a blast cap and leaves the rig unharmed', () => {
+    const g = plainGame();
+    putInCell(g, 10, 60);
+    setCell(g.world, 11, 60, CELL.boulder);
+    g.items.cap = 1;
+    expect(useItem(g, 'cap')).toBe(true);
+    run(g, 1);
+    expect(getCell(g.world, 11, 60)).toBe(CELL.empty);
+    expect(getCell(g.world, 12, 60)).toBe(CELL.soil);
+    expect(g.rig.hull).toBe(20);
+    expect(g.items.cap).toBe(0);
+  });
+
+  it('brings the rig home with either return item', () => {
+    for (const id of ['slingshot', 'recall'] as const) {
+      const g = plainGame();
+      putInCell(g, 10, 200);
+      g.items[id] = 1;
+      expect(useItem(g, id)).toBe(true);
+      expect(g.rig.y).toBeLessThan(0);
+    }
+  });
+
+  it('recalls the rig onto solid ground even if the player dug at the start point', () => {
+    const g = createGame(4);
+    g.items.recall = 1;
+    g.rig.fuel = 12;
+    run(g, 4, { down: true });
+    putInCell(g, 19, 200);
+    g.rig.fuel = 12;
+    expect(useItem(g, 'recall')).toBe(true);
+    run(g, 2);
+    expect(g.rig.grounded).toBe(true);
+    expect(g.rig.y).toBeCloseTo(-RIG.halfHeight, 2);
+    expect(g.rig.hull).toBe(20);
+  });
+
+  it('keeps the item when it would do nothing', () => {
+    const g = createGame(1);
+    for (const id of ITEM_IDS) g.items[id] = 1;
+    for (const id of ITEM_IDS) expect(useItem(g, id), ITEMS[id].name).toBe(false);
+    for (const id of ITEM_IDS) expect(g.items[id]).toBe(1);
+  });
+
+  it('stops selling at ten of a kind', () => {
+    const g = createGame(1);
+    g.cash = 1_000_000;
+    for (let i = 0; i < 12; i++) buyItem(g, 'jerrycan');
+    expect(g.items.jerrycan).toBe(10);
+  });
+});
+
+describe('tremors', () => {
+  it('closes some tunnels but never the space around the rig', () => {
+    const g = plainGame();
+    for (let y = 0; y <= 100; y++) for (let x = 5; x < 35; x++) setCell(g.world, x, y, CELL.empty);
+    g.deepestRow = 100;
+    g.rig.x = 20.5;
+    g.rig.y = 50.5;
+    tremor(g);
+    let filled = 0;
+    for (let y = 0; y <= 100; y++) {
+      for (let x = 5; x < 35; x++) {
+        if (getCell(g.world, x, y) === CELL.empty) continue;
+        filled += 1;
+        expect(Math.hypot(x + 0.5 - 20.5, y + 0.5 - 50.5)).toBeGreaterThan(4);
+      }
+    }
+    expect(filled).toBeGreaterThan(50);
+  });
+});
+
+describe('radio', () => {
+  it('sends each message once and pays its bonus once', () => {
+    const g = plainGame();
+    g.cash = 0;
+    putInCell(g, 10, 24);
+    const first = run(g, 0.1).filter((e) => e.kind === 'radio');
+    expect(first).toHaveLength(1);
+    expect(g.cash).toBe(250);
+    expect(run(g, 0.5).filter((e) => e.kind === 'radio')).toHaveLength(0);
+  });
+});
+
+describe('the Keeper', () => {
+  const inChamber = () => {
+    const g = plainGame();
+    g.upgrades.hull = 5;
+    g.upgrades.tank = 5;
+    g.upgrades.drill = 5;
+    g.rig.hull = 260;
+    g.rig.fuel = 150;
+    g.deepestRow = WORLD.soilRows;
+    Object.assign(g.rig, { x: 20, y: WORLD.soilRows + 3 });
+    return g;
+  };
+
+  it('wakes when the rig drops in, and loses health to drilling on its back', () => {
+    const g = inChamber();
+    run(g, 3, { down: true });
+    expect(g.keeper.mode).toBe('fighting');
+    expect(g.keeper.hp).toBeLessThan(KEEPER.maxHp);
+  });
+
+  it('heals if the rig runs away', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    hurtKeeper(g, 500);
+    g.rig.y = WORLD.soilRows - 30;
+    run(g, 0.1);
+    expect(g.keeper.mode).toBe('asleep');
+    expect(g.keeper.hp).toBe(KEEPER.maxHp);
+  });
+
+  it('pays out once when it falls', () => {
+    const g = inChamber();
+    run(g, 0.1);
+    const before = g.cash;
+    hurtKeeper(g, KEEPER.maxHp);
+    run(g, 2);
+    expect(g.keeper.mode).toBe('fallen');
+    expect(g.cash).toBe(before + 1_000_000);
+  });
+});
+
+describe('saves', () => {
+  it('restores everything that matters', () => {
+    const store = memoryStore();
+    const g = createGame(77);
+    run(g, 2, { down: true });
+    g.rig.y = -0.36;
+    g.cash = 4_321;
+    g.upgrades.tank = 2;
+    g.rig.fuel = 30;
+    g.items.recall = 3;
+    g.cargo[1] = 4;
+    g.relics[0] = 1;
+    expect(saveGame(store, g)).toBe(true);
+    const result = loadGame(store);
+    if (result.kind !== 'loaded') throw new Error(`expected a loaded game, got ${result.kind}`);
+    const copy = result.game;
+    expect(copy.world.cells).toEqual(g.world.cells);
+    expect(copy.cash).toBe(4_321);
+    expect(copy.upgrades).toEqual(g.upgrades);
+    expect(copy.items).toEqual(g.items);
+    expect(copy.cargo).toEqual(g.cargo);
+    expect(copy.relics).toEqual(g.relics);
+    expect(copy.rig.fuel).toBeCloseTo(30);
+    expect(maxFuel(copy)).toBe(34);
+  });
+
+  it('reports a damaged save instead of loading it', () => {
+    const store = memoryStore();
+    expect(loadGame(store).kind).toBe('none');
+    for (const text of ['', '{', '[]', '{"version":99}', '{"version":1,"seed":1,"world":"AAAA"}']) {
+      store.setItem('gravelheart.save', text);
+      expect(loadGame(store).kind, text).toBe('broken');
+    }
+  });
+});

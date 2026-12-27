@@ -1,0 +1,304 @@
+import { LOW_FRACTION, RIG, WORLD } from './config';
+import { BUILDINGS, type Building } from './data/buildings';
+import { ENDING } from './data/radio';
+import { Effects } from './render/fx';
+import { Scene } from './render/scene';
+import { Input, type Command } from './input';
+import { Sound } from './audio/audio';
+import { startRadio, step, useItem } from './sim/game';
+import { placeRig } from './sim/rig';
+import { hasSave, loadGame, saveGame } from './sim/save';
+import { createGame, maxFuel, type Game, type WreckCause } from './sim/state';
+import { byId, h } from './ui/dom';
+import { Hud, RadioPanel, Toast } from './ui/hud';
+import { MenuHost, type MenuView } from './ui/menu';
+import { cargoView, shopView } from './ui/shops';
+
+const STEP = 1 / 120;
+
+const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
+  fuel: 'The tank ran dry. The air pump stopped a minute later.',
+  fall: 'You hit the ground too fast. Brake with the thrusters before you land.',
+  magma: 'The magma ate through the hull. Cooling cuts the damage.',
+  gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
+  keeper: 'The Keeper broke the rig apart.',
+};
+
+type Phase = 'title' | 'playing' | 'wrecked';
+
+const canvas = byId('game');
+if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
+
+const scene = new Scene(canvas);
+const fx = new Effects();
+const sound = new Sound();
+const menu = new MenuHost();
+const radio = new RadioPanel();
+const toast = new Toast();
+const store = window.localStorage;
+
+let game: Game = createGame(20260);
+let phase: Phase = 'title';
+let wreckTimer = 0;
+let endingTimer = 0;
+
+const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
+
+const hud = new Hud((id) => { if (phase === 'playing' && !menu.isOpen) useItem(game, id); });
+const input = new Input(() => phase === 'playing' && !menu.isOpen, onCommand);
+
+function nearBuilding(g: Game): Building | null {
+  if (!g.rig.grounded || g.rig.y > 0) return null;
+  return BUILDINGS.find((b) => g.rig.x >= b.x - 0.2 && g.rig.x <= b.x + b.width + 0.2) ?? null;
+}
+
+function openMenu(render: () => MenuView): void {
+  input.release();
+  menu.open(render);
+}
+
+function closeMenu(): void {
+  menu.close();
+  sound.click();
+}
+
+function begin(next: Game): void {
+  game = next;
+  phase = 'playing';
+  fx.clear();
+  radio.clear();
+  hud.syncCash(game);
+  hud.show(true);
+  menu.close();
+  scene.snapTo(game);
+}
+
+function startNew(): void {
+  sound.start();
+  begin(createGame(newSeed()));
+  startRadio(game);
+  saveGame(store, game);
+}
+
+function continueSaved(): void {
+  sound.start();
+  const result = loadGame(store);
+  switch (result.kind) {
+    case 'loaded': begin(result.game); return;
+    case 'none': startNew(); return;
+    case 'broken':
+      openMenu(() => ({
+        title: 'Save not readable',
+        body: [
+          h('p', {}, `The saved game could not be opened (${result.reason}). Starting a new game will replace it.`),
+          h('button', { class: 'wide', key: 'new', onClick: startNew }, 'Start a new game'),
+          h('button', { class: 'wide primary', key: 'back', onClick: showTitle }, 'Back to the title'),
+        ],
+      }));
+      return;
+    default: {
+      const _exhaustive: never = result;
+      return _exhaustive;
+    }
+  }
+}
+
+function confirmNew(): void {
+  if (!hasSave(store)) { startNew(); return; }
+  openMenu(() => ({
+    title: 'Replace your save?', onClose: showTitle,
+    body: [
+      h('p', {}, 'There is one save slot. A new game overwrites it.'),
+      h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
+      h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
+    ],
+  }));
+}
+
+function controlsView(onClose: () => void): MenuView {
+  const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
+  return {
+    title: 'Controls', onClose,
+    body: [
+      h('dl', { class: 'keys' },
+        ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
+        ...row('Up or Space', 'Fly. You cannot dig upward'),
+        ...row('Down', 'Dig down'),
+        ...row('E or Enter', 'Enter a building'),
+        ...row('1 to 6', 'Use an item'),
+        ...row('C', 'Open the cargo bay'),
+        ...row('Esc', 'Pause'),
+        ...row('M', 'Sound on or off')),
+      h('p', { class: 'dim' }, 'W, A, S and D also work. You can only dig while standing on the ground.'),
+      h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
+    ],
+  };
+}
+
+function showTitle(): void {
+  phase = 'title';
+  hud.show(false);
+  radio.clear();
+  const saved = hasSave(store);
+  openMenu(() => ({
+    title: 'Gravelheart', className: 'title',
+    body: [
+      h('p', {}, 'The moon hums at night. Your job is to dig.'),
+      saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
+      h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'New game'),
+      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
+    ],
+  }));
+}
+
+function showPause(): void {
+  openMenu(() => ({
+    title: 'Paused', onClose: closeMenu,
+    body: [
+      h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
+      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
+      h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
+        h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
+        h('span', { class: 'dim' }, 'Goes back to your last save')),
+    ],
+  }));
+}
+
+function showWreck(cause: WreckCause): void {
+  openMenu(() => ({
+    title: 'Rig lost',
+    body: [
+      h('p', {}, WRECK_TEXT[cause]),
+      h('p', { class: 'dim' }, `You reached ${game.deepestRow * 5} m.`),
+      h('button', { class: 'wide primary', key: 'load', onClick: continueSaved }, 'Load last save'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Quit to title'),
+    ],
+  }));
+}
+
+function showEnding(page = 0): void {
+  const last = page >= ENDING.length - 1;
+  openMenu(() => ({
+    title: last ? 'The claim is empty' : 'Under the crystal',
+    body: [
+      h('p', {}, ENDING[page] ?? ''),
+      last ? h('p', { class: 'dim' }, 'Thank you for playing. You can keep digging for as long as you like.') : null,
+      h('button', { class: 'wide primary', key: `next${page}`, onClick: last ? goHome : () => showEnding(page + 1) }, last ? 'Head home' : 'Next'),
+    ],
+  }));
+}
+
+/** The ending takes the rig back to town and saves, so the win cannot be lost on the way up. */
+function goHome(): void {
+  placeRig(game, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  game.rig.fuel = maxFuel(game);
+  scene.snapTo(game);
+  saveGame(store, game);
+  closeMenu();
+}
+
+function dock(): void {
+  const building = nearBuilding(game);
+  if (!building) return;
+  sound.click();
+  saveGame(store, game);
+  const hooks = {
+    game,
+    sound,
+    refresh: () => menu.refresh(),
+    close: () => { saveGame(store, game); closeMenu(); },
+    save: () => saveGame(store, game),
+  };
+  openMenu(() => shopView(building.id, hooks));
+}
+
+function onCommand(command: Command): void {
+  sound.start();
+  switch (command.kind) {
+    case 'dock': dock(); return;
+    case 'cargo': openMenu(() => cargoView(game, () => menu.refresh(), closeMenu)); return;
+    case 'pause': showPause(); return;
+    case 'mute':
+      sound.setMuted(!sound.muted);
+      toast.show(sound.muted ? 'Sound off' : 'Sound on');
+      return;
+    case 'item': useItem(game, command.id); return;
+    default: {
+      const _exhaustive: never = command;
+      return _exhaustive;
+    }
+  }
+}
+
+function drainEvents(): void {
+  for (const event of game.events) {
+    fx.onEvent(event);
+    fx.onRigEvent(game, event);
+    sound.onEvent(event);
+    switch (event.kind) {
+      case 'radio': radio.push(event.message); break;
+      case 'itemRefused': toast.show(event.reason); break;
+      case 'keeperFell': endingTimer = 6; break;
+      case 'wrecked':
+        phase = 'wrecked';
+        wreckTimer = 1.7;
+        break;
+      default: break;
+    }
+  }
+  game.events.length = 0;
+}
+
+let last = performance.now();
+let owed = 0;
+
+function frame(now: number): void {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const running = phase === 'playing' && !menu.isOpen;
+
+  if (running) {
+    owed += dt;
+    while (owed >= STEP && game.status.kind === 'active') {
+      step(game, input.controls, STEP);
+      owed -= STEP;
+    }
+    if (game.status.kind !== 'active') owed = 0;
+    if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
+    drainEvents();
+    fx.emitRigTrail(game, dt);
+    radio.update(dt);
+    if (endingTimer > 0) {
+      endingTimer -= dt;
+      if (endingTimer <= 0) showEnding();
+    }
+  }
+  if (phase === 'wrecked' && wreckTimer > 0) {
+    wreckTimer -= dt;
+    if (wreckTimer <= 0 && game.status.kind === 'wrecked') showWreck(game.status.cause);
+  }
+  if (!menu.isOpen) fx.step(dt);
+  toast.update(dt);
+
+  const near = running ? nearBuilding(game) : null;
+  scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
+  hud.update(game, near, dt);
+  sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', () => scene.resize());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && phase === 'playing' && !menu.isOpen) showPause();
+});
+window.addEventListener('pointerdown', () => sound.start(), { once: true });
+
+scene.snapTo(game);
+showTitle();
+requestAnimationFrame(frame);
+
+if (import.meta.env.DEV) {
+  // Lets the browser console inspect and change the running game during development.
+  Object.assign(window, { dev: { get game() { return game; }, begin, showEnding } });
+}

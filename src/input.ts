@@ -1,0 +1,66 @@
+import { ITEM_IDS, type ItemId } from './data/items';
+import type { Controls } from './sim/state';
+
+export type Command =
+  | { readonly kind: 'dock' }
+  | { readonly kind: 'cargo' }
+  | { readonly kind: 'pause' }
+  | { readonly kind: 'mute' }
+  | { readonly kind: 'item'; readonly id: ItemId };
+
+const HELD: Readonly<Record<string, keyof Controls>> = {
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'up', KeyW: 'up', Space: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+};
+
+function commandFor(code: string): Command | null {
+  switch (code) {
+    case 'KeyE':
+    case 'Enter': return { kind: 'dock' };
+    case 'KeyC':
+    case 'Tab': return { kind: 'cargo' };
+    case 'Escape':
+    case 'KeyP': return { kind: 'pause' };
+    case 'KeyM': return { kind: 'mute' };
+    default: {
+      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(code)?.[1];
+      const id = digit ? ITEM_IDS[Number(digit) - 1] : undefined;
+      return id ? { kind: 'item', id } : null;
+    }
+  }
+}
+
+/** Tracks held keys and passes single presses on. `isPlaying` is false while a menu is open. */
+export class Input {
+  private readonly held = new Set<string>();
+
+  constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !isPlaying()) return;
+      if (HELD[e.code]) {
+        this.held.add(e.code);
+        e.preventDefault();
+        return;
+      }
+      const command = commandFor(e.code);
+      if (!command) return;
+      e.preventDefault();
+      if (!e.repeat) onCommand(command);
+    });
+    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('blur', () => this.release());
+  }
+
+  release(): void { this.held.clear(); }
+
+  get controls(): Controls {
+    const on = { left: false, right: false, up: false, down: false };
+    for (const code of this.held) {
+      const key = HELD[code];
+      if (key) on[key] = true;
+    }
+    return on;
+  }
+}

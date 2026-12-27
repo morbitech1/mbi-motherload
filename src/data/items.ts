@@ -1,0 +1,26 @@
+export const ITEM_IDS = ['jerrycan', 'foam', 'cap', 'breach', 'slingshot', 'recall'] as const;
+export type ItemId = (typeof ITEM_IDS)[number];
+
+export type ItemEffect =
+  | { readonly kind: 'refuel'; readonly liters: number }
+  | { readonly kind: 'repair'; readonly points: number }
+  | { readonly kind: 'blast'; readonly radius: 1 | 2; readonly keeperDamage: number }
+  | { readonly kind: 'fling' }
+  | { readonly kind: 'recall' };
+
+export interface Item {
+  readonly name: string;
+  readonly price: number;
+  readonly blurb: string;
+  readonly effect: ItemEffect;
+}
+
+/** Hotbar order follows ITEM_IDS: keys 1 to 6. */
+export const ITEMS: Readonly<Record<ItemId, Item>> = {
+  jerrycan: { name: 'Jerrycan', price: 500, blurb: 'Adds 25 L of fuel anywhere.', effect: { kind: 'refuel', liters: 25 } },
+  foam: { name: 'Weld foam', price: 800, blurb: 'Restores 30 hull anywhere.', effect: { kind: 'repair', points: 30 } },
+  cap: { name: 'Blast cap', price: 1_400, blurb: 'Clears the 3x3 around you, boulders and ore included.', effect: { kind: 'blast', radius: 1, keeperDamage: 50 } },
+  breach: { name: 'Breaching charge', price: 4_500, blurb: 'Clears the 5x5 around you, boulders and ore included.', effect: { kind: 'blast', radius: 2, keeperDamage: 140 } },
+  slingshot: { name: 'Slingshot', price: 1_800, blurb: 'Hurls you above the surface. Be ready to brake.', effect: { kind: 'fling' } },
+  recall: { name: 'Recall line', price: 9_000, blurb: 'Sets you down on the surface, unharmed.', effect: { kind: 'recall' } },
+};

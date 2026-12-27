@@ -1,0 +1,62 @@
+/** Distances are in tiles and times in seconds unless a name says otherwise. */
+export const WORLD = {
+  width: 40,
+  /** Rows of diggable ground. Row 0 is the first row under the sky. */
+  soilRows: 520,
+  /** Height of the open chamber under the last soil row. */
+  chamberRows: 14,
+  metersPerRow: 5,
+  /** Center of the landing pad, where the rig starts and returns to. */
+  spawnX: 19.5,
+  padWidth: 3,
+  /** How far up the rig can fly above the ground. */
+  skyCeiling: 16,
+} as const;
+
+export const RIG = {
+  halfWidth: 0.36,
+  halfHeight: 0.36,
+  gravity: 14,
+  terminalFall: 13,
+  groundAccel: 30,
+  airAccel: 15,
+  friction: 22,
+  airDrag: 3,
+  baseDrive: 5,
+  drivePerEngineTier: 0.5,
+  baseClimb: 5.6,
+  climbPerEngineTier: 1.1,
+  climbAccel: 11,
+  /** Landings slower than this do no damage. */
+  safeLanding: 9.5,
+  landingDamagePerSpeed: 2.4,
+} as const;
+
+/** Liters per second. */
+export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as const;
+
+export const DIG = {
+  baseSeconds: 0.75,
+  /** Every this many rows the ground gets one step harder. */
+  rowsPerHardness: 80,
+  minSeconds: 0.12,
+} as const;
+
+export const PRICES = {
+  fuelPerLiter: 2,
+  repairPerPoint: 8,
+  /** The depot tops a broke driver up to this many liters for free. */
+  charityLiters: 4,
+} as const;
+
+export const TREMOR = {
+  minGap: 240,
+  maxGap: 480,
+  minDeepestRow: 60,
+  duration: 2.6,
+  refillChance: 0.09,
+  safeRadius: 4,
+} as const;
+
+export const MAX_ITEM_STACK = 10;
+export const LOW_FRACTION = 0.25;

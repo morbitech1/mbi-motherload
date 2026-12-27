@@ -1,0 +1,152 @@
+import { LOW_FRACTION } from '../config';
+import type { Building } from '../data/buildings';
+import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
+import type { RadioMessage } from '../data/radio';
+import { STRATA, stratumIndexAt } from '../data/strata';
+import { KEEPER } from '../sim/keeper';
+import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
+import { clamp, formatCash, formatInt, pick } from '../util';
+import { byId, h } from './dom';
+import { itemIcon } from './icons';
+
+class Gauge {
+  private readonly fill = h('div', { class: 'gauge-fill' });
+  private readonly value = h('span', { class: 'gauge-value' });
+  readonly root: HTMLElement;
+  private last = '';
+
+  constructor(label: string, kind: string) {
+    this.root = h('div', { class: `gauge gauge-${kind}` },
+      h('span', { class: 'gauge-label' }, label),
+      h('div', { class: 'gauge-track' }, this.fill),
+      this.value);
+  }
+
+  set(fraction: number, text: string, alert: boolean): void {
+    const next = `${fraction.toFixed(3)}|${text}|${alert}`;
+    if (next === this.last) return;
+    this.last = next;
+    this.fill.style.transform = `scaleX(${clamp(fraction, 0, 1)})`;
+    this.value.textContent = text;
+    this.root.classList.toggle('alert', alert);
+  }
+}
+
+export class Hud {
+  private readonly root = byId('hud');
+  private readonly fuel = new Gauge('Fuel', 'fuel');
+  private readonly hull = new Gauge('Hull', 'hull');
+  private readonly bay = new Gauge('Cargo', 'bay');
+  private readonly cash = h('div', { class: 'cash' });
+  private readonly depth = h('div', { class: 'depth' });
+  private readonly stratum = h('div', { class: 'stratum' });
+  private readonly prompt = h('div', { class: 'prompt' });
+  private readonly bossFill = h('div', { class: 'boss-fill' });
+  private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
+  private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
+  private shownCash = 0;
+
+  constructor(onItem: (id: ItemId) => void) {
+    const bar = h('div', { class: 'hotbar' });
+    ITEM_IDS.forEach((id, i) => {
+      const count = h('span', { class: 'slot-count' });
+      const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}`, onClick: () => { root.blur(); onItem(id); } },
+        h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
+      root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
+      this.slots.set(id, { root, count });
+      bar.append(root);
+    });
+    this.root.append(
+      h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
+      h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum),
+      this.boss, this.prompt, bar);
+  }
+
+  show(on: boolean): void { this.root.hidden = !on; }
+  syncCash(g: Game): void { this.shownCash = g.cash; }
+
+  update(g: Game, near: Building | null, dt: number): void {
+    const { rig } = g;
+    const fuel = rig.fuel / maxFuel(g);
+    const hull = rig.hull / maxHull(g);
+    const units = cargoUnits(g);
+    this.fuel.set(fuel, `${rig.fuel.toFixed(1)} L`, fuel < LOW_FRACTION);
+    this.hull.set(hull, formatInt(Math.ceil(rig.hull)), hull < LOW_FRACTION);
+    this.bay.set(units / baySize(g), `${units} / ${baySize(g)}`, units >= baySize(g));
+    this.bay.root.classList.toggle('heavy', loadRatio(g) > 0.85);
+
+    // The number counts up or down to the real balance.
+    const gap = g.cash - this.shownCash;
+    this.shownCash = Math.abs(gap) < 1 ? g.cash : this.shownCash + gap * Math.min(1, dt * 9);
+    setText(this.cash, formatCash(this.shownCash));
+    const altitude = -rig.y - 0.4;
+    setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
+    setText(this.stratum, rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
+
+    for (const [id, slot] of this.slots) {
+      setText(slot.count, String(g.items[id]));
+      slot.root.classList.toggle('none', g.items[id] === 0);
+    }
+    this.prompt.hidden = near === null;
+    if (near) setText(this.prompt, `Press E to enter the ${near.name.replace(/^The /, '')}`);
+    this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
+  }
+}
+
+function setText(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+/** Shows messages one at a time and types them out. */
+export class RadioPanel {
+  private readonly root = byId('radio');
+  private queue: RadioMessage[] = [];
+  private current: { message: RadioMessage; age: number; body: HTMLElement } | null = null;
+
+  /** Messages during the Keeper fight replace whatever is showing, because the advice is needed at once. */
+  push(message: RadioMessage): void {
+    if (message.trigger.kind.startsWith('keeper')) this.clear();
+    this.queue.push(message);
+  }
+
+  clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
+
+  update(dt: number): void {
+    if (!this.current) {
+      const message = this.queue.shift();
+      if (!message) return;
+      const body = h('p', {});
+      const from = h('div', { class: 'radio-from' }, message.from);
+      if (message.bonus) from.append(h('span', { class: 'radio-bonus' }, `+${formatCash(message.bonus)}`));
+      this.root.replaceChildren(from, body);
+      this.root.classList.toggle('stranger', message.from !== 'Bellwether');
+      this.root.hidden = false;
+      this.current = { message, age: 0, body };
+    }
+    const { message, body } = this.current;
+    this.current.age += dt;
+    setText(body, message.text.slice(0, Math.ceil(this.current.age * 48)));
+    if (this.current.age > message.text.length / 48 + 6.5) {
+      this.current = null;
+      this.root.hidden = true;
+    }
+  }
+}
+
+export class Toast {
+  private readonly root = byId('toast');
+  private left = 0;
+
+  show(text: string): void {
+    this.root.textContent = text;
+    this.root.hidden = false;
+    this.left = 2;
+  }
+
+  update(dt: number): void {
+    if (this.left <= 0) return;
+    this.left -= dt;
+    if (this.left <= 0) this.root.hidden = true;
+  }
+}

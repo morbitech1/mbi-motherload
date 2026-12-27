@@ -1,0 +1,216 @@
+import { MAX_ITEM_STACK, PRICES, RIG, TREMOR, WORLD } from '../config';
+import { ITEMS, type ItemId } from '../data/items';
+import { ORES, RELICS } from '../data/ores';
+import { PARTS, type PartId } from '../data/parts';
+import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
+import { blastKeeper, stepKeeper } from './keeper';
+import { placeRig, stepRig } from './rig';
+import { cargoUnits, maxFuel, maxHull, rigRow, type Controls, type Game } from './state';
+import { CELL } from './tiles';
+import { getCell, setCell } from './world';
+
+// ---- Radio -----------------------------------------------------------------
+
+function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
+  for (const message of RADIO) {
+    if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
+    g.radioLog.push(message.id);
+    g.cash += message.bonus ?? 0;
+    g.events.push({ kind: 'radio', message });
+  }
+}
+
+export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'start');
+
+// ---- Charges and tremors ----------------------------------------------------
+
+function explode(g: Game, x: number, y: number, radius: number, keeperDamage: number): void {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  for (let ty = cy - radius; ty <= cy + radius; ty++) {
+    for (let tx = cx - radius; tx <= cx + radius; tx++) {
+      if (getCell(g.world, tx, ty) !== CELL.foundation) setCell(g.world, tx, ty, CELL.empty);
+    }
+  }
+  g.events.push({ kind: 'explosion', x, y, radius });
+  blastKeeper(g, x, y, radius, keeperDamage);
+}
+
+function stepCharges(g: Game, dt: number): void {
+  for (const charge of g.charges) {
+    charge.fuse -= dt;
+    if (charge.fuse <= 0) explode(g, charge.x, charge.y, charge.radius, charge.keeperDamage);
+  }
+  for (let i = g.charges.length - 1; i >= 0; i--) {
+    if ((g.charges[i]?.fuse ?? 0) <= 0) g.charges.splice(i, 1);
+  }
+}
+
+/** Fills some open cells back in. Cells near the rig and in the chamber stay open. */
+export function tremor(g: Game): void {
+  const { world, rig } = g;
+  const last = Math.min(world.soilRows - 3, g.deepestRow + 8);
+  for (let y = 3; y <= last; y++) {
+    for (let x = 0; x < world.width; x++) {
+      if (getCell(world, x, y) !== CELL.empty || g.rng() >= TREMOR.refillChance) continue;
+      if (Math.hypot(x + 0.5 - rig.x, y + 0.5 - rig.y) <= TREMOR.safeRadius) continue;
+      setCell(world, x, y, CELL.soil);
+    }
+  }
+  g.tremorLeft = TREMOR.duration;
+  g.events.push({ kind: 'tremor' });
+  sendRadio(g, (t) => t.kind === 'tremor');
+}
+
+function stepTremor(g: Game, dt: number): void {
+  g.tremorLeft = Math.max(0, g.tremorLeft - dt);
+  if (g.deepestRow < TREMOR.minDeepestRow || g.keeper.mode === 'fighting') return;
+  g.tremorIn -= dt;
+  if (g.tremorIn > 0) return;
+  g.tremorIn = TREMOR.minGap + g.rng() * (TREMOR.maxGap - TREMOR.minGap);
+  tremor(g);
+}
+
+// ---- Main step ---------------------------------------------------------------
+
+export function step(g: Game, input: Controls, dt: number): void {
+  if (g.status.kind !== 'active') return;
+  g.playTime += dt;
+  stepRig(g, input, dt);
+  stepCharges(g, dt);
+  const before = g.keeper.mode;
+  stepKeeper(g, input.down, dt);
+  if (before === 'asleep' && g.keeper.mode === 'fighting') sendRadio(g, (t) => t.kind === 'keeperWakes');
+  if (g.keeper.mode === 'fighting' && !g.keeper.saidHalf && g.keeper.hp < 650) {
+    g.keeper.saidHalf = true;
+    sendRadio(g, (t) => t.kind === 'keeperHalf');
+  }
+  if (g.keeper.mode === 'fallen' && !g.radioLog.includes('fall')) {
+    sendRadio(g, (t) => t.kind === 'keeperFalls');
+    g.cash += WAGES_FOR_QUILL;
+  }
+  stepTremor(g, dt);
+  const row = rigRow(g);
+  if (row > g.deepestRow) {
+    g.deepestRow = row;
+    sendRadio(g, (t) => t.kind === 'depth' && row >= t.row);
+  }
+}
+
+// ---- Items -------------------------------------------------------------------
+
+export function useItem(g: Game, id: ItemId): boolean {
+  if (g.status.kind !== 'active') return false;
+  const refuse = (reason: string): false => {
+    g.events.push({ kind: 'itemRefused', reason });
+    return false;
+  };
+  if (g.items[id] <= 0) return refuse(`No ${ITEMS[id].name.toLowerCase()} left`);
+  const { rig } = g;
+  const { effect } = ITEMS[id];
+  const atSurface = rig.y < 0.2;
+  switch (effect.kind) {
+    case 'refuel':
+      if (rig.fuel >= maxFuel(g) - 0.5) return refuse('Tank is already full');
+      rig.fuel = Math.min(maxFuel(g), rig.fuel + effect.liters);
+      break;
+    case 'repair':
+      if (rig.hull >= maxHull(g)) return refuse('Hull is already sound');
+      rig.hull = Math.min(maxHull(g), rig.hull + effect.points);
+      break;
+    case 'blast':
+      if (atSurface) return refuse('No blasting in town');
+      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, keeperDamage: effect.keeperDamage, fuse: 0.7 });
+      g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
+      break;
+    case 'fling':
+      if (atSurface) return refuse('You are already up top');
+      placeRig(g, WORLD.spawnX + (g.rng() - 0.5) * 10, -7 - g.rng() * 6, (g.rng() - 0.5) * 10, 4);
+      break;
+    case 'recall':
+      if (atSurface) return refuse('You are already up top');
+      placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+      break;
+    default: {
+      const _exhaustive: never = effect;
+      return _exhaustive;
+    }
+  }
+  g.items[id] -= 1;
+  g.events.push({ kind: 'itemUsed', id });
+  return true;
+}
+
+// ---- Trade ------------------------------------------------------------------
+
+export interface Quote { readonly amount: number; readonly cost: number }
+
+/** How much fuel the driver can pay for, up to `liters` or a full tank. */
+export function quoteFuel(g: Game, liters: number): Quote {
+  const amount = Math.max(0, Math.min(liters, maxFuel(g) - g.rig.fuel, g.cash / PRICES.fuelPerLiter));
+  return { amount, cost: Math.min(g.cash, Math.ceil(amount * PRICES.fuelPerLiter)) };
+}
+
+export function buyFuel(g: Game, liters: number): Quote {
+  const quote = quoteFuel(g, liters);
+  g.rig.fuel += quote.amount;
+  g.cash -= quote.cost;
+  return quote;
+}
+
+export const canTakeCharity = (g: Game): boolean =>
+  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters && cargoUnits(g) === 0;
+
+export function takeCharity(g: Game): void {
+  if (canTakeCharity(g)) g.rig.fuel = PRICES.charityLiters;
+}
+
+export function quoteRepair(g: Game): Quote {
+  const amount = Math.max(0, Math.min(maxHull(g) - g.rig.hull, g.cash / PRICES.repairPerPoint));
+  return { amount, cost: Math.min(g.cash, Math.ceil(amount * PRICES.repairPerPoint)) };
+}
+
+export function buyRepair(g: Game): Quote {
+  const quote = quoteRepair(g);
+  g.rig.hull += quote.amount;
+  g.cash -= quote.cost;
+  return quote;
+}
+
+export const cargoValue = (g: Game): number =>
+  ORES.reduce((sum, ore, i) => sum + ore.value * (g.cargo[i] ?? 0), 0) +
+  RELICS.reduce((sum, relic, i) => sum + relic.value * (g.relics[i] ?? 0), 0);
+
+export function sellAll(g: Game): number {
+  const total = cargoValue(g);
+  if (total === 0) return 0;
+  g.stats.oreSold += cargoUnits(g);
+  g.stats.earned += total;
+  g.stats.trips += 1;
+  g.cargo.fill(0);
+  g.relics.fill(0);
+  g.cash += total;
+  return total;
+}
+
+export function dropOre(g: Game, index: number): void {
+  g.cargo[index] = Math.max(0, (g.cargo[index] ?? 0) - 1);
+}
+
+export function buyPart(g: Game, id: PartId, tier: number): boolean {
+  const target = PARTS[id].tiers[tier];
+  if (!target || tier <= g.upgrades[id] || g.cash < target.price) return false;
+  const hullBefore = maxHull(g);
+  g.cash -= target.price;
+  g.upgrades[id] = tier;
+  // The added plating is new, so it counts as undamaged. Old dents stay until repaired.
+  if (id === 'hull') g.rig.hull += maxHull(g) - hullBefore;
+  return true;
+}
+
+export function buyItem(g: Game, id: ItemId): boolean {
+  if (g.cash < ITEMS[id].price || g.items[id] >= MAX_ITEM_STACK) return false;
+  g.cash -= ITEMS[id].price;
+  g.items[id] += 1;
+  return true;
+}

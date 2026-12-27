@@ -1,0 +1,174 @@
+import { RIG, WORLD } from '../config';
+import type { ItemId } from '../data/items';
+import { ORES, RELICS } from '../data/ores';
+import { PARTS, type PartId } from '../data/parts';
+import type { RadioMessage } from '../data/radio';
+import type { Relic } from '../data/ores';
+import { makeRng, pick, type Rng } from '../util';
+import { createKeeper, type Keeper } from './keeper';
+import { generateWorld, type World } from './world';
+
+export type DigDirection = 'left' | 'right' | 'down';
+
+export type RigAction =
+  | { kind: 'free' }
+  | {
+      kind: 'digging';
+      readonly dir: DigDirection;
+      readonly tx: number;
+      readonly ty: number;
+      readonly fromX: number;
+      readonly fromY: number;
+      readonly duration: number;
+      elapsed: number;
+    };
+
+export interface Rig {
+  /** Center of the rig, in tiles. */
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: -1 | 1;
+  grounded: boolean;
+  onKeeper: boolean;
+  thrusting: boolean;
+  driving: boolean;
+  action: RigAction;
+  fuel: number;
+  hull: number;
+  /** Seconds left in which the Keeper cannot hurt the rig again. */
+  mercy: number;
+}
+
+export interface Charge {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: 1 | 2;
+  readonly keeperDamage: number;
+  fuse: number;
+}
+
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'keeper';
+
+export type Status =
+  | { readonly kind: 'active' }
+  | { readonly kind: 'wrecked'; readonly cause: WreckCause };
+
+export interface Stats {
+  tilesDug: number;
+  oreSold: number;
+  earned: number;
+  trips: number;
+}
+
+export type GameEvent =
+  | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
+  | { readonly kind: 'dug'; readonly x: number; readonly y: number }
+  | { readonly kind: 'blocked'; readonly x: number; readonly y: number }
+  | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
+  | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
+  | { readonly kind: 'relic'; readonly relic: Relic; readonly x: number; readonly y: number }
+  | { readonly kind: 'gas'; readonly x: number; readonly y: number }
+  | { readonly kind: 'magma'; readonly x: number; readonly y: number }
+  | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
+  | { readonly kind: 'landed'; readonly speed: number }
+  | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
+  | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
+  | { readonly kind: 'itemUsed'; readonly id: ItemId }
+  | { readonly kind: 'itemRefused'; readonly reason: string }
+  | { readonly kind: 'tremor' }
+  | { readonly kind: 'radio'; readonly message: RadioMessage }
+  | { readonly kind: 'keeperWindup'; readonly attack: string }
+  | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
+  | { readonly kind: 'keeperHurt'; readonly x: number; readonly y: number }
+  | { readonly kind: 'keeperFell'; readonly x: number; readonly y: number }
+  | { readonly kind: 'wrecked'; readonly cause: WreckCause };
+
+export interface Game {
+  readonly seed: number;
+  readonly world: World;
+  readonly rig: Rig;
+  readonly upgrades: Record<PartId, number>;
+  readonly items: Record<ItemId, number>;
+  /** Units carried, indexed like ORES. */
+  readonly cargo: number[];
+  /** Unsold relics carried, indexed like RELICS. */
+  readonly relics: number[];
+  readonly charges: Charge[];
+  readonly keeper: Keeper;
+  readonly radioLog: string[];
+  readonly stats: Stats;
+  readonly rng: Rng;
+  /** Drained by the UI after every frame. */
+  readonly events: GameEvent[];
+  status: Status;
+  cash: number;
+  deepestRow: number;
+  tremorIn: number;
+  tremorLeft: number;
+  playTime: number;
+}
+
+export interface Controls {
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly up: boolean;
+  readonly down: boolean;
+}
+
+export const NO_INPUT: Controls = { left: false, right: false, up: false, down: false };
+
+export const partValue = (g: Pick<Game, 'upgrades'>, id: PartId): number => pick(PARTS[id].tiers, g.upgrades[id]).value;
+export const maxFuel = (g: Game): number => partValue(g, 'tank');
+export const maxHull = (g: Game): number => partValue(g, 'hull');
+export const baySize = (g: Game): number => partValue(g, 'bay');
+export const cargoUnits = (g: Game): number => g.cargo.reduce((a, b) => a + b, 0);
+export const cargoWeight = (g: Game): number => ORES.reduce((sum, ore, i) => sum + ore.weight * (g.cargo[i] ?? 0), 0);
+/** 0 is empty, 1 is as heavy as the engine can carry. */
+export const loadRatio = (g: Game): number => Math.min(1, cargoWeight(g) / partValue(g, 'engine'));
+/** Row of the ground the rig stands on or in. Above the surface this is 0 or less. */
+export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight - 0.001) + 1;
+export const depthMeters = (g: Game): number =>
+  Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
+
+export function createGame(seed: number): Game {
+  return {
+    seed,
+    world: generateWorld(seed),
+    rig: {
+      x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
+      grounded: true, onKeeper: false, thrusting: false, driving: false,
+      action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
+    },
+    upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0 },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0 },
+    cargo: ORES.map(() => 0),
+    relics: RELICS.map(() => 0),
+    charges: [],
+    keeper: createKeeper(),
+    radioLog: [],
+    stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0 },
+    rng: makeRng(seed ^ 0x5bd1e995),
+    events: [],
+    status: { kind: 'active' },
+    cash: 20,
+    deepestRow: 0,
+    tremorIn: 300,
+    tremorLeft: 0,
+    playTime: 0,
+  };
+}
+
+export function damageRig(g: Game, amount: number, cause: WreckCause): void {
+  if (g.status.kind !== 'active' || amount <= 0) return;
+  g.rig.hull = Math.max(0, g.rig.hull - amount);
+  g.events.push({ kind: 'hurt', amount, cause });
+  if (g.rig.hull <= 0) wreck(g, cause);
+}
+
+export function wreck(g: Game, cause: WreckCause): void {
+  if (g.status.kind !== 'active') return;
+  g.status = { kind: 'wrecked', cause };
+  g.events.push({ kind: 'wrecked', cause });
+}
