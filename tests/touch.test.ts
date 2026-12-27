@@ -1,21 +1,29 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
+import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
+import { plainGame, putInCell } from './helpers';
 import { begin, button, down, menuTitle, play, tap, up } from './page';
 
 let game: Game;
+/** The page's clock. It decides what counts as a double tap. */
+let clock = 50_000;
+vi.spyOn(performance, 'now').mockImplementation(() => clock);
 
 /** A new game that was last touched, so the joypad shows. */
 function start(): void {
   localStorage.clear();
+  clock += 1000;
   game = begin(createGame(1));
   find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
   for (const id of [1, 2]) thumb('pointerup', 0, 0, id);
-  thumb('pointerdown');
-  thumb('pointerup');
+  lift(document.body);
   play(0.5);
 }
 
@@ -34,16 +42,24 @@ const item = (name: string): HTMLElement => find(`.slot[aria-label="Use ${name}"
 type Kind = 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
 
 /** A thumb on the joypad, from -1 to 1 in both directions. The joypad is 160 pixels wide in these tests. */
-function thumb(kind: Kind, x = 0, y = 0, pointerId = 1): void {
-  find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
+function thumb(kind: Kind, x = 0, y = 0, pointerId = 1, isPrimary = false): void {
+  find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
 }
 
-/** A finger that lifts from a button. A browser then sends a click, unless another finger is down or the page stops it. */
-function lift(button: HTMLElement, { x = 20, y = 20, alone = true } = {}): void {
-  button.getBoundingClientRect = () => new DOMRect(0, 0, 40, 40);
-  const event = Object.assign(new Event('touchend', { bubbles: true, cancelable: true }), { changedTouches: [{ clientX: x, clientY: y }] });
-  button.dispatchEvent(event);
-  if (alone && !event.defaultPrevented) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+/**
+ * A finger that touches a button in its middle and lifts at x, y, some time after the last one. A browser
+ * then sends a click, unless the finger moved, another finger is down, or the page stops it.
+ */
+function lift(target: HTMLElement, { x = 50, y = 20, alone = true, after = 1000, box = () => new DOMRect(0, 0, 100, 40) } = {}): void {
+  clock += after;
+  target.getBoundingClientRect = box;
+  const touch = (kind: string, clientX: number, clientY: number): boolean => target.dispatchEvent(Object.assign(
+    new Event(kind, { bubbles: true, cancelable: true }),
+    { changedTouches: [{ identifier: 7, clientX, clientY }], touches: alone ? [] : [{ identifier: 1 }] },
+  ));
+  touch('touchstart', 50, 20);
+  const goesOn = touch('touchend', x, y);
+  if (alone && goesOn && x === 50 && y === 20) target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 // This one runs first, because the page starts its sound only once.
@@ -103,13 +119,60 @@ describe('the joypad', () => {
     expect(game.rig.vx).toBeCloseTo(0);
   });
 
-  it('flies, and lets go when the phone interrupts the touch', () => {
+  it('digs down', () => {
+    game.rig.x = 17.5;
+    setCell(game.world, 17, 0, CELL.soil);
+    play(0.2);
+    thumb('pointerdown', 0, 0.9);
+    play(1.5);
+    expect(getCell(game.world, 17, 0)).toBe(CELL.empty);
+    expect(game.rig.y).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['the phone interrupts the touch', () => thumb('pointercancel')],
+    ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
+    ['a key hides it', () => {
+      down('ArrowLeft');
+      find('.stick').getBoundingClientRect = () => new DOMRect();
+      thumb('pointermove', 0, -0.9);
+      up('ArrowLeft');
+    }],
+  ])('flies, and lets go when %s', (_, interrupt) => {
     thumb('pointerdown', 0, -1);
     play(0.5);
     expect(game.rig.thrusting).toBe(true);
-    thumb('pointercancel');
+    interrupt();
+    play(0.2);
+    expect(game.rig.thrusting).toBe(false);
+    expect(game.rig.vx).toBeCloseTo(0);
+  });
+
+  it('lets go when the page goes to the background', () => {
+    thumb('pointerdown', 0, -1);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    hidden.mockRestore();
+    expect(menuTitle()).toBe('Paused');
+    lift(button('resume'));
     play(0.1);
     expect(game.rig.thrusting).toBe(false);
+  });
+
+  it('follows a new thumb when the browser never said that the last one lifted', () => {
+    const { x } = game.rig;
+    thumb('pointerdown', 0, -1, 1, true);
+    thumb('pointerdown', 0.9, 0, 5, true);
+    play(0.5);
+    expect(game.rig.thrusting).toBe(false);
+    expect(game.rig.x).toBeGreaterThan(x + 0.5);
+    thumb('pointerup', 0.9, 0, 5);
+  });
+
+  it('opens no menu of the browser after a long press', () => {
+    const event = new Event('contextmenu', { bubbles: true, cancelable: true });
+    find('.stick').dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('follows the first finger only', () => {
@@ -156,8 +219,33 @@ describe('buttons on a touchscreen', () => {
 
   it('do nothing when the finger slides off first', () => {
     needFuel();
-    lift(item('Jerrycan'), { x: 90 });
+    lift(item('Jerrycan'), { x: 110 });
     expect(game.items.jerrycan).toBe(5);
+  });
+
+  it('use an item each time in a row of quick taps', () => {
+    needFuel();
+    lift(item('Jerrycan'));
+    lift(item('Jerrycan'), { after: 150 });
+    expect(game.items.jerrycan).toBe(3);
+  });
+
+  it('answer a mouse too', () => {
+    needFuel();
+    const click = (el: HTMLElement): boolean => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    click(item('Jerrycan'));
+    expect(game.items.jerrycan).toBe(4);
+    game.rig.x = (BUILDINGS.find((b) => b.id === 'depot')?.x ?? 0) + 1.5;
+    play(0.1);
+    click(find('.prompt'));
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('answer the first tap after a key, although the joypad then moves them', () => {
+    needFuel();
+    tap('ArrowLeft');
+    lift(item('Jerrycan'), { box: () => new DOMRect(document.body.classList.contains('touch') ? 500 : 0, 0, 100, 40) });
+    expect(game.items.jerrycan).toBe(4);
   });
 
   it('enter the building in front of the rig', () => {
@@ -171,17 +259,79 @@ describe('buttons on a touchscreen', () => {
   });
 
   it('do not let a double tap press something in the menu that opens', () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(50_000);
     lift(tool('Pause'));
     expect(menuTitle()).toBe('Paused');
-    clock.mockReturnValue(50_300);
-    lift(button('scuttle'));
+    lift(button('scuttle'), { after: 300 });
     expect(menuTitle()).toBe('Paused');
-    clock.mockReturnValue(51_000);
-    lift(button('scuttle'));
+    lift(button('scuttle'), { after: 700 });
     expect(menuTitle()).toBe('Scuttle the rig?');
-    clock.mockRestore();
-    tap('Escape', 2);
+  });
+
+  it('do not let a double tap press something behind the menu that closes', () => {
+    needFuel();
+    lift(tool('Pause'));
+    lift(button('close'));
+    expect(menuTitle()).toBeNull();
+    lift(tool('Pause'), { after: 250 });
+    expect(menuTitle()).toBeNull();
+    lift(item('Jerrycan'), { after: 200 });
+    expect(game.items.jerrycan).toBe(5);
+    lift(item('Jerrycan'), { after: 100 });
+    expect(game.items.jerrycan).toBe(4);
+  });
+
+  it('do not let a double tap travel back', () => {
+    game = begin(plainGame());
+    putInCell(game, 10, 60);
+    game.items.outpost = 1;
+    lift(item('Outpost kit'));
+    play(0.2);
+    expect(find('.prompt').textContent).toBe('Go up to town');
+    lift(find('.prompt'));
+    play(0.2);
+    expect(game.rig.y).toBeLessThan(0);
+    lift(find('.prompt'), { after: 300 });
+    expect(game.rig.y).toBeLessThan(0);
+    lift(find('.prompt'), { after: 300 });
+    expect(game.rig.y).toBeGreaterThan(50);
+  });
+
+  it('answer in a menu while the thumb still rests on the joypad', () => {
+    thumb('pointerdown', 0, -1);
+    lift(tool('Pause'), { alone: false });
+    lift(button('sound'), { alone: false, y: 38 });
+    expect(button('sound').textContent).toBe('SoundOn');
+    lift(button('sound'), { alone: false, y: 25 });
+    expect(button('sound').textContent).toBe('SoundOff');
+    lift(button('sound'), { alone: false });
+    lift(button('resume'), { alone: false });
+    expect(menuTitle()).toBeNull();
+    play(0.1);
+    expect(game.rig.thrusting).toBe(true);
+  });
+
+  it('leave a finger on its own in a menu to the browser, which knows when it scrolls', () => {
+    lift(tool('Pause'));
+    lift(button('sound'), { y: 25 });
+    expect(button('sound').textContent).toBe('SoundOn');
+    lift(button('sound'));
+    expect(button('sound').textContent).toBe('SoundOff');
+    lift(button('sound'));
+  });
+
+  it('press nothing in a menu when they cannot be used', () => {
+    lift(tool('Pause'));
+    lift(button('resume'));
+    game.rig.x = (BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5;
+    game.cash = 0;
+    play(0.1);
+    lift(find('.prompt'));
+    const dear = [...document.querySelectorAll('#screen button')].find((b) => b instanceof HTMLButtonElement && b.disabled);
+    if (!(dear instanceof HTMLButtonElement)) throw new Error('every button works');
+    const clicked = vi.fn();
+    dear.addEventListener('click', clicked);
+    lift(dear, { alone: false });
+    expect(clicked).not.toHaveBeenCalled();
   });
 
   it('open the cargo bay and pause the game, but not over another menu', () => {
@@ -202,9 +352,9 @@ describe('the controls on the screen', () => {
     expect(document.body.classList.contains('touch')).toBe(true);
     tap('ArrowLeft');
     expect(document.body.classList.contains('touch')).toBe(false);
-    document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect(document.body.classList.contains('touch')).toBe(false);
-    thumb('pointerdown');
+    lift(document.body);
     expect(document.body.classList.contains('touch')).toBe(true);
   });
 
@@ -217,6 +367,47 @@ describe('the controls on the screen', () => {
     tap('Escape');
     find('#screen button[data-key="controls"]').click();
     expect(find('.keys').textContent).toContain('Up or Space');
+  });
+});
+
+describe('the camera', () => {
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  beforeEach(start);
+  afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height }));
+
+  /** Where the rig is on the screen, in CSS pixels, with its feet as the lowest point. */
+  function rigOnScreen(width: number, height: number, x: number, y: number): { left: number; bottom: number } {
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    const canvas = document.querySelector('canvas');
+    if (!canvas) throw new Error('no canvas');
+    const scene = new Scene(canvas);
+    Object.assign(game.rig, { x, y });
+    scene.snapTo(game);
+    const { left, top, tile } = scene.corner();
+    return { left: (x - 0.36) * tile - left, bottom: (y + 0.36) * tile - top };
+  }
+  const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
+
+  it.each([[375, 553], [360, 640], [390, 844]])('keeps the rig above the joypad and the items at %i x %i', (width, height) => {
+    for (const x of [0.5, 20, 39.5]) {
+      for (const y of [-0.36, 30, floor]) expect(rigOnScreen(width, height, x, y).bottom).toBeLessThanOrEqual(height - 216 + 1);
+    }
+  });
+
+  it.each([[667, 331], [844, 390], [1024, 768]])('keeps the rig beside the joypad and above the items at %i x %i', (width, height) => {
+    for (const x of [0.5, 3, 20]) {
+      for (const y of [-0.36, 30, floor]) {
+        const rig = rigOnScreen(width, height, x, y);
+        expect(rig.left).toBeGreaterThanOrEqual(164);
+        expect(rig.bottom).toBeLessThanOrEqual(height - 58 + 1);
+      }
+    }
+  });
+
+  it('stops at the edge of the world when nothing covers it', () => {
+    tap('ArrowLeft');
+    expect(rigOnScreen(1280, 760, 0.5, 30).left).toBeLessThan(20);
+    expect(rigOnScreen(1280, 760, 20, floor).bottom).toBeGreaterThan(760 - 100);
   });
 });
 

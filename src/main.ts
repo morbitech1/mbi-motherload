@@ -290,6 +290,7 @@ function travelTo(outpost: Outpost): void {
   if (!travel(game, outpost)) return;
   if (game.rig.y < 0) saveGame(store, game);
   scene.snapTo(game);
+  menu.ignoreSecondClick(); // It would travel straight back.
 }
 
 function gateView(): MenuView {

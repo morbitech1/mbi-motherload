@@ -8,7 +8,7 @@ import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Gam
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h } from './dom';
 import { itemIcon } from './icons';
-import { onTap, usesTouch } from './touch';
+import { usesTouch } from './touch';
 
 interface HudActions {
   readonly onItem: (id: ItemId) => void;
@@ -64,15 +64,15 @@ export class Hud {
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
         h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
       root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
-      onTap(root, () => actions.onItem(id));
+      onPress(root, () => actions.onItem(id));
       this.slots.set(id, { root, count });
       bar.append(root);
     });
-    onTap(this.prompt, actions.onDock);
+    onPress(this.prompt, actions.onDock);
     const cargo = h('button', { class: 'tool' }, 'Cargo');
     const pause = h('button', { class: 'tool' }, 'Pause');
-    onTap(cargo, actions.onCargo);
-    onTap(pause, actions.onPause);
+    onPress(cargo, actions.onCargo);
+    onPress(pause, actions.onPause);
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
@@ -128,6 +128,14 @@ export class Hud {
     this.jobs.replaceChildren(...rows.map((row) =>
       h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
+}
+
+/** For buttons over the game. They give up the focus, or Space and Enter would press them again. */
+function onPress(button: HTMLButtonElement, act: () => void): void {
+  button.addEventListener('click', () => {
+    button.blur();
+    act();
+  });
 }
 
 function setText(el: HTMLElement, text: string): void {

@@ -23,15 +23,18 @@ export class MenuHost {
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
-  /** Whether another menu has opened since the last click. */
+  /** Whether something else has come under the pointer since the last click. */
   private isNew = false;
 
   constructor() {
-    // The page starts listening before any button does. A tap on the buttons over the game sends no click.
-    window.addEventListener('touchend', () => { if (!this.isSecondClick()) this.press(); }, { capture: true });
+    // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      if (!this.isSecondClick()) { this.press(); return; }
+      if (!this.isSecondClick()) {
+        this.pressedAt = performance.now();
+        this.isNew = false;
+        return;
+      }
       e.stopPropagation();
       // The click has moved the focus to its button, and Enter would press that one next.
       this.startButton()?.focus({ preventScroll: true });
@@ -41,15 +44,13 @@ export class MenuHost {
 
   get isOpen(): boolean { return this.render !== null; }
 
-  /** Whether a click now is the second one of a double-click that opened this menu. It must not press anything here. */
+  /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything. */
   private isSecondClick(): boolean {
-    return this.isOpen && this.isNew && performance.now() - this.pressedAt < DOUBLE_CLICK;
+    return this.isNew && performance.now() - this.pressedAt < DOUBLE_CLICK;
   }
 
-  private press(): void {
-    this.pressedAt = performance.now();
-    this.isNew = false;
-  }
+  /** Call this when a click changes what the same button does next. */
+  ignoreSecondClick(): void { this.isNew = true; }
 
   open(render: () => MenuView): void {
     this.render = render;
@@ -62,6 +63,7 @@ export class MenuHost {
     this.view = null;
     this.root.hidden = true;
     this.root.replaceChildren();
+    this.isNew = true;
   }
 
   /** Redraws the open menu and keeps focus on the same button where it can. */

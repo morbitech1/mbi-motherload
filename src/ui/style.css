@@ -170,15 +170,15 @@ small { display: block; font-size: 14px; color: var(--dim); }
   min-width: 54px; min-height: 44px; padding: 0 9px; font: inherit; font-size: 14px; pointer-events: auto; touch-action: manipulation;
   color: var(--cream); background: var(--panel); border: 2px solid var(--line); border-radius: 6px;
 }
-.touch .hotbar { bottom: 12px; gap: 5px; }
-.touch .slot { width: min(46px, calc((100vw - 54px) / 7)); height: 46px; padding: 7px; touch-action: manipulation; }
+.touch .hotbar { bottom: 12px; gap: 3px; }
+.touch .slot { width: min(46px, calc((100vw - 34px) / 7)); height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
 .touch .prompt {
   left: auto; right: 12px; bottom: 12px; transform: none; width: 132px; min-height: 72px; padding: 8px;
   font-size: 16px; line-height: 1.2; white-space: normal; touch-action: manipulation;
 }
 .touch #toast { bottom: 70px; }
-.touch #radio { top: 12px; bottom: auto; left: 244px; right: 160px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
+.touch #radio { top: 12px; bottom: auto; left: 244px; right: 144px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
 .touch #radio p { font-size: 14px; line-height: 1.35; margin-top: 3px; }
 .touch .boss { top: 10px; left: 244px; right: 160px; width: auto; transform: none; font-size: 15px; }
 .touch:has(.boss:not([hidden])) #radio { top: 60px; }
@@ -187,20 +187,27 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch #screen { padding: 10px; touch-action: pan-y; }
 .touch .menu { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
-/* On a small phone held sideways, a message at the top would hide the rig on the Keeper's back. */
+/* On a small phone held sideways, a long message only fits above the rig in small text, with the sender on
+   the first line. During the Keeper fight there is no room at the top at all. */
 @media (orientation: landscape) and (max-width: 740px) {
+  .touch #radio { padding: 5px 10px 6px; }
+  .touch #radio p { display: inline; font-size: 13px; line-height: 1.25; }
+  .touch .radio-from { display: inline; font-size: 13px; margin-right: 8px; }
+  .touch .radio-bonus { margin-left: 8px; }
   .touch:has(.boss:not([hidden])) #radio { top: 168px; left: auto; right: 12px; width: 165px; padding: 6px 9px 8px; }
   .touch:has(.boss:not([hidden])) #radio p { font-size: 13px; }
 }
-/* Upright, there is no room between the thumbs. The items sit above them, and messages go below the gauges. */
+/* Upright, there is no room between the thumbs. The items sit above them, and messages go below the gauges.
+   Cargo and Pause move down to the right thumb, or a long message would reach the rig. */
 @media (orientation: portrait) {
+  .touch .tools { top: auto; bottom: 104px; }
   .touch .hotbar { bottom: 170px; }
   .touch #toast { bottom: 228px; }
-  .touch #radio { top: 170px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
-  .touch #hud .jobs { width: calc(100vw - 160px); }
+  .touch #radio { top: 106px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
+  .touch #hud .jobs { top: 106px; width: calc(100vw - 24px); }
   .touch:has(#radio:not([hidden])) .jobs { display: none; }
-  .touch .boss { top: 170px; left: 12px; right: 12px; }
-  .touch:has(.boss:not([hidden])) #radio { top: 226px; }
+  .touch .boss { top: 106px; left: 12px; right: 12px; }
+  .touch:has(.boss:not([hidden])) #radio { top: 150px; }
 }
 /* A row that is too narrow puts its price and button under its text. */
 @media (max-width: 480px) {

@@ -3,7 +3,7 @@ import type { BuildingId } from '../data/buildings';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
 import { getCell, isSolid } from '../sim/world';
-import { coveredBottom } from '../ui/touch';
+import { coveredByControls } from '../ui/touch';
 import { clamp, hash2, lerp, pick, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
@@ -54,16 +54,29 @@ export class Scene {
     this.camY = y;
   }
 
+  /** Where the top left corner of the screen is in the world, and the size of a tile, all in canvas pixels. */
+  corner(shakeX = 0, shakeY = 0): { readonly left: number; readonly top: number; readonly tile: number } {
+    const { tile, canvas } = this;
+    return {
+      left: Math.round((this.camX + shakeX) * tile - canvas.width / 2),
+      top: Math.round((this.camY + shakeY) * tile - canvas.height / 2),
+      tile,
+    };
+  }
+
   private target(g: Game): [number, number] {
     const halfW = this.canvas.width / this.tile / 2;
     const halfH = this.canvas.height / this.tile / 2;
     const { rig } = g;
     // Show more sky when the rig is in town.
     const rows = halfH * 2;
-    const covered = (coveredBottom() / window.innerHeight) * rows;
-    const lift = lerp(-townLift(rows, covered), 0, smoothstep(0, 7, rig.y));
-    const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW, WORLD.width - halfW);
-    const y = clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, covered));
+    const { left, bottom } = coveredByControls();
+    const coveredRows = (bottom / window.innerHeight) * rows;
+    const coveredColumns = (left / window.innerWidth) * halfW * 2;
+    const lift = lerp(-townLift(rows, coveredRows), 0, smoothstep(0, 7, rig.y));
+    // Shows some rock beyond the left edge of the world, so the rig never stands under the joypad.
+    const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW - coveredColumns, WORLD.width - halfW);
+    const y = clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, coveredRows));
     return [x, y];
   }
 
@@ -76,8 +89,7 @@ export class Scene {
     const shakeX = (Math.sin(time * 61) + Math.sin(time * 97)) * 0.5 * fx.shake * 0.5;
     const shakeY = (Math.sin(time * 73) + Math.sin(time * 89)) * 0.5 * fx.shake * 0.5;
     // Whole pixels keep seams from showing between tiles.
-    const left = Math.round((this.camX + shakeX) * tile - canvas.width / 2);
-    const top = Math.round((this.camY + shakeY) * tile - canvas.height / 2);
+    const { left, top } = this.corner(shakeX, shakeY);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;

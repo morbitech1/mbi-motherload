@@ -29,7 +29,8 @@ export class Stick {
   constructor(private readonly onMove: (controls: Controls) => void) {
     this.root.setAttribute('aria-label', 'Joypad');
     this.root.addEventListener('pointerdown', (e) => {
-      if (this.finger !== null) return;
+      // The first finger steers. If the browser never said that it lifted, the next first finger takes over.
+      if (this.finger !== null && !e.isPrimary) return;
       this.finger = e.pointerId;
       this.root.setPointerCapture(e.pointerId);
       this.follow(e);
@@ -39,10 +40,15 @@ export class Stick {
       this.root.addEventListener(kind, (e) => { if (e.pointerId === this.finger) this.release(); });
     }
     window.addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+    // Windows opens its menu after a long press.
+    this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   private follow(e: PointerEvent): void {
     const box = this.root.getBoundingClientRect();
+    // A key press hides the joypad.
+    if (box.width === 0) { this.release(); return; }
     const radius = box.width / 2;
     const x = (e.clientX - box.left - radius) / radius;
     const y = (e.clientY - box.top - box.height / 2) / radius;
