@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
+import { Effects } from '../src/render/fx';
 import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
 import { finishJob } from './helpers';
@@ -131,6 +132,26 @@ describe('the job board', () => {
     expect(game.stats.jobsDone).toBe(1);
     tap('Enter', 5);
     expect(jobProgress(game, survey).done).toBe(2);
+  });
+});
+
+describe('the text of a job at the rig', () => {
+  it.each([
+    ['5 of 16 tiles, 3 of 8 columns', 1.4],
+    ['Only counts from the right side, 1,155 m or deeper', 2.6],
+  ])('stays long enough to read it: %s', (line, seconds) => {
+    const drawn: string[] = [];
+    const canvas = document.createElement('canvas').getContext('2d');
+    if (!canvas) throw new Error('no canvas');
+    const ctx = new Proxy(canvas, { get: (real, key) => (key === 'fillText' ? (shown: string) => drawn.push(shown) : Reflect.get(real, key)) });
+    const fx = new Effects();
+    fx.onRigEvent(game, { kind: 'job', ready: false, text: line });
+    fx.step(seconds - 0.1);
+    fx.drawLabels(ctx, 1);
+    expect(drawn).toEqual([line]);
+    fx.step(0.2);
+    fx.drawLabels(ctx, 1);
+    expect(drawn).toEqual([line]);
   });
 });
 
