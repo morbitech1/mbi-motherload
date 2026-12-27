@@ -75,6 +75,27 @@ export function holdPhone(way: 'sideways' | 'upright'): void {
   style.textContent = css.replaceAll(`(orientation: ${on})`, 'all').replaceAll(`(orientation: ${off})`, 'not all');
 }
 
+/** Turns on the styles for a window of this size, which jsdom does not look at, and the others off. */
+export function fitWindow(width: number, height: number): void {
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  const orientation = width >= height ? 'landscape' : 'portrait';
+  const ratio = (text: string): number => { const [w = NaN, h = NaN] = text.split('/').map(Number); return w / h; };
+  const fits = (condition: string): boolean => {
+    const [, name, value = ''] = /^\((.+): (.+)\)$/.exec(condition.trim()) ?? [];
+    switch (name) {
+      case 'min-width': return width >= Number.parseFloat(value);
+      case 'max-width': return width <= Number.parseFloat(value);
+      case 'max-height': return height <= Number.parseFloat(value);
+      case 'min-aspect-ratio': return width / height >= ratio(value);
+      case 'orientation': return value === orientation;
+      case 'prefers-reduced-motion': return false;
+      default: throw new Error(`no idea what ${condition} means`);
+    }
+  };
+  style.textContent = css.replace(/@media ([^{]+) \{/g, (_, query: string) =>
+    `@media ${query.split(',').some((part) => part.split(' and ').every(fits)) ? 'all' : 'not all'} {`);
+}
+
 let armed: Element | null = null;
 
 /** Presses a key the way a browser does. Enter clicks the focused button, and Space does when it comes up. */

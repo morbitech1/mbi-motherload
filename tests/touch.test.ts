@@ -7,15 +7,17 @@ import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS } from '../src/data/parts';
+import { radioFor } from '../src/data/radio';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
+import { CHOIR } from '../src/sim/choir';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
 import { finishGear, finishJob, plainGame, putInCell } from './helpers';
-import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, fitWindow, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
@@ -1130,6 +1132,49 @@ describe('the places of the controls', () => {
       expect(lines()[3]).toBe('2 equipment jobs Get home to finish');
       for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
     });
+  });
+
+  const WINDOWS = [[1280, 720], [1366, 650], [1440, 700], [1920, 950], [1920, 800], [2560, 1080], [1280, 560], [1024, 768], [800, 600], [768, 1024], [844, 390], [667, 331], [390, 844]] as const;
+  it.each(WINDOWS)('leave the bells, the beam, the rig, and the floor of a fight clear on a computer, at %i x %i', (width, height) => {
+    takeJobs();
+    game.echoes = 123;
+    tap('ArrowLeft');
+    play(0.1);
+    fitWindow(width, height);
+    const screen: Size = [width, height];
+    for (const selector of ['.boss', '#radio', '#toast', '#banner']) find(selector).hidden = false;
+    find('#toast').textContent = 'The Choir is braced. One blast at a time';
+    find('#banner').textContent = 'Achievement Three part harmony';
+
+    // The row of bells can be at either side. This is where the camera is when the rig stands on the floor. It only
+    // goes up from there, with the rig, and that moves the bells down on the screen.
+    const tile = tileSize(width, height);
+    const floor = WORLD.soilRows + WORLD.chamberRows;
+    const first = lowestMiddle(floor, height / tile, coveredByControls().bottom / tile) - height / tile / 2;
+    const fight = { left: 0, right: width, top: (CHOIR.hangY - CHOIR.height - first) * tile, bottom: (floor - first) * tile };
+
+    const small = getComputedStyle(find('.echoes')).display === 'none';
+    const slots = document.querySelectorAll('.slot').length - 1; // The outpost kit and the tuning fork share a place.
+    for (const text of ['wake', 'half', 'fall'].flatMap((id) => [0, 1, 2, 3].map((number) => `Quill ${radioFor(number).find((message) => message.id === id)?.text}`))) {
+      find('#radio').textContent = text;
+      const wide = (selector: string): number => { const { left, right } = box(selector, screen, 0); return right - left; };
+      const boxes = new Map([
+        ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), px('.gauges', 'width'))],
+        ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + px('.depth', 'margin-top') + (small ? 0 : lines(1, '.stratum') + lines(1, '.echoes') + px('.echoes', 'margin-top')), width <= 720 ? 120 : 170)],
+        ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-tracks', 'margin-top') + px('.boss-track', 'height'), width > 1100 ? 420 : undefined)],
+        ['.hotbar', box('.hotbar', screen, px('.slot', 'height'), slots * px('.slot', 'width') + (slots - 1) * px('.hotbar', 'gap'))],
+        ['#radio', box('#radio', screen, lines(linesIn('#radio', wide('#radio')), '#radio') + 4)],
+      ]);
+      // They take turns with the message in its place, or are there for two seconds.
+      for (const selector of ['#toast', '#banner']) boxes.set(selector, box(selector, screen, lines(linesIn(selector, wide(selector)), selector) + 4));
+      const wrong = [...boxes].flatMap(([name, place], i) => [
+        place.left < 0 || place.right > width || place.top < 0 || place.bottom > height ? `${name} off the screen` : '',
+        name !== '.hotbar' && overlap(place, fight) ? `${name} on the fight` : '',
+        ...[...boxes].slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
+      ]).filter((problem) => problem && !['#radio and #toast', '#radio and #banner', '#toast and #banner'].includes(problem));
+      expect(wrong, text).toEqual([]);
+    }
+    expect(getComputedStyle(find('.jobs')).display).toBe('none');
   });
 
   const PASSING = new Set(['#radio', '#toast', '#banner']);
