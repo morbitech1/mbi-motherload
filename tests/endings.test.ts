@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
+import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { betterEchoes, echoesAt } from '../src/data/echoes';
 import { PERKS } from '../src/data/perks';
 import { ORES } from '../src/data/ores';
 import { Effects } from '../src/render/fx';
@@ -19,6 +22,15 @@ function lose(): void {
   wreck(game, 'fall');
   play(3);
   expect(menuTitle()).toBe('Rig lost');
+}
+
+/** Drives up to a building in town and goes in. */
+function enter(id: BuildingId): void {
+  const building = BUILDINGS.find((b) => b.id === id);
+  if (!building) throw new Error(`no building ${id}`);
+  game.rig.x = building.x + building.width / 2;
+  play(0.2);
+  tap('KeyE');
 }
 
 /** Plays a run with some echoes, saves it, and opens the title. */
@@ -64,6 +76,29 @@ describe('losing the rig', () => {
     expect(text('.menu-body')).toContain('9 echoes');
     expect(loadProfile(localStorage).echoes).toBe(9);
     expect(hasSave(localStorage)).toBe(false);
+  });
+
+  it('says how many echoes you found', () => {
+    game.echoes = 9;
+    lose();
+    expect(text('.menu-body')).toContain('found 9 echoes in this run');
+  });
+
+  it('keeps the run when you press Esc at the last question', () => {
+    game.echoes = 9;
+    lose();
+    click('end');
+    tap('Escape');
+    expect(menuTitle()).toBe('Rig lost');
+    expect(hasSave(localStorage)).toBe(true);
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 0, runsEnded: 0 });
+  });
+
+  it('counts every echo as lost when the save cannot be read', () => {
+    game.echoes = 5;
+    localStorage.setItem('gravelheart.save', '{broken');
+    tap('Escape');
+    expect(button('title').textContent).toContain('Loses 5 echoes');
   });
 
   it('never ends the run from tapping Enter', () => {
@@ -119,15 +154,60 @@ describe('a run that has ended', () => {
     expect(hasSave(localStorage)).toBe(false);
   });
 
-  it('says so in a tab where it still runs, and adds nothing there', () => {
-    endElsewhere();
-    lose();
-    expect(button('end').textContent).toContain('already ended');
-    click('end');
-    expect(text('.menu-body')).toContain('already ended');
-    expect(text('.menu-body')).not.toContain('You keep');
-    click('end');
+  const saysItEnded = (): void => {
+    expect(menuTitle()).toBe('This run has ended');
+    expect(text('.menu-body')).toContain('its echoes are stored');
+    expect(text('#screen')).not.toMatch(/Loses|Keep|Scuttle|End the run/);
+    click('title');
+    expect(menuTitle()).toBe('Gravelheart');
     expect(loadProfile(localStorage)).toMatchObject({ echoes: 7, runsEnded: 1 });
+  };
+
+  it('says so when you lose the rig in a tab where it still runs', () => {
+    endElsewhere();
+    wreck(game, 'fall');
+    play(3);
+    saysItEnded();
+  });
+
+  it('says so when you pause in a tab where it still runs', () => {
+    endElsewhere();
+    tap('Escape');
+    saysItEnded();
+  });
+
+  it('adds nothing when it ends elsewhere while you look at the last question', () => {
+    game.echoes = 7;
+    lose();
+    click('end');
+    endElsewhere();
+    click('end');
+    expect(menuTitle()).toBe('Permanent upgrades');
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 7, runsEnded: 1 });
+  });
+
+  it.each(['a building', 'an outpost', 'the way home after the ending'])('never replaces the save of a newer run, by %s', (by) => {
+    const outpost = { x: 10, row: 40 };
+    game.outposts.push(outpost);
+    game.echoes = 7;
+    cashIn(localStorage, game);
+    const newer = createGame(2);
+    newer.cash = 5_555;
+    saveGame(localStorage, newer);
+    if (by === 'a building') {
+      enter('depot');
+      saysItEnded();
+    } else if (by === 'an outpost') {
+      Object.assign(game.rig, { x: WORLD.spawnX });
+      play(0.2);
+      tap('KeyE');
+      expect(game.rig.y).toBeGreaterThan(0);
+    } else {
+      game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+      play(8);
+      while (menuTitle() !== null) tap('Enter');
+    }
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 2, cash: 5_555 } });
   });
 
   it('does not open from a title that was already on the screen', () => {
@@ -163,6 +243,17 @@ describe('scuttling the rig', () => {
     expect(has('end')).toBe(true);
   });
 
+  it('leaves the rig whole when you press Esc at the question', () => {
+    tap('Escape');
+    click('scuttle');
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    tap('Escape');
+    play(3);
+    expect(menuTitle()).toBeNull();
+    expect(game.status.kind).toBe('active');
+  });
+
   it('says so when there is nothing to keep', () => {
     tap('Escape');
     expect(button('scuttle').textContent).toContain('You have no echoes yet');
@@ -184,6 +275,34 @@ describe('permanent upgrades', () => {
     expect(menuTitle()).toBeNull();
     expect(currentGame().perks.price).toBe(1);
     expect(currentGame().echoes).toBe(0);
+  });
+
+  it('ask before a new run overwrites a save', () => {
+    localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 1, endedSeeds: [] }));
+    quitWith(5);
+    click('perks', 'start');
+    expect(menuTitle()).toBe('Replace your save?');
+    click('keep');
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: game.seed, echoes: 5 } });
+  });
+
+  it('show the level you own, what it does, and what comes next', () => {
+    const perks = { jobs: 2, fuel: PERKS.fuel.levels.length };
+    localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks, runsEnded: 1, endedSeeds: [] }));
+    localStorage.removeItem('gravelheart.save');
+    tap('Escape');
+    click('title', 'perks');
+    const row = (name: string): string => [...document.querySelectorAll('.tier')].find((r) => r.textContent?.includes(name))?.textContent ?? '';
+    expect(row('Good references')).toBe('Good referencesNow: Jobs pay 40% more. Next: Jobs pay 60% more.2 of 540 echoes');
+    expect(row('Practiced hands')).toBe('Practiced handsNext: Dig 10% faster.0 of 56 echoes');
+    expect(row('Light touch')).toBe('Light touchNow: Burn 35% less fuel.5 of 5Complete');
+  });
+
+  it('stay on the title when every echo is spent', () => {
+    localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 1, endedSeeds: [] }));
+    tap('Escape');
+    click('title');
+    expect(has('perks')).toBe(true);
   });
 
   it('show in the prices of the cargo bay', () => {
@@ -211,19 +330,28 @@ describe('permanent upgrades', () => {
 
 describe('echoes on the screen', () => {
   it.each([
-    [1, 1, '1 echo'],
-    [18, 18, '18 echoes'],
-    [1, 3, '1 echo, 3 with a better drill'],
-    [3, 18, '3 echoes, 18 with a better drill'],
-  ])('say when a better drill would get more (%i of %i)', (amount, most, label) => {
+    [120, 0, '1 echo'],
+    [160, 1, '1 echo, 3 with Twin-cone bore'],
+    [300, 3, '3 echoes, 18 with Resonance bore'],
+    [450, 3, '3 echoes, 18 with Resonance bore'],
+    [450, 4, '18 echoes, 60 with Heartbreaker'],
+    [450, 5, '60 echoes'],
+  ])('name the next drill that gets more (row %i, drill tier %i)', (row, drill, label) => {
     const drawn: string[] = [];
     const canvas = document.createElement('canvas').getContext('2d');
     if (!canvas) throw new Error('no canvas');
     const ctx = new Proxy(canvas, { get: (real, key) => (key === 'fillText' ? (shown: string) => drawn.push(shown) : Reflect.get(real, key)) });
     const fx = new Effects();
-    fx.onEvent({ kind: 'echo', amount, most, x: 20, y: 120 });
+    fx.onEvent({ kind: 'echo', amount: echoesAt(row, drill), better: betterEchoes(row, drill), x: 20, y: row });
     fx.drawLabels(ctx);
     expect(drawn).toEqual([label]);
+  });
+
+  it('are counted in the bunkhouse', () => {
+    game.echoes = 1_234;
+    enter('bunk');
+    expect(menuTitle()).toBe('Bunkhouse');
+    expect(text('.stats')).toContain('Echoes in this run1,234');
   });
 
   it('show next to the cash once you have some', () => {

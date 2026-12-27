@@ -1,4 +1,5 @@
 import { RIG, WORLD } from '../config';
+import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
@@ -78,7 +79,7 @@ export type GameEvent =
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
-  | { readonly kind: 'echo'; readonly amount: number; readonly most: number; readonly x: number; readonly y: number }
+  | { readonly kind: 'echo'; readonly amount: number; readonly better: BetterEchoes | null; readonly x: number; readonly y: number }
   | { readonly kind: 'relic'; readonly relic: Relic; readonly x: number; readonly y: number }
   | { readonly kind: 'gas'; readonly x: number; readonly y: number }
   | { readonly kind: 'magma'; readonly x: number; readonly y: number }

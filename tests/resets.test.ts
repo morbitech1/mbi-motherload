@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BURN, WORLD } from '../src/config';
-import { ECHO, mostEchoesAt } from '../src/data/echoes';
+import { betterEchoes, ECHO, echoesAt } from '../src/data/echoes';
 import { OUTPOST } from '../src/data/outposts';
 import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
@@ -49,10 +49,10 @@ describe('echoes', () => {
       setCell(g.world, 10, row + 1, CELL.echo);
       const events = run(g, 6, { down: true });
       expect(g.echoes).toBe(worth);
-      expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: worth, most: mostEchoesAt(row + 1) }));
+      expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: worth, better: betterEchoes(row + 1, drill) }));
       expect(g.cargo.every((units) => units === 0)).toBe(true);
     }
-    expect([120, 200, 300, 450].map(mostEchoesAt)).toEqual([1, 3, 18, 60]);
+    expect([120, 200, 300, 450].map((row) => echoesAt(row, 5))).toEqual([1, 3, 18, 60]);
   });
 
   it('are lost in a blast, so charges cannot collect them', () => {
@@ -77,6 +77,7 @@ describe('echoes', () => {
   });
 
   it('are spread over the whole map below that in every world, and a tremor never adds any', () => {
+    let crystals = 0;
     for (let seed = 1; seed <= 20; seed++) {
       const g = createGame(seed);
       const rows = [...g.world.cells.keys()].filter((i) => g.world.cells[i] === CELL.echo).map((i) => Math.floor(i / g.world.width));
@@ -86,9 +87,13 @@ describe('echoes', () => {
         expect(rows.filter((row) => row >= from && row < from + 100).length, `seed ${seed}, from row ${from}`).toBeGreaterThan(4);
       }
       const before = rows.length;
+      crystals += before;
       for (let i = 0; i < 5; i++) tremor(g);
       expect(g.world.cells.filter((code) => code === CELL.echo).length).toBeLessThanOrEqual(before);
     }
+    // More crystals would make the pay for a run larger, and the prices are set for this many.
+    expect(crystals / 20).toBeGreaterThan(125);
+    expect(crystals / 20).toBeLessThan(160);
   });
 
   it('take the place of plain ground only', () => {
@@ -128,13 +133,13 @@ describe('ending a run', () => {
     expect(hasSave(store)).toBe(false);
   });
 
-  it('counts each run once, also after other runs have ended', () => {
+  it('counts each run once, also after thirty other runs have ended', () => {
     const store = makeStore();
     const first = endRun(store, 5, 12);
-    endRun(store, 6, 8);
+    for (let seed = 100; seed < 130; seed++) endRun(store, seed, 1);
     saveGame(store, first);
     cashIn(store, first);
-    expect(loadProfile(store)).toMatchObject({ echoes: 20, runsEnded: 2 });
+    expect(loadProfile(store)).toMatchObject({ echoes: 42, runsEnded: 31 });
     saveGame(store, first);
     dropEndedSave(store);
     expect(hasSave(store)).toBe(false);
@@ -186,6 +191,14 @@ describe('permanent upgrades', () => {
     expect(buyPerk(store, 'fuel')).toBe(false);
     expect(buyPerk(store, 'jobs')).toBe(false);
     expect(loadProfile(store).echoes).toBe(3);
+  });
+
+  it('start cheap, and take several long runs to complete', () => {
+    const firsts = PERK_IDS.filter((id) => id !== 'kit').map((id) => PERKS[id].levels[0]?.price);
+    expect(firsts).toEqual([5, 6, 4, 4, 6]);
+    expect(PERKS.kit.levels.map((level) => level.price)).toEqual([25]);
+    // The best scripted run brings about 1,500.
+    expect(PERK_IDS.flatMap((id) => PERKS[id].levels).reduce((sum, level) => sum + level.price, 0)).toBe(5_008);
   });
 
   it('get dearer and better with every level', () => {
@@ -292,6 +305,11 @@ describe('saves', () => {
     expect(loaded.echoes).toBe(17);
     expect(loaded.perks).toEqual({ ...NO_PERKS, dig: 3 });
     expect(loaded.cash).toBe(g.cash);
+  });
+
+  it('cannot hold a level that does not exist', () => {
+    const loaded = reload(createGame(4), (data) => { data['perks'] = { ...NO_PERKS, dig: 99 }; });
+    expect(loaded.perks).toEqual({ ...NO_PERKS, dig: PERKS.dig.levels.length });
   });
 
   it('get no new echoes, also where a tremor filled a dug one with soil', () => {

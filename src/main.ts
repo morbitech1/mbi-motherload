@@ -89,11 +89,14 @@ function begin(next: Game): void {
   scene.snapTo(game);
 }
 
+/** Saves the game, but not after its run has ended in another tab. By then the save may hold a newer run. */
+const save = (): boolean => !hasEnded(store, game) && saveGame(store, game);
+
 function startNew(): void {
   sound.start();
   begin(createGame(newSeed(), loadProfile(store).perks));
   startRadio(game);
-  saveGame(store, game);
+  save();
 }
 
 function continueSaved(): void {
@@ -198,7 +201,19 @@ function quitButton(): HTMLElement {
     h('span', { class: 'dim' }, lost > 0 ? `Loses ${formatEchoes(lost)}` : 'Goes back to your last save'));
 }
 
+/** For a tab that still plays a run after another tab has ended it. */
+function showEnded(): void {
+  openMenu(() => ({
+    title: 'This run has ended', onClose: showTitle,
+    body: [
+      h('p', {}, 'You ended it in another tab, and its echoes are stored. Nothing you do here can be saved.'),
+      h('button', { class: 'wide primary', key: 'title', onClick: showTitle }, 'Back to the title'),
+    ],
+  }));
+}
+
 function showPause(): void {
+  if (hasEnded(store, game)) { showEnded(); return; }
   openMenu(() => ({
     title: 'Paused', onClose: closeMenu,
     body: [
@@ -214,6 +229,7 @@ function showPause(): void {
 }
 
 function showWreck(cause: WreckCause): void {
+  if (hasEnded(store, game)) { showEnded(); return; }
   const unsaved = unsavedEchoes();
   openMenu(() => ({
     title: 'Rig lost',
@@ -224,7 +240,7 @@ function showWreck(cause: WreckCause): void {
         unsaved > 0 ? h('span', { class: 'dim' }, `Loses ${formatEchoes(unsaved)}`) : null),
       game.echoes > 0
         ? h('button', { class: 'wide', key: 'end', onClick: () => confirmEnd(cause) }, h('span', {}, 'End this run'),
-          h('span', { class: 'dim' }, hasEnded(store, game) ? 'It has already ended in another tab' : `Keep ${formatEchoes(game.echoes)} and start over`))
+          h('span', { class: 'dim' }, `Keep ${formatEchoes(game.echoes)} and start over`))
         : null,
       quitButton(),
     ],
@@ -248,9 +264,7 @@ function confirmEnd(cause: WreckCause): void {
   openMenu(() => ({
     title: 'End this run for good?', onClose: () => showWreck(cause),
     body: [
-      h('p', {}, hasEnded(store, game)
-        ? 'This run has already ended in another tab, and its echoes are stored. Ending it here adds nothing.'
-        : `You keep ${formatEchoes(game.echoes)} and your permanent upgrades. Your save is erased, with the rig, the cash, and everything you built. You cannot undo this.`),
+      h('p', {}, `You keep ${formatEchoes(game.echoes)} and your permanent upgrades. Your save is erased, with the rig, the cash, and everything you built. You cannot undo this.`),
       h('button', { class: 'wide primary', key: 'back', onClick: () => showWreck(cause) }, 'Go back'),
       h('button', { class: 'wide', key: 'end', onClick: () => endRun(cause) }, 'End the run'),
     ],
@@ -291,15 +305,15 @@ function goHome(): void {
   placeRig(game, WORLD.spawnX, -RIG.halfHeight - 0.02);
   game.rig.fuel = maxFuel(game);
   scene.snapTo(game);
-  saveGame(store, game);
+  save();
   closeMenu();
 }
 
 function travelTo(outpost: Outpost): void {
   // Saving on the surface side of every trip keeps the haul, and never saves a rig that is in trouble below.
-  if (game.rig.y < 0) saveGame(store, game);
+  if (game.rig.y < 0) save();
   if (!travel(game, outpost)) return;
-  if (game.rig.y < 0) saveGame(store, game);
+  if (game.rig.y < 0) save();
   scene.snapTo(game);
   menu.ignoreSecondClick(); // It would travel straight back.
 }
@@ -332,13 +346,14 @@ function dock(): void {
   const building = nearBuilding(game);
   if (!building) return;
   sound.click();
-  saveGame(store, game);
+  if (hasEnded(store, game)) { showEnded(); return; }
+  save();
   const hooks = {
     game,
     sound,
     refresh: () => menu.refresh(),
-    close: () => { saveGame(store, game); closeMenu(); },
-    save: () => saveGame(store, game),
+    close: () => { save(); closeMenu(); },
+    save,
   };
   openMenu(() => shopView(building.id, hooks));
 }

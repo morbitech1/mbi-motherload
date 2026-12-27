@@ -109,7 +109,8 @@ export function step(g: Game, input: Controls, dt: number): void {
   stepTremor(g, dt);
   const row = rigRow(g);
   g.deepestRow = Math.max(g.deepestRow, row);
-  sendRadio(g, (t) => t.kind === 'depth' && row >= t.row && g.upgrades.drill >= (t.drill ?? 0));
+  sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
+    && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.keeper.mode !== 'fallen')));
 }
 
 // ---- Items -------------------------------------------------------------------
