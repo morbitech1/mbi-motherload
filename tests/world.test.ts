@@ -33,16 +33,20 @@ describe('world generation', () => {
 
   it.each(MANY_SEEDS)('can be dug to the chamber with the first drill and no charges (seed %i)', (seed) => {
     const world = generateWorld(seed);
-    const passable = (x: number, y: number): boolean =>
-      !['rock', 'foundation', 'bedrock'].includes(tileOf(getCell(world, x, y)).kind);
+    const kind = (x: number, y: number): string => tileOf(getCell(world, x, y)).kind;
+    const passable = (x: number, y: number): boolean => !['rock', 'foundation', 'bedrock'].includes(kind(x, y));
+    // To dig sideways the rig needs ground under it. Through open cells it can fly.
+    const canMove = (x: number, y: number, side: number): boolean =>
+      passable(x + side, y) && (kind(x + side, y) === 'empty' || kind(x, y + 1) !== 'empty');
     let open = new Set<number>();
     for (let x = 0; x < world.width; x++) if (passable(x, 0)) open.add(x);
     for (let y = 1; y < world.soilRows; y++) {
       const next = new Set<number>();
       for (const start of open) {
         if (!passable(start, y)) continue;
-        for (let x = start; passable(x, y); x++) next.add(x);
-        for (let x = start; passable(x, y); x--) next.add(x);
+        next.add(start);
+        for (let x = start; canMove(x, y, 1); x++) next.add(x + 1);
+        for (let x = start; canMove(x, y, -1); x--) next.add(x - 1);
       }
       open = next;
       expect(open.size, `row ${y}`).toBeGreaterThan(0);
@@ -92,6 +96,23 @@ describe('world generation', () => {
       const open = Array.from({ length: world.width }, (_, x) => getCell(world, x, y)).filter((code) => code === CELL.soil);
       expect(open).toHaveLength(1);
     }
+  });
+
+  it('opens a way out of a pit whose only exit is above its floor', () => {
+    const world = createEmptyWorld();
+    world.cells.fill(CELL.soil, 0, world.width * world.soilRows);
+    for (let y = 50; y <= 53; y++) for (let x = 0; x < world.width; x++) setCell(world, x, y, rockCell(3));
+    setCell(world, 10, 50, CELL.soil);
+    // The rig falls through both open cells, past the soil at the side.
+    for (const y of [51, 52]) setCell(world, 10, y, CELL.empty);
+    for (const x of [11, 12]) setCell(world, x, 51, CELL.soil);
+    for (const y of [52, 53]) setCell(world, 12, y, CELL.soil);
+    openRoute(world);
+    expect(getCell(world, 10, 53)).toBe(CELL.soil);
+  });
+
+  it('keeps the cell code of every rock, because saves store it', () => {
+    expect(ROCKS.map((_, i) => rockCell(i))).toEqual([2, 7, 8, 9]);
   });
 
   it('puts ground that cannot be dug under every building', () => {

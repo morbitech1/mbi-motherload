@@ -1,8 +1,9 @@
+import { WORLD } from '../config';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import type { Game, GameEvent } from '../sim/state';
-import { formatInt, pick } from '../util';
+import { clamp, formatInt, pick } from '../util';
 import { disc, type Ctx } from './canvas';
 
 interface Particle {
@@ -193,9 +194,11 @@ export class Effects {
     for (const l of this.labels) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
-      ctx.translate(l.x, l.y);
-      ctx.scale(0.01, 0.01);
       ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+      // The camera stops at the edges of the map, so a label there moves inward to stay whole.
+      const half = ctx.measureText(l.text).width / 200 + 0.1;
+      ctx.translate(clamp(l.x, half, WORLD.width - half), l.y);
+      ctx.scale(0.01, 0.01);
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 7;
