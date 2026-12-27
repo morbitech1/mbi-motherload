@@ -150,8 +150,10 @@ const LONGEST_TEXTS: Readonly<Record<JobKind, readonly JobTexts[]>> = {
   delivery: [
     NO_DELIVERY,
     jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20 }),
-    ...ORES.map((_, ore) => jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20, second: { ore, units: 20 } })),
-    jobTexts({ ...biggest, kind: 'delivery', ore: 0, units: 20, place: { fromRow: lastRow, side: 'right', found: [99, 0] } }),
+    ...ORES.flatMap((_, ore) => {
+      const job = { ...biggest, kind: 'delivery', ore: longestName, units: 20, second: { ore, units: 20 } } as const;
+      return [jobTexts(job), jobTexts({ ...job, place: { fromRow: lastRow, side: 'right', found: [99, 99] } })];
+    }),
   ],
   survey: SURVEY_SHAPES.map((shape) => jobTexts({
     ...biggest, kind: 'survey', shape, markers: Array.from({ length: SURVEY.markers[1] }, (_, i) => ({ x: i, row: lastRow - i, reached: true })),
@@ -166,34 +168,40 @@ const NOT_TAKEN = 'Not taken';
 const NOT_TAKEN_YET = 'Not taken. Only new ore counts.';
 const needs = (tier: string): string => `Needs the ${tier}`;
 const DONE = 'Done. Collect your pay.';
+const TAKE = 'Take job';
+const COLLECT = 'Collect';
 
-/** Text in a place that is large enough for each of the other texts too. */
-function roomy(className: string, text: string, others: readonly string[]): HTMLElement {
-  return h('span', { class: `roomy ${className}` }, h('span', {}, text),
-    ...[...new Set(others)].map((other) => {
-      const ghost = h('span', { class: 'ghost' }, other);
-      ghost.setAttribute('aria-hidden', 'true');
-      return ghost;
-    }));
+/** Something in a place that is large enough for each of the others too. */
+function roomy(className: string, shown: HTMLElement, others: readonly HTMLElement[]): HTMLElement {
+  for (const other of others) {
+    other.className = 'ghost';
+    other.setAttribute('aria-hidden', 'true');
+  }
+  return h('span', { class: `roomy ${className}` }, shown, ...others);
 }
+
+const line = (text: string): HTMLElement => h('span', {}, text);
+const lines = (texts: readonly string[]): HTMLElement[] => [...new Set(texts)].map(line);
+/** The title and the text below it share one place, so a short title leaves no gap. */
+const work = ({ title, detail }: JobTexts): HTMLElement => h('span', {}, h('span', { class: 'offer-title' }, title), h('span', { class: 'offer-detail' }, detail));
 
 interface OfferRow {
   readonly label: string;
   readonly texts: JobTexts;
   readonly pay: string;
-  /** Left out where there is nothing to press. The row then keeps its place. */
   readonly button?: HTMLElement;
+  /** Holds the place of the button while there is nothing to press. */
+  readonly noButton: string;
   readonly taken: boolean;
 }
 
 /** A row of the board, with room for all the other texts it can show. */
-function offerRow({ label, texts, pay, button, taken }: OfferRow, others: readonly JobTexts[]): HTMLElement {
+function offerRow({ label, texts, pay, button, noButton, taken }: OfferRow, others: readonly JobTexts[]): HTMLElement {
   return h('div', { class: taken ? 'offer taken' : 'offer' },
     h('span', { class: 'offer-top' }, h('span', { class: 'offer-level' }, label), h('span', { class: 'price' }, pay)),
-    roomy('offer-title', texts.title, others.map((t) => t.title)),
-    roomy('offer-detail', texts.detail, others.map((t) => t.detail)),
-    roomy('offer-progress', texts.progress, [DONE, ...others.map((t) => t.progress)]),
-    button ?? h('button', { class: 'ghost', disabled: true }, 'Take job'));
+    roomy('offer-work', work(texts), [...new Map(others.map((t) => [t.title + t.detail, t])).values()].map(work)),
+    roomy('offer-progress', line(texts.progress), lines([DONE, ...others.map((t) => t.progress)])),
+    button ?? h('button', { class: 'ghost', disabled: true }, noButton));
 }
 
 function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
@@ -206,18 +214,18 @@ function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
   if (!job) {
     const closed = opensAtMeters(g, kind);
     const texts = isLineDone(g, kind) ? FINISHED : closed === null ? NO_DELIVERY : closedTexts(closed);
-    return offerRow({ label, texts, pay: '', taken: false }, others);
+    return offerRow({ label, texts, pay: '', taken: false, noButton: TAKE }, others);
   }
   const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
   const click = k.sound.click.bind(k.sound);
   const ready = isJobReady(g, job);
   const button = ready
-    ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
+    ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, COLLECT)
     : job.accepted
       ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
-      : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
+      : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, TAKE);
   const progress = ready ? DONE : job.accepted ? describeProgress(g, job) : job.kind === 'delivery' && job.place ? NOT_TAKEN_YET : NOT_TAKEN;
-  return offerRow({ label, texts: { ...describeJob(job), progress }, pay: formatCash(job.pay), button, taken: job.accepted }, others);
+  return offerRow({ label, texts: { ...describeJob(job), progress }, pay: formatCash(job.pay), button, noButton: TAKE, taken: job.accepted }, others);
 }
 
 /** Every text that the row of a part can show. */
@@ -233,18 +241,18 @@ function gearRow(k: ShopHooks, id: PartId): HTMLElement {
   const { game: g } = k;
   const label = gearLabel(g, id);
   const step = gearStep(g, id);
-  if (!step) return offerRow({ label, texts: finishedTexts(GEAR[id].length), pay: '', taken: false }, gearTexts(id));
+  if (!step) return offerRow({ label, texts: finishedTexts(GEAR[id].length), pay: '', taken: false, noButton: COLLECT }, gearTexts(id));
   const { count, ready } = g.gear[id];
   const tier = tierNeeded(g, id);
   const progress = ready ? DONE : tier === null ? describeGearProgress(step, count) : needs(tier);
   const collect = (): void => { collectGear(g, id); k.sound.sell(); k.refresh(); };
   return offerRow({
-    label, texts: { ...describeGear(step), progress }, pay: formatCash(gearPay(g, id)), taken: tier === null,
-    ...(ready && { button: h('button', { class: 'primary', key: `gear-${id}`, onClick: collect }, 'Collect') }),
+    label, texts: { ...describeGear(step), progress }, pay: formatCash(gearPay(g, id)), taken: tier === null, noButton: COLLECT,
+    ...(ready && { button: h('button', { class: 'primary', key: `gear-${id}`, onClick: collect }, COLLECT) }),
   }, gearTexts(id));
 }
 
-const HOW_JOBS_WORK = `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`;
+const HOW_JOBS_WORK = `Each kind has ${JOB_LEVEL.max} levels that grow with your depth, and each pays once. Take all three, and come back here for your pay. Offers you leave move after your next sale.`;
 const ALL_DONE = `You have done all ${JOB_KINDS.length * JOB_LEVEL.max} of these jobs. Nothing more goes up here in this run.`;
 
 function jobBoard(k: ShopHooks): MenuView {
@@ -254,13 +262,14 @@ function jobBoard(k: ShopHooks): MenuView {
   const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
   if (leaving) return confirmDrop(k, leaving);
   return {
-    title: 'Job board', className: 'large', onClose: k.close,
+    title: 'Job board', className: 'board', onClose: k.close,
     body: [
       purse(g),
       h('div', { class: 'offers' }, ...JOB_KINDS.map((kind) => jobRow(k, kind))),
-      h('p', { class: 'dim' }, roomy('', isAllDone ? ALL_DONE : HOW_JOBS_WORK, [HOW_JOBS_WORK])),
-      h('h3', {}, 'Jobs for your equipment'),
-      h('p', { class: 'dim' }, 'You do not have to take these. What you do in one trip counts when you are back in town, and starts again when you leave.'),
+      h('p', { class: 'dim' }, roomy('', line(isAllDone ? ALL_DONE : HOW_JOBS_WORK), [line(HOW_JOBS_WORK)])),
+      h('div', { class: 'gear-head' },
+        h('h3', {}, 'Jobs for your equipment'),
+        h('p', { class: 'dim' }, 'You do not take these. Most count what you do in one trip, once you are back in town.')),
       h('div', { class: 'offers gear' }, ...PART_IDS.map((id) => gearRow(k, id))),
     ],
   };

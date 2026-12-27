@@ -85,9 +85,12 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
   padding: 9px 16px; background: var(--coral); color: var(--ink); font-size: 16px; border-radius: 6px; pointer-events: none;
 }
 
+/* Without this, the browser draws a white scrollbar. */
+#screen, .menu-body { scrollbar-width: thin; scrollbar-color: #7d6b92 transparent; }
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
 .menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
+.menu.board { width: min(1240px, 100%); }
 .menu header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 0; }
 .menu h2 { margin: 0; font-size: 26px; font-weight: 600; }
 .menu h3 { margin: 18px 0 6px; font-size: 18px; font-weight: 600; }
@@ -131,24 +134,35 @@ small { display: block; font-size: 14px; color: var(--dim); }
 /* A job on the board. The hidden longest texts of its kind hold its place, so nothing moves when the job changes. */
 .offers { display: grid; gap: 6px; margin-top: 8px; }
 .offer {
-  display: grid; grid-template: 'top top' 'title button' 'detail button' 'progress button' / minmax(0, 1fr) 116px;
+  display: grid; grid-template: 'top top' 'work work' 1fr 'progress button' / minmax(0, 1fr) 116px;
   gap: 2px 12px; padding: 8px 10px; background: var(--panel-raised); border-radius: 5px;
 }
 .offer.taken { box-shadow: inset 4px 0 0 var(--teal); }
 .offer-top { grid-area: top; display: flex; justify-content: space-between; height: 20px; line-height: 20px; white-space: nowrap; }
 .offer-level, .offer-detail, .offer-progress { font-size: 14px; color: var(--dim); }
-.offer-title { grid-area: title; }
-.offer-detail { grid-area: detail; }
-.offer-progress { grid-area: progress; }
+.offer-work { grid-area: work; }
+.offer-title { display: block; margin-bottom: 2px; }
+.offer-progress { grid-area: progress; align-items: end; padding-bottom: 10px; }
 .offer.taken .offer-progress { color: var(--teal); }
-.offer button { grid-area: button; align-self: center; white-space: nowrap; }
+.offer button { grid-area: button; align-self: end; white-space: nowrap; }
 .roomy { display: grid; }
 .roomy > * { grid-area: 1 / 1; }
 .ghost { visibility: hidden; }
-.gear { grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); }
-.gear .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; align-content: start; }
-@media (max-width: 480px) {
-  .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; }
+/* Four columns at most. */
+.gear { grid-template-columns: repeat(auto-fit, minmax(min(max(210px, 24%), 100%), 1fr)); }
+.gear .offer { grid-template-columns: minmax(0, 1fr) auto; }
+.gear .offer-progress { padding-bottom: 5px; }
+#screen .gear button { padding: 2px 12px; }
+.gear-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+.gear-head > * { margin-block: 12px 0; }
+/* The three jobs to take lie side by side, or each one has its button on the right. */
+@media (min-width: 760px) {
+  .offers:not(.gear) { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 481px) and (max-width: 759px) {
+  .offers:not(.gear) .offer { grid-template: 'top top' 'work button' 'progress button' / minmax(0, 1fr) 116px; }
+  .offers:not(.gear) .offer-progress { padding-bottom: 0; }
+  .offers:not(.gear) .offer button { align-self: center; }
 }
 .menu .icon { width: 32px; height: 32px; flex: none; }
 .menu .icon svg { width: 100%; height: 100%; }
