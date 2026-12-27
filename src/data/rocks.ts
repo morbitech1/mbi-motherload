@@ -14,5 +14,11 @@ export const ROCKS: readonly Rock[] = [
   { name: 'Crownrock', plural: 'crownrock', minDrill: 5, firstRow: 390 },
 ];
 
-/** How much longer rock takes than soil, by how many tiers the drill is above the minimum. */
-export const ROCK_SLOWDOWN: readonly number[] = [2.4, 1.7, 1.2];
+/**
+ * How much longer rock takes than soil, by how many tiers the drill is above the minimum. Cutting a
+ * shelf costs as much as digging about 8, 4, or 1 tiles sideways, so a gap that close is quicker.
+ */
+export const ROCK_SLOWDOWN: readonly number[] = [5, 3, 1.6];
+
+/** How many rows thick a shelf of rock is. */
+export const SHELF_ROWS = 2;

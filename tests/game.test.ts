@@ -106,6 +106,18 @@ describe('items', () => {
     expect(left('breach')).toEqual([]);
   });
 
+  it('says which rock a charge was too weak for', () => {
+    const g = plainGame();
+    putInCell(g, 10, 60);
+    setCell(g.world, 11, 60, rockCell(2));
+    g.items.cap = 2;
+    useItem(g, 'cap');
+    expect(run(g, 1)).toContainEqual(expect.objectContaining({ kind: 'rockHeld', rock: ROCKS[2] }));
+    setCell(g.world, 11, 60, rockCell(0));
+    useItem(g, 'cap');
+    expect(run(g, 1).some((e) => e.kind === 'rockHeld')).toBe(false);
+  });
+
   it('brings the rig home with either return item', () => {
     for (const id of ['slingshot', 'recall'] as const) {
       const g = plainGame();

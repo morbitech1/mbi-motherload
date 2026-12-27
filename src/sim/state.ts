@@ -68,6 +68,8 @@ export interface Stats {
 export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
+  /** A charge went off and was too weak for this rock. */
+  | { readonly kind: 'rockHeld'; readonly x: number; readonly y: number; readonly rock: Rock }
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
