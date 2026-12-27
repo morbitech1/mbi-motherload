@@ -292,7 +292,7 @@ describe('steering on the game', () => {
     press(4, 0);
     pass(0.3);
     const rig = rigOnScreen();
-    expect(isShown('.steer-mark')).toBe(true);
+    for (const mark of ['.steer-mark', '.steer-arrow']) expect(isShown(mark)).toBe(true);
     expect(find('.steer-mark').classList.contains('by-finger')).toBe(true);
     expect(find('.steer-mark').style.getPropertyValue('--fill')).toBe('0');
     const [, x, y, angle] = /translate\(([\d.]+)px, ([\d.]+)px\) rotate\(([-\d.]+)rad\)/.exec(find('.steer-arrow').style.transform)?.map(Number) ?? [];
@@ -903,6 +903,9 @@ describe('entering without the joypad', () => {
     pass(0.6);
     tapOn(find('.enter'));
     expect(game.rig.y).toBeGreaterThan(50);
+    pass(1);
+    for (let i = 0; i < 2; i++) { shortTap(0, 0); pass(0.05); }
+    expect(game.rig.y).toBeLessThan(0);
   });
 
   it('works with a tap on the rig too, also with the joypad and with a mouse', () => {
@@ -921,6 +924,14 @@ describe('entering without the joypad', () => {
     ['taps next to the rig', () => shortTap(0, -1)],
     ['starts at the rig and slides away', () => { press(0, 0); pass(0.03); slide(2, 0); slide(0, 0); pass(0.03); lift(); }],
     ['steers and ends at the rig', () => { press(1, 0); pass(0.1); slide(0, 0); lift(); }],
+    ['lands at the edge of the rig and steers from there', () => {
+      const edge = resting(0.45, 0);
+      const beside = { ...edge, clientX: (edge.clientX ?? 0) + 10 };
+      press(0, 0, edge);
+      slide(0, 0, beside);
+      pass(0.2);
+      lift(0, 0, beside);
+    }],
     ['is one half of a pinch', () => { press(0, 0); press(2, 0, SECOND); lift(); lift(2, 0, SECOND); }],
     ['is taken away by the phone', () => { press(0, 0); point('pointercancel', 0, 0); }],
   ])('does not happen when the finger %s', (_, move) => {

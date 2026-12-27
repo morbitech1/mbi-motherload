@@ -188,7 +188,6 @@ export class Steer {
       this.forgetHabit();
     }, { capture: true });
     window.addEventListener('blur', () => this.release());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
   }
 
   /** Lets go. A finger that still rests on the game then does nothing until it presses again. */
