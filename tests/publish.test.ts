@@ -11,14 +11,16 @@ const bash = process.platform === 'win32'
   ? resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '../../../bin/bash.exe')
   : '/bin/bash';
 
-/** Runs the step for a commit. `gh` and `npx` are stand-ins, and no other program can start. */
-function publish(commit: string, gh: string): { ok: boolean; published: boolean } {
-  const script = `gh() { ${gh}; }\nnpx() { echo "uploaded with $*"; }\n${step}`;
+/** Runs the step for a commit, with stand-ins for `gh` and `npx`. The one for `gh` answers only the right question. */
+function publish(commit: string, answer: string): { ok: boolean; published: boolean } {
+  const script = `gh() { [ "$*" = "api repos/owner/game/commits/master --jq .sha" ] || return 9; ${answer}; }
+npx() { echo "uploaded with $*"; }
+${step}`;
   const { status, stdout, error } = spawnSync(bash, ['-e', '-c', script], {
     env: { PATH: '', GITHUB_REPOSITORY: 'owner/game', GITHUB_SHA: commit, WRANGLER: 'wrangler' }, encoding: 'utf8',
   });
   if (error) throw error;
-  return { ok: status === 0, published: stdout.includes('uploaded with --yes wrangler deploy') };
+  return { ok: status === 0, published: stdout.split('\n').includes('uploaded with --yes wrangler deploy') };
 }
 
 it('publishes the newest commit on master', () => {
