@@ -279,12 +279,12 @@ export class Steer {
     if (first && first.lifted === null) this.pair = { first, firstFrom: first.at, second, age: 0 };
   }
 
-  private splitPair({ pointerId }: PointerEvent): void {
-    if (!this.pair) return;
+  private splitPair(e: PointerEvent): void {
+    if (!this.pair || !this.isInPair(e)) return;
     const { first, second } = this.pair;
     this.pair = null;
     // The first one only goes on with what it did. If it did nothing yet, this can be a pinch that failed.
-    const goesOn = first.pointer === pointerId ? !this.hooks.isNearJoypad(second.from) && second : isMoving(first.controls) && first;
+    const goesOn = first.pointer === e.pointerId ? !this.hooks.isNearJoypad(second.from) && second : isMoving(first.controls) && first;
     if (goesOn) this.press = { ...goesOn, age: 0, wasInPair: true };
   }
 

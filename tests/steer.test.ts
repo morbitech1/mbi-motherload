@@ -640,7 +640,10 @@ describe('two fingers on the game', () => {
     press(0, -4);
     pass(0.4);
     press(3, 0, SECOND);
-    pass(0.08);
+    pass(0.04);
+    lift(3, 0, MOUSE);
+    pass(0.1);
+    expect(game.rig.thrusting).toBe(false);
     lift(3, 0, SECOND);
     pass(0.12);
     expect(game.rig.thrusting).toBe(true);
