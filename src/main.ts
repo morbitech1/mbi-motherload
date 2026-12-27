@@ -1,4 +1,4 @@
-import { LOW_FRACTION, RIG, WORLD } from './config';
+import { LOW_FRACTION } from './config';
 import { BUILDINGS, type Building } from './data/buildings';
 import { ENDING } from './data/radio';
 import { STRATA, stratumIndexAt } from './data/strata';
@@ -8,9 +8,10 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { startRadio, step, useItem } from './sim/game';
+import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
-import { placeRig } from './sim/rig';
+import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
@@ -381,8 +382,19 @@ function showPause(): void {
         h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? `Ends the run, keeps ${formatEchoes(game.echoes)}` : 'Ends the run')),
+      ...gearGoals(),
     ],
   }));
+}
+
+/** Below ground nothing else shows how the equipment jobs go. They come last, so every button keeps its place. */
+function gearGoals(): readonly HTMLElement[] {
+  const open = openGearJobs(game);
+  if (open.length === 0) return [];
+  return [
+    h('h3', {}, 'Jobs for your equipment'),
+    h('div', { class: 'goals' }, ...open.map(({ title, progress }) => h('div', {}, h('span', {}, title), h('span', { class: 'dim' }, progress)))),
+  ];
 }
 
 /** The run ends at the moment the rig is lost, not when the menu about it opens. */
@@ -458,7 +470,7 @@ function showEnding(page = 0): void {
 
 /** The ending takes the rig back to town and saves, so the win cannot be lost on the way up. */
 function goHome(): void {
-  placeRig(game, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  rideHome(game);
   game.rig.fuel = maxFuel(game);
   game.endingDue = false;
   scene.snapTo(game);

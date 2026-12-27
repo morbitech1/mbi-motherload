@@ -8,7 +8,7 @@ import { ITEM_IDS } from '../src/data/items';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { finishJob, putInCell } from './helpers';
+import { finishGear, finishJob, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, place, play, reload, tap, up } from './page';
 
 let game: Game;
@@ -268,6 +268,28 @@ describe('the banner', () => {
     expect(banner()).toBe('AchievementOdd job');
   });
 
+  it('comes for the pay of an equipment job too, and the pause menu lists the jobs after the button for the board', () => {
+    finishGear(game, 'drill');
+    enter('jobs');
+    button('gear-drill').click();
+    expect(loadProfile(localStorage).achievements.job).toBeDefined();
+    tap('Escape');
+    play(0.1);
+    expect(banner()).toBe('AchievementOdd job');
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    const parts = [...document.querySelectorAll('#screen .menu-body > *')];
+    expect(parts.indexOf(button('achievements'))).toBeGreaterThan(0);
+    expect(parts.indexOf(button('scuttle'))).toBeGreaterThan(parts.indexOf(button('achievements')));
+    expect(parts.indexOf(find('.goals'))).toBe(parts.length - 1);
+    button('achievements').click();
+    hover('job');
+    expect(detail()).toContain(ACHIEVEMENTS.job.how);
+    button('close').click();
+    expect(menuTitle()).toBe('Paused');
+    expect(document.querySelector('.goals')).not.toBeNull();
+  });
+
   it('makes room for a menu that opens, and comes back for the rest of its time', () => {
     game.stats.tilesDug = 1_000;
     play(2);
@@ -315,7 +337,7 @@ describe('the banner', () => {
   }
 
   it('leaves the line of the run before behind, but keeps what unlocked', () => {
-    Object.assign(game.stats, { tilesDug: 1_000, jobsDone: 10, oreSold: 5 });
+    Object.assign(game.stats, { tilesDug: 1_000, jobsDone: 20, oreSold: 5 });
     play(1);
     expect(banner()).toContain('Open for business');
     game = begin(createGame(2));

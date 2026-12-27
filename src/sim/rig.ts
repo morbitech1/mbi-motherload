@@ -1,15 +1,18 @@
 import { BURN, DIG, RIG, TOWN_RESERVE, WORLD } from '../config';
 import { betterEchoes, echoesAt } from '../data/echoes';
+import { MAGMA_SHARE } from '../data/gear';
+import { PARTS, type Tier } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import { keeperPlatform } from './keeper';
 import {
-  baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
+  baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
+import { startTrip } from './trip';
 import { getCell, isSolid, setCell } from './world';
 
 const { halfWidth: HW, halfHeight: HH } = RIG;
@@ -141,10 +144,18 @@ function heatDamage(g: Game, base: number): number {
   return base * (1 - partValue(g, 'cooling'));
 }
 
+const magmaDamage = (g: Game): number => heatDamage(g, 46);
+
+/** The first hull that some tiles of magma leave enough of, with the cooling and the upgrades of the driver. */
+export const hullForMagma = (g: Game, tiles: number): Tier | null =>
+  PARTS.hull.tiers.find(({ value }) => value * MAGMA_SHARE >= tiles * damageTaken(g, magmaDamage(g))) ?? null;
+
 function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
+  startTrip(g);
+  g.trip.tiles += 1;
   noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   g.events.push({ kind: 'dug', ...at });
@@ -154,6 +165,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
         g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
+        g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
         noteMined(g, tile.index, tx, ty);
         g.events.push({ kind: 'ore', index: tile.index, ...at });
       }
@@ -169,16 +181,19 @@ function finishDig(g: Game, tx: number, ty: number): void {
       return;
     }
     case 'magma':
+      g.trip.heat += 1;
       g.events.push({ kind: 'magma', ...at });
-      damageRig(g, heatDamage(g, 46), 'magma');
+      damageRig(g, magmaDamage(g), 'magma');
       return;
     case 'gas':
       g.events.push({ kind: 'gas', ...at });
       damageRig(g, heatDamage(g, 30 + ty * 0.16), 'gas');
       return;
+    case 'rock':
+      g.rocksCut[tile.index] = (g.rocksCut[tile.index] ?? 0) + 1;
+      return;
     case 'soil':
     case 'empty':
-    case 'rock':
     case 'foundation':
     case 'bedrock':
       return;
@@ -269,4 +284,10 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
 /** Puts the rig somewhere new and stops whatever it was doing. */
 export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
   Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onKeeper: false });
+}
+
+/** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */
+export function rideHome(g: Game): void {
+  placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  g.trip.ride = true;
 }
