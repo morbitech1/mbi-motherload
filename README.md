@@ -12,6 +12,20 @@ You need Node.js 22 or later.
 
 To check a change, run `npm test` and `npm run build`. The build also checks types. GitHub runs both on every pull request and on `master`, with the Node.js version in `.nvmrc`.
 
+## Publish the game
+
+Every merge to `master` publishes the game to Cloudflare Workers once all checks pass. Players can open the page without an account, and the repository stays private.
+
+Set this up once:
+
+1. Create a free account at [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. In the dashboard, open **Workers & Pages** and choose your subdomain. The game's address will be `https://gravelheart.<your subdomain>.workers.dev`.
+3. Create an API token from the **Edit Cloudflare Workers** template, for your account only.
+4. In the GitHub repository, open **Settings**, **Secrets and variables**, **Actions**, and add two secrets: `CLOUDFLARE_API_TOKEN` with the token, and `CLOUDFLARE_ACCOUNT_ID` with the account ID from the dashboard.
+5. Open the last CI run on `master` and select **Re-run all jobs**.
+
+Until the secrets exist, the publishing job shows a warning and does nothing else.
+
 ## Controls
 
 | Key | Action |

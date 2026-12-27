@@ -7,6 +7,10 @@ on:
 
 permissions: {}
 
+env:
+  WRANGLER: wrangler@4.177.0
+  WRANGLER_SEND_METRICS: 'false'
+
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   # A new push replaces the running check of a pull request. On master every commit gets its own result.
@@ -33,3 +37,40 @@ jobs:
       - run: npm test
         # A failed build should not hide failed tests.
         if: ${{ !cancelled() }}
+      # Finds a broken publishing setup here, before it reaches master. This uploads nothing.
+      - run: npx --yes "$WRANGLER" deploy --dry-run
+
+  publish:
+    name: Publish the game
+    needs: checks
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    # Two merges in a row publish one after the other, and the newest one last.
+    concurrency:
+      group: publish
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - if: ${{ env.READY != 'true' }}
+        run: echo "::warning::Not published. Add the two Cloudflare secrets that the README describes, then run this job again."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.READY == 'true' }}
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ env.READY == 'true' }}
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - if: ${{ env.READY == 'true' }}
+        run: npm ci
+      - if: ${{ env.READY == 'true' }}
+        run: npm run build
+      - if: ${{ env.READY == 'true' }}
+        run: npx --yes "$WRANGLER" deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
