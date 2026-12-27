@@ -1,8 +1,8 @@
-import { PRICES } from '../config';
+import { PRICES, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
-import { PART_IDS, PARTS, type PartId } from '../data/parts';
+import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { JOB_KINDS, type JobKind } from '../data/jobs';
@@ -14,7 +14,7 @@ import {
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
-import { formatCash, formatInt, formatTime } from '../util';
+import { formatCash, formatInt, formatTime, pick } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -105,7 +105,8 @@ function assay(k: ShopHooks): MenuView {
 /** Adds the rock a drill tier unlocks, for example "2.5x cut, cuts boulders". */
 function tierEffect(id: PartId, tier: number, value: number): string {
   const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
-  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '');
+  const depth = id === 'lamp' ? pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow : 0;
+  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '') + (depth ? `, bright down to ${formatInt(depth)} m` : '');
 }
 
 let dropping: JobKind | null = null;

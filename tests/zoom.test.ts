@@ -309,6 +309,18 @@ describe('a lamp that lights more than the screen shows', () => {
     expect(hint()).toBeNull();
   });
 
+  it('is sold with the depth down to which it is bright', () => {
+    enterWorks();
+    const offers = [...document.querySelectorAll('.tier small')].map((e) => e.textContent);
+    expect(offers).toEqual([
+      '6 tiles to each side, bright down to 200 m', '8 tiles to each side, bright down to 400 m',
+      '10 tiles to each side, bright down to 750 m', '13 tiles to each side, bright down to 1,350 m',
+      '16 tiles to each side, bright down to 1,950 m', '20 tiles to each side, bright down to 2,600 m',
+    ]);
+    button('tab-hull').click();
+    expect(document.querySelector('.tier small')?.textContent).toBe('20 hull');
+  });
+
   it('offers to zoom out just far enough, and remembers that zoom', () => {
     enterWorks();
     button('buy-lamp-2').click();
@@ -478,5 +490,19 @@ describe('the camera at every zoom', () => {
     };
     expect(furthest(0)).toBeLessThan(24);
     expect(furthest(5)).toBeGreaterThan(38);
+  });
+
+  it.each([0, 3, 4])('stays as it is while the rig sinks into the dark, and so does the hint about the lamp: tier %i', (lamp) => {
+    game.upgrades.lamp = lamp;
+    for (const zoom of [0.01, 1, 100]) {
+      const made = scene(375, 667, zoom, 2);
+      const at = (y: number): unknown => { game.rig.y = y; made.snapTo(game); return [made.corner().tile, made.zoomInUse(game), made.hiddenLight(game)]; };
+      const inTown = at(-0.36);
+      for (const row of [60, 200, 400, 519]) expect(at(row), `zoom ${zoom}, row ${row}`).toEqual(inTown);
+      made.showAllLight(game);
+      const all = at(519);
+      made.showAllLight(game);
+      expect(at(-0.36), `zoom ${zoom}`).toEqual(all);
+    }
   });
 });

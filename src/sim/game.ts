@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES, RIG, TREMOR, WORLD } from '../config';
+import { MAX_ITEM_STACK, PRICES, RIG, SIGHT, TREMOR, WORLD } from '../config';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
@@ -9,7 +9,7 @@ import { heldForDelivery, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
-import { look } from './sight';
+import { inChamber, lampPower, look } from './sight';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
@@ -94,6 +94,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   g.playTime += dt;
   stepRig(g, input, dt);
   look(g);
+  if (lampPower(g) < SIGHT.tellBelow && !inChamber(g)) sendRadio(g, (t) => t.kind === 'dark');
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);

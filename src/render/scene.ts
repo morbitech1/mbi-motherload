@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
-import { inChamber, lampReach, sightAt } from '../sim/sight';
+import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
@@ -31,8 +31,6 @@ export interface HiddenLight {
   readonly lit: number;
   readonly shown: number;
 }
-
-const lampColumns = (g: Game): number => lampReach(g).across * 2;
 
 export class Scene {
   private readonly ctx: Ctx;
@@ -226,8 +224,8 @@ export class Scene {
   private drawInSight(g: Game, draw: () => void): void {
     const { ctx } = this;
     ctx.save();
-    if (!inChamber(g)) {
-      const { across, upDown } = lampReach(g);
+    if (!isChamberLit(g)) {
+      const { across, upDown } = lightOf(g);
       ctx.beginPath();
       ctx.ellipse(g.rig.x, g.rig.y, across, upDown, 0, 0, Math.PI * 2);
       ctx.clip();
@@ -281,9 +279,10 @@ export class Scene {
     const y0 = Math.max(0, Math.floor(top / tile) - 1);
     const y1 = Math.floor((top + canvas.height) / tile) + 1;
     ctx.globalCompositeOperation = 'lighter';
+    const light = lightOf(g);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        if (getCell(g.world, x, y) !== CELL.magma || sightAt(g, x, y) === 'unseen') continue;
+        if (getCell(g.world, x, y) !== CELL.magma || sightAt(g, x, y, light) === 'unseen') continue;
         ctx.globalAlpha = 0.34 + 0.1 * Math.sin(time * 1.7 + hash2(x, y) * 9);
         ctx.drawImage(sprites.glow, (x - 0.9) * tile - left, (y - 0.9) * tile - top, tile * 2.8, tile * 2.8);
       }

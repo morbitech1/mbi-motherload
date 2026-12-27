@@ -104,6 +104,37 @@ describe('how dark the ground is', () => {
     expect(shadeAt(g, 8, 60)).toBeLessThan(shadeAt(g, 7, 60));
     expect(shadeAt(g, 20, 60)).toBe(1);
   });
+
+  it('is not as dark on the way back when the lamp fails, but still darker than in its light', () => {
+    const g = plainGame();
+    g.seen.fill(1);
+    putInCell(g, 20, 300);
+    const shade = (lamp: number): number => { g.upgrades.lamp = lamp; return shadeAt(g, 39, 280); };
+    expect(shade(0)).toBeLessThan(shade(5) - 0.05);
+    expect(shade(0)).toBeGreaterThan(0.5);
+    expect(shadeAt(g, 20, 300)).toBe(0);
+  });
+
+  it('leaves the open shaft under the rig and magma nearby easy to see, however weak the lamp is', () => {
+    const g = plainGame();
+    for (let y = 300; y < 305; y++) setCell(g.world, 20, y, CELL.empty);
+    setCell(g.world, 24, 300, CELL.magma);
+    Object.assign(g.rig, { x: 20.5, y: 300.6 });
+    for (let y = 300; y <= 305; y++) for (const x of [19, 20, 21]) expect(shadeAt(g, x, y), `${x}, ${y}`).toBeLessThan(0.45);
+    expect(shadeAt(g, 20, 306)).toBe(1);
+    expect(shadeAt(g, 24, 300)).toBeLessThan(0.3);
+    expect(shadeAt(g, 23, 300)).toBe(1);
+  });
+
+  it('is never dark in the chamber during the fight, whatever the lamp is and wherever the rig hides', () => {
+    const g = plainGame();
+    g.seen.fill(1, WORLD.soilRows * WORLD.width);
+    g.keeper.mode = 'fighting';
+    for (const y of [WORLD.soilRows - 8, WORLD.soilRows + 1, WORLD.soilRows + 12]) {
+      Object.assign(g.rig, { x: 5, y });
+      for (const x of [0, 20, 39]) for (const row of [520, 527, 533]) expect(shadeAt(g, x, row), `${x}, ${row} from ${y}`).toBeLessThan(0.3);
+    }
+  });
 });
 
 describe('the fog on the screen', () => {
@@ -165,14 +196,14 @@ describe('the fog on the screen', () => {
 
 describe('the ground on the screen', () => {
   const TILE = 60;
-  const corner = { left: 10 * TILE, top: 50 * TILE, tile: TILE };
+  const corner = { left: 10 * TILE, top: 20 * TILE, tile: TILE };
 
   it('draws nothing of an unseen cell', () => {
-    const g = gameAt(20, 60);
-    setCell(g.world, 12, 60, oreCell(0));
-    setCell(g.world, 15, 60, oreCell(0));
+    const g = gameAt(20, 30);
+    setCell(g.world, 12, 30, oreCell(0));
+    setCell(g.world, 15, 30, oreCell(0));
     for (const cell of [CELL.echo, CELL.gas, CELL.magma, CELL.empty]) {
-      setCell(g.world, 12, 61, cell);
+      setCell(g.world, 12, 31, cell);
       const ctx = makeContext(20 * TILE, 20 * TILE);
       new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
       expect(picturesOn(ctx, 2 * TILE, 10 * TILE, TILE)).toHaveLength(0);
@@ -183,10 +214,10 @@ describe('the ground on the screen', () => {
   });
 
   it('shows remembered ground with everything that is in it now', () => {
-    const g = gameAt(20, 60);
-    setCell(g.world, 15, 60, oreCell(0));
-    putInCell(g, 35, 60);
-    expect(sightAt(g, 15, 60)).toBe('remembered');
+    const g = gameAt(20, 30);
+    setCell(g.world, 15, 30, oreCell(0));
+    putInCell(g, 35, 30);
+    expect(sightAt(g, 15, 30)).toBe('remembered');
     const ctx = makeContext(20 * TILE, 20 * TILE);
     new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
     expect(picturesOn(ctx, 5 * TILE, 10 * TILE, TILE)).toHaveLength(2);
@@ -329,8 +360,9 @@ describe('the scene', () => {
   it('hides the Keeper outside the light, and shows all of it once the rig is in the chamber', () => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
-    const clips = (y: number): number => {
+    const clips = (y: number, mode: 'asleep' | 'fighting' = 'asleep'): number => {
       const g = plainGame();
+      g.keeper.mode = mode;
       Object.assign(g.rig, { x: 20, y });
       scene.snapTo(g);
       const { calls } = contextOf(canvas);
@@ -341,6 +373,8 @@ describe('the scene', () => {
     // The Keeper may have some of its own.
     const usual = clips(WORLD.soilRows + 5);
     expect(clips(WORLD.soilRows - 1)).toBe(usual + 2);
+    // In a fight the rig can hide in the shaft, and the Keeper stays in sight.
+    expect(clips(WORLD.soilRows - 1, 'fighting')).toBe(clips(WORLD.soilRows + 5, 'fighting'));
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {

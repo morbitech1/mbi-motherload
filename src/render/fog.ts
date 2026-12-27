@@ -1,5 +1,5 @@
 import { SIGHT, WORLD } from '../config';
-import { lampDistance, litWithoutLamp, sightAt } from '../sim/sight';
+import { isInShaft, lampDistance, lampPower, lightOf, litWithoutLamp, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
@@ -8,21 +8,25 @@ import { makeCanvas, type Ctx } from './canvas';
 
 const RGB = [8, 4, 14] as const;
 export const DARK = `rgb(${RGB.join(',')})`;
-/** How dark remembered ground is, from 0 to 1. */
+/** How dark remembered ground is, from 0 to 1. It is lighter with a lamp that fails, so the way back stays easy to see. */
 const REMEMBERED = 0.66;
+const REMEMBERED_IN_DARK = 0.56;
 /** How dark a place with its own light can get, however far away the rig is. */
 const OWN_LIGHT = 0.2;
+/** The same for the open shaft under the rig. */
+const SHAFT_LIGHT = 0.4;
 
 /** How dark a cell is, from 0 to 1. Only ground the driver has never seen is 1. */
-export function shadeAt(g: Game, x: number, y: number): number {
+export function shadeAt(g: Game, x: number, y: number, light = lightOf(g)): number {
   if (y < SIGHT.openRows) return 0;
-  if (sightAt(g, x, y) === 'unseen') return 1;
+  if (sightAt(g, x, y, light) === 'unseen') return 1;
   // Near the surface the lamp is bright almost to its edge. Further down, its light fades sooner.
   const bright = lerp(0.7, 0.3, smoothstep(1, 34, g.rig.y));
-  const shade = REMEMBERED * smoothstep(bright, 1, lampDistance(g, x + 0.5, y + 0.5));
+  const shade = lerp(REMEMBERED_IN_DARK, REMEMBERED, lampPower(g)) * smoothstep(bright, 1, lampDistance(g, light, x + 0.5, y + 0.5));
   if (litWithoutLamp(g, x, y)) return Math.min(shade, OWN_LIGHT);
+  if (isInShaft(light, x, y)) return Math.min(shade, SHAFT_LIGHT);
   // Magma glows in the dark.
-  return getCell(g.world, x, y) === CELL.magma ? shade * 0.5 : shade;
+  return getCell(g.world, x, y) === CELL.magma ? shade * 0.35 : shade;
 }
 
 /**
@@ -58,9 +62,10 @@ export class Fog {
       this.cells = new Float32Array(columns * rows);
     }
     const follow = 1 - Math.exp(-dt * 12);
+    const light = lightOf(g);
     for (let row = 0; row < rows; row++) {
       for (let column = 0; column < columns; column++) {
-        this.cells[row * columns + column] = this.fade(x0 + column, y0 + row, shadeAt(g, x0 + column, y0 + row), follow);
+        this.cells[row * columns + column] = this.fade(x0 + column, y0 + row, shadeAt(g, x0 + column, y0 + row, light), follow);
       }
     }
     for (let y = 0; y < height; y++) {
