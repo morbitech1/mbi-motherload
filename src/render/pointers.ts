@@ -141,7 +141,6 @@ function jobTargets(g: Game): Target[] {
 /** The nearest outpost, while the surface is further away than it is. */
 function outpostTarget(g: Game): Target[] {
   const { rig } = g;
-  if (rig.y < NEAR) return [];
   const nearest = g.outposts
     .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, cell: [o.x, o.row] as const, color: OUTPOST_COLOR, name: 'Outpost ' }))
     .sort((a, b) => distance(a) - distance(b))[0];
