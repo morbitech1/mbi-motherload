@@ -239,6 +239,26 @@ describe('a tremor with the rig underground', () => {
 });
 
 describe('radio', () => {
+  it.each([
+    [320, 3, 30_000],
+    [400, 4, 120_000],
+  ])('pays the bonus at row %i only once the drill cuts the rock above', (row, drill, bonus) => {
+    const g = plainGame();
+    const id = `d${row}`;
+    g.upgrades.drill = drill - 1;
+    putInCell(g, 10, row + 5);
+    run(g, 0.1);
+    expect(g.radioLog).toContain('d255');
+    expect(g.radioLog).not.toContain(id);
+    g.upgrades.drill = drill;
+    const before = g.cash;
+    run(g, 0.1);
+    expect(g.radioLog).toContain(id);
+    expect(g.cash - before).toBe(bonus);
+    run(g, 0.1);
+    expect(g.cash - before).toBe(bonus);
+  });
+
   it('sends each message once and pays its bonus once', () => {
     const g = plainGame();
     g.cash = 0;
