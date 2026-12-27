@@ -8,6 +8,7 @@ import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
+import { canDrillBoss } from './sim/boss';
 import { startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
@@ -743,7 +744,7 @@ function frame(now: number): void {
 
   if (running) {
     const { action, grounded, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);

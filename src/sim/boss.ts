@@ -23,6 +23,9 @@ export function bossPlatforms(boss: Boss): readonly Platform[] {
   return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss);
 }
 
+/** Whether the rig stands on a boss that its drill hurts. */
+export const canDrillBoss = (g: Game): boolean => g.rig.onBoss && g.boss.mode === 'fighting';
+
 /** What is left of the boss, as shares from 0 to 1. A boss of several parts has one for each. */
 export function bossHealth(g: Game): readonly number[] {
   const { boss, bossNumber } = g;

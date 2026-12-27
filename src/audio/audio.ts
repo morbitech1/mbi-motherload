@@ -1,5 +1,6 @@
 import type { Game, GameEvent } from '../sim/state';
 import { CEILING } from '../sim/arena';
+import { canDrillBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
 import { stratumIndexAt } from '../data/strata';
 import { clamp, pick } from '../util';
@@ -217,7 +218,7 @@ export class Sound {
     const { ctx } = this;
     if (!ctx) return;
     const now = ctx.currentTime;
-    const digging = g !== null && (g.rig.action.kind === 'digging' || (g.rig.onBoss && g.boss.mode === 'fighting'));
+    const digging = g !== null && (g.rig.action.kind === 'digging' || canDrillBoss(g));
     this.drill?.gain.gain.setTargetAtTime(digging ? 0.2 : 0, now, 0.03);
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);

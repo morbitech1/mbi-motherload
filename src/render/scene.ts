@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
-import { bossHealth } from '../sim/boss';
+import { bossHealth, canDrillBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
@@ -270,7 +270,7 @@ export class Scene {
     const { ctx } = this;
     const { rig } = g;
     const digging = rig.action.kind === 'digging' ? rig.action.dir : null;
-    const drillingBoss = rig.onBoss && g.boss.mode === 'fighting';
+    const drillingBoss = canDrillBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
     ctx.save();
