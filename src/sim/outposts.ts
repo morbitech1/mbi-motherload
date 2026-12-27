@@ -20,6 +20,12 @@ export const kitPrice = (g: Game): number | null => OUTPOST.prices[Math.max(0, k
 
 export const outpostMeters = (o: Outpost): number => (o.row + 1) * WORLD.metersPerRow;
 
+/** Where an outpost lies, seen from the landing pad. */
+export function outpostSide(o: Outpost): string {
+  const meters = Math.round((o.x + 0.5 - WORLD.spawnX) * WORLD.metersPerRow);
+  return meters === 0 ? 'straight down' : `${Math.abs(meters)}\u00a0m ${meters < 0 ? 'left' : 'right'}`;
+}
+
 /** Why an outpost cannot stand where the rig is, or null if it can. */
 export function outpostProblem(g: Game): string | null {
   const { rig, world } = g;
@@ -33,7 +39,7 @@ export function outpostProblem(g: Game): string | null {
   const below = tileOf(getCell(world, x, row + 1)).kind;
   if (below === 'empty') return 'Move away from the edge first';
   if (below === 'ore' || below === 'relic' || below === 'echo') return 'Dig out what is right below first';
-  if (!canDigOnFrom(world, x, row, g.upgrades.drill, OUTPOST.wayDown)) return 'Your drill cannot get further down from here';
+  if (!canDigOnFrom(world, x, row, g.upgrades.drill, OUTPOST.wayDown)) return 'An outpost here would block the way down. Try higher up';
   return null;
 }
 

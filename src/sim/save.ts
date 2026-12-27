@@ -40,7 +40,7 @@ export function serialize(g: Game): string {
     jobs: g.jobs,
     jobLevels: g.jobLevels,
     jobLooks: g.jobLooks,
-    payLimits: g.payLimits,
+    dropShares: g.dropShares,
     gear: g.gear,
     rocksCut: g.rocksCut,
     trip: g.trip,
@@ -126,10 +126,10 @@ function parseColumns(source: Record<string, unknown>): Pick<Extract<Job, { kind
   return { width: Math.floor(num(source, 'width', 0, WORLD.width)), columns: [...new Set(columns)] };
 }
 
-/** Jobs from before job levels have no second ore, no place, no shape, and no columns. */
+/** Jobs from before job levels have no share, no second ore, no place, no shape, and no columns. */
 function parseJob(value: unknown): Job {
   if (!isRecord(value)) throw new SaveError('job is not an object');
-  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true };
+  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true, ...(value['share'] !== undefined && { share: num(value, 'share') }) };
   switch (value['kind']) {
     case 'delivery':
       return {
@@ -152,7 +152,7 @@ function parseJob(value: unknown): Job {
 function parseJobLevels(g: Game, data: Record<string, unknown>): void {
   for (const kind of JOB_KINDS) {
     if (data['jobLevels'] !== undefined) g.jobLevels[kind] = Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max + 1));
-    if (data['payLimits'] !== undefined) g.payLimits[kind] = num(record(data, 'payLimits'), kind);
+    if (data['dropShares'] !== undefined) g.dropShares[kind] = num(record(data, 'dropShares'), kind);
     const job = g.jobs.find((j) => j.kind === kind);
     if (job && isLineDone(g, kind)) throw new SaveError(`the ${kind} jobs are finished`);
     if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));

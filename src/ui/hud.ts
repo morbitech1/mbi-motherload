@@ -4,7 +4,7 @@ import { PART_IDS, PARTS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import { gearPay } from '../sim/gear';
-import { describeJob, describePlace, describeProgress, describeShort, isJobReady } from '../sim/jobs';
+import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
@@ -151,7 +151,7 @@ export class Hud {
   }
 
   private updateJobs(g: Game): void {
-    const rows = g.jobs.filter((job) => job.accepted).map((job) => {
+    const rows = takenJobs(g).map((job) => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };
       const place = job.kind === 'delivery' && job.place && !ready ? `, ${describePlace(job.place)}` : '';

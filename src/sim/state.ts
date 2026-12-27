@@ -122,8 +122,8 @@ export interface Game {
   readonly jobLevels: Record<JobKind, number>;
   /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
   readonly jobLooks: Record<JobKind, number>;
-  /** The pay of a job the driver dropped, which its next offer cannot top. 0 is no limit. */
-  readonly payLimits: Record<JobKind, number>;
+  /** How good the job was that the driver dropped, see `share` of a job. No offer of its level beats that. 0 is no limit. */
+  readonly dropShares: Record<JobKind, number>;
   /** The jobs for each part of the rig. */
   readonly gear: Record<PartId, GearLine>;
   /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
@@ -192,7 +192,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobs: [],
     jobLevels: { delivery: 1, survey: 1, gallery: 1 },
     jobLooks: { delivery: NO_LOOK, survey: NO_LOOK, gallery: NO_LOOK },
-    payLimits: { delivery: 0, survey: 0, gallery: 0 },
+    dropShares: { delivery: 0, survey: 0, gallery: 0 },
     gear: {
       drill: newGearLine(), hull: newGearLine(), engine: newGearLine(), tank: newGearLine(), cooling: newGearLine(), bay: newGearLine(), lamp: newGearLine(),
     },

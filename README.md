@@ -70,7 +70,7 @@ On a phone or tablet, the game shows a joypad on the right, and an icon on the l
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
 - The job board offers a delivery, a survey, and a gallery. You collect the pay at the board.
 - Each kind of job has ten levels, and each level pays once. The next level goes up when you have collected the pay and have been deep enough for it. The first three are open from the start, and the last ones open at 1,950 to 2,200 m. After level 10 that kind is finished for the run.
-- If you drop a job, you lose its progress, and the same level comes back in another place, for no more pay than before. A job that got impossible never blocks the next one.
+- If you drop a job, you lose its progress, and the same level comes back in another place. It is never a better deal than the one you dropped, and it only pays more if you have gone deeper or bought parts since that one went up. A job that got impossible never blocks the next one.
 - In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
 - Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. Many deliveries count only ore from below a depth, or from the left or right side of the map. A gallery counts how many different columns you drill in, so a shaft never finishes it.
 - One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
@@ -80,7 +80,7 @@ On a phone or tablet, the game shows a joypad on the right, and an icon on the l
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
 - The Keeper waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray.
 
 ## Find your way around the code

@@ -6,7 +6,7 @@ import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, stepGear } from './gear';
-import { heldForDelivery, isLineDone, noteDepth, stepJobs } from './jobs';
+import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
@@ -237,6 +237,7 @@ export function sellAll(g: Game): number {
 
 export function dropOre(g: Game, index: number): void {
   g.cargo[index] = Math.max(0, (g.cargo[index] ?? 0) - 1);
+  noteThrown(g, index);
 }
 
 export function buyPart(g: Game, id: PartId, tier: number): boolean {
