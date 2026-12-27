@@ -17,8 +17,16 @@ async function open(path: string, answer = new Response('the game'), init?: Requ
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('may reach the other Workers of the account, which Cloudflare blocks by default', () => {
-  expect(config).toMatch(/^ {2}"compatibility_flags": \["global_fetch_strictly_public"\],$/m);
+// With other settings, such as "run_worker_first", the router could get between the players and the game.
+// Without the flag, Cloudflare blocks requests to the other Workers of the account.
+it('runs only behind the files of the published game, and may reach the previews', () => {
+  expect(JSON.parse(config.replace(/^\s*\/\/.*$/gm, ''))).toEqual({
+    name: 'gravelheart',
+    compatibility_date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
+    compatibility_flags: ['global_fetch_strictly_public'],
+    assets: { directory: './dist' },
+    main: './worker/router.ts',
+  });
 });
 
 it.each([
@@ -46,10 +54,15 @@ it('lets the browser follow the redirect from /16 to /16/', async () => {
   expect([response.status, response.headers.get('location')]).toEqual([307, '/16/']);
 });
 
-it('says so when there is no preview', async () => {
-  const { response } = await open('/16/', new Response('error code: 1042', { status: 404 }));
+it.each(['/16', '/16/', '/16/?seed=5'])('says so when there is no preview at %s', async (path) => {
+  const { response } = await open(path, new Response('error code: 1042', { status: 404 }));
   expect(response.status).toBe(404);
   expect(await response.text()).toMatch(/^There is no preview here\. Pull request 16 may be closed/);
+});
+
+it('does not say so when only a file of a preview is missing', async () => {
+  const missing = new Response(null, { status: 404 });
+  expect((await open('/16/assets/old.js', missing)).response).toBe(missing);
 });
 
 it.each(['/shop', '/16x', '/16x/', '/x/16/', '/-16/', '/1.6/', '/0/', '/016/', '//16/', '/1234567890/', `/${'9'.repeat(200)}/`])(
