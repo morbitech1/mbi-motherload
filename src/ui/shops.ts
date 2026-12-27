@@ -111,8 +111,8 @@ function confirmDrop(k: ShopHooks, job: Job): MenuView {
     title: 'Drop this job?', onClose: back,
     body: [
       h('p', {}, `${describeJob(job).title}: ${describeProgress(k.game, job)} done. `, job.kind === 'delivery'
-        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board asks for something else.'
-        : 'You lose this progress. The board then offers the same level in another place.'),
+        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board offers the same level again. The next offer never pays more than this job.'
+        : 'You lose this progress. The board then offers the same level in another place. The next offer never pays more than this job.'),
       h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
       h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
     ],
@@ -139,7 +139,9 @@ const FINISHED: JobTexts = { title: `All ${JOB_LEVEL.max} levels done`, detail: 
 const LONGEST_TEXTS: Readonly<Record<JobKind, readonly JobTexts[]>> = {
   delivery: [
     NO_DELIVERY,
+    jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20 }),
     ...ORES.map((_, ore) => jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20, second: { ore, units: 20 } })),
+    jobTexts({ ...biggest, kind: 'delivery', ore: 0, units: 20, place: { fromRow: lastRow, side: 'right', found: [99, 0] } }),
   ],
   survey: SURVEY_SHAPES.map((shape) => jobTexts({
     ...biggest, kind: 'survey', shape, markers: Array.from({ length: SURVEY.markers[1] }, (_, i) => ({ x: i, row: lastRow - i, reached: true })),
@@ -194,8 +196,12 @@ function jobRow(k: ShopHooks, kind: JobKind): HTMLElement {
   return row({ ...describeJob(job), progress }, formatCash(job.pay), button, job.accepted);
 }
 
+const HOW_JOBS_WORK = `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`;
+const ALL_DONE = `You have done all ${JOB_KINDS.length * JOB_LEVEL.max} of these jobs. Nothing more goes up here in this run.`;
+
 function jobBoard(k: ShopHooks): MenuView {
   const { game: g } = k;
+  const isAllDone = JOB_KINDS.every((kind) => isLineDone(g, kind));
   refreshBoard(g);
   const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
   if (leaving) return confirmDrop(k, leaving);
@@ -204,7 +210,7 @@ function jobBoard(k: ShopHooks): MenuView {
     body: [
       purse(g),
       h('div', { class: 'offers' }, ...JOB_KINDS.map((kind) => jobRow(k, kind))),
-      h('p', { class: 'dim' }, `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`),
+      h('p', { class: 'dim' }, roomy('', isAllDone ? ALL_DONE : HOW_JOBS_WORK, [HOW_JOBS_WORK])),
     ],
   };
 }

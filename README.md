@@ -50,10 +50,10 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 - The rig digs only while it stands on the ground.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
 - The job board offers a delivery, a survey, and a gallery. You collect the pay at the board.
-- Each kind of job has ten levels, and each level pays once. The next level goes up when you have collected the pay and have been deep enough for it. The first three are open from the start, and the last one opens at about 2,000 m. After level 10 that kind is finished for the run.
-- If you drop a job, you lose its progress, and the same level comes back in another place. A job that got impossible never blocks the next one.
+- Each kind of job has ten levels, and each level pays once. The next level goes up when you have collected the pay and have been deep enough for it. The first three are open from the start, and the last ones open at 1,950 to 2,200 m. After level 10 that kind is finished for the run.
+- If you drop a job, you lose its progress, and the same level comes back in another place, for no more pay than before. A job that got impossible never blocks the next one.
 - In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
-- Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. A gallery counts how many different columns you drill in, so a shaft never finishes it.
+- Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. Many deliveries count only ore from below a depth, or from the left or right side of the map. A gallery counts how many different columns you drill in, so a shaft never finishes it.
 - One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
 - An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.

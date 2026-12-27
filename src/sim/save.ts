@@ -7,7 +7,7 @@ import { PART_IDS, PARTS } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
-import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad } from './jobs';
+import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
@@ -35,6 +35,7 @@ export function serialize(g: Game): string {
     jobs: g.jobs,
     jobLevels: g.jobLevels,
     jobLooks: g.jobLooks,
+    payLimits: g.payLimits,
     outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     echoes: g.echoes,
@@ -90,6 +91,14 @@ function parseLoad(source: Record<string, unknown>): OreLoad {
   return { ore: Math.floor(num(source, 'ore', 0, ORES.length - 1)), units: Math.floor(num(source, 'units')) };
 }
 
+function parsePlace(source: Record<string, unknown>): OrePlace {
+  const { side } = source;
+  if (side !== null && side !== 'left' && side !== 'right') throw new SaveError('unknown side of the map');
+  const found = [0, 0];
+  fillCounts(found, list(source, 'found'));
+  return { fromRow: Math.floor(num(source, 'fromRow', 0, WORLD.soilRows - 1)), side, found };
+}
+
 function parseShape(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'survey' }>, 'shape'> {
   if (source['shape'] === undefined) return {};
   const shape = SURVEY_SHAPES.find((s) => s === source['shape']);
@@ -103,13 +112,16 @@ function parseColumns(source: Record<string, unknown>): Pick<Extract<Job, { kind
   return { width: Math.floor(num(source, 'width', 0, WORLD.width)), columns: [...new Set(columns)] };
 }
 
-/** Jobs from before job levels have no second ore, no shape, and no columns. */
+/** Jobs from before job levels have no second ore, no place, no shape, and no columns. */
 function parseJob(value: unknown): Job {
   if (!isRecord(value)) throw new SaveError('job is not an object');
   const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true };
   switch (value['kind']) {
     case 'delivery':
-      return { ...base, kind: 'delivery', ...parseLoad(value), ...(value['second'] !== undefined && { second: parseLoad(record(value, 'second')) }) };
+      return {
+        ...base, kind: 'delivery', ...parseLoad(value), ...(value['second'] !== undefined && { second: parseLoad(record(value, 'second')) }),
+        ...(value['place'] !== undefined && { place: parsePlace(record(value, 'place')) }),
+      };
     case 'survey':
       return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), ...parseShape(value) };
     case 'gallery':
@@ -126,6 +138,7 @@ function parseJob(value: unknown): Job {
 function parseJobLevels(g: Game, data: Record<string, unknown>): void {
   for (const kind of JOB_KINDS) {
     if (data['jobLevels'] !== undefined) g.jobLevels[kind] = Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max + 1));
+    if (data['payLimits'] !== undefined) g.payLimits[kind] = num(record(data, 'payLimits'), kind);
     const job = g.jobs.find((j) => j.kind === kind);
     if (job && isLineDone(g, kind)) throw new SaveError(`the ${kind} jobs are finished`);
     if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));

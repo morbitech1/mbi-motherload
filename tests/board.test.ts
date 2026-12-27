@@ -54,6 +54,13 @@ describe('the job board', () => {
     expect(game.cash).toBe(cash + job.pay);
   });
 
+  it('shows on the screen where the ore of a delivery has to come from', () => {
+    const at = game.jobs.findIndex((job) => job.kind === 'delivery');
+    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: true };
+    play(0.1);
+    expect(text('.jobs')).toContain('0 of 6, left side, 100 m or deeper');
+  });
+
   it('asks before it drops a job, and Enter keeps the job', () => {
     const job = startSurvey();
     open('jobs');
@@ -64,7 +71,7 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
     expect(jobProgress(game, job).done).toBe(2);
     button('job-survey').click();
-    expect(text('.menu-body')).toContain('The board then offers the same level in another place.');
+    expect(text('.menu-body')).toContain('The board then offers the same level in another place. The next offer never pays more than this job.');
     button('drop').click();
     expect(find('survey')).not.toBe(job);
     expect(find('survey').accepted).toBe(false);
@@ -220,7 +227,7 @@ describe('the place of things on the board', () => {
     for (const [at, kind] of JOB_KINDS.entries()) {
       game = begin(createGame(1));
       game.jobLevels[kind] = 4;
-      game.deepestRow = 130;
+      game.deepestRow = 90;
       open('jobs');
       const places = held()[at]?.filter((text) => text !== 'Take job');
       finishJob(game, find(kind));
@@ -253,6 +260,22 @@ describe('the place of things on the board', () => {
       expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
       expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
     }
+  });
+
+  it('says that nothing more comes once all jobs are done, in the place of the text about jobs', () => {
+    const how = 'Jobs grow with your depth';
+    for (const kind of JOB_KINDS) {
+      open('jobs');
+      expect(text('.menu-body')).toContain(how);
+      expect(text('.menu-body')).not.toContain('all 30 of these jobs');
+      game.jobLevels[kind] = 11;
+      game.jobs.splice(0, game.jobs.length, ...game.jobs.filter((job) => job.kind !== kind));
+    }
+    open('jobs');
+    const [last] = [...document.querySelectorAll('.menu-body .dim .roomy')].slice(-1);
+    expect(last?.firstElementChild?.textContent).toBe('You have done all 30 of these jobs. Nothing more goes up here in this run.');
+    expect(last?.children[1]?.textContent).toContain(how);
+    expect(last?.children[1]?.getAttribute('aria-hidden')).toBe('true');
   });
 });
 

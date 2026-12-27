@@ -2,7 +2,7 @@ import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
-import { describeJob, describeProgress, isJobReady } from '../sim/jobs';
+import { describeJob, describePlace, describeProgress, isJobReady } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
@@ -104,7 +104,8 @@ export class Hud {
   private updateJobs(g: Game): void {
     const rows = g.jobs.filter((job) => job.accepted).map((job) => {
       const ready = isJobReady(g, job);
-      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) };
+      const progress = describeProgress(g, job) + (job.kind === 'delivery' && job.place ? `, ${describePlace(job.place)}` : '');
+      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : progress };
     });
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;

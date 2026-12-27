@@ -1,7 +1,8 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
-import { isJobReady } from '../sim/jobs';
+import { columnsOf, isJobReady } from '../sim/jobs';
 import type { Game } from '../sim/state';
+import { clamp } from '../util';
 import { poly, type Ctx } from './canvas';
 
 const JOB_COLOR = '#4fd1b5';
@@ -62,6 +63,9 @@ function jobTargets(g: Game): Target[] {
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
       if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
       else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+    } else if (job.kind === 'delivery' && job.place && !isJobReady(g, job)) {
+      const [first, last] = columnsOf(job.place.side);
+      targets.push({ dx: clamp(rig.x, first, last + 1) - rig.x, dy: Math.max(rig.y, job.place.fromRow) - rig.y, color: JOB_COLOR, name: 'Ore ' });
     }
   }
   return targets;

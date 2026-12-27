@@ -39,6 +39,7 @@ export function finishJob(g: Game, job: Job): void {
   switch (job.kind) {
     case 'delivery':
       for (const load of job.second ? [job, job.second] : [job]) g.cargo[load.ore] = (g.cargo[load.ore] ?? 0) + load.units;
+      job.place?.found.splice(0, 2, job.units, job.second?.units ?? 0);
       return;
     case 'survey':
       for (const marker of job.markers) marker.reached = true;
