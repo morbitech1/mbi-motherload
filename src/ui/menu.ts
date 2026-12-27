@@ -22,6 +22,8 @@ export class MenuHost {
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
   private shownAt = 0;
+  /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
+  private readonly places = new Map<string, { readonly key: string | undefined; readonly scroll: number }>();
 
   constructor() {
     // Without this, a double-click could press a button of the menu that its first click opened. Keys have no detail.
@@ -36,6 +38,7 @@ export class MenuHost {
   open(render: () => MenuView): void {
     this.render = render;
     this.fresh.clear();
+    this.places.clear();
     this.refresh(true);
   }
 
@@ -50,9 +53,12 @@ export class MenuHost {
   refresh(fresh = false): void {
     if (!this.render) return;
     const active = document.activeElement;
-    const key = !fresh && active instanceof HTMLElement ? active.dataset['key'] : undefined;
-    const scroll = this.root.querySelector('.menu-body')?.scrollTop ?? 0;
+    if (this.view && !fresh) {
+      const key = active instanceof HTMLElement ? active.dataset['key'] : undefined;
+      this.places.set(this.view.title, { key, scroll: this.root.querySelector('.menu-body')?.scrollTop ?? 0 });
+    }
     const view = this.render();
+    const place = this.places.get(view.title);
     if (view.title !== this.view?.title) this.shownAt = performance.now();
     this.view = view;
     const { onClose } = view;
@@ -65,9 +71,9 @@ export class MenuHost {
     this.root.replaceChildren(menu);
     this.root.hidden = false;
     const body = this.root.querySelector('.menu-body');
-    if (body && !fresh) body.scrollTop = scroll;
+    if (body && place) body.scrollTop = place.scroll;
     const buttons = this.buttons();
-    const same = key ? buttons.find((b) => b.dataset['key'] === key) : undefined;
+    const same = place?.key ? buttons.find((b) => b.dataset['key'] === place.key) : undefined;
     // Without a main button, start on the open tab or on Esc, so a second tap of Enter never buys or drops anything.
     const start = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
     (same ?? start ?? buttons[0])?.focus({ preventScroll: !fresh });

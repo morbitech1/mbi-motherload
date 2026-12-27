@@ -372,10 +372,10 @@ export function dropJob(g: Game, kind: JobKind): void {
 
 /** The ores of a delivery. */
 const loadsOf = (job: Extract<Job, { kind: 'delivery' }>): readonly OreLoad[] => (job.second ? [job, job.second] : [job]);
-const inBay = (g: Game, { ore, units }: OreLoad): number => Math.min(units, g.cargo[ore] ?? 0);
+const inBay = (g: Pick<Game, 'cargo'>, { ore, units }: OreLoad): number => Math.min(units, g.cargo[ore] ?? 0);
 
 /** Units, markers, or tiles. A gallery needs its columns too, see `isJobReady`. */
-export function jobProgress(g: Game, job: Job): { readonly done: number; readonly goal: number } {
+export function jobProgress(g: Pick<Game, 'cargo'>, job: Job): { readonly done: number; readonly goal: number } {
   switch (job.kind) {
     case 'delivery': {
       const loads = loadsOf(job);
@@ -396,7 +396,7 @@ export function isJobReady(g: Game, job: Job): boolean {
 }
 
 /** The progress of a job in words, for example "12 of 16 tiles, 5 of 8 columns". */
-export function describeProgress(g: Game, job: Job): string {
+export function describeProgress(g: Pick<Game, 'cargo'>, job: Job): string {
   const { done, goal } = jobProgress(g, job);
   switch (job.kind) {
     // The title names the ores in the same order.

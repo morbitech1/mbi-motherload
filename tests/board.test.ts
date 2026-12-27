@@ -121,6 +121,98 @@ describe('the job board', () => {
   });
 });
 
+describe('the place of things on the board', () => {
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offer')];
+  /** What a row says to the player, without the hidden texts that hold its place. */
+  const shown = (row: number, part: string): string => rows()[row]?.querySelector(`.${part} > :not(.ghost)`)?.textContent ?? 'nothing';
+  const held = (): string[][] => rows().map((row) => [...row.querySelectorAll('.ghost')].map((ghost) => ghost.textContent));
+  const body = (): Element => document.querySelector('.menu-body') ?? document.body;
+
+  it('says how a job is going in the same place before, while, and after you do it', () => {
+    open('jobs');
+    const places = held();
+    expect(rows().map((_, i) => shown(i, 'offer-progress'))).toEqual(['Not taken', 'Not taken', 'Not taken']);
+    button('job-survey').click();
+    expect(shown(1, 'offer-progress')).toBe('0 of 3 markers');
+    expect(held()).toEqual(places);
+    button('job-gallery').click();
+    expect(shown(2, 'offer-progress')).toMatch(/^0 of \d+ tiles, 0 of \d+ columns$/);
+    const survey = find('survey');
+    if (survey.kind === 'survey') for (const m of survey.markers) m.reached = true;
+    open('jobs');
+    expect(shown(1, 'offer-progress')).toBe('Done. Collect your pay.');
+    button('job-survey').click();
+    expect(rows()[1]?.textContent).toContain('Survey, level 2');
+    expect(shown(1, 'offer-progress')).toBe('Not taken');
+    expect(held()).toEqual(places);
+  });
+
+  it('keeps the place of a delivery while there is none', () => {
+    open('jobs');
+    const [places] = held();
+    const delivery = find('delivery');
+    acceptJob(game, 'delivery');
+    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units + 1;
+    open('jobs');
+    button('job-delivery').click();
+    expect(shown(0, 'offer-title')).toBe('No delivery job right now');
+    expect(rows()[0]?.querySelector('button')?.disabled).toBe(true);
+    expect(held()[0]?.filter((text) => text !== 'Take job')).toEqual(places);
+  });
+
+  it('has room for every text that a job can show', () => {
+    const width = (texts: readonly string[]): number => Math.max(...texts.map((t) => t.length));
+    open('jobs');
+    for (const [seed, tier, deepest, level] of [[1, 2, 110, 5], [2, 4, 330, 8], [3, 5, 500, 10], [4, 5, 500, 10]] as const) {
+      game = begin(createGame(seed));
+      for (const id of ['drill', 'tank', 'bay', 'engine'] as const) game.upgrades[id] = tier;
+      game.deepestRow = deepest;
+      Object.assign(game.jobLevels, { delivery: level, survey: level, gallery: level });
+      for (let i = 0; i < 15; i++) {
+        game.stats.trips += 1;
+        open('jobs');
+        rows().forEach((row, at) => {
+          for (const part of ['offer-title', 'offer-detail']) {
+            const ghosts = [...row.querySelectorAll(`.${part} > .ghost`)].map((ghost) => ghost.textContent);
+            expect(width(ghosts), shown(at, part)).toBeGreaterThanOrEqual(shown(at, part).length);
+          }
+        });
+        tap('Escape');
+      }
+    }
+  });
+
+  it('keeps the scroll position and the button when you take, keep, and drop a job', () => {
+    open('jobs');
+    const onSurvey = (what: string): void => {
+      expect(menuTitle()).toBe('Job board');
+      expect(body().scrollTop, what).toBe(70);
+      expect(document.activeElement, what).toBe(button('job-survey'));
+    };
+    button('job-survey').focus();
+    body().scrollTop = 70;
+    button('job-survey').click();
+    onSurvey('taken');
+    button('job-survey').click();
+    expect(menuTitle()).toBe('Drop this job?');
+    expect(body().scrollTop).toBe(0);
+    expect(document.activeElement).toBe(button('keep'));
+    button('keep').click();
+    onSurvey('kept');
+    button('job-survey').click();
+    button('drop').click();
+    onSurvey('dropped');
+    tap('Escape');
+    open('jobs');
+    expect(body().scrollTop).toBe(0);
+  });
+
+  it('says that jobs grow', () => {
+    open('jobs');
+    expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish.');
+  });
+});
+
 describe('free fuel', () => {
   it('says why a driver who holds delivery ore does not get any', () => {
     const delivery = find('delivery');
