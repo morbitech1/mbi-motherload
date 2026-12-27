@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
+import { drawPointers } from '../src/render/pointers';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
+import type { Job } from '../src/sim/jobs';
 import { sightAt } from '../src/sim/sight';
 import { createGame, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
@@ -322,7 +324,7 @@ describe('the scene', () => {
   beforeEach(() => { Object.assign(window, { innerWidth: 1280, innerHeight: 760, devicePixelRatio: 1 }); });
   afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height, devicePixelRatio: ratio }));
 
-  function frame(scene: Scene, g: Game, dt = 0.016): void { scene.draw(g, new Effects(), 1, dt, null, false); }
+  function frame(scene: Scene, g: Game, fx = new Effects()): void { scene.draw(g, fx, 1, 0.016, null, false); }
 
   it('hides the Keeper outside the light, and shows all of it once the rig is in the chamber', () => {
     const canvas = document.createElement('canvas');
@@ -402,21 +404,78 @@ describe('the scene', () => {
     expect(glows(12)).toBe(0);
   });
 
-  it('draws labels, arrows, and nothing else over the fog', () => {
-    const canvas = document.createElement('canvas');
-    const scene = new Scene(canvas);
-    const g = plainGame();
-    g.outposts.push({ x: 35, row: 300 });
-    putInCell(g, 10, 300);
-    run(g, 0.02);
+  describe('over the fog', () => {
+    const survey = (row: number): Job => ({
+      kind: 'survey', pay: 100, accepted: true,
+      markers: [{ x: 14, row, reached: true }, { x: 17, row, reached: false }, { x: 26, row, reached: false }],
+    });
+    /** Things that can be on the screen, each around this row. */
+    const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
+      ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
+      ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
+      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, keeperDamage: 0, maxRock: 1, fuse: 1 }); }],
+      ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
+      ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
+      ['shards of the Keeper', (g) => { g.keeper.shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
+    ];
+
+    it.each([
+      ['in the chamber', WORLD.soilRows + 6, WORLD.soilRows - 2, THINGS],
+      ['in town', -RIG.halfHeight, 4, THINGS.filter(([name]) => !name.includes('Keeper'))],
+    ])('are only labels and arrows %s', (_, y, row, things) => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas, 0.6);
+      const g = plainGame();
+      g.jobs.length = 0;
+      Object.assign(g.rig, { x: 20, y });
+      scene.snapTo(g);
+      const fx = new Effects();
+      fx.label(20, y, 'Hello', '#fff');
+
+      const { calls } = contextOf(canvas);
+      const drawFog = Fog.prototype.draw;
+      let fogAt = 0;
+      vi.spyOn(Fog.prototype, 'draw').mockImplementation(function (this: Fog, ...args) { drawFog.apply(this, args); fogAt = calls.length; });
+      /** Draws a frame and gives back how much of it is under the fog. */
+      const check = (name: string): number => {
+        calls.length = 0;
+        fogAt = 0;
+        frame(scene, g, fx);
+        const { left, top, tile } = scene.corner();
+        expect(top + canvas.height, name).toBeGreaterThan(y * tile);
+        expect(top, name).toBeLessThan(row * tile);
+        const alone = makeContext(canvas.width, canvas.height);
+        alone.setTransform(tile, 0, 0, tile, -left, -top);
+        drawPointers(alone, g, textScale(tile, 1));
+        fx.drawLabels(alone, textScale(tile, 1));
+        expect(alone.calls.map((c) => c.args[0]), name).toContain('Hello');
+        expect(calls.slice(fogAt), name).toEqual(alone.calls);
+        return fogAt;
+      };
+
+      for (let i = 0; i < 20; i++) frame(scene, g, fx); // By then the ground has all its slabs.
+      let before = check('nothing else');
+      for (const [name, add] of things) {
+        add(g, fx, row);
+        const now = check(name);
+        expect(now, `${name} is on the screen`).toBeGreaterThan(before);
+        before = now;
+      }
+    });
+  });
+
+  it('shakes the fog together with the ground', () => {
+    const scene = new Scene(document.createElement('canvas'));
+    const g = gameAt(20, 60);
     scene.snapTo(g);
+    const ground = vi.spyOn(Terrain.prototype, 'draw');
+    const fog = vi.spyOn(Fog.prototype, 'draw');
     const fx = new Effects();
-    fx.label(10, 300, 'Hello', '#fff');
-    scene.draw(g, fx, 1, 0.016, null, false);
-    const { calls } = contextOf(canvas);
-    const fogAt = calls.findLastIndex((c) => c.name === 'drawImage');
-    const texts = calls.slice(fogAt).filter((c) => c.name === 'fillText').map((c) => c.args[0]);
-    expect(texts).toEqual(['Outpost 125 m', 'Hello']);
+    fx.addShake(0.6);
+    frame(scene, g, fx);
+    const shaken = ground.mock.lastCall?.[2];
+    expect(shaken).not.toEqual(scene.corner());
+    expect(fog.mock.lastCall?.[2]).toEqual(shaken);
   });
 
   it('draws arrows and labels larger than the tiles when the camera is far away', () => {
