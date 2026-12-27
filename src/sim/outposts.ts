@@ -1,9 +1,10 @@
 import { RIG, WORLD } from '../config';
 import { OUTPOST } from '../data/outposts';
+import { perkValue } from '../data/perks';
 import { placeRig } from './rig';
 import type { Game } from './state';
-import { CELL, isDiggable, tileOf } from './tiles';
-import { getCell, setCell } from './world';
+import { CELL, tileOf } from './tiles';
+import { canDigOnFrom, getCell, setCell } from './world';
 
 /** The cell an outpost stands in. The cell under it can never be dug. */
 export interface Outpost {
@@ -13,8 +14,8 @@ export interface Outpost {
 
 const kits = (g: Game): number => g.outposts.length + g.items.outpost;
 
-/** Price of the next kit, or null when the driver has or holds as many as there are prices. */
-export const kitPrice = (g: Game): number | null => OUTPOST.prices[kits(g)] ?? null;
+/** Price of the next kit, or null after the last one. A kit from the permanent upgrades does not raise it. */
+export const kitPrice = (g: Game): number | null => OUTPOST.prices[Math.max(0, kits(g) - perkValue(g.perks, 'kit'))] ?? null;
 
 export const outpostMeters = (o: Outpost): number => (o.row + 1) * WORLD.metersPerRow;
 
@@ -27,14 +28,11 @@ export function outpostProblem(g: Game): string | null {
   if (row > OUTPOST.maxRow) return 'Too close to the chamber';
   if (!rig.grounded || rig.onKeeper || rig.action.kind !== 'free') return 'Stand still on the ground first';
   if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
-  // The floor gets sealed, which would bury these for good.
-  if (['ore', 'relic', 'echo'].includes(tileOf(getCell(world, x, row + 1)).kind)) return 'Dig out what is right below first';
-  // For the same reason, without a side to dig into, the outpost would lead nowhere.
-  const opensTo = (side: number): boolean => {
-    const tile = tileOf(getCell(world, x + side, row));
-    return tile.kind === 'empty' || isDiggable(tile, g.upgrades.drill);
-  };
-  if (!opensTo(-1) && !opensTo(1)) return 'No room to dig out from here';
+  // The floor gets sealed. That would close the shaft next to a ledge, or bury what is there for good.
+  const below = tileOf(getCell(world, x, row + 1)).kind;
+  if (below === 'empty') return 'Move away from the edge first';
+  if (below === 'ore' || below === 'relic' || below === 'echo') return 'Dig out what is right below first';
+  if (!canDigOnFrom(world, x, row, g.upgrades.drill, OUTPOST.wayDown)) return 'Your drill cannot get further down from here';
   return null;
 }
 

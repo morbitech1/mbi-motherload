@@ -6,4 +6,6 @@ export const OUTPOST = {
   maxRow: 508,
   /** Tiles that must lie between two outposts. */
   spacing: 12,
+  /** An outpost must lead this many rows further down. */
+  wayDown: 8,
 } as const;

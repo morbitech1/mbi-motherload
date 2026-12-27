@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
+import { BUILDINGS } from '../src/data/buildings';
+import { OUTPOST } from '../src/data/outposts';
 import { loadGame } from '../src/sim/save';
 import type { Game } from '../src/sim/state';
+import { formatCash } from '../src/util';
 import { plainGame, putInCell } from './helpers';
 import { begin, button, menuTitle, play, tap } from './page';
 
@@ -55,8 +58,9 @@ describe('traveling with E', () => {
     game.rig.hull = 3;
     const { cash, rig } = saved();
     expect(cash).toBe(777);
-    expect(rig.y).toBeLessThan(0);
     expect(rig.hull).toBeGreaterThan(3);
+    // A save always opens in town. Its column tells where the rig was.
+    expect(rig.x).toBeCloseTo(WORLD.spawnX, 1);
   });
 
   it('asks which outpost to visit when there are more', () => {
@@ -67,6 +71,7 @@ describe('traveling with E', () => {
     expect(prompt()).toBe('Press E to choose an outpost');
     tap('KeyE');
     expect(menuTitle()).toBe('Outposts');
+    expect(document.activeElement).toBe(button('outpost-20-100'));
     button('outpost-20-100').click();
     play(0.2);
     expect(menuTitle()).toBeNull();
@@ -80,5 +85,20 @@ describe('traveling with E', () => {
     tap('KeyE');
     play(0.2);
     expect(cell(game)).toEqual([12, 60]);
+  });
+});
+
+describe('Odds & Ends', () => {
+  it('shows what the next outpost kit costs', () => {
+    const store = BUILDINGS.find((b) => b.id === 'supply');
+    if (!store) throw new Error('no store');
+    Object.assign(game.rig, { x: store.x + store.width / 2, y: -0.36, vx: 0, vy: 0, grounded: true });
+    game.cash = 1e6;
+    tap('KeyE');
+    expect(menuTitle()).toBe('Odds & Ends');
+    expect(button('item-outpost').textContent).toBe(formatCash(OUTPOST.prices[1]));
+    button('item-outpost').click();
+    expect(button('item-outpost').textContent).toBe('Full');
+    expect(game.cash).toBe(1e6 - OUTPOST.prices[1]);
   });
 });

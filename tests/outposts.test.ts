@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
 import { OUTPOST } from '../src/data/outposts';
+import { pointerTargets } from '../src/render/pointers';
 import { buyItem, itemPrice, tremor, useItem } from '../src/sim/game';
 import { gateAt, travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
@@ -65,9 +66,12 @@ describe('outpost kits', () => {
     g.rig.grounded = false;
     expect(useItem(g, 'outpost')).toBe(false);
     expect(refusal(g)).toBe('Stand still on the ground first');
-    for (const x of [19, 21]) setCell(g.world, x, 120, rockCell(3));
-    expect(build(g, 20, 120)).toBe(false);
-    expect(refusal(g)).toBe('No room to dig out from here');
+    putInCell(g, 10, 90);
+    run(g, 0.1, { down: true });
+    expect(g.rig.action.kind).toBe('digging');
+    expect(useItem(g, 'outpost')).toBe(false);
+    expect(refusal(g)).toBe('Stand still on the ground first');
+    g.rig.action = { kind: 'free' };
     for (const cell of [oreCell(0), relicCell(0), CELL.echo]) {
       putInCell(g, 10, 160);
       setCell(g.world, 10, 161, cell);
@@ -77,6 +81,69 @@ describe('outpost kits', () => {
     }
     expect(g.items.outpost).toBe(1);
     expect(g.outposts).toHaveLength(1);
+  });
+
+  it('do not seal the open shaft next to a ledge', () => {
+    const g = plainGame();
+    putInCell(g, 10, 60);
+    for (let y = 60; y < 90; y++) setCell(g.world, 11, y, CELL.empty);
+    g.rig.x = 11.2;
+    run(g, 0.1);
+    expect(g.rig.grounded).toBe(true);
+    g.items.outpost = 1;
+    expect(useItem(g, 'outpost')).toBe(false);
+    expect(getCell(g.world, 11, 61)).toBe(CELL.empty);
+  });
+
+  it('need a way further down, also behind the cell next to them', () => {
+    // A pocket of soil or old tunnel, five wide, in rock that the drill cannot cut.
+    for (const inside of [CELL.soil, CELL.empty]) {
+      const g = plainGame();
+      const wall = (open: number | null): void => {
+        for (let y = 119; y <= 122; y++) {
+          for (let x = 17; x <= 23; x++) {
+            const edge = y === 119 || y === 122 || x === 17 || x === 23;
+            setCell(g.world, x, y, !edge ? (y === 121 ? CELL.soil : inside) : x === open && y === 122 ? CELL.soil : rockCell(3));
+          }
+        }
+      };
+      // The only gap below may not be the one that the outpost's own floor closes.
+      for (const gap of [null, 20]) {
+        wall(gap);
+        expect(build(g, 20, 120)).toBe(false);
+        expect(refusal(g)).toBe('Your drill cannot get further down from here');
+      }
+      wall(22);
+      expect(build(g, 20, 120)).toBe(true);
+    }
+  });
+});
+
+describe('arrows', () => {
+  const names = (g: Game): (string | undefined)[] => pointerTargets(g).map((t) => t.name);
+
+  it('point to the nearest outpost, while the surface is further away', () => {
+    const g = plainGame();
+    build(g, 10, 60);
+    build(g, 10, 160);
+    putInCell(g, 20, 100);
+    expect(names(g)).toEqual(['Outpost ']);
+    expect(pointerTargets(g)[0]?.dy).toBeCloseTo(60 - 100, 0);
+    putInCell(g, 20, 130);
+    expect(pointerTargets(g)[0]?.dy).toBeCloseTo(160 - 130, 0);
+    putInCell(g, 20, 25);
+    expect(names(g)).toEqual([]);
+    putInCell(g, 12, 60);
+    expect(names(g)).toEqual([]);
+  });
+});
+
+describe('the radio', () => {
+  it('mentions outpost kits at 300 m', () => {
+    const g = plainGame();
+    putInCell(g, 10, 60);
+    const heard = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message] : []));
+    expect(heard.some((m) => m.text.includes('outpost kits'))).toBe(true);
   });
 });
 
@@ -108,6 +175,23 @@ describe('outposts', () => {
     expect(travel(g, outpost)).toBe(false);
   });
 
+  it('do not take a rig that flies or digs', () => {
+    const g = plainGame();
+    build(g, 10, 60);
+    const [outpost] = g.outposts;
+    if (!outpost) throw new Error('no outpost');
+    run(g, 0.1, { left: true });
+    expect(g.rig.action.kind).toBe('digging');
+    expect(gateAt(g)).toBeNull();
+    expect(travel(g, outpost)).toBe(false);
+    putInCell(g, 10, 60);
+    Object.assign(g.rig, { action: { kind: 'free' }, grounded: false });
+    expect(gateAt(g)).toBeNull();
+    expect(travel(g, outpost)).toBe(false);
+    Object.assign(g.rig, { x: WORLD.spawnX, y: -3 });
+    expect(travel(g, outpost)).toBe(false);
+  });
+
   it('keep their floor through digging, blasts and tremors', () => {
     const g = plainGame();
     g.deepestRow = 100;
@@ -121,6 +205,21 @@ describe('outposts', () => {
     standOnPad(g);
     for (let i = 0; i < 60; i++) tremor(g);
     expect(getCell(g.world, 10, 60)).toBe(CELL.empty);
+  });
+
+  it('all stay in reach after a tremor, and so does the surface', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 170;
+      build(g, 14, 60);
+      build(g, 14, 150);
+      const open: [number, number][] = [[12, 60], [13, 60], [12, 150], [13, 150]];
+      for (let y = 0; y <= 150; y++) open.push([12, y]);
+      for (const [x, y] of open) setCell(g.world, x, y, CELL.empty);
+      putInCell(g, 12, 130);
+      tremor(g);
+      for (const [x, y] of open) expect(getCell(g.world, x, y), `seed ${seed}, column ${x}, row ${y}`).toBe(CELL.empty);
+    }
   });
 
   it('count as a way home when a tremor closes tunnels', () => {
