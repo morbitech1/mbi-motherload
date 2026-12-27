@@ -8,6 +8,8 @@ export const KEEPER = {
   halfHeight: 1.6,
   maxHp: 1300,
   drillDamagePerSecond: 9,
+  /** Seconds after a blast in which more blasts do nothing. A full rack of charges would end the fight at once. */
+  braceSeconds: 3,
   /** The Keeper heals and goes back to sleep if the rig gets this many rows above the chamber. */
   leashRows: 12,
 } as const;
@@ -32,6 +34,8 @@ export interface Keeper {
   attacksMade: number;
   saidHalf: boolean;
   hurtFlash: number;
+  /** Seconds left in which blasts do nothing. */
+  braced: number;
   shards: Shard[];
   waves: Wave[];
   rocks: Rock[];
@@ -44,7 +48,7 @@ const REST_Y = FLOOR - KEEPER.halfHeight;
 export function createKeeper(): Keeper {
   return {
     mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: KEEPER.maxHp, facing: -1,
-    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, saidHalf: false, hurtFlash: 0,
+    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, saidHalf: false, hurtFlash: 0, braced: 0,
     shards: [], waves: [], rocks: [],
   };
 }
@@ -80,8 +84,14 @@ export function blastKeeper(g: Game, x: number, y: number, radius: number, damag
   const dx = Math.max(0, Math.abs(x - k.x) - KEEPER.halfWidth);
   const dy = Math.max(0, Math.abs(y - k.y) - KEEPER.halfHeight);
   if (Math.max(dx, dy) > radius + 1) return;
+  const at = { x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight };
+  if (k.braced > 0) {
+    g.events.push({ kind: 'keeperBraced', ...at });
+    return;
+  }
   hurtKeeper(g, damage);
-  g.events.push({ kind: 'keeperHurt', x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight });
+  if (k.mode === 'fighting') k.braced = KEEPER.braceSeconds;
+  g.events.push({ kind: 'keeperHurt', ...at });
 }
 
 function hitRig(g: Game, damage: number, pushX: number, pushY: number): void {
@@ -220,6 +230,7 @@ export function stepKeeper(g: Game, drilling: boolean, dt: number): void {
   const { rig } = g;
   rig.mercy = Math.max(0, rig.mercy - dt);
   k.hurtFlash = Math.max(0, k.hurtFlash - dt);
+  k.braced = Math.max(0, k.braced - dt);
   if (k.mode === 'fallen') return;
 
   const inChamber = rig.y > CEILING + 0.2;

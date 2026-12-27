@@ -93,6 +93,7 @@ export class Hud {
     if (prompt) setText(this.prompt, `Press E to ${prompt}`);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.boss.classList.toggle('braced', g.keeper.braced > 0);
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
   }
 

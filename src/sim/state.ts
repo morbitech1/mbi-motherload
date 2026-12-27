@@ -93,6 +93,7 @@ export type GameEvent =
   | { readonly kind: 'keeperWindup'; readonly attack: string }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   | { readonly kind: 'keeperHurt'; readonly x: number; readonly y: number }
+  | { readonly kind: 'keeperBraced'; readonly x: number; readonly y: number }
   | { readonly kind: 'keeperFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 

@@ -5,9 +5,9 @@ import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
-import { hurtKeeper, KEEPER } from '../src/sim/keeper';
+import { blastKeeper, hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
-import { cargoUnits, createGame, maxFuel } from '../src/sim/state';
+import { cargoUnits, createGame, maxFuel, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
@@ -263,11 +263,49 @@ describe('the Keeper', () => {
     return g;
   };
 
+  const climbOn = (g: Game): void => {
+    Object.assign(g.rig, { x: g.keeper.x, y: g.keeper.y - KEEPER.halfHeight - 0.5, vx: 0, vy: 0 });
+  };
+
   it('wakes when the rig drops in, and loses health to drilling on its back', () => {
     const g = inChamber();
     run(g, 3, { down: true });
     expect(g.keeper.mode).toBe('fighting');
     expect(g.keeper.hp).toBeLessThan(KEEPER.maxHp);
+  });
+
+  it('takes damage from one blast at a time, however many go off together', () => {
+    const g = inChamber();
+    g.items.breach = 10;
+    run(g, 0.1);
+    climbOn(g);
+    for (let i = 0; i < 10; i++) expect(useItem(g, 'breach')).toBe(true);
+    const events = run(g, 1);
+    expect(events.filter((e) => e.kind === 'explosion')).toHaveLength(10);
+    expect(g.keeper.hp).toBe(KEEPER.maxHp - 140);
+    expect(events.filter((e) => e.kind === 'keeperHurt')).toHaveLength(1);
+    expect(events.filter((e) => e.kind === 'keeperBraced')).toHaveLength(9);
+  });
+
+  it('takes the next blast three seconds later, and drilling at any time', () => {
+    const g = inChamber();
+    g.rig.hull = 1e6;
+    run(g, 0.1);
+    const blast = (): number => {
+      const before = g.keeper.hp;
+      blastKeeper(g, g.keeper.x, g.keeper.y, 1, 50);
+      return before - g.keeper.hp;
+    };
+    expect(blast()).toBe(50);
+    run(g, 2.9);
+    expect(blast()).toBe(0);
+    run(g, 0.2);
+    expect(blast()).toBe(50);
+    const before = g.keeper.hp;
+    climbOn(g);
+    run(g, 0.5, { down: true });
+    expect(g.keeper.hp).toBeLessThan(before);
+    expect(blast()).toBe(0);
   });
 
   it('heals if the rig runs away', () => {
