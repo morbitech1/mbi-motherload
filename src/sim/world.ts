@@ -153,10 +153,10 @@ export function openRoute(world: World): void {
 }
 
 /**
- * The cells of the shortest open way from a cell to the surface, as indexes into `cells`. It is empty
- * if there is none. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ * The cells of the shortest open way from a cell to the surface or to another way home, as indexes
+ * into `cells`. It is empty if there is none. The rig cannot dig upward, so closing one of these cells could trap it for good.
  */
-export function openWayUp(world: World, fromX: number, fromY: number): ReadonlySet<number> {
+export function openWayHome(world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean): ReadonlySet<number> {
   const { width } = world;
   const start = fromY * width + fromX;
   const cameFrom = new Map([[start, start]]);
@@ -164,7 +164,7 @@ export function openWayUp(world: World, fromX: number, fromY: number): ReadonlyS
   for (const cell of queue) {
     const x = cell % width;
     const y = Math.floor(cell / width);
-    if (y <= 0) {
+    if (y <= 0 || isExit(x, y)) {
       const way = new Set([cell]);
       for (let at = cell; at !== start;) {
         at = cameFrom.get(at) ?? start;

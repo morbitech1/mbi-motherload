@@ -1,0 +1,9 @@
+export const OUTPOST = {
+  /** What each kit costs, first to last. The number of prices is also the most outposts a driver can have. */
+  prices: [4_000, 20_000, 100_000, 500_000],
+  /** An outpost can stand between these rows, so never in town or right above the chamber. */
+  minRow: 10,
+  maxRow: 508,
+  /** Tiles that must lie between two outposts. */
+  spacing: 12,
+} as const;

@@ -7,6 +7,7 @@ import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
 import { refreshBoard, type Job } from './jobs';
+import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
 import { generateWorld, type World } from './world';
 
@@ -86,6 +87,7 @@ export type GameEvent =
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }
   | { readonly kind: 'tremor' }
+  | { readonly kind: 'traveled' }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
   | { readonly kind: 'keeperWindup'; readonly attack: string }
@@ -107,6 +109,7 @@ export interface Game {
   readonly charges: Charge[];
   /** At most one job of each kind. */
   readonly jobs: Job[];
+  readonly outposts: Outpost[];
   readonly keeper: Keeper;
   readonly radioLog: string[];
   readonly stats: Stats;
@@ -155,11 +158,12 @@ export function createGame(seed: number): Game {
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0 },
-    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0 },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: 0 },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],
     jobs: [],
+    outposts: [],
     keeper: createKeeper(),
     radioLog: [],
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },

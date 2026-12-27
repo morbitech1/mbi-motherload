@@ -6,10 +6,11 @@ import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { heldForDelivery, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper } from './keeper';
+import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
-import { getCell, openWayUp, setCell } from './world';
+import { getCell, openWayHome, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
 
@@ -60,11 +61,11 @@ function stepCharges(g: Game, dt: number): void {
 export function tremor(g: Game): void {
   const { world, rig } = g;
   const last = Math.min(world.soilRows - 3, g.deepestRow + 8);
-  const wayHome = openWayUp(world, Math.floor(rig.x), Math.floor(rig.y));
+  const wayHome = openWayHome(world, Math.floor(rig.x), Math.floor(rig.y), (x, y) => isOutpostCell(g, x, y));
   for (let y = 3; y <= last; y++) {
     for (let x = 0; x < world.width; x++) {
       if (getCell(world, x, y) !== CELL.empty || g.rng() >= TREMOR.refillChance) continue;
-      if (Math.hypot(x + 0.5 - rig.x, y + 0.5 - rig.y) <= TREMOR.safeRadius || wayHome.has(y * world.width + x)) continue;
+      if (Math.hypot(x + 0.5 - rig.x, y + 0.5 - rig.y) <= TREMOR.safeRadius || wayHome.has(y * world.width + x) || isOutpostCell(g, x, y)) continue;
       setCell(world, x, y, CELL.soil);
     }
   }
@@ -143,6 +144,12 @@ export function useItem(g: Game, id: ItemId): boolean {
       if (atSurface) return refuse('You are already up top');
       placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
       break;
+    case 'outpost': {
+      const problem = outpostProblem(g);
+      if (problem) return refuse(problem);
+      buildOutpost(g);
+      break;
+    }
     default: {
       const _exhaustive: never = effect;
       return _exhaustive;
@@ -225,9 +232,16 @@ export function buyPart(g: Game, id: PartId, tier: number): boolean {
   return true;
 }
 
+/** What the next one costs, or null when the driver cannot hold more. */
+export function itemPrice(g: Game, id: ItemId): number | null {
+  if (id === 'outpost') return g.items.outpost > 0 ? null : kitPrice(g);
+  return g.items[id] >= MAX_ITEM_STACK ? null : ITEMS[id].price;
+}
+
 export function buyItem(g: Game, id: ItemId): boolean {
-  if (g.cash < ITEMS[id].price || g.items[id] >= MAX_ITEM_STACK) return false;
-  g.cash -= ITEMS[id].price;
+  const price = itemPrice(g, id);
+  if (price === null || g.cash < price) return false;
+  g.cash -= price;
   g.items[id] += 1;
   return true;
 }

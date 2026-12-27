@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES } from '../config';
+import { PRICES } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
@@ -7,9 +7,10 @@ import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { JOB_KINDS } from '../data/jobs';
 import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard } from '../sim/jobs';
+import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, dropOre,
-  quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
+  itemPrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt } from '../util';
@@ -164,12 +165,13 @@ function supply(k: ShopHooks): MenuView {
       purse(g),
       h('div', { class: 'tiers' }, ...ITEM_IDS.map((id, i) => {
         const item = ITEMS[id];
-        const full = g.items[id] >= MAX_ITEM_STACK;
+        const price = itemPrice(g, id);
+        const none = id === 'outpost' && g.items.outpost === 0 ? 'All built' : 'Full';
         return h('div', { class: 'tier' }, itemIcon(id),
           h('span', { class: 'grow' }, item.name, h('small', {}, item.blurb)),
           h('span', { class: 'dim' }, `${g.items[id]} held, key ${i + 1}`),
-          h('button', { key: `item-${id}`, disabled: full || g.cash < item.price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
-            full ? 'Full' : formatCash(item.price)));
+          h('button', { key: `item-${id}`, disabled: price === null || g.cash < price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
+            price === null ? none : formatCash(price)));
       })),
     ],
   };
@@ -193,6 +195,7 @@ function bunk(k: ShopHooks): MenuView {
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
         h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned)),
+        h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => `${formatInt(outpostMeters(o))} m`).join(', ') || 'None yet'),
         h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
       h('h3', {}, 'Radio log'),
       h('div', { class: 'log' }, ...log.map((m) => h('p', {}, h('strong', {}, m.from), ' ', m.text))),

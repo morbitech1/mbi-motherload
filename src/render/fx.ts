@@ -115,8 +115,9 @@ export class Effects {
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
         return;
-      // onRigEvent draws the first three. The rest have no particles.
+      // onRigEvent draws the first four. The rest have no particles.
       case 'job':
+      case 'traveled':
       case 'landed':
       case 'wrecked':
       case 'digStart':
@@ -142,7 +143,7 @@ export class Effects {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
     } else if (event.kind === 'job') {
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready ? 2.6 : 1.4);
-    } else if (event.kind === 'itemUsed' && (event.id === 'slingshot' || event.id === 'recall')) {
+    } else if (event.kind === 'traveled' || (event.kind === 'itemUsed' && ['slingshot', 'recall', 'outpost'].includes(event.id))) {
       this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
     } else if (event.kind === 'wrecked') {
       this.burst(x, y, 90, ['#fff0c0', '#ffb04a', '#ff6a2e', '#4a4356'], 9);

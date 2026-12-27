@@ -1,10 +1,12 @@
 import { RIG, WORLD } from '../config';
 import { ITEM_IDS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
+import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
 import { refreshBoard, type Job, type Marker } from './jobs';
+import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
 import { layFoundations } from './world';
@@ -29,6 +31,7 @@ export function serialize(g: Game): string {
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
     jobs: g.jobs,
+    outposts: g.outposts,
     jobsTrip: g.jobsTrip,
     stats: g.stats,
     playTime: g.playTime,
@@ -92,6 +95,14 @@ function parseJob(value: unknown): Job {
   }
 }
 
+function parseOutpost(value: unknown): Outpost {
+  if (!isRecord(value)) throw new SaveError('outpost is not an object');
+  return {
+    x: Math.floor(num(value, 'x', 0, WORLD.width - 1)),
+    row: Math.floor(num(value, 'row', OUTPOST.minRow, OUTPOST.maxRow)),
+  };
+}
+
 function parse(text: string): Game {
   const data: unknown = JSON.parse(text);
   if (!isRecord(data)) throw new SaveError('save is not an object');
@@ -109,7 +120,9 @@ function parse(text: string): Game {
   const upgrades = record(data, 'upgrades');
   for (const id of PART_IDS) g.upgrades[id] = Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
   const items = record(data, 'items');
-  for (const id of ITEM_IDS) g.items[id] = Math.floor(num(items, id));
+  // Saves from before outposts have no kits and no list of them.
+  for (const id of ITEM_IDS) g.items[id] = id === 'outpost' && items[id] === undefined ? 0 : Math.floor(num(items, id));
+  if (data['outposts'] !== undefined) g.outposts.push(...list(data, 'outposts').map(parseOutpost));
   fillCounts(g.cargo, list(data, 'cargo').slice(0, ORES.length));
   fillCounts(g.relics, list(data, 'relics').slice(0, RELICS.length));
 

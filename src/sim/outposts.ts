@@ -1,0 +1,68 @@
+import { RIG, WORLD } from '../config';
+import { OUTPOST } from '../data/outposts';
+import { placeRig } from './rig';
+import type { Game } from './state';
+import { CELL, isDiggable, tileOf } from './tiles';
+import { getCell, setCell } from './world';
+
+/** The cell an outpost stands in. The cell under it can never be dug. */
+export interface Outpost {
+  readonly x: number;
+  readonly row: number;
+}
+
+const kits = (g: Game): number => g.outposts.length + g.items.outpost;
+
+/** Price of the next kit, or null when the driver has or holds as many as there are prices. */
+export const kitPrice = (g: Game): number | null => OUTPOST.prices[kits(g)] ?? null;
+
+export const outpostMeters = (o: Outpost): number => (o.row + 1) * WORLD.metersPerRow;
+
+/** Why an outpost cannot stand where the rig is, or null if it can. */
+export function outpostProblem(g: Game): string | null {
+  const { rig, world } = g;
+  const x = Math.floor(rig.x);
+  const row = Math.floor(rig.y);
+  if (row < OUTPOST.minRow) return `Outposts work from ${(OUTPOST.minRow + 1) * WORLD.metersPerRow} m down`;
+  if (row > OUTPOST.maxRow) return 'Too close to the chamber';
+  if (!rig.grounded || rig.onKeeper || rig.action.kind !== 'free') return 'Stand still on the ground first';
+  if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
+  // The floor gets sealed, which would bury these for good.
+  if (['ore', 'relic'].includes(tileOf(getCell(world, x, row + 1)).kind)) return 'Dig out what is right below first';
+  // For the same reason, without a side to dig into, the outpost would lead nowhere.
+  const opensTo = (side: number): boolean => {
+    const tile = tileOf(getCell(world, x + side, row));
+    return tile.kind === 'empty' || isDiggable(tile, g.upgrades.drill);
+  };
+  if (!opensTo(-1) && !opensTo(1)) return 'No room to dig out from here';
+  return null;
+}
+
+export function buildOutpost(g: Game): void {
+  const outpost = { x: Math.floor(g.rig.x), row: Math.floor(g.rig.y) };
+  setCell(g.world, outpost.x, outpost.row + 1, CELL.foundation);
+  g.outposts.push(outpost);
+}
+
+export const isOutpostCell = (g: Game, x: number, y: number): boolean => g.outposts.some((o) => o.x === x && o.row === y);
+
+/** A place where the rig can travel: the landing pad, once there is an outpost, or an outpost. */
+export type Gate = { readonly kind: 'pad' } | { readonly kind: 'outpost'; readonly outpost: Outpost };
+
+export function gateAt(g: Game): Gate | null {
+  const { rig } = g;
+  if (!rig.grounded || rig.action.kind !== 'free' || g.outposts.length === 0) return null;
+  if (rig.y < 0) return Math.abs(rig.x - WORLD.spawnX) <= WORLD.padWidth / 2 ? { kind: 'pad' } : null;
+  const outpost = g.outposts.find((o) => o.x === Math.floor(rig.x) && o.row === Math.floor(rig.y));
+  return outpost ? { kind: 'outpost', outpost } : null;
+}
+
+/** Travels between the landing pad and an outpost. The rig must stand at one of the two ends. */
+export function travel(g: Game, outpost: Outpost): boolean {
+  const gate = gateAt(g);
+  if (!gate || !g.outposts.includes(outpost)) return false;
+  if (gate.kind === 'pad') placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
+  else placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  g.events.push({ kind: 'traveled' });
+  return true;
+}

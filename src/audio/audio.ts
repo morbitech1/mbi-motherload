@@ -149,6 +149,7 @@ export class Sound {
       case 'gas': this.hiss(1600, 0.9, 0.8); this.tone(120, 35, 0.6, 0.5, 'sine'); return;
       case 'explosion': this.hiss(1100, 0.8 + event.radius * 0.2, 0.9); this.tone(100, 28, 0.7, 0.7, 'sine'); return;
       case 'chargeSet': [0, 0.2, 0.4, 0.55].forEach((d) => this.tone(1200, 1200, 0.05, 0.12, 'square', d)); return;
+      case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
       case 'rockHeld':
       case 'itemRefused': this.tone(200, 170, 0.12, 0.14, 'square'); return;

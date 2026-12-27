@@ -19,8 +19,8 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 | Left, Right, A, D | Drive. Push against a wall to dig sideways. |
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
-| E, Enter | Enter a building. |
-| 1 to 6 | Use an item. |
+| E, Enter | Enter a building, or travel to and from an outpost. |
+| 1 to 7 | Use an item. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
@@ -34,8 +34,9 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 - A blast cap breaks boulders and ironstone. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps, and a gap nearby is quicker than cutting through.
 - The job board offers a delivery, a survey, and a gallery. They stay at depths you have already reached, and you collect the pay at the board.
+- An outpost kit sets up a permanent outpost where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can have four, and each kit costs more than the last.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way up.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface or to an outpost.
 - The Keeper waits in the chamber at 2,600 m.
 
 ## Find your way around the code

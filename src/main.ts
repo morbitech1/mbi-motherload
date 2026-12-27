@@ -1,11 +1,13 @@
 import { LOW_FRACTION, RIG, WORLD } from './config';
 import { BUILDINGS, type Building } from './data/buildings';
 import { ENDING } from './data/radio';
+import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
+import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
 import { placeRig } from './sim/rig';
 import { hasSave, loadGame, saveGame } from './sim/save';
 import { createGame, maxFuel, type Game, type WreckCause } from './sim/state';
@@ -13,6 +15,7 @@ import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { cargoView, shopView } from './ui/shops';
+import { formatInt, pick } from './util';
 
 const STEP = 1 / 120;
 
@@ -124,8 +127,8 @@ function controlsView(onClose: () => void): MenuView {
         ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
         ...row('Up or Space', 'Fly. You cannot dig upward'),
         ...row('Down', 'Dig down'),
-        ...row('E or Enter', 'Enter a building'),
-        ...row('1 to 6', 'Use an item'),
+        ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
+        ...row('1 to 7', 'Use an item'),
         ...row('C', 'Open the cargo bay'),
         ...row('Esc', 'Pause'),
         ...row('M', 'Sound on or off')),
@@ -198,7 +201,39 @@ function goHome(): void {
   closeMenu();
 }
 
+function travelTo(outpost: Outpost): void {
+  // Saving on the surface side of every trip keeps the haul, and never saves a rig that is in trouble below.
+  if (game.rig.y < 0) saveGame(store, game);
+  if (!travel(game, outpost)) return;
+  if (game.rig.y < 0) saveGame(store, game);
+  scene.snapTo(game);
+}
+
+function gateView(): MenuView {
+  return {
+    title: 'Outposts', onClose: closeMenu,
+    body: [...game.outposts].sort((a, b) => a.row - b.row).map((o, i) =>
+      h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
+        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))} m`), h('span', { class: 'dim' }, pick(STRATA, stratumIndexAt(o.row)).name))),
+  };
+}
+
+function useGate(gate: Gate): void {
+  if (gate.kind === 'outpost') { travelTo(gate.outpost); return; }
+  const [only, ...others] = game.outposts;
+  if (only && others.length === 0) travelTo(only);
+  else openMenu(gateView);
+}
+
+function gatePrompt(gate: Gate): string {
+  if (gate.kind === 'outpost') return 'go up to town';
+  const [only, ...others] = game.outposts;
+  return only && others.length === 0 ? `go to your outpost at ${formatInt(outpostMeters(only))} m` : 'choose an outpost';
+}
+
 function dock(): void {
+  const gate = gateAt(game);
+  if (gate) { useGate(gate); return; }
   const building = nearBuilding(game);
   if (!building) return;
   sound.click();
@@ -283,7 +318,8 @@ function frame(now: number): void {
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
-  hud.update(game, near, dt);
+  const gate = running ? gateAt(game) : null;
+  hud.update(game, gate ? gatePrompt(gate) : near?.prompt ?? null, dt);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }
