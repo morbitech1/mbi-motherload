@@ -126,6 +126,7 @@ export class Effects {
       case 'landed':
       case 'wrecked':
       case 'digStart':
+      case 'digRefused':
       case 'chargeSet':
       case 'itemUsed':
       case 'itemRefused':

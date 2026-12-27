@@ -8,10 +8,10 @@ import { Effects } from '../src/render/fx';
 import { buildOutpost } from '../src/sim/outposts';
 import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
-import { createGame, wreck, type Game } from '../src/sim/state';
+import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { formatCash } from '../src/util';
 import { putInCell } from './helpers';
-import { begin, button, currentGame, menuTitle, play, tap } from './page';
+import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -66,91 +66,79 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('losing the rig', () => {
-  it('lets you load the last save, which keeps only the echoes it had', () => {
-    game.echoes = 4;
-    saveGame(localStorage, game);
+  it('ends the run at once, before any menu opens', () => {
     game.echoes = 9;
-    tap('Escape');
-    expect(button('title').textContent).toContain('Loses 5 echoes');
-    tap('Escape');
-    lose();
-    expect(button('load').textContent).toContain('Loses 5 echoes');
-    expect(button('title').textContent).toContain('Loses 5 echoes');
-    tap('Enter');
+    damageRig(game, 1_000, 'fall'); // The hit itself would save the run.
+    play(1 / 60);
     expect(menuTitle()).toBeNull();
-    expect(currentGame().echoes).toBe(4);
-    expect(loadProfile(localStorage).echoes).toBe(0);
+    expect(hasSave(localStorage)).toBe(false);
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 9, runsEnded: 1 });
+    // Closing the page during the explosion changes nothing.
+    reload();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(false);
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 9, runsEnded: 1 });
   });
 
-  it('lets you end the run, which keeps all echoes and erases the save', () => {
+  it('says why, sums up the run, and leads to the permanent upgrades', () => {
     game.echoes = 9;
+    game.deepestRow = 250;
+    game.playTime = 3_600 + 120;
     lose();
-    click('end');
-    expect(menuTitle()).toBe('End this run for good?');
-    expect(hasSave(localStorage)).toBe(true);
-    click('end');
+    expect(text('.menu-body')).toContain('You hit the ground too fast');
+    expect(text('.menu-body')).toMatch(/cash, the equipment, and the cargo are gone.*echoes stay/i);
+    expect(text('.stats')).toBe('Deepest point1,250 mTime played1 h 2 minEchoes kept9');
+    expect(text('#screen')).not.toMatch(/save|load/i);
+    expect(document.activeElement).toBe(button('perks'));
+    click('perks');
     expect(menuTitle()).toBe('Permanent upgrades');
     expect(text('.menu-body')).toContain('9 echoes');
-    expect(loadProfile(localStorage).echoes).toBe(9);
-    expect(hasSave(localStorage)).toBe(false);
   });
 
-  it('says how many echoes you found', () => {
+  it('gives the time of a short run in seconds', () => {
+    game.playTime = 41.7;
+    lose();
+    expect(text('.stats')).toContain('Time played41 s');
+  });
+
+  it('leads to the permanent upgrades with echoes from an earlier run', () => {
+    localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 3, perks: {}, runsEnded: 1, endedSeeds: [] }));
+    lose();
+    expect(text('.stats')).toContain('Echoes kept0');
+    expect(has('perks')).toBe(true);
+  });
+
+  it('leads straight to a new run when there is nothing to spend', () => {
+    lose();
+    expect(has('perks')).toBe(false);
+    expect(document.activeElement).toBe(button('new'));
+    click('new');
+    expect(menuTitle()).toBeNull();
+    expect(currentGame().seed).not.toBe(game.seed);
+  });
+
+  it('counts the echoes once, however long you look at the menu', () => {
     game.echoes = 9;
     lose();
-    expect(text('.menu-body')).toContain('found 9 echoes in this run');
+    play(5);
+    reload();
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 9, runsEnded: 1 });
   });
 
-  it('keeps the run when you press Esc at the last question', () => {
+  it('erases nothing when the browser cannot store the echoes, and lets you try again', () => {
     game.echoes = 9;
-    lose();
-    click('end');
-    tap('Escape');
-    expect(menuTitle()).toBe('Rig lost');
-    expect(hasSave(localStorage)).toBe(true);
-    expect(loadProfile(localStorage)).toMatchObject({ echoes: 0, runsEnded: 0 });
-  });
-
-  it('counts every echo as lost when the save cannot be read', () => {
-    game.echoes = 5;
-    localStorage.setItem('gravelheart.save', '{broken');
-    tap('Escape');
-    expect(button('title').textContent).toContain('Loses 5 echoes');
-  });
-
-  it('never ends the run from tapping Enter', () => {
-    game.echoes = 9;
-    lose();
-    click('end');
-    tap('Enter');
-    expect(menuTitle()).toBe('Rig lost');
-    tap('Enter', 3);
-    expect(hasSave(localStorage)).toBe(true);
-    expect(loadProfile(localStorage).echoes).toBe(0);
-  });
-
-  it('does not say that loading costs echoes when it costs none', () => {
-    game.echoes = 4;
-    saveGame(localStorage, game);
-    lose();
-    expect(button('load').textContent).toBe('Load last save');
-  });
-
-  it('offers no end without echoes', () => {
-    lose();
-    expect(has('end')).toBe(false);
-    expect(text('.menu-body')).toContain('no echoes');
-  });
-
-  it('erases nothing when the browser cannot store the echoes', () => {
-    game.echoes = 9;
-    lose();
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
-    click('end', 'end');
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    wreck(game, 'fall');
+    play(3);
     expect(menuTitle()).toBe('Echoes not stored');
-    click('back');
-    expect(menuTitle()).toBe('Rig lost');
+    click('retry');
+    expect(menuTitle()).toBe('Echoes not stored');
     expect(hasSave(localStorage)).toBe(true);
+    blocked.mockRestore();
+    click('retry');
+    expect(menuTitle()).toBe('Rig lost');
+    expect(hasSave(localStorage)).toBe(false);
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 9, runsEnded: 1 });
   });
 });
 
@@ -206,8 +194,16 @@ describe('a run that has ended', () => {
   });
 
   it('says so when you enter a building in a tab where it still runs', () => {
+    // The first echo sends a radio message, which would save and find out before the rig gets there.
+    game.radioLog.push('echo');
     endElsewhere();
     enter('depot');
+    saysItEnded();
+  });
+
+  it('says so while you drive on in a tab where it still runs', () => {
+    endElsewhere();
+    play(1.1);
     saysItEnded();
   });
 
@@ -221,14 +217,13 @@ describe('a run that has ended', () => {
     newerRunIsSaved();
   });
 
-  it('adds nothing when it ends elsewhere while you look at the last question', () => {
-    game.echoes = 7;
-    lose();
-    click('end');
+  it('adds nothing when it ends elsewhere while you look at the question about scuttling', () => {
+    tap('Escape');
+    click('scuttle');
     endElsewhere();
-    click('end');
-    expect(menuTitle()).toBe('Permanent upgrades');
-    expect(loadProfile(localStorage)).toMatchObject({ echoes: 7, runsEnded: 1 });
+    click('scuttle');
+    play(3);
+    saysItEnded();
   });
 
   it.each(SAVES)('never replaces the save of a newer run, by %s', (_, before, step) => {
@@ -242,8 +237,12 @@ describe('a run that has ended', () => {
     quitWith(7);
     endElsewhere();
     click('continue');
-    expect(currentGame().seed).not.toBe(game.seed);
-    expect(currentGame().echoes).toBe(0);
+    expect(menuTitle()).toBe('This run has ended');
+    expect(text('.menu-body')).toContain('It ended in another tab');
+    expect(hasSave(localStorage)).toBe(false);
+    tap('Enter');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(false);
   });
 
   it('does not show its ending in the next game', () => {
@@ -259,7 +258,7 @@ describe('the run after one that has ended', () => {
   beforeEach(() => {
     game.echoes = 1;
     lose();
-    click('end', 'end', 'start');
+    click('perks', 'start');
     game = currentGame();
   });
 
@@ -295,19 +294,23 @@ describe('the run after one that has ended', () => {
 });
 
 describe('scuttling the rig', () => {
-  it('asks first, then leads to the same choice', () => {
+  it('asks first, then ends the run at once', () => {
     game.echoes = 3;
     tap('Escape');
+    expect(button('scuttle').textContent).toContain('Ends the run, keeps 3 echoes');
     click('scuttle');
     expect(menuTitle()).toBe('Scuttle the rig?');
+    expect(text('.menu-body')).toMatch(/ends the run for good.*You keep 3 echoes/);
     tap('Enter');
     expect(menuTitle()).toBeNull();
     expect(game.rig.hull).toBeGreaterThan(0);
     tap('Escape');
     click('scuttle', 'scuttle');
+    // No frame has run since the click.
+    expect(hasSave(localStorage)).toBe(false);
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 3, runsEnded: 1 });
     play(3);
     expect(menuTitle()).toBe('Rig lost');
-    expect(has('end')).toBe(true);
   });
 
   it('leaves the rig whole when you press Esc at the question', () => {
@@ -323,9 +326,8 @@ describe('scuttling the rig', () => {
 
   it('says so when there is nothing to keep', () => {
     tap('Escape');
-    expect(button('scuttle').textContent).toContain('You have no echoes yet');
     click('scuttle');
-    expect(text('.menu-body')).toContain('no echoes');
+    expect(text('.menu-body')).toContain('You keep no echoes');
   });
 });
 
@@ -334,7 +336,7 @@ describe('permanent upgrades', () => {
     const [first] = PERKS.price.levels;
     game.echoes = 15;
     lose();
-    click('end', 'end', 'perk-price');
+    click('perks', 'perk-price');
     expect(loadProfile(localStorage)).toMatchObject({ echoes: 15 - (first?.price ?? 0), perks: { price: 1 } });
     expect(game.perks.price).toBe(0);
     expect(button('perk-price').disabled).toBe(true);
@@ -388,7 +390,7 @@ describe('permanent upgrades', () => {
     click('continue');
     game = currentGame();
     lose();
-    click('end', 'end', 'close');
+    click('title');
     expect(menuTitle()).toBe('Gravelheart');
     expect(has('continue')).toBe(false);
     expect(has('perks')).toBe(true);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import html from '../index.html?raw';
-import type { Game } from '../src/sim/state';
+import { createGame, type Game } from '../src/sim/state';
 import type { RigOnScreen } from '../src/ui/steer';
 
 /**
@@ -31,7 +31,9 @@ Object.assign(window, {
 await import('../src/main');
 // The page starts its own clock while it loads, so this one has to start after it.
 let now = performance.now();
-const dev: { readonly game: Game; begin(game: Game): void; rigOnScreen(): RigOnScreen } = Reflect.get(window, 'dev');
+const dev: {
+  readonly game: Game; begin(game: Game): void; showTitle(): void; rigOnScreen(): RigOnScreen;
+} = Reflect.get(window, 'dev');
 
 export const currentGame = (): Game => dev.game;
 /** Where the camera shows the rig, in CSS pixels. */
@@ -41,6 +43,13 @@ export const rigOnScreen = (): RigOnScreen => dev.rigOnScreen();
 export function begin(game: Game): Game {
   dev.begin(game);
   return game;
+}
+
+/** Closes the page and opens the title of a new one, which knows only what the browser has stored. */
+export function reload(how: 'close' | 'kill' = 'close'): void {
+  if (how === 'close') window.dispatchEvent(new Event('pagehide'));
+  dev.begin(createGame(0));
+  dev.showTitle();
 }
 
 /** Lets the page run for some seconds of game time. */

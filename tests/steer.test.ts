@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
-import { NO_INPUT, type Controls, type Game } from '../src/sim/state';
+import { NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
-import { coveredByControls, joypadIsAway, loadJoypad } from '../src/ui/touch';
+import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, down, menuTitle, mouseClick, play, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, mouseClick, play, reload, rigOnScreen, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double-click. */
@@ -78,6 +78,7 @@ function inCell(x = 20, y = 30): void {
 function start(): void {
   localStorage.clear();
   loadJoypad(localStorage);
+  loadSide(localStorage);
   for (const who of [FINGER, SECOND, MOUSE]) point('pointercancel', 0, 0, who);
   find('.stick').getBoundingClientRect = () => new DOMRect(); // Out of the way, wherever a test puts it.
   // Using the joypad starts the count of presses on the game again.
@@ -272,7 +273,6 @@ describe('steering on the game', () => {
 
   it.each([
     ['the phone takes the touch away', () => point('pointercancel', 0, -4)],
-    ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
     ['the browser takes the finger to something else', () => find('#game').dispatchEvent(new PointerEvent('lostpointercapture', FINGER))],
   ])('lets go when %s, until the next press', (_, interrupt) => {
     onTop();
@@ -288,17 +288,30 @@ describe('steering on the game', () => {
     expect(game.rig.thrusting).toBe(true);
   });
 
-  it('lets go when the page goes to the background', () => {
+  it.each([
+    ['the page goes to the background', () => {
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      hidden.mockRestore();
+    }],
+    ['the window loses the focus', () => window.dispatchEvent(new Event('blur'))],
+    ['the page closes', () => window.dispatchEvent(new Event('pagehide'))],
+  ])('lets go when %s, which also pauses', (_, leave) => {
     onTop();
     press(0, -4);
     pass(0.3);
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    document.dispatchEvent(new Event('visibilitychange'));
-    hidden.mockRestore();
+    leave();
     expect(menuTitle()).toBe('Paused');
+    expect(isShown('.steer-mark')).toBe(false);
+    slide(0, -5);
     tap('Escape');
+    slide(0, -4);
     pass(0.1);
     expect(game.rig.thrusting).toBe(false);
+    lift(0, -4);
+    press(0, -4);
+    pass(0.3);
+    expect(game.rig.thrusting).toBe(true);
   });
 
   it('shows where the finger is and where the rig goes, and takes no touches with that', () => {
@@ -892,6 +905,108 @@ describe('the mouse', () => {
   });
 });
 
+describe('a press when a run ends, starts, or goes on', () => {
+  beforeEach(start);
+
+  it('lets go when the rig is lost, and does not steer the rig of the next run', () => {
+    onTop();
+    press(3, 0);
+    pass(0.4);
+    expect(isShown('.steer-mark')).toBe(true);
+    wreck(game, 'fall');
+    pass(0.05);
+    expect(isShown('.steer-mark')).toBe(false);
+    expect(isShown('.steer-arrow')).toBe(false);
+    // The finger moves on, and another one presses while the rig falls apart.
+    slide(4, 0);
+    press(-3, 0, { ...FINGER, pointerId: 21 });
+    pass(2);
+    expect(menuTitle()).toBe('Rig lost');
+    expect(isShown('.steer-mark')).toBe(false);
+    mouseClick('new');
+    expect(menuTitle()).toBeNull();
+    const { rig } = currentGame();
+    const { x } = rig;
+    slide(3, 0);
+    slide(-3, 0, { ...FINGER, pointerId: 21 });
+    pass(1.5);
+    expect(rig).toMatchObject({ x, vx: 0, action: { kind: 'free' } });
+    lift(3, 0);
+    lift(-3, 0, { ...FINGER, pointerId: 21 });
+    pass(0.5);
+    expect(rig.x).toBe(x);
+    // The lifted fingers do not count as the first ones of a pinch.
+    press(3, 0);
+    pass(0.4);
+    expect(rig.x).toBeGreaterThan(x + 0.3);
+    lift(3, 0);
+  });
+
+  /** Closes the page in the middle of a trip and chooses Continue, which opens the pause menu first. */
+  function comeBack(): Game {
+    inCell();
+    reload();
+    clock += 1000;
+    mouseClick('continue');
+    expect(menuTitle()).toBe('Paused');
+    pass(1);
+    return currentGame();
+  }
+
+  it.each(['resume', 'close'])('does nothing with the double tap that closes the menu after Continue (%s)', (key) => {
+    const { rig, stats } = comeBack();
+    const { x } = rig;
+    mouseClick(key);
+    expect(menuTitle()).toBeNull();
+    // Below the rig, beside it, above it, and on it.
+    for (const [dx, dy] of [[0, 2], [2, 0], [0, -2], [0, 0]] as const) {
+      shortTap(dx, dy, 0.05);
+      pass(0.05);
+    }
+    pass(1);
+    expect(rig).toMatchObject({ x, vx: 0, thrusting: false, action: { kind: 'free' } });
+    expect(stats.tilesDug).toBe(0);
+    expect(menuTitle()).toBeNull();
+    // After that, a press digs as always.
+    press(0, 2);
+    pass(0.4);
+    expect(rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+    lift(0, 2);
+  });
+});
+
+describe('a held press that asks for a dig the tank cannot finish', () => {
+  const REFUSED = 'Not enough fuel to dig. Fill up first.';
+  beforeEach(start);
+
+  it.each([['down', 0, 2], ['to the side', -2, 0]] as const)('hears why once, and again only with a new press (%s)', (_, x, y) => {
+    inCell(20, 3);
+    game.rig.fuel = 0.2;
+    pass(2.5);
+    /** Plays on, and counts how often the message appears. */
+    const timesShown = (seconds: number): number => {
+      let shown = 0;
+      let before = '';
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        pass(1 / 60);
+        const now = isShown('#toast') ? find('#toast').textContent : '';
+        if (now === REFUSED && before !== REFUSED) shown += 1;
+        before = now;
+      }
+      return shown;
+    };
+    press(x, y);
+    expect(timesShown(2.9)).toBe(1);
+    lift(x, y);
+    expect(timesShown(1)).toBe(0);
+    press(x, y);
+    expect(timesShown(2)).toBe(1);
+    lift(x, y);
+    expect(game.stats.tilesDug).toBe(0);
+    expect(game.status.kind).toBe('active');
+  });
+});
+
 it('lets go when a first finger lands on a button, because the browser never said that the last one lifted', () => {
   start();
   onTop();
@@ -1056,6 +1171,25 @@ describe('the joypad steps back', () => {
     expect(find('#toast').classList.contains('hint')).toBe(false);
   });
 
+  it('and says that only after a warning that is on the screen, which can save the run', () => {
+    steer(2);
+    pass(2);
+    game.rig.fuel = 0.2;
+    pass(0.3);
+    const warning = 'Fuel is low. An empty tank below ground ends the run.';
+    expect(find('#toast').textContent).toBe(warning);
+    steer(1);
+    expect(joypadIsAway()).toBe(true);
+    pass(0.7);
+    expect(isShown('#toast')).toBe(true);
+    expect(find('#toast').textContent).toBe(warning);
+    pass(1);
+    expect(isShown('#toast')).toBe(true);
+    expect(find('#toast').textContent).toBe('Tap the small joypad to get it back');
+    pass(4);
+    expect(isShown('#toast')).toBe(false);
+  });
+
   it('or goes and comes back in the pause menu', () => {
     tap('Escape');
     touchScreen();
@@ -1072,6 +1206,39 @@ describe('the joypad steps back', () => {
     tap('Escape');
     expect(document.querySelector('#screen button[data-key="steering"]')).toBeNull();
     tap('Escape');
+  });
+
+  it('and stays away while the game saves, the rig is lost, and the page opens again', () => {
+    steer(3);
+    expect(stored()).toBe('game');
+    localStorage.setItem('gravelheart.joypad', 'left');
+    /** What a page that opens now would show. */
+    const reopen = (): string[] => {
+      document.body.classList.remove('joypad-away', 'lefty');
+      loadJoypad(localStorage);
+      loadSide(localStorage);
+      return [joypadIsAway() ? 'away' : 'here', joypadSide()];
+    };
+    press(3, 0);
+    pass(3);
+    lift(3, 0);
+    expect(reopen()).toEqual(['away', 'left']);
+    reload();
+    expect(reopen()).toEqual(['away', 'left']);
+    mouseClick('continue');
+    wreck(currentGame(), 'fuel');
+    pass(2);
+    expect(menuTitle()).toBe('Rig lost');
+    expect(reopen()).toEqual(['away', 'left']);
+    clock += 1000;
+    mouseClick('new');
+    pass(3);
+    expect(reopen()).toEqual(['away', 'left']);
+    // The other way around, going back to the joypad leaves the save alone.
+    const saved = localStorage.getItem('gravelheart.save');
+    tapOn(back());
+    expect(localStorage.getItem('gravelheart.save')).toBe(saved);
+    expect(reopen()).toEqual(['here', 'left']);
   });
 
   it('and only a device that remembers it starts without the joypad', () => {

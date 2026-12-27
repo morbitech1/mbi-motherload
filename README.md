@@ -29,18 +29,20 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 
 GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
 
+You can also use a domain of your own that Cloudflare manages. Open the Worker `gravelheart` in the dashboard, then **Domains**, and select **Add Domain**. For **Enable for**, choose **Production and Preview**. If the domain is already in the list, give it the same setting. Both addresses then lead to the game. A save belongs to one address, so it does not move from the `workers.dev` address to your domain. Do not add the domain to `wrangler.jsonc`, because the token may not have the right to change domains. Publishing leaves a domain from the dashboard alone.
+
 ## Preview a pull request
 
-Every pull request, drafts included, gets a preview that you can play. A comment on the pull request has the link: `https://pr-<number>-gravelheart.<your subdomain>.workers.dev`. The short address `https://gravelheart.<your subdomain>.workers.dev/<number>` leads to it too.
+Every pull request, drafts included, gets a preview that you can play. A comment on the pull request has the link: `https://pr-<number>-gravelheart.<your subdomain>.workers.dev`. The short address `https://gravelheart.<your subdomain>.workers.dev/<number>` leads to it too. On a domain of your own, the preview is at `https://pr-<number>.<your domain>`, the comment names that address, and `https://<your domain>/<number>` leads there. The first one may not open right away, because Cloudflare has to make a certificate for it.
 
 - The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
-- Anyone with the address can open it. The repository stays private.
-- It has its own address, so it has its own save. It cannot reach the save of the published game.
+- Anyone with the address can open it. The repository stays private. Cloudflare asks search engines to skip previews on `workers.dev`, but not on your own domain.
+- It has its own address, so it has its own save. It cannot reach the save of the published game. If it has two addresses, each has its own save.
 - When you merge or close the pull request, GitHub deletes the preview.
 
 GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
 
-If the preview job cannot publish, its error says why and what to do. Then open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+If Cloudflare does not publish or delete a preview, the job fails, and its error says what to do. After that, open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
 ## Controls
 
@@ -67,11 +69,12 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 
 ## Rules
 
-- The rig is lost if it runs out of fuel or hull. You then continue from the last save, or end the run.
+- The rig is lost if it runs out of fuel or hull. That ends the run for good. In town, standing and driving burn no fuel. Over town, and down to 60 m below it, flying never takes the last half liter. There, the rig also does not start a dig that its tank cannot finish. So a rig that made it home can always get to the depot, also after a slip into a shaft, if you catch it within those 60 m. Below them, nothing protects the last fuel.
+- When the fuel is just enough for the way to the surface, or to an outpost the rig can fly to, the game tells you to turn back. While you dig, that leaves you about 3 seconds to react. In a free fall down an old shaft it is only about 1 second, so fill up before you go back down.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
-- When you end a run, you keep its echoes and its save is erased for good. You can end a run after losing the rig. To lose it on purpose, open the pause menu and choose **Scuttle the rig**.
+- When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
-- The game saves to the browser's local storage when you enter or leave a building, and when you travel to or from an outpost.
+- The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground.
 - The rig's lamp decides how far you see, on every screen and at every zoom. A new rig sees 6 tiles to each side, and the best lamp 20. Ground you have seen stays on the screen, but darker. Everything else is dark.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.

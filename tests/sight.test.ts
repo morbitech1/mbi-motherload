@@ -195,8 +195,15 @@ describe('the memory in a save', () => {
     expect(columns(reloaded(g, (data) => { delete data['seen']; }), 533, 'remembered')).toHaveLength(WORLD.width);
   });
 
-  it.each([['a number', 5], ['too short', 'AAAA'], ['no base64', '%']])('does not open a save whose memory is %s', (_, seen) => {
-    expect(reload(createGame(1), (data) => { data['seen'] = seen; }).kind).toBe('broken');
+  it.each([['a number', 5], ['nothing', null], ['too short', 'AAAA'], ['no base64', '%']])('opens a save whose memory is %s like an older one, and keeps the run', (_, seen) => {
+    const g = createGame(1);
+    Object.assign(g, { cash: 700, deepestRow: 100 });
+    putInCell(g, 10, 60);
+    const copy = reloaded(g, (data) => { data['seen'] = seen; });
+    expect(copy.seen).toEqual(reloaded(g, (data) => { delete data['seen']; }).seen);
+    expect(columns(copy, 106, 'remembered')).toHaveLength(WORLD.width);
+    expect(columns(copy, 107, 'unseen')).toHaveLength(WORLD.width);
+    expect(copy).toMatchObject({ cash: 700, rig: { x: g.rig.x, y: g.rig.y } });
   });
 
   it('keeps the lamp of a save within the tiers there are', () => {
