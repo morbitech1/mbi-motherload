@@ -742,8 +742,33 @@ describe('the joypad steps back', () => {
   it('but stays when the presses do nothing, or come from a mouse', () => {
     for (let i = 0; i < 5; i++) { shortTap(0, 3); pass(0.3); shortTap(0, 0, 0.5); pass(0.3); }
     for (let i = 0; i < 5; i++) { shortTap(i % 2 ? 2 : -2, 0, 0.2, MOUSE); pass(0.5); }
+    shortTap(3, 0, 4, MOUSE);
     expect(joypadIsAway()).toBe(false);
     expect(stored()).toBeNull();
+  });
+
+  it('but not while a key hides it, because the player would not see it go', () => {
+    tap('ArrowLeft');
+    const finger = resting(9, 0);
+    press(0, 0, finger);
+    pass(4);
+    expect(game.rig.x).toBeGreaterThan(21);
+    expect(joypadIsAway()).toBe(false);
+    lift(0, 0, finger);
+  });
+
+  it('and lets go of a thumb that still rests on it', () => {
+    find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
+    const thumb = { ...FINGER, clientX: 150, clientY: 80 };
+    point('pointerdown', 0, 0, thumb, find('.stick'));
+    pass(0.3);
+    expect(game.rig.vx).toBeGreaterThan(1);
+    tapOn(find('.hotbar [title="Pause"]'));
+    clock += 1000;
+    button('steering').click();
+    button('resume').click();
+    pass(1);
+    expect(game.rig.vx).toBe(0);
   });
 
   it('and comes back at once with a tap on the small one, which the device remembers', () => {
@@ -894,7 +919,7 @@ describe('entering without the joypad', () => {
   it.each([
     ['rests on the rig', () => shortTap(0, 0, 0.5)],
     ['taps next to the rig', () => shortTap(0, -1)],
-    ['starts at the rig and slides away', () => { press(0, 0); pass(0.05); slide(2, 0); pass(0.05); slide(0, 0); lift(); }],
+    ['starts at the rig and slides away', () => { press(0, 0); pass(0.03); slide(2, 0); slide(0, 0); pass(0.03); lift(); }],
     ['steers and ends at the rig', () => { press(1, 0); pass(0.1); slide(0, 0); lift(); }],
     ['is one half of a pinch', () => { press(0, 0); press(2, 0, SECOND); lift(); lift(2, 0, SECOND); }],
     ['is taken away by the phone', () => { press(0, 0); point('pointercancel', 0, 0); }],
