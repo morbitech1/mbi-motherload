@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
+import { WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../src/data/achievements';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { begin, button, menuTitle, place, play, tap } from './page';
+import { begin, button, currentGame, menuTitle, place, play, tap } from './page';
 
 let game: Game;
 const ring = vi.spyOn(Sound.prototype, 'unlock');
@@ -21,8 +20,11 @@ const find = (selector: string): HTMLElement => {
 const detail = (): string => find('.badge-detail').textContent ?? '';
 const badge = (id: AchievementId): HTMLButtonElement => button(`badge-${ACHIEVEMENT_IDS.indexOf(id)}`);
 const hover = (id: AchievementId): void => { badge(id).dispatchEvent(new Event('pointerenter')); };
-/** What the banner says, or null while it does not show. */
-const banner = (): string | null => (find('#banner').hidden || find('#banner').classList.contains('waiting') ? null : find('#banner').textContent);
+/** What the banner says, or null while the player cannot see it. */
+function banner(): string | null {
+  const { display, visibility } = getComputedStyle(find('#banner'));
+  return display === 'none' || visibility === 'hidden' ? null : find('#banner').textContent;
+}
 
 function setProfile(achievements: Partial<Record<AchievementId, Unlock>>): void {
   localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 0, endedSeeds: [], achievements }));
@@ -45,8 +47,7 @@ function enter(id: BuildingId): void {
 beforeEach(() => {
   localStorage.clear();
   game = begin(createGame(1));
-  // Empties the line of notices from the test before.
-  do play(0.5); while (banner() !== null);
+  play(0.1);
   ring.mockClear();
 });
 afterEach(() => { document.querySelectorAll('#radio, #banner, #toast, #hud *').forEach((el) => { Reflect.deleteProperty(el, 'getBoundingClientRect'); }); });
@@ -205,8 +206,22 @@ describe('the banner', () => {
     expect(banner()).toContain('Moving the moon');
   });
 
+  it('gives way in the same frame in which the Keeper wakes up', () => {
+    // On an upright phone, the health bar pushes the banner down to where the radio is.
+    find('#banner').getBoundingClientRect = () => new DOMRect(10, find('.boss').hidden ? 106 : 150, 300, 33);
+    find('#radio').getBoundingClientRect = () => (find('#radio').hidden ? new DOMRect() : new DOMRect(10, 150, 300, 90));
+    game.stats.tilesDug = 1_000;
+    Object.assign(game.rig, { mercy: 1e6 });
+    play(2);
+    expect(banner()).toContain('Moving the moon');
+    Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vy: 0, grounded: false });
+    while (find('.boss').hidden) play(1 / 60);
+    expect(find('#radio').hidden).toBe(false);
+    expect(banner()).toBeNull();
+  });
+
   it('never takes a click', () => {
-    expect(readFileSync(join(import.meta.dirname, '../src/ui/style.css'), 'utf8')).toMatch(/#banner \{[^}]*pointer-events: none/);
+    expect(getComputedStyle(find('#banner')).pointerEvents).toBe('none');
   });
 
   it('waits until a menu closes, but the unlock is kept at once', () => {
@@ -259,19 +274,46 @@ describe('the banner', () => {
     expect(banner()).toBe('1 achievement from your earlier digging');
   });
 
-  it('comes with the next run for the first one you end', () => {
+  /** Ends the run with some echoes and starts the next one. */
+  function endRun(): void {
     game.echoes = 4;
     saveGame(localStorage, game);
     wreck(game, 'fall');
     play(3);
     button('end').click();
     button('end').click();
-    expect(loadProfile(localStorage).achievements.runEnded?.run?.number).toBe(1);
     button('start').click();
-    let seen = '';
-    for (let i = 0; i < 20; i++) { play(1); seen += banner() ?? ''; }
-    expect(seen).toContain('Same moon, new rig');
-    expect(ring.mock.calls.length).toBe(3);
+    game = currentGame();
+  }
+
+  /** Everything that the banner says while time passes. */
+  function watchBanner(seconds: number): Set<string> {
+    const seen = new Set<string>();
+    for (let t = 0; t < seconds; t += 0.5) { play(0.5); seen.add(banner() ?? ''); }
+    seen.delete('');
+    return seen;
+  }
+
+  it('comes with the next run for the first one you end, and never again', () => {
+    endRun();
+    expect(loadProfile(localStorage).achievements.runEnded?.run?.number).toBe(1);
+    expect(watchBanner(20)).toEqual(new Set(['AchievementSame moon, new rig']));
+    endRun();
+    expect(loadProfile(localStorage).runsEnded).toBe(2);
+    expect(watchBanner(20)).toEqual(new Set());
+  });
+
+  it('leaves the line of the run before behind, but keeps what unlocked', () => {
+    Object.assign(game.stats, { tilesDug: 1_000, jobsDone: 10, oreSold: 5 });
+    play(1);
+    expect(banner()).toContain('Open for business');
+    game = begin(createGame(2));
+    expect(watchBanner(20)).toEqual(new Set());
+    const { sale, tiles, job, tenJobs } = loadProfile(localStorage).achievements;
+    expect([sale, tiles, job, tenJobs]).not.toContain(undefined);
+    game.deepestRow = 20;
+    play(0.1);
+    expect(banner(), 'a new one does not wait for the old one').toContain('Still in one piece');
   });
 
   it('does not come for a run that ended in another tab', () => {

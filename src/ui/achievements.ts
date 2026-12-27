@@ -78,6 +78,13 @@ export class AchievementBanner {
     this.queue.push({ icon: null, text: `${count} ${count === 1 ? 'achievement' : 'achievements'} from your earlier digging` });
   }
 
+  /** Forgets everything that is still in line. */
+  clear(): void {
+    this.queue.length = 0;
+    this.left = 0;
+    this.wait = 0;
+  }
+
   /** Time stands still for a notice while it cannot be seen. */
   update(dt: number, canShow: boolean): void {
     if (this.left <= 0 && canShow) this.next();

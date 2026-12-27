@@ -1,4 +1,5 @@
 import { LOW_FRACTION, RIG, WORLD } from './config';
+import type { AchievementId } from './data/achievements';
 import { BUILDINGS, type Building } from './data/buildings';
 import { ENDING } from './data/radio';
 import { STRATA, stratumIndexAt } from './data/strata';
@@ -50,6 +51,8 @@ const store = window.localStorage;
 
 let game: Game = createGame(20260);
 let watch: Watch | null = null;
+/** What the end of a run unlocked. The next run shows it, because there is no game to show it over before that. */
+let fromLastRun: readonly AchievementId[] = [];
 let phase: Phase = 'title';
 let wreckTimer = 0;
 let endingTimer = 0;
@@ -87,6 +90,9 @@ function begin(next: Game): void {
   game = next;
   const watched = watchGame(store, game);
   watch = watched.watch;
+  banner.clear();
+  banner.add(fromLastRun);
+  fromLastRun = [];
   banner.addEarlier(watched.earlier.length);
   endingTimer = 0;
   phase = 'playing';
@@ -298,7 +304,7 @@ function confirmEnd(cause: WreckCause): void {
 function endRun(cause: WreckCause): void {
   const isFirst = loadProfile(store).achievements.runEnded === undefined;
   if (cashIn(store, game)) {
-    if (isFirst) banner.add(['runEnded']);
+    if (isFirst) fromLastRun = ['runEnded'];
     showPerks();
     return;
   }
@@ -462,12 +468,13 @@ function frame(now: number): void {
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
-  banner.update(dt, !menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing');
   const gate = running ? gateAt(game) : null;
   hud.update(game, gate ? gateEntry(gate) : near && buildingEntry(near), dt);
+  // Comes after everything that it makes room for.
+  banner.update(dt, !menu.isOpen);
   sound.update(running ? game : null, running && game.rig.fuel / maxFuel(game) < LOW_FRACTION);
   requestAnimationFrame(frame);
 }
