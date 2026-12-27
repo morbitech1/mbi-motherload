@@ -1,5 +1,5 @@
 import { LOW_FRACTION } from './config';
-import { BOSS_KINDS, bossKind, bossName, isReturn, ROUNDS } from './data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
@@ -17,6 +17,7 @@ import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
@@ -165,7 +166,7 @@ function begin(next: Game): void {
   lookIn = FIRST_LOOK;
   refusedAgo = Infinity;
   endTimer = game.endingDue ? STORY_DELAY : 0;
-  afterEnd = showStory;
+  afterEnd = () => showStory(game);
   phase = 'playing';
   fx.clear();
   radio.clear();
@@ -375,6 +376,21 @@ function showTitle(): void {
   }));
 }
 
+/** What a new page opens with. The end of a won run comes first if the last page closed before the driver had seen it. */
+function showStart(): void {
+  showTitle();
+  const win = practice === null ? loadWin(store) : null;
+  if (!win) return;
+  openMenu(() => ({
+    title: `You beat the ${bossName(win.bossNumber)}`,
+    body: [
+      h('p', {}, `You have not seen the end of that run yet. Its ${formatEchoes(win.echoes + bossReward(win.bossNumber))} are stored.`),
+      h('button', { class: 'wide primary', key: 'story', onClick: () => showStory(win) }, 'See how it ended'),
+      h('button', { class: 'wide', key: 'summary', onClick: () => showWin(win) }, 'Go to the summary'),
+    ],
+  }));
+}
+
 /** For a tab that still shows a run after another tab has ended it or gone on with it. */
 function showTaken(): void {
   const ended = hasEnded(store, game);
@@ -496,13 +512,12 @@ function showNotStored(ended: Game, retry: () => void, onClose?: () => void): vo
 }
 
 /** What a run was, for the menu at its end. */
-function runStats(found: string): HTMLElement {
-  const forBoss = bossEchoes(game);
+function runStats(run: Win, found: string, forBoss: number): HTMLElement {
   return h('dl', { class: 'stats' },
-    h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
-    h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
-    h('dt', {}, found), h('dd', {}, formatInt(game.echoes)),
-    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(game.bossNumber)}`) : null,
+    h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(run.deepestRow * 5)} m`),
+    h('dt', {}, 'Time played'), h('dd', {}, formatTime(run.playTime)),
+    h('dt', {}, found), h('dd', {}, formatInt(run.echoes)),
+    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(run.bossNumber)}`) : null,
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
@@ -515,7 +530,7 @@ function showWreck(cause: WreckCause): void {
     title: 'Rig lost',
     body: [
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
-      runStats('Echoes kept'),
+      runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
@@ -525,20 +540,24 @@ function showWreck(cause: WreckCause): void {
   }));
 }
 
-/** The end of a run that was won. There is no way back into it. */
-function showWin(): void {
-  if (!cashIn(store, game)) { showNotStored(game, showWin); return; }
+/**
+ * The end of a run that was won. There is no way back into it. A win that is not the game on this page is from
+ * an earlier page, and its echoes are stored already.
+ */
+function showWin(win: Win): void {
+  if (win === game && !cashIn(store, game)) { showNotStored(game, () => showWin(win)); return; }
   const unseen = banner.empty();
   const next = loadProfile(store).bossesBeaten;
+  const leave = (then: () => void) => (): void => { forgetWin(store, win); then(); };
   openMenu(() => ({
-    title: `You beat the ${bossName(game.bossNumber)}`,
+    title: `You beat the ${bossName(win.bossNumber)}`,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
-      runStats('Echoes found'),
+      runStats(win, 'Echoes found', bossReward(win.bossNumber)),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
-      h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
-      h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      h('button', { class: 'wide primary', key: 'perks', onClick: leave(showPerks) }, 'Permanent upgrades'),
+      h('button', { class: 'wide', key: 'new', onClick: leave(confirmNew) }, 'Start a new run'),
+      h('button', { class: 'wide', key: 'title', onClick: leave(showTitle) }, 'Back to the title'),
       noticesView(unseen),
     ],
   }));
@@ -563,16 +582,17 @@ function showPerks(): void {
   openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: confirmNew, close: showTitle }));
 }
 
-function showStory(page = 0): void {
-  const story = bossStory(game.bossNumber);
+function showStory(win: Win, page = 0): void {
+  const story = bossStory(win.bossNumber);
   const last = page >= story.length - 1;
-  const goesOn = game.status.kind === 'active';
+  // Only the run on this page can go on, if it is from before a win ended it.
+  const goesOn = win === game && game.status.kind === 'active';
   openMenu(() => ({
-    title: last ? 'The claim is empty' : STORY_TITLES[bossKind(game.bossNumber)],
+    title: last ? 'The claim is empty' : STORY_TITLES[bossKind(win.bossNumber)],
     body: [
       h('p', {}, story[page] ?? ''),
       last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossName(game.bossNumber)}.`) : null,
-      h('button', { class: 'wide primary', key: `next${page}`, onClick: !last ? () => showStory(page + 1) : goesOn ? goHome : showWin }, last && goesOn ? 'Head home' : 'Next'),
+      h('button', { class: 'wide primary', key: `next${page}`, onClick: !last ? () => showStory(win, page + 1) : goesOn ? goHome : () => showWin(win) }, last && goesOn ? 'Head home' : 'Next'),
     ],
   }));
 }
@@ -702,7 +722,7 @@ function drainEvents(): boolean {
         break;
       case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
-        if (practice === null) endRun('won', STORY_DELAY, showStory);
+        if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));
         break;
       case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (practice === null ? showWreck(event.cause) : showPractice(game.bossNumber, WRECK_TEXT[event.cause]))); break;
@@ -780,10 +800,10 @@ window.addEventListener('blur', leavePage);
 window.addEventListener('pointerup', () => sound.start());
 
 scene.snapTo(game);
-showTitle();
+showStart();
 requestAnimationFrame(frame);
 
 if (import.meta.env.DEV) {
   // Lets the browser console inspect and change the running game during development.
-  Object.assign(window, { dev: { get game() { return game; }, begin, showStory, showTitle, rigOnScreen: () => scene.rigOnScreen(game) } });
+  Object.assign(window, { dev: { get game() { return game; }, begin, showStory: () => showStory(game), showStart, rigOnScreen: () => scene.rigOnScreen(game) } });
 }

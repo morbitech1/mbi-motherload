@@ -22,6 +22,8 @@ real.echoes = 12;
 saveGame(localStorage, real);
 saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 34 });
 localStorage.setItem('gravelheart.joypad', 'left');
+// The end of an earlier run, which the player has not seen yet. It has to wait for the real game.
+localStorage.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 0, deepestRow: 534, playTime: 60, echoes: 2 }));
 for (const [key, value] of stored()) STORED.set(key, value);
 window.history.replaceState(null, '', '/?practice=choir');
 // The page reads the address while it loads.

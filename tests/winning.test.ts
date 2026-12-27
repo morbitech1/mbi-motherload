@@ -4,15 +4,17 @@ import { WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
 import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
+import { hurtBell } from '../src/sim/choir';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { oldWin, putInCell, run, keeperOf, hurtKeeper } from './helpers';
+import { choirOf, hurtKeeper, keeperOf, oldWin, putInCell, run } from './helpers';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
+const WIN = 'gravelheart.win';
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
 const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
@@ -32,6 +34,13 @@ function wearDown(g: Game): Game {
 function beat(g: Game): void {
   wearDown(g);
   hurtKeeper(g, 1);
+}
+
+function beatChoir(g: Game): void {
+  Object.assign(g.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
+  run(g, 0.05);
+  for (const bell of choirOf(g).bells) hurtBell(g, choirOf(g), bell, 1e6);
+  expect(g.status.kind).toBe('won');
 }
 
 /** Reads the story to its end. */
@@ -62,10 +71,8 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBeNull();
     expect(hasSave(localStorage)).toBe(false);
     expect(profile()).toMatchObject({ echoes: 9 + 500, runsEnded: 1, bossesBeaten: 1, endedSeeds: [1] });
-    // Closing the page before the story changes nothing.
+    // Closing the page before the story changes nothing about that.
     reload();
-    expect(menuTitle()).toBe('Gravelheart');
-    expect(has('continue')).toBe(false);
     expect(profile()).toMatchObject({ echoes: 509, runsEnded: 1, bossesBeaten: 1 });
   });
 
@@ -154,6 +161,131 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('Open in another tab');
     expect(profile()).toMatchObject({ echoes: 0, bossesBeaten: 0 });
     expect(hasSave(localStorage)).toBe(true);
+  });
+});
+
+describe('an ending that the page closed on', () => {
+  const STATS = 'Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500';
+  const paidOnce = (): void => expect(profile()).toMatchObject({ echoes: 509, runsEnded: 1, bossesBeaten: 1, endedSeeds: [1] });
+  const win = (): void => {
+    Object.assign(game, { echoes: 9, deepestRow: 534, playTime: 7_200 + 60 });
+    beat(game);
+    play(1 / 60);
+  };
+  const waits = (): boolean => has('story') && has('summary');
+
+  it.each<[string, () => void]>([
+    ['right after the fall', () => {}],
+    ['in the middle of the story', () => { play(7); click('next0'); }],
+    ['on the summary', () => { play(7); readOn(); expect(text('.stats')).toBe(STATS); }],
+  ])('comes at the next start, and pays nothing more: %s', (_, watch) => {
+    win();
+    watch();
+    for (const how of ['close', 'kill'] as const) {
+      reload(how);
+      expect(menuTitle()).toBe('You beat the Keeper');
+      expect(text('.menu-body')).toContain('You have not seen the end of that run yet. Its 509 echoes are stored.');
+      paidOnce();
+    }
+    click('story');
+    const pages: string[] = [];
+    for (let page = 0; has(`next${page}`); page++) { pages.push(text('.menu-body p')); click(`next${page}`); }
+    expect(pages).toEqual(bossStory(0));
+    expect(menuTitle()).toBe('You beat the Keeper');
+    expect(text('.stats')).toBe(STATS);
+    expect(text('.menu-body')).toContain('Something else waits at the bottom');
+    click('title');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(false);
+    reload();
+    expect(menuTitle()).toBe('Gravelheart');
+    paidOnce();
+  });
+
+  it('can be cut short, and leads to a new run', () => {
+    win();
+    reload();
+    click('summary');
+    expect(text('.stats')).toBe(STATS);
+    click('new');
+    expect(currentGame()).toMatchObject({ bossNumber: 1, echoes: 0, status: { kind: 'active' } });
+    paidOnce();
+  });
+
+  it.each(['perks', 'new', 'title'])('does not come again once you have left the summary (%s)', (way) => {
+    win();
+    play(7);
+    readOn();
+    click(way);
+    reload();
+    expect(menuTitle()).toBe('Gravelheart');
+    paidOnce();
+  });
+
+  it('does not come after a run that was lost', () => {
+    game.echoes = 4;
+    wreck(game, 'fall');
+    play(1 / 60);
+    reload();
+    expect(menuTitle()).toBe('Gravelheart');
+  });
+
+  it('waits only once the echoes are stored', () => {
+    const { setItem } = Storage.prototype;
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === PROFILE) throw new Error('full');
+      setItem.call(this, key, value);
+    });
+    win();
+    reload('kill');
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('continue')).toBe(true);
+    blocked.mockRestore();
+  });
+
+  it('survives an older version in another tab, which stores the profile and a run of its own', () => {
+    win();
+    const { echoes, perks, runsEnded, endedSeeds, achievements } = profile();
+    setProfile({ echoes, perks, runsEnded, endedSeeds, achievements });
+    saveGame(localStorage, createGame(9));
+    reload();
+    expect(waits()).toBe(true);
+    click('summary', 'new');
+    expect(menuTitle()).toBe('Replace your save?');
+    click('keep');
+    expect(has('continue')).toBe(true);
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 9 } });
+  });
+
+  it('is not lost when another tab wins its own run while you read', () => {
+    win();
+    play(7);
+    const other = createGame(60, undefined, 1);
+    beatChoir(other);
+    cashIn(localStorage, other);
+    readOn();
+    click('title');
+    reload();
+    expect(menuTitle()).toBe('You beat the Choir');
+    expect(text('.menu-body')).toContain('750 echoes');
+  });
+
+  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}'])(
+    'is skipped when nobody can tell what it was: %s', (value) => {
+      localStorage.setItem(WIN, value);
+      reload();
+      expect(menuTitle()).toBe('Gravelheart');
+    });
+
+  it.each([undefined, null, 'x', -4, 1e99, [3]])('counts a damaged number in it as nothing or as the most there is (%s)', (bad) => {
+    setProfile({ echoes: 9 });
+    localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber: 1, deepestRow: bad, playTime: bad, echoes: bad }));
+    reload();
+    expect(menuTitle()).toBe('You beat the Choir');
+    click('summary');
+    expect(text('.stats')).toMatch(/^Deepest point(0|2,670) m.*Echoes for the Choir750$/);
+    expect(text('.stats')).not.toMatch(/NaN|undefined|null|Infinity/);
+    expect(profile().echoes).toBe(9);
   });
 });
 
@@ -344,6 +476,7 @@ describe('a run from before a win ended it', () => {
     }
     expect(currentGame()).toMatchObject({ bossNumber: 1, status: { kind: 'active' } });
     reload();
+    expect(menuTitle()).toBe('Gravelheart');
     expect(profile()).toMatchObject({ echoes: 503, runsEnded: 1, bossesBeaten: 1 });
   });
 

@@ -2,7 +2,8 @@ import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
-import { keptEchoes, type Game } from './state';
+import { hasWon, keptEchoes, type Game } from './state';
+import { keepWin } from './win';
 
 const KEY = 'gravelheart.profile';
 /** Where a profile goes that nobody can read, so the next write does not destroy it. */
@@ -152,11 +153,13 @@ export function dropEndedSave(store: SaveStore): void {
  * Ends a run for good and keeps its echoes, with the ones for its boss if it fell. The profile is written first and names the run, so the
  * echoes count once and the save stays closed even if the page goes away before the save is erased.
  * Another tab may have put a different run in the save. That one stays.
+ * The end of a run that was won waits until the driver has seen it.
  * Returns false if the browser refused to store the echoes. The save is still there then.
  */
 export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
-  const kept = hasEnded(store, g) || saveProfile(store, {
+  const isPaid = hasEnded(store, g);
+  const kept = isPaid || saveProfile(store, {
     ...profile,
     echoes: profile.echoes + keptEchoes(g),
     runsEnded: profile.runsEnded + 1,
@@ -165,5 +168,6 @@ export function cashIn(store: SaveStore, g: Game): boolean {
     endedSeeds: [...profile.endedSeeds, g.seed],
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);
+  if (kept && !isPaid && hasWon(g)) keepWin(store, g);
   return kept;
 }
