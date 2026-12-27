@@ -80,7 +80,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And Odds & Ends has tuning forks now. Take a few along if you mean to go to the bottom. Crystal answers them.'),
   d320: bellwether('1,600 meters. Bonus sent. Quill has stopped typing and is listening to your microphone. I have never seen them sit this still.'),
   d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Head office paid in advance this time, because I told them what was down there the last time. Armor up.'),
-  d470: quill('They hang from the ceiling, too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it. Break all three and this run ends, like the last one. It pays more echoes this time, so spend your cash first.'),
+  d470: quill('They hang too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it. Break all three and this run ends. It pays more echoes this time, so spend your cash first.'),
   echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. One of the buyers wrote to say thank you. We framed it.'),
