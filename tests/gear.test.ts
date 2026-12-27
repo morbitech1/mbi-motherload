@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { GEAR, type GearGoal } from '../src/data/gear';
 import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
-import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { NO_PERKS, PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
@@ -11,6 +11,7 @@ import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
+import { look } from '../src/sim/sight';
 import { baySize, createGame, damageRig, depthMeters, maxFuel, maxHull, partValue, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreIndexAt, setCell } from '../src/sim/world';
@@ -783,6 +784,19 @@ describe('equipment jobs', () => {
 });
 
 describe('the rewards and amounts', () => {
+  it('ask for no more light than one shaft gives where the lamp of the job is bright', () => {
+    GEAR.lamp.forEach(({ goal }, at) => {
+      if (goal.kind !== 'light') throw new Error('no light');
+      const g = atStep('lamp', at);
+      const bright = LAMP_ROWS[at]?.bright ?? 0;
+      for (let row = goal.fromRow; row < bright; row++) {
+        putInCell(g, 20, row);
+        look(g);
+      }
+      expect(seenFrom(g, goal.fromRow).reduce((sum, seen) => sum + seen, 0), `lamp ${at + 1}`).toBeGreaterThan(goal.count);
+    });
+  });
+
   it('grow with every step and stay below the price of the next part', () => {
     for (const { id, at, cash } of STEPS) {
       expect(cash, `${id} ${at}`).toBeGreaterThan(GEAR[id][at - 1]?.cash ?? 0);
