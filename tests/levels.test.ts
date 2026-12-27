@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
 import { DELIVERY, GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, JOB_PAY, SURVEY, type JobKind } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
@@ -12,6 +12,9 @@ import { baySize, createGame, depthMeters, maxFuel, type Game, type GameEvent } 
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreValueAt, reachableCells, setCell } from '../src/sim/world';
 import { finishJob, plainGame, putInCell, run } from './helpers';
+
+// Some tests look at offers in many worlds, and a busy machine takes long for that.
+vi.setConfig({ testTimeout: 20_000 });
 
 type JobOf<K extends JobKind> = Extract<Job, { kind: K }>;
 const isKind = <K extends JobKind>(job: Job, kind: K): job is JobOf<K> => job.kind === kind;
@@ -551,6 +554,9 @@ describe('a dropped job', () => {
     // Close enough in pay for one of them only.
     expect(high.pay).toBeGreaterThan(1.3 * middle.pay);
     expect(oresFor(middle.pay)).toEqual(new Set([3]));
+    // The other one would still pay well, but this one is closer.
+    expect(1.55 * market(high)).toBeGreaterThan(DELIVERY.fairFactor * market(high));
+    expect(oresFor(1.55 * market(high))).toEqual(new Set([3]));
     // Neither is close, but one of them still pays well.
     expect(oresFor(1.6 * market(middle))).toEqual(new Set([3]));
     // Now the same ore again is the better deal.

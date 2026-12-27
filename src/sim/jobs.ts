@@ -206,7 +206,6 @@ function offerSurvey(g: Game, level: number, reachable: ReadonlySet<number>, lim
   const first = pastKnown ? known + 1 : from;
   let close = to;
   while (close > first && !isClose(payFor(g, oreValueAt(Math.round(close)) * surveyUnits(count, span)), limit)) close -= 1;
-  close = Math.max(first, close);
   // Where no spot is good that close to the limit, it looks deeper bit by bit.
   for (let tries = 0; tries < (close < to ? 16 : 8); tries++) {
     const shape = pickRandom(g, shapes) ?? 'line';
