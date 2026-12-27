@@ -262,7 +262,7 @@ describe('the pause menu', () => {
 
   const MOVING: readonly [name: string, act: () => void][] = [
     ['just above the ground', () => { Object.assign(game.rig, { y: -RIG.halfHeight - 0.05, vy: 3, grounded: false }); }],
-    ['at the start of a dig', () => { Object.assign(game.rig, { x: 17.5, y: -RIG.halfHeight }); down('ArrowDown'); play(0.05); up('ArrowDown'); }],
+    ['at the start of a dig', () => { Object.assign(game.rig, { x: 17.5, y: -RIG.halfHeight }); down('ArrowDown'); play(0.03); up('ArrowDown'); }],
   ];
 
   it.each(MOVING)('comes up when you go on %s', (_, act) => {
