@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG } from '../src/config';
+import { NO_PERKS, perkValue } from '../src/data/perks';
 import { step } from '../src/sim/game';
 import { fuelHome, fuelToTurnBack } from '../src/sim/home';
 import { maxFuel, NO_INPUT, type Controls, type Game } from '../src/sim/state';
@@ -113,6 +114,27 @@ describe('the fuel to turn back with', () => {
     flyHome(g);
     expect(g.status).toEqual({ kind: 'active' });
     expect(g.rig.y).toBeLessThanOrEqual(0);
+  });
+
+  it('covers 5 seconds of digging on, also with a drill that is far better than the engine', () => {
+    const g = plainGame();
+    Object.assign(g.upgrades, { tank: 5, drill: 5 });
+    g.rig.x = 10.5;
+    while (g.rig.y < 20) step(g, { ...NO_INPUT, down: true }, DT);
+    g.rig.fuel = fuelToTurnBack(g);
+    for (let t = 0; t < 5; t += DT) step(g, { ...NO_INPUT, down: true }, DT);
+    expect(g.rig.y).toBeGreaterThan(50);
+    expect(g.rig.fuel).toBeGreaterThan(fuelHome(g));
+  });
+
+  it('shrinks with the permanent upgrade that saves fuel', () => {
+    const g = inShaft();
+    const thrifty = inShaft();
+    Object.assign(thrifty, { perks: { ...NO_PERKS, fuel: 1 } });
+    const share = 1 - perkValue(thrifty.perks, 'fuel');
+    expect(share).toBeLessThan(1);
+    expect(fuelHome(thrifty)).toBeCloseTo(fuelHome(g) * share, 4);
+    expect(fuelToTurnBack(thrifty)).toBeCloseTo(fuelToTurnBack(g) * share, 4);
   });
 
   it('leaves alone a player who turns back at half a tank', () => {

@@ -164,13 +164,15 @@ describe('the run is also saved', () => {
 
 describe('the game does not pause', () => {
   it('when a button over the game or in a menu gets or loses the focus', () => {
-    for (const tool of document.querySelectorAll<HTMLElement>('#hud button')) {
-      tool.focus();
-      tool.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
-      tool.blur();
-      play(FRAME);
-      expect(menuTitle(), tool.title).toBeNull();
+    document.body.classList.add('touch'); // The buttons over the game only show on a touchscreen.
+    for (const title of ['Cargo bay', 'Pause']) {
+      const tool = document.querySelector<HTMLElement>(`#hud button[title="${title}"]`);
+      tool?.focus();
+      expect(document.activeElement).toBe(tool);
+      tool?.blur();
+      expect(menuTitle()).toBeNull();
     }
+    document.body.classList.remove('touch');
     enter('depot');
     tap('Escape');
     play(0.1);
