@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
+import { sightAt } from '../src/sim/sight';
 import { NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
@@ -415,6 +416,43 @@ describe('steering on the game', () => {
     }
     pass(0.3);
     expect(game.rig.vx).toBeGreaterThan(1);
+  });
+});
+
+describe('a press at a point that the lamp does not reach', () => {
+  /** Where the rig goes and what the ring shows, frame by frame, 1,500 m down. */
+  function ride(lamp: number, x: number, y: number): readonly unknown[] {
+    start();
+    game.upgrades.lamp = lamp;
+    inCell(20, 300);
+    expect(sightAt(game, Math.floor(game.rig.x + x), Math.floor(game.rig.y + y))).toBe(lamp === 0 ? 'unseen' : 'lit');
+    press(x, y);
+    const mark = find('.steer-mark');
+    return Array.from({ length: 60 }, () => {
+      pass(1 / 60);
+      const { rig } = game;
+      const ring = mark.hidden ? 'hidden' : `${mark.className} ${mark.style.getPropertyValue('--fill')}`;
+      return [rig.x, rig.y, rig.action.kind, ring, find('.steer-arrow').hidden];
+    });
+  }
+
+  it.each([[4, 0], [-4, 0.2], [0.3, -4], [3, -3], [2, 2.6], [0, 3.2]])('steers like one in the light: %d, %d', (x, y) => {
+    const dark = ride(0, x, y);
+    expect(dark.at(-1)).not.toEqual(dark[0]);
+    expect(dark).toEqual(ride(5, x, y));
+  });
+
+  it('shows nothing of the ground there', () => {
+    const frames = ride(0, 1.5, 2.9);
+    expect(frames.at(-1)).toEqual([20.5, 300.64, 'free', 'steer-mark by-finger idle 0', true]);
+    const [x, y] = [Math.floor(20.5 + 1.5), Math.floor(300.64 + 2.9)];
+    expect(sightAt(game, x, y)).toBe('unseen');
+    const pressed = game.seen.slice();
+    lift(1.5, 2.9);
+    start();
+    inCell(20, 300);
+    pass(1);
+    expect(pressed).toEqual(game.seen);
   });
 });
 
