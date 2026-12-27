@@ -4,7 +4,7 @@ import { BUILDINGS } from '../src/data/buildings';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { stickControls } from '../src/ui/stick';
-import { begin, down, menuTitle, play, tap, up } from './page';
+import { begin, button, down, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 
@@ -43,7 +43,7 @@ function lift(button: HTMLElement, { x = 20, y = 20, alone = true } = {}): void 
   button.getBoundingClientRect = () => new DOMRect(0, 0, 40, 40);
   const event = Object.assign(new Event('touchend', { bubbles: true, cancelable: true }), { changedTouches: [{ clientX: x, clientY: y }] });
   button.dispatchEvent(event);
-  if (alone && !event.defaultPrevented) button.click();
+  if (alone && !event.defaultPrevented) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 // This one runs first, because the page starts its sound only once.
@@ -168,6 +168,20 @@ describe('buttons on a touchscreen', () => {
     lift(find('.prompt'));
     expect(menuTitle()).toBe('Fuel depot');
     expect(find('#screen .close').textContent).toBe('Close');
+  });
+
+  it('do not let a double tap press something in the menu that opens', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(50_000);
+    lift(tool('Pause'));
+    expect(menuTitle()).toBe('Paused');
+    clock.mockReturnValue(50_300);
+    lift(button('scuttle'));
+    expect(menuTitle()).toBe('Paused');
+    clock.mockReturnValue(51_000);
+    lift(button('scuttle'));
+    expect(menuTitle()).toBe('Scuttle the rig?');
+    clock.mockRestore();
+    tap('Escape', 2);
   });
 
   it('open the cargo bay and pause the game, but not over another menu', () => {

@@ -12,8 +12,8 @@ export interface MenuView {
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
 
-/** Milliseconds after a menu opens in which a click still belongs to the double-click that opened it. */
-const DOUBLE_CLICK = 350;
+/** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
+const DOUBLE_CLICK = 500;
 
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
@@ -22,17 +22,34 @@ export class MenuHost {
   private view: MenuView | null = null;
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
-  private shownAt = 0;
+  private pressedAt = -Infinity;
+  /** Whether another menu has opened since the last click. */
+  private isNew = false;
 
   constructor() {
-    // Without this, a double-click could press a button of the menu that its first click opened. Keys have no detail.
-    this.root.addEventListener('click', (e) => {
-      if (e.detail > 0 && performance.now() - this.shownAt < DOUBLE_CLICK) e.stopPropagation();
+    // The page starts listening before any button does. A tap on the buttons over the game sends no click.
+    window.addEventListener('touchend', () => { if (!this.isSecondClick()) this.press(); }, { capture: true });
+    window.addEventListener('click', (e) => {
+      if (e.detail === 0) return; // A key pressed the button.
+      if (!this.isSecondClick()) { this.press(); return; }
+      e.stopPropagation();
+      // The click has moved the focus to its button, and Enter would press that one next.
+      this.startButton()?.focus({ preventScroll: true });
     }, { capture: true });
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
   get isOpen(): boolean { return this.render !== null; }
+
+  /** Whether a click now is the second one of a double-click that opened this menu. It must not press anything here. */
+  private isSecondClick(): boolean {
+    return this.isOpen && this.isNew && performance.now() - this.pressedAt < DOUBLE_CLICK;
+  }
+
+  private press(): void {
+    this.pressedAt = performance.now();
+    this.isNew = false;
+  }
 
   open(render: () => MenuView): void {
     this.render = render;
@@ -54,7 +71,7 @@ export class MenuHost {
     const key = !fresh && active instanceof HTMLElement ? active.dataset['key'] : undefined;
     const scroll = this.root.querySelector('.menu-body')?.scrollTop ?? 0;
     const view = this.render();
-    if (view.title !== this.view?.title) this.shownAt = performance.now();
+    if (fresh || view.title !== this.view?.title) this.isNew = true;
     this.view = view;
     const { onClose } = view;
     const heading = h('h2', {}, view.title);
@@ -69,9 +86,14 @@ export class MenuHost {
     if (body && !fresh) body.scrollTop = scroll;
     const buttons = this.buttons();
     const same = key ? buttons.find((b) => b.dataset['key'] === key) : undefined;
-    // Without a main button, start on the open tab or on Esc, so a second tap of Enter never buys or drops anything.
-    const start = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
-    (same ?? start ?? buttons[0])?.focus({ preventScroll: !fresh });
+    (same ?? this.startButton())?.focus({ preventScroll: !fresh });
+  }
+
+  /** The main button. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
+  private startButton(): HTMLButtonElement | undefined {
+    const buttons = this.buttons();
+    const main = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
+    return main ?? buttons[0];
   }
 
   private buttons(): HTMLButtonElement[] {
