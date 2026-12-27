@@ -2,12 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
+import { radioFor } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
 import { hurtBell } from '../src/sim/choir';
+import { startRadio } from '../src/sim/game';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
-import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
+import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { choirOf, hurtKeeper, keeperOf, oldWin, putInCell, run } from './helpers';
@@ -177,7 +179,6 @@ describe('an ending that the page closed on', () => {
   it.each<[string, () => void]>([
     ['right after the fall', () => {}],
     ['in the middle of the story', () => { play(7); click('next0'); }],
-    ['on the summary', () => { play(7); readOn(); expect(text('.stats')).toBe(STATS); }],
   ])('comes at the next start, and pays nothing more: %s', (_, watch) => {
     win();
     watch();
@@ -212,12 +213,21 @@ describe('an ending that the page closed on', () => {
     paidOnce();
   });
 
-  it.each(['perks', 'new', 'title'])('does not come again once you have left the summary (%s)', (way) => {
+  it.each(['close', 'kill'] as const)('does not come again once the summary was open, also if the page closes on it (%s)', (how) => {
     win();
     play(7);
     readOn();
-    click(way);
+    expect(text('.stats')).toBe(STATS);
+    reload(how);
+    expect(menuTitle()).toBe('Gravelheart');
+    paidOnce();
+  });
+
+  it.each(['close', 'kill'] as const)('does not come a third time if the page closes on the late summary (%s)', (how) => {
+    win();
     reload();
+    click('summary');
+    reload(how);
     expect(menuTitle()).toBe('Gravelheart');
     paidOnce();
   });
@@ -286,6 +296,20 @@ describe('an ending that the page closed on', () => {
     expect(text('.stats')).toMatch(/^Deepest point(0|2,670) m.*Echoes for the Choir750$/);
     expect(text('.stats')).not.toMatch(/NaN|undefined|null|Infinity/);
     expect(profile().echoes).toBe(9);
+  });
+});
+
+describe('the radio in a fight', () => {
+  it('drops older messages, because the advice for the boss is needed at once', () => {
+    startRadio(game);
+    play(0.5);
+    expect(text('#radio p')).not.toBe('');
+    game.upgrades.tank = 5;
+    Object.assign(game.rig, { fuel: maxFuel(game), x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
+    play(1);
+    const advice = radioFor(0).find((m) => m.trigger.kind === 'bossWakes');
+    expect(text('#radio p').length).toBeGreaterThan(20);
+    expect(advice?.text.startsWith(text('#radio p'))).toBe(true);
   });
 });
 

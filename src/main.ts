@@ -543,22 +543,22 @@ function showWreck(cause: WreckCause): void {
 
 /**
  * The end of a run that was won. There is no way back into it. A win that is not the game on this page is from
- * an earlier page, and its echoes are stored already.
+ * an earlier page, and its echoes are stored already. This is the last the driver sees of it, so it does not come again.
  */
 function showWin(win: Win): void {
   if (win === game && !cashIn(store, game)) { showNotStored(game, () => showWin(win)); return; }
+  forgetWin(store, win);
   const unseen = banner.empty();
   const next = loadProfile(store).bossesBeaten;
-  const leave = (then: () => void) => (): void => { forgetWin(store, win); then(); };
   openMenu(() => ({
     title: `You beat the ${bossName(win.bossNumber)}`,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', bossReward(win.bossNumber)),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
-      h('button', { class: 'wide primary', key: 'perks', onClick: leave(showPerks) }, 'Permanent upgrades'),
-      h('button', { class: 'wide', key: 'new', onClick: leave(confirmNew) }, 'Start a new run'),
-      h('button', { class: 'wide', key: 'title', onClick: leave(showTitle) }, 'Back to the title'),
+      h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
+      h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       noticesView(unseen),
     ],
   }));
