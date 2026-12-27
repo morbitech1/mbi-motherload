@@ -4,7 +4,7 @@ import { GEAR } from '../data/gear';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
-import { RADIO } from '../data/radio';
+import { radioFor } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
@@ -12,7 +12,7 @@ import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobRea
 import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
-  itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
+  isOffered, itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
@@ -328,13 +328,13 @@ function supply(k: ShopHooks): MenuView {
     title: 'Odds & Ends', className: 'large', onClose: k.close,
     body: [
       purse(g),
-      h('div', { class: 'tiers' }, ...ITEM_IDS.map((id, i) => {
+      h('div', { class: 'tiers' }, ...ITEM_IDS.filter((id) => isOffered(g, id)).map((id) => {
         const item = ITEMS[id];
         const price = itemPrice(g, id);
         const none = id === 'outpost' && g.items.outpost === 0 ? 'All built' : 'Full';
         return h('div', { class: 'tier' }, itemIcon(id),
           h('span', { class: 'grow' }, item.name, h('small', {}, item.blurb)),
-          h('span', { class: 'dim' }, usesTouch() ? `${g.items[id]} held` : `${g.items[id]} held, key ${i + 1}`),
+          h('span', { class: 'dim' }, usesTouch() ? `${g.items[id]} held` : `${g.items[id]} held, key ${ITEM_IDS.indexOf(id) + 1}`),
           h('button', { key: `item-${id}`, disabled: price === null || g.cash < price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
             price === null ? none : formatCash(price)));
       })),
@@ -345,7 +345,7 @@ function supply(k: ShopHooks): MenuView {
 function bunk(k: ShopHooks): MenuView {
   const { game: g } = k;
   const saved = k.save();
-  const log = RADIO.filter((m) => g.radioLog.includes(m.id));
+  const log = radioFor(g.bossNumber).filter((m) => g.radioLog.includes(m.id));
   return {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [

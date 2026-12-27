@@ -1,5 +1,5 @@
 import { RIG, WORLD } from '../config';
-import { bossReward } from '../data/bosses';
+import { bossReward, type BossKind } from '../data/bosses';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import type { JobKind } from '../data/jobs';
@@ -13,7 +13,8 @@ import { NO_LOOK, refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
-import { createKeeper, type Keeper } from './keeper';
+import { createBoss, type Boss } from './boss';
+import type { AttackKind } from './keeper';
 import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
@@ -47,7 +48,7 @@ export interface Rig {
   action: RigAction;
   fuel: number;
   hull: number;
-  /** Seconds left in which the Keeper cannot hurt the rig again. */
+  /** Seconds left in which the boss cannot hurt the rig again. */
   mercy: number;
 }
 
@@ -61,7 +62,7 @@ export interface Charge {
   fuse: number;
 }
 
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'keeper' | 'scuttle';
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
 
 export type Status =
   | { readonly kind: 'active' }
@@ -86,8 +87,10 @@ export interface Feats {
   rightEdge: number;
   /** Used a slingshot, and not hurt since. */
   flung: boolean;
-  /** A charge went off since the Keeper woke up. */
+  /** A charge went off since the boss woke up. */
   blasted: boolean;
+  /** The shock of the Choir hit the rig since the Choir woke up. */
+  shocked: boolean;
 }
 
 export type GameEvent =
@@ -116,8 +119,14 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: string }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
+  | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
+  | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }
+  /** The hush of the Choir is over, and the floor is dangerous. */
+  | { readonly kind: 'shock' }
+  /** The shock hit the rig. */
+  | { readonly kind: 'shocked' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
   | { readonly kind: 'bossFell'; readonly x: number; readonly y: number; readonly reward: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
@@ -150,7 +159,7 @@ export interface Game {
   readonly outposts: Outpost[];
   /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
   readonly bossNumber: number;
-  boss: Keeper;
+  readonly boss: Boss;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -209,7 +218,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
-    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit') },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],
@@ -223,11 +232,11 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
     bossNumber,
-    boss: createKeeper(),
+    boss: createBoss(bossNumber),
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -257,6 +266,17 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;
   g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
+}
+
+/** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
+export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pushY: number): boolean {
+  const { rig } = g;
+  if (rig.mercy > 0) return false;
+  rig.mercy = 0.9;
+  rig.vx = pushX;
+  rig.vy = pushY;
+  damageRig(g, damage, by);
+  return true;
 }
 
 /** Asks for the status as it is now. A step can change it halfway. */

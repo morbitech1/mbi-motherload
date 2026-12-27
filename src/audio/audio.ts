@@ -1,4 +1,6 @@
 import type { Game, GameEvent } from '../sim/state';
+import { CEILING } from '../sim/arena';
+import { isQuiet, wholeBells } from '../sim/choir';
 import { stratumIndexAt } from '../data/strata';
 import { clamp, pick } from '../util';
 
@@ -14,6 +16,22 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
   { root: 123.5, steps: [0, 3, 6, 7, 10, 12] },
 ];
 
+/** How high the growl before an attack ends. */
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40 } as const satisfies Record<Windup, number>;
+type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
+
+const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
+
+/** Loud in the fight, and faint in the ground above the chamber. */
+function humLevel(g: Game): number {
+  const { boss, rig } = g;
+  if (boss.kind !== 'choir' || boss.mode === 'fallen' || isQuiet(boss)) return 0;
+  if (boss.mode === 'fighting') return 0.022 * wholeBells(boss).length;
+  return 0.03 * clamp(1 - (CEILING - rig.y) / HUM_ROWS, 0, 1);
+}
+/** So many rows above the chamber the hum starts. */
+const HUM_ROWS = 60;
+
 /** All sound is synthesized. Nothing plays until start() runs from a key press or click. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -22,6 +40,8 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private drill: Loop | null = null;
   private jet: Loop | null = null;
+  /** The three notes of the Choir. It stops when they do. */
+  private hum: GainNode | null = null;
   private nextNote = 0;
   private nextAlarm = 0;
   private lastClank = 0;
@@ -52,6 +72,16 @@ export class Sound {
 
     this.drill = this.noiseLoop(this.master, 'bandpass', 380, 1.4, 62);
     this.jet = this.noiseLoop(this.master, 'lowpass', 620, 0.6);
+    this.hum = ctx.createGain();
+    this.hum.gain.value = 0;
+    this.hum.connect(this.master);
+    for (const pitch of [110, 164.8, 220.9]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = pitch;
+      osc.connect(this.hum);
+      osc.start();
+    }
     this.nextNote = ctx.currentTime + 0.4;
   }
 
@@ -121,6 +151,11 @@ export class Sound {
     source.stop(t + seconds + 0.05);
   }
 
+  /** The clang of a crystal bell. */
+  private ring(pitch: number, seconds: number): void {
+    [1, 2.4, 3.9].forEach((ratio, i) => this.tone(pitch * ratio, pitch * ratio * 0.99, seconds / (i + 1), 0.22 / (i + 1), 'sine'));
+  }
+
   click(): void { this.tone(520, 660, 0.06, 0.1); }
   sell(): void { [0, 4, 7, 12].forEach((s, i) => this.tone(440 * 2 ** (s / 12), 440 * 2 ** (s / 12), 0.22, 0.16, 'triangle', i * 0.07)); }
   buy(): void { this.tone(300, 600, 0.12, 0.18, 'square'); this.tone(600, 900, 0.16, 0.14, 'triangle', 0.1); }
@@ -159,8 +194,12 @@ export class Sound {
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;
       case 'job': (event.ready ? [0, 5, 9, 12] : [0, 7]).forEach((s, i) => this.tone(523 * 2 ** (s / 12), 523 * 2 ** (s / 12), 0.2, 0.15, 'triangle', i * 0.08)); return;
-      case 'bossWindup': this.tone(90, event.attack === 'spines' ? 420 : 180, 0.6, 0.26, 'sawtooth'); return;
+      case 'bossWindup': this.tone(90, WINDUP[event.attack], 0.6, 0.26, 'sawtooth'); return;
       case 'keeperSlam': this.hiss(500, 0.7, 0.9); this.tone(70, 26, 0.6, 0.7, 'sine'); return;
+      case 'bellLanded': this.hiss(700, 0.5, 0.6); this.ring(220, 1.2); return;
+      case 'bellBroke': this.hiss(3000, 0.9, 0.5); this.ring(330, 1.6); this.tone(500, 90, 0.8, 0.3, 'sawtooth'); return;
+      case 'shock': this.hiss(420, 0.7, 0.9); this.tone(60, 240, 0.4, 0.5, 'sawtooth'); return;
+      case 'shocked': return;
       case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
       case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
@@ -183,12 +222,14 @@ export class Sound {
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);
 
+    this.hum?.gain.setTargetAtTime(g ? humLevel(g) : 0, now, 0.05);
+
     if (lowFuel && now > this.nextAlarm) {
       this.nextAlarm = now + 1.1;
       this.tone(620, 620, 0.09, 0.09, 'square');
       this.tone(470, 470, 0.12, 0.09, 'square', 0.13);
     }
-    if (now > this.nextNote) this.playPad(g);
+    if (now > this.nextNote && !(g && isHush(g))) this.playPad(g);
   }
 
   private playPad(g: Game | null): void {

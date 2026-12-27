@@ -116,6 +116,15 @@ export class Effects {
         this.burst(event.x, event.y - 0.2, 40, ['#8a5a90', '#e08bb5', '#46284e'], 7);
         this.addShake(0.4);
         return;
+      case 'bellLanded':
+        this.burst(event.x, event.y - 0.2, 26, ['#8a5a90', '#ffd0df', '#46284e'], 6);
+        this.addShake(0.25);
+        return;
+      case 'bellBroke':
+        this.burst(event.x, event.y, 90, ['#ff4f86', '#ffd0df', '#ffffff', '#ffb3cb'], 8, { gravity: 6, life: 1.2, size: 0.12 });
+        this.addShake(0.35);
+        return;
+      case 'shock': this.addShake(0.3); return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
@@ -133,6 +142,7 @@ export class Effects {
       case 'itemRefused':
       case 'radio':
       case 'bossWindup':
+      case 'shocked':
         return;
       default: {
         const _exhaustive: never = event;

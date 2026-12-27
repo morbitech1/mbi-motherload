@@ -6,7 +6,7 @@ import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
-import { keeperPlatform } from './keeper';
+import { bossPlatforms } from './boss';
 import {
   baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
@@ -64,8 +64,8 @@ function moveY(g: Game, dy: number): void {
   rig.grounded = false;
   rig.onBoss = false;
   if (dy >= 0) {
-    const back = keeperPlatform(g.boss);
-    if (back && rig.x > back.left && rig.x < back.right && feetBefore <= back.top + 0.3 && rig.y + HH >= back.top) {
+    const back = bossPlatforms(g.boss).find(({ left, right, top }) => rig.x > left && rig.x < right && feetBefore <= top + 0.3 && rig.y + HH >= top);
+    if (back) {
       rig.y = back.top - HH;
       rig.vy = 0;
       rig.grounded = true;

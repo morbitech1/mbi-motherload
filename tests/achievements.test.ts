@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
-import { BOSSES } from '../src/data/bosses';
+import { BOSS_NAMES } from '../src/data/bosses';
 import { JOB_KINDS, JOB_LEVEL, JOB_OPENS, type JobKind } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
+import { hurtBell } from '../src/sim/choir';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
-import { hurtKeeper } from '../src/sim/keeper';
 import { placeRig } from '../src/sim/rig';
 import { buyPerk, cashIn, loadProfile } from '../src/sim/profile';
 import { loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
@@ -19,7 +19,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore } from './helpers';
+import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, hurtKeeper } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -73,7 +73,7 @@ const depth = (row: number): Case => ({
 });
 
 /** Drops the rig next to the Keeper and wakes it. */
-function wakeKeeper(d: Driver): void {
+function wakeBoss(d: Driver): void {
   Object.assign(d.g.rig, { x: 5.5, y: WORLD.soilRows + 3, vy: 0, grounded: false, mercy: 1e6 });
   d.drive(0.05);
   expect(d.g.boss.mode).toBe('fighting');
@@ -81,8 +81,23 @@ function wakeKeeper(d: Driver): void {
 
 /** Leaves the Keeper with one point. */
 function wearKeeperDown(d: Driver): void {
-  wakeKeeper(d);
-  hurtKeeper(d.g, d.g.boss.hp - 1);
+  wakeBoss(d);
+  hurtKeeper(d.g, keeperOf(d.g).hp - 1);
+  d.look();
+}
+
+/** Breaks two bells, and leaves the last one with one point. */
+function wearChoirDown(d: Driver): void {
+  wakeBoss(d);
+  const [last, ...others] = choirOf(d.g).bells;
+  for (const bell of others) hurtBell(d.g, choirOf(d.g), bell, bell.hp);
+  if (last) hurtBell(d.g, choirOf(d.g), last, last.hp - 1);
+  d.look();
+}
+
+function breakLastBell(d: Driver): void {
+  const [last] = choirOf(d.g).bells;
+  if (last) hurtBell(d.g, choirOf(d.g), last, 1);
   d.look();
 }
 
@@ -144,6 +159,8 @@ interface Case {
   readonly almost: (d: Driver) => void;
   /** Does the rest. */
   readonly now: (d: Driver) => void;
+  /** The number of the boss that the run has, or 0. */
+  readonly boss?: number;
 }
 
 const CASES: Readonly<Record<AchievementId, Case>> = {
@@ -154,7 +171,7 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   depth2000: depth(400),
   wake: {
     almost: (d) => d.visit(10, WORLD.soilRows - 1),
-    now: wakeKeeper,
+    now: wakeBoss,
   },
   beat: {
     almost: wearKeeperDown,
@@ -163,6 +180,21 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   quiet: {
     almost: wearKeeperDown,
     now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+  },
+  hum: {
+    boss: 1,
+    almost: (d) => d.visit(10, WORLD.soilRows - 1),
+    now: wakeBoss,
+  },
+  choir: {
+    boss: 1,
+    almost: wearChoirDown,
+    now: breakLastBell,
+  },
+  offbeat: {
+    boss: 1,
+    almost: wearChoirDown,
+    now: breakLastBell,
   },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
@@ -270,7 +302,7 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
 
 describe('every achievement', () => {
   it.each(ACHIEVEMENT_IDS)('%s unlocks at the right moment, and not just before', (id) => {
-    const d = new Driver();
+    const d = new Driver(makeStore(), plainGame(1, CASES[id].boss));
     CASES[id].almost(d);
     expect(d.has(id), 'just before').toBe(false);
     CASES[id].now(d);
@@ -279,7 +311,7 @@ describe('every achievement', () => {
   });
 
   it.each(ACHIEVEMENT_IDS)('%s unlocks just the same when the page closes right before', (id) => {
-    const d = new Driver();
+    const d = new Driver(makeStore(), plainGame(1, CASES[id].boss));
     CASES[id].almost(d);
     const later = reopen(d);
     expect(later.g.feats).toEqual(d.g.feats);
@@ -305,8 +337,8 @@ describe('the text of an achievement', () => {
   function facts(goal: Goal): readonly string[] {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
-      case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSSES[goal.boss].name}`];
-      case 'bossBeaten': return [`beat the ${BOSSES[goal.boss].name}`, ...(goal.quiet ? ['No charge'] : [])];
+      case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSS_NAMES[goal.boss]}`];
+      case 'bossBeaten': return [`beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without === 'charge' ? ['No charge'] : goal.without === 'shock' ? ['never hit you'] : [])];
       case 'edges': return [meters(goal.row)];
       case 'tiles': return [`${formatInt(goal.count)} tiles`];
       case 'everyOre': return [word(ORES.length)];
@@ -450,7 +482,7 @@ describe('a landing after a slingshot', () => {
 describe('beating the Keeper without charges', () => {
   it('does not count when a charge went off in the fight, even next to it', () => {
     const d = new Driver();
-    wakeKeeper(d);
+    wakeBoss(d);
     d.g.items.cap = 1;
     useItem(d.g, 'cap');
     d.drive(1);
@@ -464,7 +496,7 @@ describe('beating the Keeper without charges', () => {
   it('does not count when the last blow is a charge', () => {
     const d = new Driver();
     wearKeeperDown(d);
-    Object.assign(d.g.rig, { x: d.g.boss.x, y: d.g.boss.y - 2.5 });
+    Object.assign(d.g.rig, { x: keeperOf(d.g).x, y: keeperOf(d.g).y - 2.5 });
     d.g.items.cap = 1;
     useItem(d.g, 'cap');
     for (let i = 0; i < 100 && d.g.boss.mode === 'fighting'; i++) d.drive(0.01);
@@ -474,7 +506,7 @@ describe('beating the Keeper without charges', () => {
 
   it('counts when a charge opened the way in, or went off in an earlier fight', () => {
     const d = new Driver();
-    wakeKeeper(d);
+    wakeBoss(d);
     d.g.items.cap = 2;
     useItem(d.g, 'cap');
     d.drive(1);
@@ -490,10 +522,41 @@ describe('beating the Keeper without charges', () => {
   });
 });
 
+describe('beating the Choir on the beat', () => {
+  /** Lets the shock run over the floor that the rig stands on. */
+  const takeShock = (d: Driver): void => {
+    Object.assign(d.g.rig, { x: 5.5, y: WORLD.soilRows + WORLD.chamberRows - RIG.halfHeight, vx: 0, vy: 0, mercy: 0, hull: 1e6 });
+    choirOf(d.g).turn = { kind: 'shock', left: 0.3 };
+    d.drive(0.1);
+  };
+
+  it('does not count when the shock hit the rig once', () => {
+    const d = new Driver(makeStore(), plainGame(1, 1));
+    wearChoirDown(d);
+    takeShock(d);
+    const later = reopen(d);
+    breakLastBell(later);
+    expect(later.has('choir')).toBe(true);
+    expect(later.has('offbeat')).toBe(false);
+  });
+
+  it('counts when that was in an earlier fight', () => {
+    const d = new Driver(makeStore(), plainGame(1, 1));
+    wakeBoss(d);
+    takeShock(d);
+    expect(d.g.feats.shocked).toBe(true);
+    d.visit(5, WORLD.soilRows - 40);
+    expect(d.g.boss.mode).toBe('asleep');
+    wearChoirDown(d);
+    breakLastBell(d);
+    expect(d.has('offbeat')).toBe(true);
+  });
+});
+
 describe('a page that closes in the middle', () => {
   const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(1); };
   const finish = (d: Driver): void => {
-    hurtKeeper(d.g, d.g.boss.hp);
+    hurtKeeper(d.g, keeperOf(d.g).hp);
     d.look();
     expect(d.has('beat')).toBe(true);
   };
@@ -530,14 +593,14 @@ describe('a page that closes in the middle', () => {
 
   it('of the fight with the Keeper keeps whether a charge went off', () => {
     const d = new Driver();
-    wakeKeeper(d);
+    wakeBoss(d);
     useCap(d);
     const loud = reopen(d);
     finish(loud);
     expect(loud.has('quiet')).toBe(false);
 
     const start = new Driver();
-    wakeKeeper(start);
+    wakeBoss(start);
     const quiet = reopen(start);
     finish(quiet);
     expect(quiet.has('quiet')).toBe(true);
@@ -549,10 +612,10 @@ describe('a page that closes in the middle', () => {
     ['is something else', 'feats'],
   ])('costs nothing but what cannot be proved when the note about it %s', (_, feats) => {
     const start = new Driver();
-    wakeKeeper(start);
+    wakeBoss(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
     expect(d.g.boss.mode).toBe('fighting');
-    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true });
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true });
     finish(d);
     expect(d.has('quiet')).toBe(false);
   });
@@ -579,7 +642,7 @@ describe('a page that closes in the middle', () => {
     (d) => d.drive(1, brake),
     (d) => d.drive(1, brake),
     (d) => { damageRig(d.g, 1, 'gas'); d.look(); },
-    (d) => { if (d.g.boss.mode !== 'fallen') wakeKeeper(d); },
+    (d) => { if (d.g.boss.mode !== 'fallen') wakeBoss(d); },
     useCap,
     useCap,
     (d) => { if (d.g.boss.mode === 'fighting') finish(d); },
@@ -855,7 +918,7 @@ describe('the job board', () => {
     const d = reopen(start, (data) => { data['feats'] = note(start); });
     expect(d.g.jobs).toEqual(start.g.jobs);
     expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
-    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true });
     expect(d.has('payday')).toBe(false);
     finishJobs(d.g);
     d.visit(WORLD.width - 1, 40);

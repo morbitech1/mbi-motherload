@@ -860,9 +860,9 @@ describe('the places of the controls', () => {
   /** How far something reaches in from its side of the screen. */
   const reach = (selector: string, side: 'start' | 'end', width = px(selector, 'width')): number => px(selector, `inset-inline-${side}`) + width;
   const COLUMNS = 3;
-  /** The height of the block with every item, Cargo, and Pause. */
+  /** The height of the block with Cargo, Pause, and every item. The outpost kit and the tuning fork share a place. */
   const blockHeight = (): number =>
-    px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 2) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
+    px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 1) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
 
   it('take touches, and hide while the player uses the keyboard', () => {
     for (const selector of ['.stick', '.stick-label', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');

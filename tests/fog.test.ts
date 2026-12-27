@@ -13,7 +13,7 @@ import { sightAt } from '../src/sim/sight';
 import { createGame, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { plainGame, putInCell, run } from './helpers';
+import { plainGame, putInCell, run, keeperOf } from './helpers';
 
 interface Call { readonly name: string; readonly args: readonly unknown[] }
 type Recorded = CanvasRenderingContext2D & { readonly calls: Call[] };
@@ -416,7 +416,7 @@ describe('the scene', () => {
       ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1 }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
       ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
-      ['shards of the Keeper', (g) => { g.boss.shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
+      ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
     ];
 
     it.each([

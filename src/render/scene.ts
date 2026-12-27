@@ -1,5 +1,6 @@
 import { WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
+import { bossHealth } from '../sim/boss';
 import { inChamber, lampReach, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
@@ -14,6 +15,7 @@ import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './gr
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
 import { drawPointers } from './pointers';
+import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
@@ -33,6 +35,16 @@ export interface HiddenLight {
 }
 
 const lampColumns = (g: Game): number => lampReach(g).across * 2;
+
+function drawBoss(ctx: Ctx, g: Game, time: number): void {
+  if (g.boss.kind === 'keeper') drawKeeper(ctx, g.boss, time);
+  else drawChoir(ctx, g.boss, bossHealth(g), time);
+}
+
+function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
+  if (g.boss.kind === 'keeper') drawKeeperAttacks(ctx, g.boss, time);
+  else drawChoirAttacks(ctx, g.boss, time);
+}
 
 export class Scene {
   private readonly ctx: Ctx;
@@ -207,12 +219,12 @@ export class Scene {
       }
       drawTown(ctx, time, near, text);
     }
-    if (chamberVisible) this.drawInSight(g, () => drawKeeper(ctx, g.boss, time));
+    if (chamberVisible) this.drawInSight(g, () => drawBoss(ctx, g, time));
     if (!hideRig) drawJobSites(ctx, g, time);
     drawOutposts(ctx, g, time);
     this.drawCharges(g, time);
     if (!hideRig) this.drawRigAt(g, time, dt);
-    if (chamberVisible) this.drawInSight(g, () => drawKeeperAttacks(ctx, g.boss, time));
+    if (chamberVisible) this.drawInSight(g, () => drawBossAttacks(ctx, g, time));
     fx.draw(ctx);
 
     this.drawGlow(g, left, top, time);

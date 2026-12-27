@@ -1,11 +1,12 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
+import { bossName } from '../data/bosses';
 import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
-import { KEEPER, wouldWasteCharge } from '../sim/keeper';
+import { bossHealth, wouldWasteCharge } from '../sim/boss';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h, onPress } from './dom';
@@ -74,8 +75,9 @@ export class Hud {
   private readonly stratum = h('div', { class: 'stratum' });
   private readonly echoes = h('div', { class: 'echoes' });
   private readonly prompt = h('button', { class: 'prompt' });
-  private readonly bossFill = h('div', { class: 'boss-fill' });
-  private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
+  private readonly bossName = h('span', {});
+  private readonly bossTracks = h('div', { class: 'boss-tracks' });
+  private readonly boss = h('div', { class: 'boss' }, this.bossName, this.bossTracks);
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
   private readonly slots = new Map<ItemId, Slot>();
@@ -145,7 +147,7 @@ export class Hud {
       slot.emptyFor = none ? slot.emptyFor + dt : 0;
       setText(slot.count, String(g.items[id]));
       slot.root.classList.toggle('none', none);
-      const hidden = slot.emptyFor > KEEP_PLACE;
+      const hidden = slot.emptyFor > KEEP_PLACE || this.isAway(id, g);
       if (slot.root.hidden === hidden) continue;
       slot.root.hidden = hidden;
       this.sinceMove = 0;
@@ -156,7 +158,20 @@ export class Hud {
     this.updateJobs(g);
     this.boss.hidden = g.boss.mode !== 'fighting';
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
-    this.bossFill.style.transform = `scaleX(${g.boss.hp / KEEPER.maxHp})`;
+    setText(this.bossName, `The ${bossName(g.bossNumber)}`);
+    const health = bossHealth(g);
+    while (this.bossTracks.childElementCount > health.length) this.bossTracks.lastElementChild?.remove();
+    while (this.bossTracks.childElementCount < health.length) this.bossTracks.append(h('div', { class: 'boss-track' }, h('div', { class: 'boss-fill' })));
+    for (const [i, fill] of this.bossTracks.querySelectorAll<HTMLElement>('.boss-fill').entries()) fill.style.transform = `scaleX(${health[i] ?? 0})`;
+  }
+
+  /**
+   * A phone has room for all items but one. No outpost fits in the chamber, and a tuning fork only works there,
+   * so these two share a place.
+   */
+  private isAway(id: ItemId, g: Game): boolean {
+    const isFight = g.boss.mode === 'fighting';
+    return id === 'outpost' ? isFight : id === 'fork' && !isFight && this.slots.get('outpost')?.root.hidden === false;
   }
 
   private updateJobs(g: Game): void {
@@ -201,7 +216,7 @@ export class RadioPanel {
   private queue: RadioMessage[] = [];
   private current: { message: RadioMessage; age: number; body: HTMLElement } | null = null;
 
-  /** Messages during the Keeper fight replace whatever is showing, because the advice is needed at once. */
+  /** Messages during the fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
     if (message.trigger.kind.startsWith('boss')) this.clear();
     this.queue.push(message);

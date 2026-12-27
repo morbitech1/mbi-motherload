@@ -66,7 +66,8 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 .stick, .tool { display: none; }
 
 .boss { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: min(420px, 34vw); text-align: center; font-size: 17px; }
-.boss-track { height: 14px; margin-top: 5px; background: #0f0a16; border: 2px solid var(--rose); border-radius: 3px; overflow: hidden; }
+.boss-tracks { display: flex; gap: 5px; margin-top: 5px; }
+.boss-track { flex: 1; height: 14px; background: #0f0a16; border: 2px solid var(--rose); border-radius: 3px; overflow: hidden; }
 .boss-fill { height: 100%; background: var(--rose); transform-origin: left; }
 .boss.braced .boss-fill { background: #8b8494; }
 

@@ -1,6 +1,7 @@
 import { LOW_FRACTION } from './config';
-import { bossInfo } from './data/bosses';
+import { bossKind, bossName, isReturn } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
+import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
@@ -48,6 +49,7 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   magma: 'The magma ate through the hull. Cooling cuts the damage.',
   gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
   keeper: 'The Keeper broke the rig apart.',
+  choir: 'The Choir shook the rig to pieces.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };
 
@@ -262,7 +264,7 @@ function confirmNew(): void {
     title: 'Replace your save?', onClose: showTitle,
     body: [
       h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
-      hasBoss ? h('p', {}, `That run has beaten the ${bossInfo(saved.game.bossNumber).name}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
+      hasBoss ? h('p', {}, `That run has beaten the ${bossName(saved.game.bossNumber)}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
         : echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
       h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
@@ -299,7 +301,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Down', 'Dig down'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
-          ...row('1 to 7', 'Use an item'),
+          ...row('1 to 8', 'Use an item'),
           ...row('C', 'Open the cargo bay'),
           ...row('Esc', 'Pause'),
           ...row('M', 'Sound on or off'),
@@ -364,6 +366,27 @@ function useJoypad(on: boolean): void {
   if (isFirst && !on) toast.hint('Tap the small joypad to get it back', STILL_REACHES);
 }
 
+/** What the player can change in the middle of a run. */
+function settings(): readonly (HTMLElement | null)[] {
+  return [
+    h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
+    h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
+      h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
+    usesTouch()
+      ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
+        h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
+      : null,
+    usesTouch()
+      ? h('button', { class: 'wide', key: 'steering', onClick: () => { useJoypad(joypadIsAway()); menu.refresh(); } },
+        h('span', {}, 'Steer with'), h('span', { class: 'price' }, joypadIsAway() ? 'Touches on the game' : 'The joypad'))
+      : null,
+    h('div', { class: 'pair' },
+      h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
+      h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
+      h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
+  ];
+}
+
 function showPause(): void {
   if (isTaken()) { showTaken(); return; }
   const saved = save();
@@ -374,27 +397,13 @@ function showPause(): void {
         ? 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       // Only a run from when a win did not end it can be here with a fallen boss.
-      bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossInfo(game.bossNumber).name}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
+      bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
       // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       boardButton(showPause),
-      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
-      h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
-        h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
-      usesTouch()
-        ? h('button', { class: 'wide', key: 'side', onClick: moveJoypad },
-          h('span', {}, 'Joypad'), h('span', { class: 'price' }, joypadSide() === 'left' ? 'Left' : 'Right'))
-        : null,
-      usesTouch()
-        ? h('button', { class: 'wide', key: 'steering', onClick: () => { useJoypad(joypadIsAway()); menu.refresh(); } },
-          h('span', {}, 'Steer with'), h('span', { class: 'price' }, joypadIsAway() ? 'Touches on the game' : 'The joypad'))
-        : null,
-      h('div', { class: 'pair' },
-        h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
-        h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
-        h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
+      ...settings(),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
@@ -443,7 +452,7 @@ function runStats(found: string): HTMLElement {
     h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(game.deepestRow * 5)} m`),
     h('dt', {}, 'Time played'), h('dd', {}, formatTime(game.playTime)),
     h('dt', {}, found), h('dd', {}, formatInt(game.echoes)),
-    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossInfo(game.bossNumber).name}`) : null,
+    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(game.bossNumber)}`) : null,
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
@@ -470,13 +479,13 @@ function showWreck(cause: WreckCause): void {
 function showWin(): void {
   if (!cashIn(store, game)) { showNotStored(game, showWin); return; }
   const unseen = banner.empty();
-  const { name } = bossInfo(game.bossNumber);
+  const next = loadProfile(store).bossesBeaten;
   openMenu(() => ({
-    title: `You beat the ${name}`,
+    title: `You beat the ${bossName(game.bossNumber)}`,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats('Echoes found'),
-      h('p', {}, 'Your next run is on a new claim. Something else waits at the bottom of it.'),
+      h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
@@ -505,14 +514,14 @@ function showPerks(): void {
 }
 
 function showStory(page = 0): void {
-  const { story } = bossInfo(game.bossNumber);
+  const story = bossStory(game.bossNumber);
   const last = page >= story.length - 1;
   const goesOn = game.status.kind === 'active';
   openMenu(() => ({
-    title: last ? 'The claim is empty' : 'Under the crystal',
+    title: last ? 'The claim is empty' : STORY_TITLES[bossKind(game.bossNumber)],
     body: [
       h('p', {}, story[page] ?? ''),
-      last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossInfo(game.bossNumber).name}.`) : null,
+      last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossName(game.bossNumber)}.`) : null,
       h('button', { class: 'wide primary', key: `next${page}`, onClick: !last ? () => showStory(page + 1) : goesOn ? goHome : showWin }, last && goesOn ? 'Head home' : 'Next'),
     ],
   }));

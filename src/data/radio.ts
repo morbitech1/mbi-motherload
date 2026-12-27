@@ -1,3 +1,4 @@
+import { bossKind, isReturn, type BossKind } from './bosses';
 import type { JobKind } from './jobs';
 import type { PartId } from './parts';
 
@@ -26,7 +27,8 @@ export interface RadioMessage {
   readonly bonus?: number;
 }
 
-export const RADIO: readonly RadioMessage[] = [
+/** The first run of a driver, with the Keeper at the bottom. */
+const FIRST = [
   { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. A lost rig ends the run for good.' },
   { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
   { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. A Carbide helix cuts them. Until you can pay for one, go around, or buy blast caps at Odds & Ends. The rock only gets harder further down.' },
@@ -53,4 +55,96 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'bossHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'bossFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
-];
+] as const satisfies readonly RadioMessage[];
+
+type MessageId = (typeof FIRST)[number]['id'];
+type Line = Pick<RadioMessage, 'from' | 'text'>;
+
+const bellwether = (text: string): Line => ({ from: 'Bellwether', text });
+const quill = (text: string): Line => ({ from: 'Quill', text });
+const unknown = (text: string): Line => ({ from: 'Unknown signal', text });
+
+/** The run after Quill came home, with the Choir at the bottom. */
+const CHOIR: Readonly<Record<MessageId, Line>> = {
+  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks.'),
+  d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
+  d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Everything else goes around.'),
+  d60: quill('300 meters. Get an outpost kit from Odds & Ends before you fly all of that again. I flew it for months. Nobody told me what the landing pad was for.'),
+  d80: unknown('...there are three of us. When we hum, dig. When we stop, get off the floor.'),
+  d100: quill('500 meters. Bonus sent, I signed it myself. I heard that voice on the band too. It is not me this time. I checked.'),
+  d195: bellwether('There is magma below you. It glows, so steer around it, or bring good cooling and a thick hull. Bonus sent. Head office asks whether the rock hums. I wrote back that rock does not hum.'),
+  d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And Odds & Ends has tuning forks now. Take a few along if you mean to go to the bottom. Crystal answers them.'),
+  d320: bellwether('1,600 meters. Bonus sent. Quill has stopped typing and is listening to your microphone. I have never seen them sit this still.'),
+  d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Head office paid in advance this time, because I told them what was down there the last time. Armor up.'),
+  d470: quill('They hang from the ceiling, too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it.'),
+  echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
+  doneDelivery: bellwether('No more deliveries. One of the buyers wrote to say thank you. We framed it.'),
+  doneSurvey: bellwether('Every marker is read. Quill is coloring in the map. They have run out of gray.'),
+  doneGallery: bellwether('The galleries are done. Somebody asked whether you do kitchens.'),
+  doneDrill: bellwether('The drill jobs are done. The Works has named a bit after you. It is the loud one.'),
+  doneHull: bellwether('The hull tests are done. Quill read the report and went for a walk.'),
+  doneEngine: bellwether('The engine tests are done. The town has asked for one quiet day. I said maybe.'),
+  doneTank: bellwether('The fuel tests are closed. You have burned more than this office costs. I looked it up.'),
+  doneCooling: bellwether('The heat tests are done. One side of your thermometer has melted. We hung it on the wall.'),
+  doneBay: bellwether('The cargo jobs are done. The assay office fixed its scale and weighed my desk to test it.'),
+  doneLamp: bellwether('The lamp jobs are done. The map office bought more paper, and then a cupboard for the paper.'),
+  wake: quill('That is the Choir. Keep moving, let a bell drop beside you, then land on it and drill. When the hum stops and the floor glows, be in the air. A bell in the floor is no safer than the floor.'),
+  half: quill('One down. The others close the gap, and they are faster now.'),
+  fall: quill('It is quiet. I have been on this band for ten years, and I have never heard it quiet.'),
+};
+
+/** Every run after that is short on words. */
+const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are.'),
+  d20: bellwether('100 meters. Bonus sent.'),
+  d45: bellwether('Boulders from here. Use a Carbide helix or blast caps, or go around.'),
+  d60: bellwether('300 meters. An outpost kit saves you the flight.'),
+  d100: quill('500 meters. Bonus sent. The form comes with your name printed on it now.'),
+  d195: bellwether('Magma below. Steer around it, or bring good cooling and a thick hull. Bonus sent.'),
+  d320: bellwether('1,600 meters. Bonus sent. The record was yours already.'),
+  d400: quill('It hums louder than the last time. It always does. Here is the advance from head office. Armor up.'),
+  echo: unknown('...another one. Keep it. When this run is over, echoes buy upgrades that last.'),
+  tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
+  doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
+  doneSurvey: bellwether('Every marker is read. The map goes in the drawer with the others.'),
+  doneGallery: bellwether('The galleries are done. Nobody has complained.'),
+  doneDrill: bellwether('The drill jobs are done. The window at the Works is full.'),
+  doneHull: bellwether('The hull tests are done. You signed the form again.'),
+  doneEngine: bellwether('The engine tests are done. The town has bought earplugs.'),
+  doneTank: bellwether('The fuel tests are closed. The pump attendant sends a card.'),
+  doneCooling: bellwether('The heat tests are done. Keep the thermometer. You have a set by now.'),
+  doneBay: bellwether('The cargo jobs are done. The scale has a new spring, and a spare.'),
+  doneLamp: bellwether('The lamp jobs are done. The map office waves when I walk past.'),
+};
+
+/** What depends on the boss that comes back. */
+const RETURNS = {
+  keeper: {
+    d80: unknown('...it is building itself again. Heavier.'),
+    d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges.'),
+    wake: quill('That is the Keeper, and it is in a hurry. Set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
+    half: quill('Half of it is gone. It gets faster from here.'),
+    fall: quill('There it goes. It is strange to watch that from a chair.'),
+  },
+  choir: {
+    d80: unknown('...three of us again. When we stop, get off the floor.'),
+    d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take a few tuning forks along if you mean to go to the bottom.'),
+    d470: quill('The Choir is below you again, and it sings faster. Let a bell drop beside you, or bring one down with a tuning fork.'),
+    wake: quill('That is the Choir, all three of them. Let a bell drop beside you and drill it. When the hum stops and the floor glows, be in the air.'),
+    half: quill('One bell is gone. The others get faster from here.'),
+    fall: quill('Quiet again. I give it a week.'),
+  },
+} as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;
+
+const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => FIRST.map((message) => ({ ...message, ...lines[message.id] }));
+
+const SETS = { first: FIRST, choir: retell(CHOIR), keeperAgain: retell({ ...LATER, ...RETURNS.keeper }), choirAgain: retell({ ...LATER, ...RETURNS.choir }) };
+
+/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver has done. */
+export function radioFor(bossNumber: number): readonly RadioMessage[] {
+  if (bossNumber === 0) return SETS.first;
+  if (!isReturn(bossNumber)) return SETS.choir;
+  return bossKind(bossNumber) === 'keeper' ? SETS.keeperAgain : SETS.choirAgain;
+}

@@ -42,7 +42,7 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
   switch (goal.kind) {
     case 'depth': return g.deepestRow >= goal.row;
     case 'bossAwake': return bossKind(g.bossNumber) === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
-    case 'bossBeaten': return bossKind(g.bossNumber) === goal.boss && (goal.quiet ? news.bossFell && !g.feats.blasted : g.boss.mode === 'fallen');
+    case 'bossBeaten': return bossKind(g.bossNumber) === goal.boss && (goal.without ? news.bossFell && !g.feats[goal.without === 'charge' ? 'blasted' : 'shocked'] : g.boss.mode === 'fallen');
     case 'edges': return Math.min(g.feats.leftEdge, g.feats.rightEdge) >= goal.row;
     case 'sale': return g.stats.oreSold > 0;
     case 'tiles': return g.stats.tilesDug >= goal.count;
@@ -118,10 +118,11 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
     if (event.kind === 'itemUsed' && event.id === 'slingshot') feats.flung = true;
     if (event.kind === 'hurt') feats.flung = false;
     if (event.kind === 'explosion') feats.blasted = true;
+    if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
     if (event.kind === 'bossFell') bossFell = true;
   }
-  if (g.boss.mode === 'asleep') feats.blasted = false;
+  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false });
 
   const row = rigRow(g);
   const column = Math.floor(rig.x);

@@ -1,13 +1,15 @@
 import { MAX_ITEM_STACK, PRICES, TREMOR, WORLD } from '../config';
+import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
-import { RADIO, type RadioTrigger } from '../data/radio';
+import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
+import { blastBoss, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
+import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, rideHome, stepRig } from './rig';
 import { look } from './sight';
@@ -18,7 +20,7 @@ import { getCell, openWaysHome, setCell } from './world';
 // ---- Radio -----------------------------------------------------------------
 
 function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
-  for (const message of RADIO) {
+  for (const message of radioFor(g.bossNumber)) {
     if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
     g.radioLog.push(message.id);
     g.cash += message.bonus ?? 0;
@@ -49,7 +51,7 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
   }
   g.events.push({ kind: 'explosion', x, y, radius });
   if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
-  blastKeeper(g, x, y, radius, bossDamage);
+  blastBoss(g, x, y, radius, bossDamage);
 }
 
 function stepCharges(g: Game, dt: number): void {
@@ -105,9 +107,9 @@ export function step(g: Game, input: Controls, dt: number): void {
   stepJobs(g);
   stepCharges(g, dt);
   const before = g.boss.mode;
-  stepKeeper(g, input.down, dt);
+  stepBoss(g, input.down, dt);
   if (before === 'asleep' && g.boss.mode === 'fighting') sendRadio(g, (t) => t.kind === 'bossWakes');
-  if (g.boss.mode === 'fighting' && !g.boss.saidHalf && g.boss.hp < 650) {
+  if (g.boss.mode === 'fighting' && !g.boss.saidHalf && isHalfBeaten(g)) {
     g.boss.saidHalf = true;
     sendRadio(g, (t) => t.kind === 'bossHalf');
   }
@@ -148,7 +150,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
-      if (wouldWasteCharge(g)) return refuse('The Keeper is braced. One blast at a time');
+      if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
       g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: 0.7 });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
@@ -161,6 +163,12 @@ export function useItem(g: Game, id: ItemId): boolean {
       if (atSurface) return refuse('You are already up top');
       rideHome(g);
       break;
+    case 'fork': {
+      const problem = forkProblem(g);
+      if (problem) return refuse(problem);
+      strikeFork(g);
+      break;
+    }
     case 'outpost': {
       const problem = outpostProblem(g);
       if (problem) return refuse(problem);
@@ -258,6 +266,9 @@ export function buyPart(g: Game, id: PartId, tier: number): boolean {
   return true;
 }
 
+/** Only the Choir answers a tuning fork, so the store has none in the other runs. */
+export const isOffered = (g: Game, id: ItemId): boolean => id !== 'fork' || g.boss.kind === 'choir';
+
 /** What the next one costs, or null when the driver cannot hold more. */
 export function itemPrice(g: Game, id: ItemId): number | null {
   if (id === 'outpost') return g.items.outpost > 0 ? null : kitPrice(g);
@@ -266,7 +277,7 @@ export function itemPrice(g: Game, id: ItemId): number | null {
 
 export function buyItem(g: Game, id: ItemId): boolean {
   const price = itemPrice(g, id);
-  if (price === null || g.cash < price) return false;
+  if (price === null || g.cash < price || !isOffered(g, id)) return false;
   g.cash -= price;
   g.items[id] += 1;
   return true;

@@ -6,11 +6,14 @@ import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
-import { RADIO } from '../data/radio';
+import { radioFor } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
+import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
+import type { Boss } from './boss';
+import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
-import { KEEPER, type Attack, type Keeper } from './keeper';
+import { KEEPER, keeperHealth, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
@@ -81,7 +84,7 @@ export function serialize(g: Game): string {
     bossNumber: g.bossNumber,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
-    keeperX: g.boss.x,
+    keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
     fight: g.boss.mode === 'fighting' ? g.boss : undefined,
     endingDue: g.endingDue,
     world: mapText(g.world.cells),
@@ -304,24 +307,70 @@ function parseAttack(value: Record<string, unknown>): Attack {
   throw new SaveError('unknown attack');
 }
 
-function parseFight(k: Record<string, unknown>): Keeper {
+const parseBossState = (b: Record<string, unknown>): BossState =>
+  ({ mode: 'fighting', saidHalf: b['saidHalf'] === true, hurtFlash: num(b, 'hurtFlash'), braced: num(b, 'braced', 0, BRACE_SECONDS) });
+
+function parseKeeper(k: Record<string, unknown>, health: number): Keeper {
   return {
-    mode: 'fighting',
-    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: num(k, 'y'), hp: num(k, 'hp', 0, KEEPER.maxHp),
+    ...parseBossState(k), kind: 'keeper',
+    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: num(k, 'y'), hp: num(k, 'hp', 0, health),
     facing: k['facing'] === 1 ? 1 : -1, attack: parseAttack(record(k, 'attack')), attacksMade: num(k, 'attacksMade'),
-    saidHalf: k['saidHalf'] === true, hurtFlash: num(k, 'hurtFlash'), braced: num(k, 'braced', 0, KEEPER.braceSeconds),
     shards: records(k, 'shards').map((s) => ({ x: signed(s, 'x'), y: num(s, 'y'), vx: signed(s, 'vx'), vy: signed(s, 'vy'), left: num(s, 'left') })),
     waves: records(k, 'waves').map((w) => ({ x: signed(w, 'x'), dir: w['dir'] === 1 ? 1 : -1, left: num(w, 'left') })),
     rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn') })),
   };
 }
 
+function parseBellPlace(value: Record<string, unknown>): BellPlace {
+  const { kind } = value;
+  const forked = value['forked'] === true;
+  switch (kind) {
+    case 'hang':
+    case 'rise': return { kind };
+    case 'aim': return { kind, left: num(value, 'left') };
+    case 'shake':
+    case 'stuck': return { kind, left: num(value, 'left'), forked };
+    case 'fall': return { kind, vy: num(value, 'vy'), forked };
+    default: throw new SaveError('unknown place of a bell');
+  }
+}
+
+const parseBell = (bell: Record<string, unknown>, health: number): Bell => ({
+  x: num(bell, 'x', CHOIR.halfWidth, WORLD.width - CHOIR.halfWidth), y: num(bell, 'y', CEILING, CHOIR.stuckY),
+  hp: num(bell, 'hp', 0, health), place: parseBellPlace(record(bell, 'place')),
+});
+
+function parseTurn(value: Record<string, unknown>): Turn {
+  const { kind } = value;
+  const left = num(value, 'left');
+  switch (kind) {
+    case 'rest':
+    case 'hush':
+    case 'shock': return { kind, left };
+    case 'sing': return { kind, left, bell: Math.floor(num(value, 'bell', 0, CHOIR.bells - 1)) };
+    default: throw new SaveError('unknown turn of the Choir');
+  }
+}
+
+function parseChoir(c: Record<string, unknown>, health: number): Choir {
+  const bells = records(c, 'bells').map((bell) => parseBell(bell, health));
+  if (bells.length !== CHOIR.bells || bells.every((bell) => bell.hp === 0)) throw new SaveError('the bells do not fit this version');
+  return {
+    ...parseBossState(c), kind: 'choir', bells, center: num(c, 'center', 0, WORLD.width), turn: parseTurn(record(c, 'turn')),
+    attacksMade: num(c, 'attacksMade'), dropsLeft: num(c, 'dropsLeft'), ringing: num(c, 'ringing', 0, CHOIR.ringSeconds),
+    notes: records(c, 'notes').map((n) => ({ x: signed(n, 'x'), y: num(n, 'y', CEILING, FLOOR), vx: signed(n, 'vx'), vy: signed(n, 'vy') })),
+  };
+}
+
+const parseFight = (fight: Record<string, unknown>, { boss, bossNumber }: Game): Boss =>
+  (boss.kind === 'keeper' ? parseKeeper(fight, keeperHealth(bossNumber)) : parseChoir(fight, bellHealth(bossNumber)));
+
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
-    flung: feats['flung'] === true, blasted: feats['blasted'] !== false,
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false,
   };
 }
 
@@ -335,7 +384,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const stands = action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x, y };
   if (isInGround(g, stands.x, stands.y)) throw new SaveError('the rig is inside the ground');
   const charges = records(data, 'charges').map(parseCharge);
-  const fight = data['fight'] === undefined ? null : parseFight(record(data, 'fight'));
+  const fight = data['fight'] === undefined ? null : parseFight(record(data, 'fight'), g);
   Object.assign(g.rig, {
     x, y, action, vx: signed(rig, 'vx', RIG.terminalFall), vy: signed(rig, 'vy', RIG.terminalFall),
     facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
@@ -381,8 +430,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   const upgrades = record(data, 'upgrades');
   for (const id of PART_IDS) g.upgrades[id] = id === 'lamp' && upgrades[id] === undefined ? OLD_LAMP : Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
   const items = record(data, 'items');
-  // Saves from before outposts have no kits and no list of them.
-  for (const id of ITEM_IDS) g.items[id] = id === 'outpost' && items[id] === undefined ? 0 : Math.floor(num(items, id));
+  // Saves from before outposts have no kits and no list of them, and saves from before the Choir have no forks.
+  for (const id of ITEM_IDS) g.items[id] = (id === 'outpost' || id === 'fork') && items[id] === undefined ? 0 : Math.floor(num(items, id));
   if (data['outposts'] !== undefined) g.outposts.push(...list(data, 'outposts').map(parseOutpost));
   fillCounts(g.cargo, list(data, 'cargo').slice(0, ORES.length));
   fillCounts(g.relics, list(data, 'relics').slice(0, RELICS.length));
@@ -410,7 +459,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   g.seen.set(parseSeen(data['seen'], g));
   g.tremorIn = num(data, 'tremorIn');
   g.playTime = num(data, 'playTime');
-  const known = new Set(RADIO.map((m) => m.id));
+  const known = new Set(radioFor(g.bossNumber).map((m) => m.id));
   for (const id of list(data, 'radioLog')) if (typeof id === 'string' && known.has(id)) g.radioLog.push(id);
   const stats = record(data, 'stats');
   g.stats.tilesDug = num(stats, 'tilesDug');
@@ -435,7 +484,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {
     g.boss.mode = 'fallen';
-    g.boss.x = num(data, 'keeperX', 3, WORLD.width - 3);
+    if (g.boss.kind === 'keeper') g.boss.x = num(data, 'keeperX', 3, WORLD.width - 3);
     g.endingDue = data['endingDue'] === true;
   }
   if (data['rng'] !== undefined) g.rng.state = num(data, 'rng') >>> 0;

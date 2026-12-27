@@ -15,7 +15,7 @@ import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from
 import { CELL, oreCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bytesToBase64, makeRng } from '../src/util';
-import { DT, oldWin, plainGame, putInCell, run } from './helpers';
+import { DT, keeperOf, oldWin, plainGame, putInCell, run } from './helpers';
 
 // Random play takes long on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -36,8 +36,8 @@ function contents(g: Game): unknown {
   return data;
 }
 
-function equipped(seed: number): Game {
-  const g = createGame(seed);
+function equipped(seed: number, bossNumber = 0): Game {
+  const g = createGame(seed, undefined, bossNumber);
   Object.assign(g.upgrades, { drill: 4, hull: 5, engine: 3, tank: 5, cooling: 2, bay: 3 });
   g.rig.fuel = maxFuel(g);
   g.rig.hull = maxHull(g);
@@ -79,6 +79,7 @@ const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
   ['with equipment jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; openGearJobs(g); return g; }],
   ['with a tremor about to come', (seed) => { const g = equipped(seed); putInCell(g, 20, 150); g.deepestRow = 300; g.tremorIn = 5; return g; }],
   ['with the Keeper', (seed) => { const g = equipped(seed); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
+  ['with the Choir', (seed) => { const g = equipped(seed, 1); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
 ];
 
 describe('a reload at any moment', () => {
@@ -219,11 +220,11 @@ describe('a reload at any moment', () => {
     const g = equipped(1);
     Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 });
     run(g, 0.1);
-    g.boss.hp = 400;
-    g.boss.attack = { kind: 'windup', next: 'shards', left: 0.1 };
+    keeperOf(g).hp = 400;
+    keeperOf(g).attack = { kind: 'windup', next: 'shards', left: 0.1 };
     const [, copy] = bothWays(g, 0.5);
-    expect(copy.boss.hp).toBe(400);
-    expect(copy.boss.shards.length).toBeGreaterThan(4);
+    expect(keeperOf(copy).hp).toBe(400);
+    expect(keeperOf(copy).shards.length).toBeGreaterThan(4);
     expect(copy.boss).toEqual(g.boss);
   });
 

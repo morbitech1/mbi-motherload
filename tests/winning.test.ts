@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
-import { BOSS_KINDS, bossInfo, bossKind, bossReward, BOSSES } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
+import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
-import { hurtKeeper } from '../src/sim/keeper';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { oldWin, putInCell, run } from './helpers';
+import { oldWin, putInCell, run, keeperOf, hurtKeeper } from './helpers';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
@@ -25,7 +25,7 @@ function wearDown(g: Game): Game {
   Object.assign(g.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
   run(g, 0.05);
   expect(g.boss.mode).toBe('fighting');
-  g.boss.hp = 1;
+  keeperOf(g).hp = 1;
   return g;
 }
 
@@ -36,7 +36,7 @@ function beat(g: Game): void {
 
 /** Reads the story to its end. */
 function readOn(): void {
-  for (let page = 0; page < bossInfo(game.bossNumber).story.length; page++) if (has(`next${page}`)) click(`next${page}`);
+  for (let page = 0; page < bossStory(game.bossNumber).length; page++) if (has(`next${page}`)) click(`next${page}`);
 }
 
 /** Opens the page with a run from before a win ended it. */
@@ -77,7 +77,7 @@ describe('beating the boss', () => {
     play(1.5);
     const pages: string[] = [];
     for (let page = 0; has(`next${page}`); page++) { pages.push(text('.menu-body p')); click(`next${page}`); }
-    expect(pages).toEqual(bossInfo(0).story);
+    expect(pages).toEqual(bossStory(0));
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(text('.stats')).toBe('Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500');
     expect(text('.menu-body')).toContain('Something else waits at the bottom');
@@ -205,8 +205,8 @@ describe('a run that is won', () => {
     expect(events.filter((e) => e.kind === 'radio')).toHaveLength(0);
     const again = wearDown(createGame(3));
     again.items.breach = 1;
-    Object.assign(again.rig, { x: again.boss.x, y: again.boss.y - 2 });
-    again.charges.push({ x: again.boss.x, y: again.boss.y, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01 });
+    Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
+    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01 });
     const messages = run(again, 1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages).toEqual(['half', 'fall']);
     expect(again.status.kind).toBe('won');
@@ -271,7 +271,7 @@ describe('how many bosses a driver has beaten', () => {
   it('gives every boss a kind, a name, a story, and a reward', () => {
     expect([0, 1, 2, 3, 40].map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000]);
     for (let n = 0; n < 9; n++) expect(bossKind(n)).toBe(BOSS_KINDS[n % BOSS_KINDS.length]);
-    for (const kind of BOSS_KINDS) expect(BOSSES[kind].story.length).toBeGreaterThan(2);
+    for (const number of BOSS_KINDS.keys()) expect(bossStory(number).length).toBeGreaterThan(2);
   });
 });
 
@@ -349,7 +349,7 @@ describe('a run from before a win ended it', () => {
     begin(oldWin(game));
     play(7);
     expect(menuTitle()).toBe('Under the crystal');
-    for (let page = 0; page < bossInfo(0).story.length - 1; page++) click(`next${page}`);
+    for (let page = 0; page < bossStory(0).length - 1; page++) click(`next${page}`);
     expect(text('.menu-body')).toContain('You can keep digging. When it ends, you get 500 echoes for the Keeper.');
     readOn();
     expect(menuTitle()).toBeNull();
