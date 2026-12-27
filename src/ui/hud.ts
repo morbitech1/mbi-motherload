@@ -207,10 +207,10 @@ export class Toast {
   private readonly root = byId('toast');
   private left = 0;
 
-  show(text: string): void {
+  show(text: string, seconds = 2): void {
     this.root.textContent = text;
     this.root.hidden = false;
-    this.left = 2;
+    this.left = seconds;
   }
 
   update(dt: number): void {

@@ -159,7 +159,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 /* Touchscreens. The joypad is bottom right, and a tap in its middle enters buildings. Cargo, Pause, and the items
    are bottom left. With .lefty the two swap sides, so their places say start and end, not left and right.
    Everything keeps to the edges, because the middle of the screen is for the rig. */
-.lefty :is(.stick, .hotbar) { direction: rtl; }
+.lefty :is(.stick, .hotbar, .corner) { direction: rtl; }
 .touch .gauges { top: 12px; left: 12px; width: min(200px, 100vw - 168px); padding: 9px; gap: 6px; }
 .touch .gauge { grid-template-columns: 42px 1fr 54px; gap: 6px; font-size: 13px; }
 .touch .purse { top: 12px; right: 12px; min-width: 116px; padding: 7px 9px; }
@@ -208,6 +208,30 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .touch:has(#radio:not([hidden])) #hud .jobs { display: none; }
   .touch:has(.boss:not([hidden])) #radio { top: 150px; }
 }
+/* Steering without the joypad. A ring shows the finger and fills up before the rig digs down, and an arrow shows where the rig goes. */
+.steer-mark, .steer-arrow { position: absolute; top: 0; left: 0; width: 0; height: 0; }
+.steer-mark::before, .steer-mark::after { content: ''; position: absolute; inset: calc(var(--size) / -2); --size: 26px; border-radius: 50%; }
+.steer-mark.by-finger::before, .steer-mark.by-finger::after { --size: 68px; }
+.steer-mark::before { border: 2px solid var(--cream); opacity: 0.3; }
+.steer-mark::after {
+  background: conic-gradient(var(--amber) calc(var(--fill) * 1turn), transparent 0);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+.steer-arrow::before {
+  content: ''; position: absolute; top: -5px; left: -8px; width: 10px; height: 10px; transform: rotate(45deg);
+  border: solid var(--cream); border-width: 3px 3px 0 0; opacity: 0.75;
+}
+.corner { display: none; }
+.touch.joypad-away .corner { display: grid; justify-items: end; gap: 8px; position: absolute; inset-inline-end: 8px; bottom: 8px; }
+.corner .tool { animation: appear 0.4s; }
+.enter {
+  display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 12px 0 8px; pointer-events: auto; touch-action: manipulation;
+  background: var(--amber); color: var(--ink); font: inherit; font-size: 15px; border: 0; border-radius: 6px; white-space: nowrap;
+}
+.enter .icon { width: 28px; height: 28px; }
+.joypad-away .stick { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.4s, visibility 0.4s; }
+@keyframes appear { from { opacity: 0; } }
 /* A row that is too narrow puts its price and button under its text. */
 @media (max-width: 480px) {
   .tabs { grid-template-columns: repeat(4, 1fr); }

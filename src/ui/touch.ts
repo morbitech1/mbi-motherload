@@ -27,6 +27,35 @@ export function switchSide(store: SaveStore): void {
   } catch { /* The side still holds until the page closes. */ }
 }
 
+/** Whether the joypad has stepped back, because the player steers by touching the game. */
+export const joypadIsAway = (): boolean => document.body.classList.contains('joypad-away');
+
+const STEERING_KEY = 'gravelheart.steering';
+
+/** What this device remembers about the joypad. Null means that it never stepped back here. */
+function storedSteering(store: SaveStore): string | null {
+  try {
+    return store.getItem(STEERING_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Only a device that remembers it starts without the joypad. */
+export function loadJoypad(store: SaveStore): void {
+  document.body.classList.toggle('joypad-away', storedSteering(store) === 'game');
+}
+
+/** Takes the joypad away or brings it back. Returns whether this is the first time on this device. */
+export function setJoypadAway(store: SaveStore, away: boolean): boolean {
+  const isFirst = storedSteering(store) === null;
+  document.body.classList.toggle('joypad-away', away);
+  try {
+    store.setItem(STEERING_KEY, away ? 'game' : 'joypad');
+  } catch { /* It still holds until the page closes. */ }
+  return isFirst;
+}
+
 export interface Covered {
   readonly sides: number;
   readonly bottom: number;
