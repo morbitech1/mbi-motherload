@@ -63,7 +63,7 @@ You can steer with a finger or the mouse. Press the game and hold, and the rig g
 
 On a phone or tablet, the game also shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. Pinch with two fingers to zoom. It works upright and sideways.
 
-After you steer by pressing the game three times, or for three seconds, the joypad steps back. A small joypad stays in its corner. Tap it to get the joypad back, or choose **Steer with** in the pause menu. The device remembers it. While the joypad is away, a yellow button in that corner enters buildings and travels. A tap on the rig does the same.
+After you steer by pressing the game three times, or for three seconds, the joypad steps back. For four seconds, a press at its old place does not dig down, because a thumb can still reach for it. A small joypad stays in its corner. Tap it to get the joypad back, or choose **Steer with** in the pause menu. The device remembers it. While the joypad is away, a yellow button in that corner enters buildings and travels. A tap on the rig does the same.
 
 If you use a touchscreen and a keyboard, the controls follow the one you used last.
 

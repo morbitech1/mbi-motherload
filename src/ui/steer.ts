@@ -144,6 +144,9 @@ const newPress = (e: PointerEvent, byFinger: boolean, dig: Dig, isMissed: boolea
   return { pointer: e.pointerId, byFinger, from: at, isMissed, isSecondTap, rig: { x: 0, y: 0, tile: 1 }, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, wasInPair: false, dig, controls: NO_INPUT, brakeAt: at };
 };
 
+/** Seconds until a finger that is down steers. Only the thrusters that brake a hard fall start sooner. */
+const secondsToWait = ({ isSecondTap, byFinger }: Press): number => isSecondTap ? SECOND_TAP : byFinger ? PINCH_WAIT : 0;
+
 /** Two fingers that both rest on the game. When one soon lifts, and neither has moved, the other one steers. */
 interface Pair {
   readonly first: Press;
@@ -277,28 +280,20 @@ export class Steer {
     if (press.dig.kind === 'new') press.rig = rig;
     const { rig: seen, at } = press;
     press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, (at.y - seen.y) / seen.tile, dt, { isStanding, moved: distance(press.from, at) });
-    const isFalling = fallSpeed > 0;
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
-    const keepsBraking = isFalling && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
-    const brakes = keepsBraking || (isFalling && !press.isMissed && steerControls(x, y, press.dig).up);
-    const isWaiting = press.lifted === null && press.age < this.waitOf(press, brakes);
-    if (isWaiting && !keepsBraking && !(brakes && fallSpeed > HARD_FALL)) return NO_INPUT;
+    const keepsBraking = fallSpeed > 0 && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
+    const isWaiting = press.lifted === null && press.age < secondsToWait(press);
+    if (isWaiting && !keepsBraking && fallSpeed <= HARD_FALL) return NO_INPUT;
     if (!keepsBraking && !press.isMissed) {
       press.controls = steerControls(x, y, press.dig, press.controls);
       press.brakeAt = press.at;
     }
-    // If this is a pinch, it slows the fall for a moment, which does no harm. It must not turn the rig.
+    // This can still be a pinch or a double-tap. Then it slows the fall for a moment, which does no harm, but it must not turn the rig.
     if (isWaiting) return { ...NO_INPUT, up: press.controls.up };
     if (isMoving(press.controls)) this.count(press, isDigging, dt);
     else if (press.lifted !== null) this.release();
     if (this.press) this.show(press, rig);
     return press.controls;
-  }
-
-  /** Seconds until a finger that is down steers. A fall does not wait for the end of a double-tap. */
-  private waitOf({ isSecondTap, byFinger }: Press, brakesFall: boolean): number {
-    if (isSecondTap && !brakesFall) return SECOND_TAP;
-    return byFinger ? PINCH_WAIT : 0;
   }
 
   private count(press: Press, isDigging: boolean, dt: number): void {

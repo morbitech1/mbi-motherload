@@ -277,6 +277,16 @@ describe('steering on the game', () => {
     expect(game.rig.vx).toBeGreaterThan(0);
   });
 
+  it('does not let go of the thrusters once the fall is slower', () => {
+    fallAt(8.2);
+    press(0, -2);
+    for (let i = 0; i < 12; i++) {
+      pass(1 / 60);
+      expect(game.rig.thrusting, String(i)).toBe(true);
+    }
+    expect(game.rig.vy).toBeLessThan(7);
+  });
+
   it.each([['above the rig and slow', 4, 0, -2], ['beside the rig', 11, 2, 0], ['below the rig', 11, 0, 2]] as const)(
     'waits as always during a fall when the press is %s', (_, speed, x, y) => {
       fallAt(speed);
@@ -800,17 +810,19 @@ describe('two fingers on the game', () => {
     for (let x = 14; x < 28; x++) for (let y = 0; y < 24; y++) setCell(game.world, x, y, CELL.empty);
     Object.assign(game.rig, { x: 20.5, y: 0, vy: 12, grounded: false });
     pass(0.02);
-    press(2, -2);
+    const [first, second] = [resting(2, -2), resting(-2, 2, SECOND)];
+    press(0, 0, first);
     pass(0.05);
     expect(game.rig.thrusting).toBe(true);
-    press(-2, 2, SECOND);
+    press(0, 0, second);
     pass(0.1);
     expect(game.rig).toMatchObject({ x: 20.5, vx: 0, thrusting: false });
     // A pinch that fails: neither has moved, and the second one lifts first.
-    lift(-2, 2, SECOND);
+    lift(0, 0, second);
     pass(0.2);
     expect(game.rig).toMatchObject({ x: 20.5, vx: 0, thrusting: false });
     expect(joypadIsAway()).toBe(false);
+    lift(0, 0, first);
   });
 
   it('stop a finger that already steers, until both are up', () => {
@@ -1492,17 +1504,28 @@ describe('the joypad steps back', () => {
 
   it('and presses elsewhere work as always right after that, and those that steer also work there', () => {
     onTop();
-    const thumb = belowOnJoypad();
     steer(3);
-    const [x, below] = [game.rig.x, resting(0, 2.5)];
+    expect(joypadIsAway()).toBe(true);
     // At the old place, but beside the rig.
-    find('.stick').getBoundingClientRect = () => new DOMRect((thumb.clientX ?? 0), rigOnScreen().y - 78, 156, 156);
-    press(3, 0);
+    const [{ x }, finger] = [game.rig, resting(3, 0)];
+    find('.stick').getBoundingClientRect = () => new DOMRect((finger.clientX ?? 0) - 78, (finger.clientY ?? 0) - 78, 156, 156);
+    press(0, 0, finger);
     pass(0.4);
     expect(game.rig.x).toBeGreaterThan(x + 0.5);
-    lift(3, 0);
+    lift(0, 0, finger);
     onTop();
-    expect(holdAt(below)).toEqual({ digsDown: true, isIdle: false });
+    belowOnJoypad();
+    expect(holdAt(resting(0, 2.5))).toEqual({ digsDown: true, isIdle: false });
+  });
+
+  it('and the four seconds go on while the player steers with the next press', () => {
+    steer(3);
+    press(3, 0);
+    pass(4);
+    lift(3, 0);
+    const { x } = game.rig;
+    onTop(x);
+    expect(holdAt(belowOnJoypad()).digsDown).toBe(true);
   });
 
   it('and the four seconds do not run in a menu', () => {
@@ -1818,6 +1841,16 @@ describe('entering without the joypad', () => {
     pass(0.15);
     expect(isIdle()).toBe(true);
     lift(0.2, 0.2);
+    // A press that was meant for the joypad enters nothing either.
+    parkAtDepot();
+    document.body.classList.remove('joypad-away');
+    const { x, y } = rigOnScreen();
+    find('.stick').getBoundingClientRect = () => new DOMRect(x - 156 - 20, y - 78, 156, 156);
+    press(0, 0);
+    pass(0.15);
+    expect(isIdle()).toBe(true);
+    lift();
+    expect(menuTitle()).toBeNull();
   });
 
   it('does nothing with a tap on the rig where there is nothing to enter', () => {
