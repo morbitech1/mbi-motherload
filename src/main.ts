@@ -167,17 +167,21 @@ function controlsView(onClose: () => void): MenuView {
     body: [
       h('dl', { class: 'keys' },
         ...(usesTouch() ? [
-          ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
-          ...row('Hold below the rig', 'Dig down. Hold still right below it until the ring is full'),
-          ...row('Tap the game', 'Move a little, or dig one tile'),
-          ...row('Small joypad', 'Tap it to get the joypad back. It shows up once you steer without the joypad'),
-          ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
-          ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
-          ...row('Joypad up', 'Fly. You cannot dig upward'),
-          ...row('Joypad down', 'Dig down'),
-          ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+          ...(joypadIsAway() ? [
+            ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
+            ...row('Hold below it', 'Dig down. Hold still right below the rig until the ring is full'),
+            ...row('Tap the game', 'Move about one tile, or dig one'),
+            ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
+            ...row('Small joypad', 'Tap it to get the joypad back'),
+          ] : [
+            ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
+            ...row('Joypad up', 'Fly. You cannot dig upward'),
+            ...row('Joypad down', 'Dig down'),
+            ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
+            ...row('Or hold the game', 'The rig goes toward your finger. Hold still right below it to dig down'),
+          ]),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
-          ...row('Pause menu', 'Move the joypad to the other side, zoom, or turn the sound on or off'),
+          ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
           ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
         ] : [
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
@@ -470,7 +474,8 @@ function frame(now: number): void {
   const running = phase === 'playing' && !menu.isOpen;
 
   if (running) {
-    input.pointer = steer.update(scene.rigOnScreen(game), game.rig.action.kind === 'digging', dt);
+    const { action, grounded, vy } = game.rig;
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isFalling: !grounded && vy > 0 }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind === 'active') {
       step(game, input.controls, STEP);

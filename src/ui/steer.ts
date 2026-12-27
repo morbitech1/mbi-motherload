@@ -11,6 +11,12 @@ export interface RigOnScreen extends Point {
   readonly tile: number;
 }
 
+/** What the rig does on its own. */
+export interface RigMotion {
+  readonly isDigging: boolean;
+  readonly isFalling: boolean;
+}
+
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
 const NEAR = 0.5;
 const ARRIVED = 0.3;
@@ -22,6 +28,8 @@ const STEADY = 6;
 
 /** Degrees from straight down. A finger has to be closer to it to start a dig than to keep one going. */
 const DIG_IN = 20;
+/** Between that and this, a new press does nothing. One that just misses the way down must not dig sideways. */
+const BESIDE = 36;
 const DIG_WOBBLE = 8;
 const DIG_OUT = 42;
 /** Seconds until a finger straight below the rig digs. It takes longer for one that slid there while it steered. */
@@ -41,7 +49,7 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
 
 /** What `dt` seconds more do to a dig. x and y are the finger's distance from the rig in tiles, and y grows downward. */
 export function nextDig(dig: Dig, x: number, y: number, dt: number): Dig {
-  if (Math.hypot(x, y) < NEAR) return dig.kind === 'down' ? dig : OFF;
+  if (Math.hypot(x, y) < (dig.kind === 'down' ? ARRIVED : NEAR)) return OFF;
   const fromDown = 180 - degreesFromUp(x, y);
   switch (dig.kind) {
     case 'new': return fromDown <= DIG_IN ? waitFor(DIG_WAIT) : OFF;
@@ -62,10 +70,12 @@ export function steerControls(x: number, y: number, dig: Dig, before: Controls =
   if (dig.kind === 'down') return { ...NO_INPUT, down: true };
   if (dig.kind === 'waiting' || Math.hypot(x, y) < (isMoving(before) ? ARRIVED : NEAR)) return NO_INPUT;
   const fromUp = degreesFromUp(x, y);
-  const sideways = fromUp > UP_ONLY - (before.left || before.right ? STEADY : 0);
+  const wasSideways = before.left || before.right;
+  const sideways = fromUp > UP_ONLY - (wasSideways ? STEADY : 0) && fromUp < 180 - (wasSideways ? DIG_IN : BESIDE);
   return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP + (before.up ? STEADY : 0), down: false };
 }
 
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 const isMoving = (c: Controls): boolean => c.left || c.right || c.up || c.down;
 
 /** Seconds before a finger steers, because it can be the first one of a pinch. */
@@ -97,6 +107,8 @@ interface Press {
   isDone: boolean;
   dig: Dig;
   controls: Controls;
+  /** Where the finger was when the rig began to fall. */
+  brakeAt: Point;
 }
 
 interface Hooks {
@@ -131,7 +143,7 @@ export class Steer {
       const at = { x: e.clientX, y: e.clientY };
       this.press = {
         pointer: e.pointerId, byFinger: this.byFinger, from: at, at, hasSlipped: false,
-        age: 0, lifted: null, moved: 0, isDone: false, dig: { kind: 'new' }, controls: NO_INPUT,
+        age: 0, lifted: null, moved: 0, isDone: false, dig: { kind: 'new' }, controls: NO_INPUT, brakeAt: at,
       };
       canvas.setPointerCapture(e.pointerId);
     });
@@ -178,7 +190,7 @@ export class Steer {
   forgetHabit(): void { this.presses = 0; this.seconds = 0; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, isDigging: boolean, dt: number): Controls {
+  update(rig: RigOnScreen, { isDigging, isFalling }: RigMotion, dt: number): Controls {
     this.rig = rig;
     const { press } = this;
     if (!press) return NO_INPUT;
@@ -195,7 +207,12 @@ export class Steer {
     const y = (press.at.y - rig.y) / rig.tile;
     press.dig = nextDig(press.dig, x, y, dt);
     if (press.byFinger && press.lifted === null && press.age < PINCH_WAIT) return NO_INPUT;
-    press.controls = steerControls(x, y, press.dig, press.controls);
+    // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
+    const brakes = isFalling && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
+    if (!brakes) {
+      press.controls = steerControls(x, y, press.dig, press.controls);
+      press.brakeAt = press.at;
+    }
     if (isMoving(press.controls)) this.count(press, isDigging, dt);
     else if (press.lifted !== null) this.release();
     if (this.press) this.show(press, rig);
@@ -218,7 +235,7 @@ export class Steer {
 
   private isTapOnRig({ from, age, hasSlipped, moved }: Press): boolean {
     const { x, y, tile } = this.rig;
-    return age <= MAX_TAP && !hasSlipped && moved === 0 && !this.hooks.isSecondClick() && Math.hypot(from.x - x, from.y - y) < NEAR * tile;
+    return age <= MAX_TAP && !hasSlipped && moved === 0 && !this.hooks.isSecondClick() && distance(from, { x, y }) < NEAR * tile;
   }
 
   private show({ at, byFinger, lifted, dig, controls: { left, right, up, down } }: Press, rig: RigOnScreen): void {
@@ -237,5 +254,5 @@ export class Steer {
 
 function follow(press: Press, e: PointerEvent): void {
   press.at = { x: e.clientX, y: e.clientY };
-  if (Math.hypot(e.clientX - press.from.x, e.clientY - press.from.y) > MAX_SLIP) press.hasSlipped = true;
+  if (distance(press.from, press.at) > MAX_SLIP) press.hasSlipped = true;
 }
