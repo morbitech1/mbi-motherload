@@ -512,6 +512,23 @@ describe('the scene', () => {
     expect(fog.mock.lastCall?.[2]).toEqual(shaken);
   });
 
+  it('never draws the tip of an arrow past what it points at', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    for (const scale of [1, 2.4]) {
+      for (const away of [2, 3, 4, 8]) {
+        g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: 20 + away, row: 300, reached: false }], pay: 1, accepted: true });
+        const ctx = makeContext(100, 100);
+        drawPointers(ctx, g, scale);
+        const [x] = ctx.calls.find((c) => c.name === 'translate')?.args ?? [];
+        if (typeof x !== 'number') throw new Error('no arrow was drawn');
+        // The tip is 0.3 further on.
+        expect(x + 0.3 * scale, `${away} away at ${scale}`).toBeLessThan(20.5 + away);
+        expect(x, `${away} away at ${scale}`).toBeGreaterThan(20.8);
+      }
+    }
+  });
+
   it('draws arrows and labels larger than the tiles when the camera is far away', () => {
     const scalesAt = (zoom: number): { readonly scales: unknown[]; readonly scale: number } => {
       const canvas = document.createElement('canvas');

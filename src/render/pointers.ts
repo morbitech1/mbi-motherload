@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
 import { columnsOf, isJobReady } from '../sim/jobs';
+import { lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { clamp } from '../util';
 import { poly, type Ctx } from './canvas';
@@ -8,7 +9,7 @@ import { poly, type Ctx } from './canvas';
 const JOB_COLOR = '#4fd1b5';
 const OUTPOST_COLOR = '#f2b14a';
 const INK = '#1d1626';
-/** The rig sees anything closer than this, so it needs no arrow. */
+/** Anything closer than this needs no arrow, if the rig's light shows it. */
 const NEAR = 5;
 /** A large survey would fill the screen with arrows, so only its nearest markers get one. */
 const SURVEY_ARROWS = 3;
@@ -16,6 +17,8 @@ const SURVEY_ARROWS = 3;
 interface Target {
   readonly dx: number;
   readonly dy: number;
+  /** The cell that shows it. */
+  readonly cell: readonly [x: number, y: number];
   readonly color: string;
   readonly name?: string;
 }
@@ -59,14 +62,18 @@ function jobTargets(g: Game): Target[] {
   for (const job of g.jobs) {
     if (!job.accepted) continue;
     if (job.kind === 'survey') {
-      const markers = job.markers.filter((m) => !m.reached).map((m) => ({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, color: JOB_COLOR }));
+      const markers = job.markers.filter((m) => !m.reached).map((m) => ({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, cell: [m.x, m.row] as const, color: JOB_COLOR }));
       targets.push(...markers.sort((a, b) => distance(a) - distance(b)).slice(0, SURVEY_ARROWS));
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
-      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
-      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+      const last = job.fromRow + GALLERY.rows - 1;
+      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, cell: [Math.floor(rig.x), job.fromRow], color: JOB_COLOR, name: 'Gallery ' });
+      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, cell: [Math.floor(rig.x), last], color: JOB_COLOR, name: 'Gallery ' });
     } else if (job.kind === 'delivery' && job.place && !isJobReady(g, job)) {
       const [first, last] = columnsOf(job.place.side);
-      targets.push({ dx: clamp(rig.x, first, last + 1) - rig.x, dy: Math.max(rig.y, job.place.fromRow) - rig.y, color: JOB_COLOR, name: 'Ore ' });
+      targets.push({
+        dx: clamp(rig.x, first, last + 1) - rig.x, dy: Math.max(rig.y, job.place.fromRow) - rig.y,
+        cell: [clamp(Math.floor(rig.x), first, last), Math.max(Math.floor(rig.y), job.place.fromRow)], color: JOB_COLOR, name: 'Ore ',
+      });
     }
   }
   return targets;
@@ -77,14 +84,17 @@ function outpostTarget(g: Game): Target[] {
   const { rig } = g;
   if (rig.y < NEAR) return [];
   const nearest = g.outposts
-    .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, color: OUTPOST_COLOR, name: 'Outpost ' }))
+    .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, cell: [o.x, o.row] as const, color: OUTPOST_COLOR, name: 'Outpost ' }))
     .sort((a, b) => distance(a) - distance(b))[0];
   return nearest && distance(nearest) < rig.y ? [nearest] : [];
 }
 
 /** What the arrows point at, nearest first. */
-export const pointerTargets = (g: Game): Target[] =>
-  [...jobTargets(g), ...outpostTarget(g)].filter((t) => distance(t) > NEAR).sort((a, b) => distance(a) - distance(b));
+export function pointerTargets(g: Game): Target[] {
+  const light = lightOf(g);
+  const isShown = (t: Target): boolean => distance(t) <= NEAR && sightAt(g, ...t.cell, light) === 'lit';
+  return [...jobTargets(g), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
+}
 
 /** Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size. */
 export function drawPointers(ctx: Ctx, g: Game, scale: number): void {
@@ -93,6 +103,7 @@ export function drawPointers(ctx: Ctx, g: Game, scale: number): void {
     // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
     const angle = Math.atan2(target.dy, target.dx);
     const crowded = far.slice(0, i).filter((o) => Math.cos(Math.atan2(o.dy, o.dx) - angle) > 0.88).length;
-    pointer(ctx, g, target, 2.5 + crowded * 1.3, scale);
+    // In the dark a target can be so close that the arrow would point away from it.
+    pointer(ctx, g, target, Math.min(2.5 + crowded * 1.3, Math.max(0.8, distance(target) - 0.8) / scale), scale);
   });
 }
