@@ -1754,6 +1754,27 @@ describe('entering without the joypad', () => {
     expect(menuTitle()).toBeNull();
   });
 
+  it('does not show the ring of a press that does nothing while lifting the finger enters', () => {
+    const isIdle = (): boolean => find('.steer-mark').classList.contains('idle');
+    parkAtDepot();
+    press(0.2, 0.2);
+    for (let t = 0; t < 0.27; t += 1 / 60) {
+      pass(1 / 60);
+      expect(isIdle(), String(t)).toBe(false);
+    }
+    expect(isShown('.steer-mark')).toBe(true);
+    // From here on, lifting does nothing.
+    pass(0.1);
+    expect(isIdle()).toBe(true);
+    lift(0.2, 0.2);
+    expect(menuTitle()).toBeNull();
+    onTop();
+    press(0.2, 0.2);
+    pass(0.15);
+    expect(isIdle()).toBe(true);
+    lift(0.2, 0.2);
+  });
+
   it('does nothing with a tap on the rig where there is nothing to enter', () => {
     onTop();
     shortTap(0, 0);

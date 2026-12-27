@@ -156,6 +156,8 @@ interface Hooks {
   readonly isJoypadAway: () => boolean;
   /** Whether a press now is the second click of a double-click that closed a menu. */
   readonly isSecondClick: () => boolean;
+  /** Whether a tap on the rig enters something here. */
+  readonly canEnter: () => boolean;
   readonly onTapRig: () => void;
   /** Runs in every frame while a finger steers, once the player has done so for a while. */
   readonly onHabit: () => void;
@@ -337,11 +339,13 @@ export class Steer {
     return age <= MAX_TAP && !hasSlipped && moved === 0 && distance(from, { x, y }) < NEAR * tile;
   }
 
-  private show({ at, byFinger, lifted, dig, controls }: Press, rig: RigOnScreen): void {
+  private show(press: Press, rig: RigOnScreen): void {
+    const { at, byFinger, lifted, dig, controls } = press;
     const { left, right, up, down } = controls;
+    const willEnter = !press.isMissed && this.isTapOnRig(press) && this.hooks.canEnter();
     this.mark.hidden = lifted !== null;
     this.mark.classList.toggle('by-finger', byFinger);
-    this.mark.classList.toggle('idle', dig.kind === 'off' && !isMoving(controls));
+    this.mark.classList.toggle('idle', dig.kind === 'off' && !isMoving(controls) && !willEnter);
     this.mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
     this.mark.style.setProperty('--fill', dig.kind === 'waiting' ? (1 - dig.left / DIG_WAIT).toFixed(2) : dig.kind === 'down' ? '1' : '0');
     const [dx, dy] = [Number(right) - Number(left), Number(down) - Number(up)];

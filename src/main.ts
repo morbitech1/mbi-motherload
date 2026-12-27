@@ -109,6 +109,7 @@ const steer = new Steer(canvas, {
   isNearJoypad: (at) => stick.isNear(at),
   isJoypadAway: joypadIsAway,
   isSecondClick: () => menu.isSecondClick(),
+  canEnter: () => corner.canEnter,
   onTapRig: () => corner.press(),
   onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
 });

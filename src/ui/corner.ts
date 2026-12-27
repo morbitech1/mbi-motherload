@@ -23,6 +23,8 @@ export class Corner {
     this.enter.replaceChildren(...(entry ? [controlIcon(entry.icon), h('span', {}, entry.label)] : []));
   }
 
+  get canEnter(): boolean { return this.shown !== null; }
+
   /** Does what a tap on the button does, also while another control shows instead of it. */
   press(): void {
     this.enter.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
