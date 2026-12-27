@@ -7,11 +7,11 @@ import { lampTile, textScale, tileSize, zoomRange } from '../src/render/view';
 import { serialize, type SaveStore } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { coveredByControls } from '../src/ui/touch';
-import { loadZoom, saveZoom, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
+import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
 import { begin, button, down, menuTitle, mouseClick, play, tap } from './page';
 
 const KEY = 'gravelheart.zoom';
-const stored = (): number => Number(localStorage.getItem(KEY));
+const stored = (): number => loadZooms(localStorage)[screenWay()];
 
 /** Width and height in CSS pixels, and canvas pixels per CSS pixel. */
 const SCREENS = [[320, 568, 2], [375, 667, 2], [390, 844, 2], [667, 331, 2], [844, 390, 2], [1024, 768, 1], [1280, 760, 1], [1920, 1080, 1], [1280, 800, 2], [2560, 1080, 1]] as const;
@@ -69,20 +69,28 @@ describe('how far the player can zoom', () => {
 describe('the stored zoom', () => {
   it('comes back, and is the standard one without a good value', () => {
     localStorage.clear();
-    expect(loadZoom(localStorage)).toBe(1);
-    saveZoom(localStorage, 0.42);
-    expect(loadZoom(localStorage)).toBe(0.42);
-    for (const bad of ['', 'far', '0', '-2', 'Infinity', 'NaN']) {
+    const standard = { upright: 1, sideways: 1 };
+    expect(loadZooms(localStorage)).toEqual(standard);
+    saveZooms(localStorage, { upright: 0.42, sideways: 1.3 });
+    expect(loadZooms(localStorage)).toEqual({ upright: 0.42, sideways: 1.3 });
+    for (const bad of ['', 'far', '0', '-2', '1e999', 'NaN', 'null', '[0.5]', '{}', '{"upright":"0.5","sideways":-1}']) {
       localStorage.setItem(KEY, bad);
-      expect(loadZoom(localStorage), bad).toBe(1);
+      expect(loadZooms(localStorage), bad).toEqual(standard);
     }
+    localStorage.setItem(KEY, '{"upright":0.5,"sideways":null}');
+    expect(loadZooms(localStorage)).toEqual({ upright: 0.5, sideways: 1 });
+  });
+
+  it('counts for both ways of holding the screen when it is still a single number', () => {
+    localStorage.setItem(KEY, '0.42');
+    expect(loadZooms(localStorage)).toEqual({ upright: 0.42, sideways: 0.42 });
   });
 
   it('does no harm when the browser blocks storage', () => {
     const refuse = (): never => { throw new Error('blocked'); };
     const blocked: SaveStore = { getItem: refuse, setItem: refuse, removeItem: refuse };
-    expect(loadZoom(blocked)).toBe(1);
-    expect(() => saveZoom(blocked, 2)).not.toThrow();
+    expect(loadZooms(blocked)).toEqual({ upright: 1, sideways: 1 });
+    expect(() => saveZooms(blocked, { upright: 2, sideways: 2 })).not.toThrow();
   });
 });
 
@@ -329,9 +337,53 @@ describe('a lamp that lights more than the screen shows', () => {
     button('buy-lamp-5').click();
     turn(844, 390);
     const shown = Math.floor(1688 / Math.round(tileSize(1688, 780) * stored()));
-    expect(shown).toBeGreaterThan(15);
+    expect(shown).toBeGreaterThan(9);
     expect(hint()).toBe(`It lights 40 tiles across. Your screen shows ${shown}.`);
     expect(menuTitle()).toBe('The Works');
+  });
+
+  /** What the pause menu says, as a tile size in canvas pixels. */
+  const tileInPause = (): number => {
+    tap('Escape');
+    const percent = Number.parseInt(document.querySelector('.pair span')?.textContent ?? '', 10);
+    tap('Escape');
+    return (percent / 100) * tileSize(window.innerWidth * window.devicePixelRatio, window.innerHeight * window.devicePixelRatio);
+  };
+
+  it.each([['a phone', 390, 844, 2], ['a window on a computer', 700, 900, 1]] as const)('keeps one zoom for %s that is higher than wide, and one for the other way', (_, short, long, pixels) => {
+    const expectTile = (tile: number): void => expect(Math.abs(tileInPause() - tile), `${tileInPause()} and not ${tile}`).toBeLessThan(1);
+    turn(long, short, pixels);
+    zoomTo('+', 30);
+    const wide = tileInPause();
+    turn(short, long, pixels);
+    zoomTo('+', 30);
+    enterWorks();
+    button('buy-lamp-3').click();
+    button('show-light').click();
+    expect(hint()).toBeNull();
+    const fits = Math.floor((short * pixels) / 27);
+
+    // The menu is still open while the screen turns.
+    turn(long, short, pixels);
+    expect(hint()).toBe(`It lights 27 tiles across. Your screen shows ${Math.floor((long * pixels) / Math.round(wide))}.`);
+    turn(short, long, pixels);
+    expect(hint()).toBeNull();
+    tap('Escape');
+    expectTile(fits);
+
+    turn(long, short, pixels);
+    expectTile(wide);
+    zoomTo('-', 1);
+    expectTile(wide / ZOOM_STEP);
+    const canvas = document.querySelector('#game');
+    const finger = (kind: string, pointerId: number, clientX: number): void => {
+      canvas?.dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary: pointerId === 1, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
+    };
+    for (const [kind, id, x] of [['pointerdown', 1, 100], ['pointerdown', 2, 200], ['pointermove', 2, 180], ['pointerup', 1, 100], ['pointerup', 2, 180]] as const) finger(kind, id, x);
+    expectTile((wide / ZOOM_STEP) * 0.8);
+
+    turn(short, long, pixels);
+    expectTile(fits);
   });
 
   it('lets the pause menu show the zoom in use, also for a new rig that cannot zoom out as far', () => {

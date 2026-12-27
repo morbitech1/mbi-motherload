@@ -19,7 +19,7 @@ import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
 import { Stick, type Entry } from './ui/stick';
 import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
-import { loadZoom, saveZoom, watchZoom, ZOOM_STEP } from './ui/zoom';
+import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, pick } from './util';
 
 const STEP = 1 / 120;
@@ -39,7 +39,9 @@ const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
 
 const store = window.localStorage;
-const scene = new Scene(canvas, loadZoom(store));
+const zooms = loadZooms(store);
+let way = screenWay();
+const scene = new Scene(canvas, zooms[way]);
 const fx = new Effects();
 const sound = new Sound();
 const menu = new MenuHost();
@@ -69,7 +71,12 @@ const hud = new Hud({
 
 function zoomBy(factor: number): void {
   scene.zoomBy(factor, game);
-  saveZoom(store, scene.zoom);
+  keepZoom();
+}
+
+function keepZoom(): void {
+  zooms[way] = scene.zoom;
+  saveZooms(store, zooms);
 }
 
 function nearBuilding(g: Game): Building | null {
@@ -385,7 +392,7 @@ function dock(): void {
     hiddenLight: () => scene.hiddenLight(game),
     showAllLight: () => {
       scene.showAllLight(game);
-      saveZoom(store, scene.zoom);
+      keepZoom();
       menu.ignoreSecondClick(); // The button goes away, and another one can take its place.
     },
   };
@@ -471,6 +478,8 @@ function frame(now: number): void {
 
 window.addEventListener('resize', () => {
   scene.resize();
+  way = screenWay();
+  scene.zoom = zooms[way];
   menu.refresh(); // The menus tell how much the screen shows.
 });
 document.addEventListener('visibilitychange', () => {
