@@ -80,7 +80,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
 - The Keeper waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray.
 
 ## Find your way around the code

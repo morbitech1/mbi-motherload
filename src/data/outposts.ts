@@ -1,5 +1,5 @@
 export const OUTPOST = {
-  /** What each kit costs, first to last. The number of prices is also the most outposts a driver can have. */
+  /** What each kit costs, first to last. A driver can buy one for each price. A permanent upgrade gives one more for free. */
   prices: [4_000, 20_000, 100_000, 500_000],
   /** An outpost can stand between these rows, so never in town or right above the chamber. */
   minRow: 10,

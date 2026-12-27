@@ -7,7 +7,7 @@ import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
-import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
+import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, loadGame, saveGame } from './sim/save';
@@ -389,7 +389,7 @@ function gateView(): MenuView {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
       h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
-        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))} m`), h('span', { class: 'dim' }, pick(STRATA, stratumIndexAt(o.row)).name))),
+        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))}\u00a0m`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
   };
 }
 
