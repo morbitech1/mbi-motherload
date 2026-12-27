@@ -7,6 +7,7 @@ import { pointerTargets } from '../src/render/pointers';
 import { sellAll } from '../src/sim/game';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
+import { sightAt } from '../src/sim/sight';
 import { baySize, createGame, depthMeters, maxFuel, type Game } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, oreValueAt, reachableCells, setCell } from '../src/sim/world';
@@ -491,6 +492,27 @@ describe('harder jobs', () => {
     for (const kind of ['survey', 'gallery'] as const) {
       expect(mean(offers(g, kind, 4, 60).map((job) => job.pay))).toBeGreaterThan(mean(offers(g, kind, 1, 60).map((job) => job.pay)) * 1.05);
     }
+  });
+});
+
+describe('a job in the fog', () => {
+  it('keeps its arrow until the first lamp shows the marker or the band', () => {
+    const g = rigged(plainGame(), 0, 100);
+    putInCell(g, 20, 60);
+    const { x, y } = g.rig;
+    let without = 0;
+    for (let row = 48; row <= 72; row++) {
+      for (let column = 8; column <= 32; column++) {
+        g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: column, row, reached: false }], pay: 1, accepted: true });
+        if (pointerTargets(g).length > 0) continue;
+        without += 1;
+        expect(sightAt(g, column, row), `${column - x}, ${row - y}`).toBe('lit');
+      }
+      g.jobs.splice(0, g.jobs.length, { kind: 'gallery', fromRow: row, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
+      const isInside = row <= y && row + GALLERY.rows >= y;
+      if (pointerTargets(g).length === 0 && !isInside) expect(sightAt(g, 20, row > y ? row : row + GALLERY.rows - 1), `band ${row}`).toBe('lit');
+    }
+    expect(without).toBeGreaterThan(60);
   });
 });
 
