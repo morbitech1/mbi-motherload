@@ -343,7 +343,7 @@ describe('echoes on the screen', () => {
     const ctx = new Proxy(canvas, { get: (real, key) => (key === 'fillText' ? (shown: string) => drawn.push(shown) : Reflect.get(real, key)) });
     const fx = new Effects();
     fx.onEvent({ kind: 'echo', amount: echoesAt(row, drill), better: betterEchoes(row, drill), x: 20, y: row });
-    fx.drawLabels(ctx);
+    fx.drawLabels(ctx, 1);
     expect(drawn).toEqual([label]);
   });
 

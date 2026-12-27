@@ -6,6 +6,7 @@ export type Command =
   | { readonly kind: 'cargo' }
   | { readonly kind: 'pause' }
   | { readonly kind: 'mute' }
+  | { readonly kind: 'zoom'; readonly closer: boolean }
   | { readonly kind: 'item'; readonly id: ItemId };
 
 const HELD: Readonly<Record<string, keyof Controls>> = {
@@ -15,7 +16,10 @@ const HELD: Readonly<Record<string, keyof Controls>> = {
   ArrowDown: 'down', KeyS: 'down',
 };
 
-function commandFor(code: string): Command | null {
+function commandFor(code: string, key: string): Command | null {
+  // The place of these two depends on the keyboard, so what they type counts. On some, + shares a key with =.
+  if (key === '+' || key === '=') return { kind: 'zoom', closer: true };
+  if (key === '-') return { kind: 'zoom', closer: false };
   switch (code) {
     case 'KeyE':
     case 'Enter': return { kind: 'dock' };
@@ -51,10 +55,10 @@ export class Input {
         e.preventDefault();
         return;
       }
-      const command = commandFor(e.code);
+      const command = commandFor(e.code, e.key);
       if (!command) return;
       e.preventDefault();
-      if (!e.repeat) onCommand(command);
+      if (!e.repeat || command.kind === 'zoom') onCommand(command);
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.held.clear());

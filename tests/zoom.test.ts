@@ -1,0 +1,303 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
+import { Scene } from '../src/render/scene';
+import { textScale, tileSize, zoomRange } from '../src/render/view';
+import { serialize, type SaveStore } from '../src/sim/save';
+import { createGame, type Game } from '../src/sim/state';
+import { loadZoom, saveZoom, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
+import { begin, button, down, menuTitle, play, tap } from './page';
+
+const KEY = 'gravelheart.zoom';
+const stored = (): number => Number(localStorage.getItem(KEY));
+
+/** Width and height in CSS pixels, and canvas pixels per CSS pixel. */
+const SCREENS = [[320, 568, 2], [375, 667, 2], [390, 844, 2], [667, 331, 2], [844, 390, 2], [1024, 768, 1], [1280, 760, 1], [1920, 1080, 1], [1280, 800, 2], [2560, 1080, 1]] as const;
+
+describe('how far the player can zoom', () => {
+  it.each(SCREENS)('goes from about 9 columns to the whole map on a screen of %i x %i, unless tiles get too small', (width, height, ratio) => {
+    const [w, h] = [width * ratio, height * ratio];
+    const { min, max } = zoomRange(w, h, ratio, 13);
+    expect(w / max).toBeGreaterThanOrEqual(8.9);
+    expect(h / max).toBeGreaterThanOrEqual(5.9);
+    expect(Math.min(w / max - 9, h / max - 6)).toBeLessThan(0.6);
+    expect(w / min).toBeLessThanOrEqual(WORLD.width);
+    if (width >= 16 * WORLD.width) expect(w / min).toBeGreaterThan(WORLD.width - 2.5);
+    else expect(min).toBe(16 * ratio);
+  });
+
+  it('always has room for the view the game starts with', () => {
+    for (const [width, height, ratio] of SCREENS) {
+      const { min, max } = zoomRange(width * ratio, height * ratio, ratio, 13);
+      const standard = tileSize(width * ratio, height * ratio);
+      expect(min).toBeLessThanOrEqual(standard);
+      expect(max).toBeGreaterThanOrEqual(standard);
+    }
+  });
+
+  it('shows all that the best lamp lights, even on a small phone', () => {
+    const { min } = zoomRange(750, 1334, 2, 41);
+    expect(750 / min).toBeGreaterThan(38);
+    expect(750 / zoomRange(750, 1334, 2, 27).min).toBeGreaterThanOrEqual(26);
+  });
+
+  it('keeps text readable when tiles get small', () => {
+    expect(textScale(78, 2)).toBe(1);
+    expect(textScale(200, 2)).toBe(1);
+    for (const tile of [20, 32, 60]) expect(textScale(tile, 2) * tile).toBeCloseTo(76);
+  });
+});
+
+describe('the stored zoom', () => {
+  it('comes back, and is the standard one without a good value', () => {
+    localStorage.clear();
+    expect(loadZoom(localStorage)).toBe(1);
+    saveZoom(localStorage, 0.42);
+    expect(loadZoom(localStorage)).toBe(0.42);
+    for (const bad of ['', 'far', '0', '-2', 'Infinity', 'NaN']) {
+      localStorage.setItem(KEY, bad);
+      expect(loadZoom(localStorage), bad).toBe(1);
+    }
+  });
+
+  it('does no harm when the browser blocks storage', () => {
+    const refuse = (): never => { throw new Error('blocked'); };
+    const blocked: SaveStore = { getItem: refuse, setItem: refuse, removeItem: refuse };
+    expect(loadZoom(blocked)).toBe(1);
+    expect(() => saveZoom(blocked, 2)).not.toThrow();
+  });
+});
+
+describe('zooming by hand', () => {
+  let factors: number[] = [];
+  let canvas: HTMLElement;
+  beforeEach(() => {
+    factors = [];
+    canvas = document.createElement('canvas');
+    watchZoom(canvas, (factor) => factors.push(factor));
+  });
+  const wheel = (init: WheelEventInit): boolean => canvas.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...init }));
+  const finger = (kind: string, pointerId: number, x: number, y = 0, init: PointerEventInit = {}): void => {
+    canvas.dispatchEvent(new PointerEvent(kind, { pointerId, pointerType: 'touch', clientX: x, clientY: y, ...init }));
+  };
+
+  it('follows the mouse wheel, in whatever unit the browser counts', () => {
+    wheel({ deltaY: -100 });
+    wheel({ deltaY: 100 });
+    wheel({ deltaY: 3, deltaMode: 1 });
+    expect(factors[0]).toBeCloseTo(1.16, 2);
+    expect(factors[1]).toBeCloseTo(0.86, 2);
+    expect(factors[2]).toBeCloseTo(0.86, 2);
+  });
+
+  it('leaves Ctrl with the wheel to the browser', () => {
+    expect(wheel({ deltaY: -100, ctrlKey: true })).toBe(true);
+    expect(factors).toEqual([]);
+  });
+
+  it('follows two fingers', () => {
+    finger('pointerdown', 1, 100, 100, { isPrimary: true });
+    finger('pointerdown', 2, 200, 100);
+    finger('pointermove', 2, 300, 100);
+    finger('pointermove', 1, 200, 100);
+    expect(factors).toEqual([2, 0.5]);
+    finger('pointerup', 1, 200, 100);
+    finger('pointermove', 2, 400, 100);
+    expect(factors).toHaveLength(2);
+  });
+
+  it('ignores one finger, three fingers, and a mouse', () => {
+    finger('pointerdown', 1, 100, 0, { isPrimary: true });
+    finger('pointermove', 1, 300);
+    finger('pointerdown', 9, 100, 0, { pointerType: 'mouse' });
+    finger('pointermove', 9, 500, 0, { pointerType: 'mouse' });
+    expect(factors).toEqual([]);
+    finger('pointerdown', 2, 200);
+    finger('pointerdown', 3, 250);
+    finger('pointermove', 3, 600);
+    expect(factors).toEqual([]);
+  });
+
+  it('starts over with a new first finger when the browser never said that the last ones lifted', () => {
+    finger('pointerdown', 1, 100, 0, { isPrimary: true });
+    finger('pointerdown', 5, 300, 0, { isPrimary: true });
+    finger('pointermove', 5, 600);
+    expect(factors).toEqual([]);
+  });
+
+  it('forgets a finger that the phone takes away', () => {
+    finger('pointerdown', 1, 100, 0, { isPrimary: true });
+    finger('pointerdown', 2, 300);
+    finger('pointercancel', 1, 100);
+    finger('pointermove', 2, 600);
+    expect(factors).toEqual([]);
+  });
+
+  it('does not jump when the fingers almost touch', () => {
+    finger('pointerdown', 1, 100, 0, { isPrimary: true });
+    finger('pointerdown', 2, 101);
+    finger('pointermove', 2, 120);
+    expect(factors).toEqual([1]);
+  });
+});
+
+describe('zooming on the page', () => {
+  let game: Game;
+  const press = (key: string, repeat = false): void => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, code: 'Slash', repeat, cancelable: true }));
+  };
+  const touch = (target: Element | null, kind: string, pointerId: number, x: number, isPrimary = false): void => {
+    target?.dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary, pointerType: 'touch', bubbles: true, clientX: x, clientY: 80 }));
+  };
+  beforeEach(() => {
+    localStorage.clear();
+    game = begin(createGame(1));
+    play(0.1);
+    for (let i = 0; i < 30; i++) press('+');
+    // Every test starts with the camera as close as it gets.
+    localStorage.clear();
+    press('-');
+  });
+
+  it('uses + and -, also while they stay down, and remembers the zoom outside the save', () => {
+    const start = stored();
+    press('-');
+    expect(stored()).toBeCloseTo(start / ZOOM_STEP);
+    press('-', true);
+    expect(stored()).toBeCloseTo(start / ZOOM_STEP ** 2);
+    press('+');
+    press('=');
+    expect(stored()).toBeCloseTo(start);
+    expect(serialize(game)).not.toContain('zoom');
+  });
+
+  it('leaves the keys alone in a menu', () => {
+    const start = stored();
+    tap('Escape');
+    press('-');
+    expect(stored()).toBe(start);
+    tap('Escape');
+  });
+
+  it('has buttons in the pause menu, which stay open and keep the focus', () => {
+    const start = stored();
+    tap('Escape');
+    button('zoom-out').focus();
+    button('zoom-out').click();
+    expect(stored()).toBeCloseTo(start / ZOOM_STEP);
+    expect(document.activeElement).toBe(button('zoom-out'));
+    expect(document.querySelector('.pair')?.textContent).toContain(`${Math.round(stored() * 100)}%`);
+    button('zoom-in').click();
+    expect(stored()).toBeCloseTo(start);
+    expect(menuTitle()).toBe('Paused');
+    tap('Escape');
+  });
+
+  it('follows the wheel and two fingers on the game', () => {
+    const start = stored();
+    const canvas = document.querySelector('#game');
+    canvas?.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }));
+    expect(stored()).toBeLessThan(start);
+    const before = stored();
+    touch(canvas, 'pointerdown', 1, 100, true);
+    touch(canvas, 'pointerdown', 2, 300);
+    touch(canvas, 'pointermove', 2, 200);
+    expect(stored()).toBeCloseTo(before / 2);
+    touch(canvas, 'pointerup', 1, 100);
+    touch(canvas, 'pointerup', 2, 200);
+  });
+
+  it('does not zoom with one finger on the joypad and one on the game', () => {
+    const start = stored();
+    const stick = document.querySelector('.stick');
+    touch(stick, 'pointerdown', 1, 80, true);
+    touch(document.querySelector('#game'), 'pointerdown', 2, 300);
+    touch(document.querySelector('#game'), 'pointermove', 2, 500);
+    touch(stick, 'pointermove', 1, 100);
+    expect(stored()).toBe(start);
+    touch(stick, 'pointerup', 1, 80);
+    touch(document.querySelector('#game'), 'pointerup', 2, 500);
+  });
+
+  it('explains it in the controls', () => {
+    tap('ArrowLeft');
+    tap('Escape');
+    button('controls').click();
+    expect(document.querySelector('.keys')?.textContent).toContain('+ and -');
+    window.dispatchEvent(Object.assign(new Event('touchend'), { changedTouches: [], touches: [] }));
+    button('ok').click();
+    button('controls').click();
+    expect(document.querySelector('.keys')?.textContent).toContain('Two fingers');
+    down('ArrowLeft');
+  });
+});
+
+describe('the camera at every zoom', () => {
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  const ratio = window.devicePixelRatio;
+  let game: Game;
+  beforeEach(() => { game = createGame(1); });
+  afterEach(() => {
+    Object.assign(window, { innerWidth: size.width, innerHeight: size.height, devicePixelRatio: ratio });
+    vi.restoreAllMocks();
+  });
+
+  function scene(width: number, height: number, zoom: number, pixels = 1): Scene {
+    Object.assign(window, { innerWidth: width, innerHeight: height, devicePixelRatio: pixels });
+    const made = new Scene(document.createElement('canvas'), zoom);
+    made.snapTo(game);
+    return made;
+  }
+
+  const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
+  // The last two numbers are what the controls cover, at the left and at the bottom.
+  it.each([
+    [375, 553, true, 0, 216], [390, 844, true, 0, 216], [667, 331, true, 164, 58], [844, 390, true, 164, 58], [1280, 760, false, 0, 72], [1920, 1080, false, 0, 72],
+  ])('keeps the rig on the screen and clear of the controls at %i x %i (touch: %s)', (width, height, touches, left, bottom) => {
+    document.body.classList.toggle('touch', touches);
+    for (const zoom of [0.01, 0.6, 1, 1.5, 100]) {
+      for (const lamp of [0, 5]) {
+        game.upgrades.lamp = lamp;
+        const made = scene(width, height, zoom);
+        for (const x of [0.4, 3, 20, 39.6]) {
+          for (const y of [-0.36, 4, 30, 300, floor]) {
+            Object.assign(game.rig, { x, y });
+            made.snapTo(game);
+            const at = made.corner();
+            const where = `zoom ${zoom}, lamp ${lamp}, ${x}, ${y}`;
+            expect((x - 0.36) * at.tile - at.left, where).toBeGreaterThanOrEqual(left - 1);
+            expect((x + 0.36) * at.tile - at.left, where).toBeLessThanOrEqual(width + 1);
+            expect((y - 0.36) * at.tile - at.top, where).toBeGreaterThan(0);
+            expect((y + 0.36) * at.tile - at.top, where).toBeLessThanOrEqual(height - bottom + 1);
+          }
+        }
+      }
+    }
+  });
+
+  it('starts with what the screen shows without a zoom', () => {
+    for (const [width, height] of [[375, 667], [844, 390], [1280, 760]] as const) {
+      expect(scene(width, height, 1).corner().tile).toBe(tileSize(width, height));
+    }
+  });
+
+  it('stops at both ends, and comes back from there at once', () => {
+    const made = scene(1280, 760, 1);
+    for (let i = 0; i < 30; i++) made.zoomBy(0.5, game);
+    const furthest = made.zoom;
+    expect(furthest * tileSize(1280, 760)).toBeCloseTo(32);
+    made.zoomBy(2, game);
+    expect(made.zoom).toBeCloseTo(furthest * 2);
+    for (let i = 0; i < 30; i++) made.zoomBy(2, game);
+    expect(made.zoom * tileSize(1280, 760)).toBeCloseTo(126);
+  });
+
+  it('can go further out on a phone with a better lamp', () => {
+    const furthest = (lamp: number): number => {
+      game.upgrades.lamp = lamp;
+      return 750 / scene(375, 667, 0.01, 2).corner().tile;
+    };
+    expect(furthest(0)).toBeLessThan(24);
+    expect(furthest(5)).toBeGreaterThan(38);
+  });
+});

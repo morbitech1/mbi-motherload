@@ -1,0 +1,55 @@
+import type { SaveStore } from '../sim/save';
+
+const KEY = 'gravelheart.zoom';
+/** What one press of a key or button does. */
+export const ZOOM_STEP = 1.2;
+/** Pixels in a line and in a page, for browsers that count the wheel in those. */
+const WHEEL_UNITS = [1, 33, 800] as const;
+/** Fingers closer than this many pixels count as this far apart, or a tiny move would zoom a lot. */
+const MIN_SPREAD = 40;
+
+/** The zoom belongs to the device and not to the run. Without storage it is the standard one. */
+export function loadZoom(store: SaveStore): number {
+  try {
+    const zoom = Number(store.getItem(KEY));
+    return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveZoom(store: SaveStore, zoom: number): void {
+  try {
+    store.setItem(KEY, String(zoom));
+  } catch {
+    // The zoom then lasts until the page closes.
+  }
+}
+
+/** Calls back with a factor for the mouse wheel and for two fingers on the game. */
+export function watchZoom(canvas: HTMLElement, onZoom: (factor: number) => void): void {
+  canvas.addEventListener('wheel', (e) => {
+    // With Ctrl, the browser zooms the page.
+    if (!e.ctrlKey) onZoom(Math.exp(-e.deltaY * (WHEEL_UNITS[e.deltaMode] ?? 1) * 0.0015));
+  }, { passive: true });
+
+  // Fingers on the joypad and the buttons never get here, because those lie over the canvas.
+  const fingers = new Map<number, { readonly x: number; readonly y: number }>();
+  const spread = (): number => {
+    const [a, b] = [...fingers.values()];
+    return a && b ? Math.max(MIN_SPREAD, Math.hypot(a.x - b.x, a.y - b.y)) : MIN_SPREAD;
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    // A first finger is alone. If others are left, the browser never said that they lifted.
+    if (e.isPrimary) fingers.clear();
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const before = spread();
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) onZoom(spread() / before);
+  });
+  for (const kind of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(kind, (e) => fingers.delete(e.pointerId));
+}

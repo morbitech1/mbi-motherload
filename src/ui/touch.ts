@@ -10,7 +10,7 @@ export interface Covered {
 
 /** CSS pixels at the edges of the screen that the joypad and the row of items cover. See `.stick` and `.hotbar` in style.css. */
 export function coveredByControls(): Covered {
-  if (!usesTouch()) return { left: 0, bottom: 0 };
+  if (!usesTouch()) return { left: 0, bottom: 72 };
   return window.innerHeight > window.innerWidth ? { left: 0, bottom: 216 } : { left: 164, bottom: 58 };
 }
 
