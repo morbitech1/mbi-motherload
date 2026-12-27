@@ -72,7 +72,7 @@ describe('outpost kits', () => {
     expect(useItem(g, 'outpost')).toBe(false);
     expect(refusal(g)).toBe('Stand still on the ground first');
     g.rig.action = { kind: 'free' };
-    for (const cell of [oreCell(0), relicCell(0)]) {
+    for (const cell of [oreCell(0), relicCell(0), CELL.echo]) {
       putInCell(g, 10, 160);
       setCell(g.world, 10, 161, cell);
       expect(useItem(g, 'outpost')).toBe(false);

@@ -3,7 +3,7 @@ import { ROCKS } from '../data/rocks';
 import { STRATA, type Stratum } from '../data/strata';
 import { makeRng, pick } from '../util';
 import { disc, makeCanvas, poly, type Ctx } from './canvas';
-import { ORE_VARIANTS, paintOreTile, paintRelic } from './ores';
+import { ORE_VARIANTS, paintEcho, paintOreTile, paintRelic } from './ores';
 
 /** Ground textures repeat every this many tiles. */
 export const PATCH = 6;
@@ -16,6 +16,7 @@ export interface GroundSprites {
   readonly corners: readonly (readonly HTMLCanvasElement[])[];
   readonly ores: readonly (readonly HTMLCanvasElement[])[];
   readonly relics: readonly HTMLCanvasElement[];
+  readonly echo: HTMLCanvasElement;
   /** By rock index, then variant. */
   readonly rocks: readonly (readonly HTMLCanvasElement[])[];
   readonly magma: HTMLCanvasElement;
@@ -292,6 +293,7 @@ export function buildGroundSprites(tile: number): GroundSprites {
     corners: STRATA.map((s) => paintCorners(s, tile)),
     ores: ORES.map((ore) => Array.from({ length: ORE_VARIANTS }, (_, v) => paintOreTile(ore, tile, v))),
     relics: RELICS.map((_, i) => paintRelic(i, tile)),
+    echo: paintEcho(tile),
     rocks: ROCKS.map((_, i) => [0, 1, 2].map((v) => paintRock(i, tile, v))),
     magma: paintMagma(tile),
     glow: paintGlow(),

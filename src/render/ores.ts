@@ -263,3 +263,26 @@ export function paintRelic(index: number, size: number): HTMLCanvasElement {
   }
   return canvas;
 }
+
+/** A split crystal with rings around it, like a sound you can see. */
+export function paintEcho(size: number): HTMLCanvasElement {
+  const { canvas, ctx } = makeCanvas(size, size);
+  ctx.translate(size / 2, size / 2);
+  const s = size / 2;
+  for (const [r, alpha] of [[0.86, 0.3], [0.66, 0.55]] as const) {
+    disc(ctx, 0, 0, s * r);
+    ctx.lineWidth = s * 0.06;
+    ctx.strokeStyle = `rgba(184,160,255,${alpha})`;
+    ctx.stroke();
+  }
+  ctx.lineWidth = s * 0.08;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#2a1d4a';
+  for (const [side, fill] of [[-1, '#8f7bff'], [1, '#d8c4ff']] as const) {
+    poly(ctx, [[side * s * 0.05, -s * 0.5], [side * s * 0.34, -s * 0.12], [side * s * 0.26, s * 0.34], [side * s * 0.05, s * 0.46]]);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.stroke();
+  }
+  return canvas;
+}

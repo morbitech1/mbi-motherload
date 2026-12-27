@@ -10,7 +10,7 @@ import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, r
 import { outpostMeters } from '../sim/outposts';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
-  itemPrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
+  itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt } from '../util';
@@ -66,8 +66,8 @@ export function cargoRows(g: Game, onDrop?: (index: number) => void): HTMLElemen
     if (count === 0) return;
     table.append(h('div', { class: 'cargo-row' }, oreIcon(i),
       h('span', { class: 'grow' }, ore.name),
-      h('span', { class: 'dim' }, `${count} x ${formatCash(ore.value)}`),
-      h('span', { class: 'price' }, formatCash(count * ore.value)),
+      h('span', { class: 'dim' }, `${count} x ${formatCash(orePrice(g, i))}`),
+      h('span', { class: 'price' }, formatCash(count * orePrice(g, i))),
       onDrop ? h('button', { key: `drop${i}`, onClick: () => onDrop(i) }, 'Drop 1') : null));
   });
   RELICS.forEach((relic, i) => {
@@ -222,6 +222,7 @@ function bunk(k: ShopHooks): MenuView {
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
         h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned)),
+        h('dt', {}, 'Echoes in this run'), h('dd', {}, formatInt(g.echoes)),
         h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => `${formatInt(outpostMeters(o))} m`).join(', ') || 'None yet'),
         h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
       h('h3', {}, 'Radio log'),

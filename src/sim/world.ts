@@ -1,5 +1,6 @@
 import { WORLD } from '../config';
 import { BUILDINGS } from '../data/buildings';
+import { ECHO } from '../data/echoes';
 import { ORES, RELICS } from '../data/ores';
 import { ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp, makeRng, type Rng } from '../util';
@@ -275,5 +276,16 @@ export function generateWorld(seed: number): World {
   }
   layFoundations(world);
   openRoute(world);
+  scatterEchoes(world, seed);
   return world;
+}
+
+/** Puts echoes into plain ground only. It has its own dice, so the rest of a world stays as its seed made it. */
+export function scatterEchoes(world: World, seed: number): void {
+  const rng = makeRng(seed ^ 0x2f6e2b1);
+  for (let y = ECHO.firstRow; y <= ECHO.lastRow; y++) {
+    for (let x = 0; x < world.width; x++) {
+      if (rng() < ECHO.share && getCell(world, x, y) === CELL.soil) setCell(world, x, y, CELL.echo);
+    }
+  }
 }

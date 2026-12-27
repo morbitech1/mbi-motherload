@@ -2,6 +2,7 @@ import { MAX_ITEM_STACK, PRICES, RIG, TREMOR, WORLD } from '../config';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
+import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { heldForDelivery, stepJobs } from './jobs';
@@ -91,6 +92,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.status.kind !== 'active') return;
   g.playTime += dt;
   stepRig(g, input, dt);
+  if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);
   const before = g.keeper.mode;
@@ -200,11 +202,15 @@ export function buyRepair(g: Game): Quote {
   return quote;
 }
 
+/** What the Assay office pays for one unit. */
+export const orePrice = (g: Game, index: number): number =>
+  Math.round((ORES[index]?.value ?? 0) * (1 + perkValue(g.perks, 'price')));
+
 export const cargoValue = (g: Game): number =>
-  ORES.reduce((sum, ore, i) => sum + ore.value * (g.cargo[i] ?? 0), 0) +
+  g.cargo.reduce((sum, units, i) => sum + orePrice(g, i) * units, 0) +
   RELICS.reduce((sum, relic, i) => sum + relic.value * (g.relics[i] ?? 0), 0);
 
-const heldValue = (g: Game): number => ORES.reduce((sum, ore, i) => sum + ore.value * heldForDelivery(g, i), 0);
+const heldValue = (g: Game): number => ORES.reduce((sum, _, i) => sum + orePrice(g, i) * heldForDelivery(g, i), 0);
 /** What "Sell everything" pays. Ore for an accepted delivery stays in the bay. */
 export const saleValue = (g: Game): number => cargoValue(g) - heldValue(g);
 

@@ -24,7 +24,9 @@ Object.assign(window, {
 await import('../src/main');
 // The page starts its own clock while it loads, so this one has to start after it.
 let now = performance.now();
-const dev: { begin(game: Game): void } = Reflect.get(window, 'dev');
+const dev: { readonly game: Game; begin(game: Game): void } = Reflect.get(window, 'dev');
+
+export const currentGame = (): Game => dev.game;
 
 /** Puts a game on the page and closes any menu. */
 export function begin(game: Game): Game {

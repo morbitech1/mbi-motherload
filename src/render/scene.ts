@@ -195,6 +195,12 @@ export class Scene {
         return;
       }
       case 'relic': ctx.drawImage(pick(sprites.relics, t.index), sx, sy); return;
+      case 'echo': {
+        ctx.globalAlpha = 0.8 + Math.sin(time * 2.6 + x) * 0.2;
+        ctx.drawImage(sprites.echo, sx, sy);
+        ctx.globalAlpha = 1;
+        return;
+      }
       case 'rock': {
         const sheet = pick(sprites.rocks, t.index);
         ctx.drawImage(pick(sheet, Math.floor(hash2(x, y, 4) * sheet.length)), sx, sy);
