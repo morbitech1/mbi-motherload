@@ -34,8 +34,9 @@ export interface GearStep {
  * in PARTS and has done the step before it. So the first ones are open in a new game.
  *
  * The cash is a part of what the next tier costs, and the last steps pay about as much as the ones before
- * them. Damage, magma, and gas can end a run. Those steps pay more, and with a hull of the same tier
- * they take at most three quarters of it.
+ * them. Damage, magma, and gas can end a run, so those steps pay more. With a hull of the same tier, the
+ * damage takes at most half of it, and the magma three quarters. Gas hurts more the deeper it is, and
+ * three pockets can break the hull that goes with the step for three.
  */
 export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
   drill: [
