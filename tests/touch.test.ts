@@ -1,20 +1,25 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
-import { BUILDINGS } from '../src/data/buildings';
+import { RIG, WORLD } from '../src/config';
+import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { ITEM_IDS } from '../src/data/items';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
+import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, down, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
 let clock = 50_000;
 vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+/** The longest tap on the joypad that still enters, in milliseconds. */
+const MAX_TAP = 300;
 
 /** A new game that was last touched, so the joypad shows. */
 function start(): void {
@@ -22,6 +27,7 @@ function start(): void {
   clock += 1000;
   game = begin(createGame(1));
   find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
+  find('.knob').getBoundingClientRect = () => new DOMRect(53, 53, 54, 54);
   for (const id of [1, 2]) thumb('pointerup', 0, 0, id);
   lift(document.body);
   play(0.5);
@@ -33,7 +39,7 @@ function find(selector: string): HTMLElement {
   return found;
 }
 const tool = (label: string): HTMLElement => {
-  const found = [...document.querySelectorAll('.tool')].find((b) => b.textContent === label);
+  const found = document.querySelector(`.tool[title="${label}"]`);
   if (!(found instanceof HTMLElement)) throw new Error(`no ${label} button`);
   return found;
 };
@@ -44,6 +50,30 @@ type Kind = 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
 /** A thumb on the joypad, from -1 to 1 in both directions. The joypad is 160 pixels wide in these tests. */
 function thumb(kind: Kind, x = 0, y = 0, pointerId = 1, isPrimary = false): void {
   find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId, isPrimary, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
+}
+
+/** A thumb that went down on the knob lifts, with all that a browser sends. The page has to stop the click that would follow. */
+function letGo(x = 0, y = 0): void {
+  thumb('pointerup', x, y);
+  const goesOn = find('.knob').dispatchEvent(Object.assign(
+    new Event('touchend', { bubbles: true, cancelable: true }),
+    { changedTouches: [{ identifier: 1, clientX: 80 + x * 80, clientY: 80 + y * 80 }], touches: [] }));
+  expect(goesOn).toBe(false);
+}
+
+/** A tap in the middle of the joypad, some time after the last one. */
+function tapMiddle({ after = 1000, lasts = 80, slip = 0 } = {}): void {
+  clock += after;
+  thumb('pointerdown');
+  clock += lasts;
+  letGo(slip / 80);
+}
+
+const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
+
+function parkAt(id: BuildingId): void {
+  game.rig.x = (BUILDINGS.find((b) => b.id === id)?.x ?? 0) + 1.5;
+  play(0.1);
 }
 
 /**
@@ -59,7 +89,11 @@ function lift(target: HTMLElement, { x = 50, y = 20, alone = true, after = 1000,
   ));
   touch('touchstart', 50, 20);
   const goesOn = touch('touchend', x, y);
-  if (alone && goesOn && x === 50 && y === 20) target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  if (!alone || !goesOn || x !== 50 || y !== 20) return;
+  // The browser clicks what is under the finger by now, and the button can have moved away.
+  const { left, right } = target.getBoundingClientRect();
+  const under = x >= left && x <= right ? target : document.body;
+  under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 // This one runs first, because the page starts its sound only once.
@@ -90,6 +124,7 @@ describe('the joypad', () => {
     ['right', 0.5, 0, { right: true }],
     ['up', 0.1, -1, { up: true }],
     ['down', 0.2, 1, { down: true }],
+    ['down, a little too far left', -0.8, 1, { down: true }],
     ['up and left', -0.7, -0.7, { up: true, left: true }],
     ['up and right', 0.7, -0.7, { up: true, right: true }],
     ['right, a little too high', 1, -0.4, { right: true }],
@@ -103,6 +138,27 @@ describe('the joypad', () => {
       const c = stickControls(Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180));
       expect(c.left || c.right || c.up || c.down).toBe(true);
       if (c.down) expect(c).toEqual({ ...NO_INPUT, down: true });
+    }
+  });
+
+  it('steers from just outside the knob, and digs down 42 degrees to each side', () => {
+    expect(stickControls(0.34, 0)).toEqual(NO_INPUT);
+    expect(stickControls(0.36, 0)).toEqual({ ...NO_INPUT, right: true });
+    const at = (fromDown: number) => stickControls(Math.sin(fromDown * Math.PI / 180), Math.cos(fromDown * Math.PI / 180));
+    for (const side of [-1, 1]) {
+      expect(at(41 * side)).toEqual({ ...NO_INPUT, down: true });
+      expect(at(43 * side)).toEqual({ ...NO_INPUT, [side < 0 ? 'left' : 'right']: true });
+    }
+  });
+
+  it('flies up to 62 degrees from straight up, and only straight up within 25', () => {
+    const at = (fromUp: number) => stickControls(Math.sin(fromUp * Math.PI / 180), -Math.cos(fromUp * Math.PI / 180));
+    for (const side of [-1, 1]) {
+      const sideways = { [side < 0 ? 'left' : 'right']: true };
+      expect(at(24 * side)).toEqual({ ...NO_INPUT, up: true });
+      expect(at(26 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(61 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(63 * side)).toEqual({ ...NO_INPUT, ...sideways });
     }
   });
 
@@ -194,6 +250,109 @@ describe('the joypad', () => {
   });
 });
 
+describe('the middle of the joypad', () => {
+  beforeEach(start);
+
+  it('enters the building in front of the rig with a short tap', () => {
+    expect(label()).toBeNull();
+    parkAt('depot');
+    expect(label()).toBe('Fuel depot');
+    expect(find('.knob').title).toBe('Enter the fuel depot');
+    expect(find('.stick').classList.contains('ready')).toBe(true);
+    tapMiddle();
+    expect(menuTitle()).toBe('Fuel depot');
+    expect(find('#screen .close').textContent).toBe('Close');
+  });
+
+  it('is plain and does nothing where there is nothing to enter', () => {
+    parkAt('depot');
+    game.rig.x = 20;
+    play(0.1);
+    expect(label()).toBeNull();
+    expect(find('.stick').classList.contains('ready')).toBe(false);
+    expect(find('.knob').childElementCount).toBe(0);
+    tapMiddle();
+    play(0.3);
+    expect(menuTitle()).toBeNull();
+    expect(game.rig).toMatchObject({ x: 20, vx: 0, thrusting: false });
+  });
+
+  it.each([
+    ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); letGo(); }],
+    ['starts at the edge and ends in the middle', () => { thumb('pointerdown', 0.9, 0); thumb('pointerup'); }],
+    ['nudges the edge for a moment', () => { thumb('pointerdown', 0.9, 0); clock += 100; letGo(0.9, 0); }],
+    ['flicks to the side', () => { thumb('pointerdown'); letGo(0.6, 0); }],
+    ['rests in the middle', () => tapMiddle({ lasts: MAX_TAP + 10 })],
+    ['pushes a little inside the middle and stops', () => tapMiddle({ slip: 14 })],
+    ['pushes a little inside the middle and comes back', () => { thumb('pointerdown', -0.1); thumb('pointermove', 0.1); thumb('pointermove', -0.1); letGo(-0.1); }],
+    ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+  ])('does not enter when the thumb %s', (_, move) => {
+    parkAt('depot');
+    clock += 1000;
+    move();
+    play(0.1);
+    expect(menuTitle()).toBeNull();
+    expect(label()).toBe('Fuel depot');
+  });
+
+  it.each([['takes its time', { lasts: MAX_TAP - 10 }], ['is not quite still', { slip: 10 }]])('enters with a tap that %s', (_, how) => {
+    parkAt('depot');
+    tapMiddle(how);
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('enters with a tap on the name above it, which never steers', () => {
+    parkAt('depot');
+    const name = find('.stick-label');
+    name.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'touch', bubbles: true, clientX: 80, clientY: 5 }));
+    play(0.3);
+    expect(game.rig.thrusting).toBe(false);
+    expect(game.rig.y).toBeCloseTo(-RIG.halfHeight);
+    lift(name);
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('does not let a second tap press something in the menu that opened', () => {
+    parkAt('depot');
+    game.rig.fuel = 1;
+    game.cash = 1000;
+    tapMiddle();
+    lift(button('fill'), { after: 200 });
+    expect(game.cash).toBe(1000);
+    lift(button('fill'), { after: 600 });
+    expect(game.cash).toBeLessThan(1000);
+  });
+
+  it('does not enter again with the finger that closed the menu', () => {
+    parkAt('depot');
+    tapMiddle();
+    lift(button('close'));
+    play(0.1);
+    tapMiddle({ after: 200 });
+    expect(menuTitle()).toBeNull();
+    tapMiddle({ after: 600 });
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('travels, and does not let a double tap travel back', () => {
+    game = begin(plainGame());
+    putInCell(game, 10, 60);
+    game.items.outpost = 1;
+    play(0.5);
+    lift(item('Outpost kit'));
+    play(0.2);
+    expect(label()).toBe('Town');
+    tapMiddle();
+    play(0.2);
+    expect(game.rig.y).toBeLessThan(0);
+    expect(label()).toBe('Outpost, 305 m');
+    tapMiddle({ after: 200 });
+    expect(game.rig.y).toBeLessThan(0);
+    tapMiddle({ after: 400 });
+    expect(game.rig.y).toBeGreaterThan(50);
+  });
+});
+
 describe('buttons on a touchscreen', () => {
   beforeEach(start);
 
@@ -202,6 +361,7 @@ describe('buttons on a touchscreen', () => {
     game.items.jerrycan = 5;
     game.upgrades.tank = 4;
     game.rig.fuel = 1;
+    play(0.5);
   }
 
   it('use an item once for each tap', () => {
@@ -235,8 +395,7 @@ describe('buttons on a touchscreen', () => {
     const click = (el: HTMLElement): boolean => el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     click(item('Jerrycan'));
     expect(game.items.jerrycan).toBe(4);
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'depot')?.x ?? 0) + 1.5;
-    play(0.1);
+    parkAt('depot');
     click(find('.prompt'));
     expect(menuTitle()).toBe('Fuel depot');
   });
@@ -248,14 +407,12 @@ describe('buttons on a touchscreen', () => {
     expect(game.items.jerrycan).toBe(4);
   });
 
-  it('enter the building in front of the rig', () => {
-    expect(find('.prompt').hidden).toBe(true);
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'depot')?.x ?? 0) + 1.5;
-    play(0.1);
-    expect(find('.prompt').textContent).toBe('Enter the fuel depot');
-    lift(find('.prompt'));
-    expect(menuTitle()).toBe('Fuel depot');
-    expect(find('#screen .close').textContent).toBe('Close');
+  it('give up the focus, so a key does not press them again', () => {
+    needFuel();
+    item('Jerrycan').focus();
+    expect(document.activeElement).toBe(item('Jerrycan'));
+    lift(item('Jerrycan'));
+    expect(document.activeElement).toBe(document.body);
   });
 
   it('do not let a double tap press something in the menu that opens', () => {
@@ -280,28 +437,12 @@ describe('buttons on a touchscreen', () => {
     expect(game.items.jerrycan).toBe(4);
   });
 
-  it('do not let a double tap travel back', () => {
-    game = begin(plainGame());
-    putInCell(game, 10, 60);
-    game.items.outpost = 1;
-    lift(item('Outpost kit'));
-    play(0.2);
-    expect(find('.prompt').textContent).toBe('Go up to town');
-    lift(find('.prompt'));
-    play(0.2);
-    expect(game.rig.y).toBeLessThan(0);
-    lift(find('.prompt'), { after: 300 });
-    expect(game.rig.y).toBeLessThan(0);
-    lift(find('.prompt'), { after: 300 });
-    expect(game.rig.y).toBeGreaterThan(50);
-  });
-
   it('answer in a menu while the thumb still rests on the joypad', () => {
     thumb('pointerdown', 0, -1);
     lift(tool('Pause'), { alone: false });
-    lift(button('sound'), { alone: false, y: 38 });
+    lift(button('sound'), { alone: false, y: 33 });
     expect(button('sound').textContent).toBe('SoundOn');
-    lift(button('sound'), { alone: false, y: 25 });
+    lift(button('sound'), { alone: false, y: 31 });
     expect(button('sound').textContent).toBe('SoundOff');
     lift(button('sound'), { alone: false });
     lift(button('resume'), { alone: false });
@@ -322,10 +463,9 @@ describe('buttons on a touchscreen', () => {
   it('press nothing in a menu when they cannot be used', () => {
     lift(tool('Pause'));
     lift(button('resume'));
-    game.rig.x = (BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5;
     game.cash = 0;
-    play(0.1);
-    lift(find('.prompt'));
+    parkAt('works');
+    tapMiddle();
     const dear = [...document.querySelectorAll('#screen button')].find((b) => b instanceof HTMLButtonElement && b.disabled);
     if (!(dear instanceof HTMLButtonElement)) throw new Error('every button works');
     const clicked = vi.fn();
@@ -335,7 +475,7 @@ describe('buttons on a touchscreen', () => {
   });
 
   it('open the cargo bay and pause the game, but not over another menu', () => {
-    lift(tool('Cargo'));
+    lift(tool('Cargo bay'));
     expect(menuTitle()).toBe('Cargo bay');
     lift(tool('Pause'));
     expect(menuTitle()).toBe('Cargo bay');
@@ -358,6 +498,17 @@ describe('the controls on the screen', () => {
     expect(document.body.classList.contains('touch')).toBe(true);
   });
 
+  it('name the key of an item in the store only for a player with a keyboard', () => {
+    parkAt('supply');
+    tapMiddle();
+    expect(menuTitle()).toBe('Odds & Ends');
+    expect(find('#screen .tiers').textContent).not.toContain('key');
+    tap('Escape');
+    play(0.1);
+    tap('KeyE');
+    expect(find('#screen .tiers').textContent).toContain('key 1');
+  });
+
   it('explain the joypad or the keys, whichever is in use', () => {
     lift(tool('Pause'));
     find('#screen button[data-key="controls"]').click();
@@ -376,7 +527,7 @@ describe('the camera', () => {
   afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height }));
 
   /** Where the rig is on the screen, in CSS pixels, with its feet as the lowest point. */
-  function rigOnScreen(width: number, height: number, x: number, y: number): { left: number; bottom: number } {
+  function rigOnScreen(width: number, height: number, x: number, y: number): { left: number; right: number; bottom: number } {
     Object.assign(window, { innerWidth: width, innerHeight: height });
     const canvas = document.querySelector('canvas');
     if (!canvas) throw new Error('no canvas');
@@ -384,22 +535,20 @@ describe('the camera', () => {
     Object.assign(game.rig, { x, y });
     scene.snapTo(game);
     const { left, top, tile } = scene.corner();
-    return { left: (x - 0.36) * tile - left, bottom: (y + 0.36) * tile - top };
+    return { left: (x - RIG.halfWidth) * tile - left, right: (x + RIG.halfWidth) * tile - left, bottom: (y + RIG.halfHeight) * tile - top };
   }
   const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
 
-  it.each([[375, 553], [360, 640], [390, 844]])('keeps the rig above the joypad and the items at %i x %i', (width, height) => {
-    for (const x of [0.5, 20, 39.5]) {
-      for (const y of [-0.36, 30, floor]) expect(rigOnScreen(width, height, x, y).bottom).toBeLessThanOrEqual(height - 216 + 1);
-    }
-  });
-
-  it.each([[667, 331], [844, 390], [1024, 768]])('keeps the rig beside the joypad and above the items at %i x %i', (width, height) => {
-    for (const x of [0.5, 3, 20]) {
+  it.each([
+    [320, 568, 0, 162], [375, 553, 0, 162], [360, 640, 0, 162], [390, 844, 0, 162],
+    [568, 320, 162, 88], [667, 331, 162, 88], [844, 390, 162, 88], [1024, 768, 162, 88],
+  ])('keeps the rig clear of the controls on both sides and at the bottom at %i x %i', (width, height, sides, bottom) => {
+    for (const x of [0.36, 3, 20, 37, 39.64]) {
       for (const y of [-0.36, 30, floor]) {
         const rig = rigOnScreen(width, height, x, y);
-        expect(rig.left).toBeGreaterThanOrEqual(164);
-        expect(rig.bottom).toBeLessThanOrEqual(height - 58 + 1);
+        expect(rig.left).toBeGreaterThanOrEqual(sides - 1);
+        expect(rig.right).toBeLessThanOrEqual(width - sides + 1);
+        expect(rig.bottom).toBeLessThanOrEqual(height - bottom + 1);
       }
     }
   });
@@ -430,7 +579,7 @@ describe('the view', () => {
   });
 
   it('keeps the floor of the chamber above the items on an upright phone', () => {
-    const [rows, covered] = [19, 5.5];
+    const [rows, covered] = [19, 4.1];
     const bottom = lowestMiddle(534, rows, covered) + rows / 2;
     expect(bottom - covered).toBeCloseTo(534);
     expect(lowestMiddle(534, 13, 0)).toBe(529);
@@ -439,8 +588,294 @@ describe('the view', () => {
   it('keeps the rig in town above the items on an upright phone', () => {
     for (const [w, height] of PHONES.filter(([a, b]) => b > a)) {
       const rows = height / (tileSize(w * 2, height * 2) / 2);
-      const covered = 216 / height * rows;
+      const covered = 162 / height * rows;
       expect(rows / 2 + townLift(rows, covered)).toBeLessThanOrEqual(rows - covered - 1 + 1e-9);
     }
   });
+});
+
+describe('the icons for items', () => {
+  beforeEach(start);
+
+  /** The numbers of the icons on the screen. An empty place shows as a dash. */
+  const shown = (): string => [...document.querySelectorAll('.slot')]
+    .filter((slot) => slot instanceof HTMLElement && !slot.hidden)
+    .map((slot) => (getComputedStyle(slot).opacity === '0' ? '-' : slot.querySelector('.slot-key')?.textContent)).join('');
+  const own = (items: Partial<Game['items']>): void => {
+    for (const id of ITEM_IDS) game.items[id] = items[id] ?? 0;
+    begin(game);
+    play(0.5);
+  };
+
+  it('show only what the player has, and keep their numbers', () => {
+    own({});
+    expect(shown()).toBe('');
+    own({ jerrycan: 1, slingshot: 2 });
+    expect(shown()).toBe('15');
+    expect(item('Slingshot').querySelector('.slot-key')?.textContent).toBe('5');
+  });
+
+  it('keep the place of the last one for a moment, so a double tap uses nothing else', () => {
+    own({ jerrycan: 1, foam: 1, cap: 1 });
+    game.upgrades.tank = 4;
+    game.rig.fuel = 1;
+    lift(item('Jerrycan'));
+    play(0.1);
+    expect(shown()).toBe('-23');
+    lift(item('Jerrycan'), { after: 100 });
+    play(0.1);
+    expect(find('#toast').textContent).toBe('No jerrycan left');
+    expect(game.items).toMatchObject({ jerrycan: 0, foam: 1, cap: 1 });
+    play(1);
+    lift(item('Jerrycan'));
+    play(1);
+    expect(shown()).toBe('-23');
+    play(1);
+    expect(shown()).toBe('23');
+  });
+
+  it('do not answer right after they moved', () => {
+    own({ jerrycan: 1, slingshot: 2 });
+    game.items.jerrycan = 0;
+    play(1.6);
+    expect(shown()).toBe('5');
+    lift(item('Slingshot'));
+    play(0.1);
+    expect(find('#toast').textContent).not.toBe('You are already up top');
+    play(0.5);
+    lift(item('Slingshot'));
+    play(0.1);
+    expect(find('#toast').textContent).toBe('You are already up top');
+  });
+
+  it('show an item as soon as it is bought', () => {
+    own({});
+    game.cash = 1e6;
+    parkAt('supply');
+    tapMiddle();
+    lift(button('item-foam'));
+    play(0.1);
+    expect(shown()).toBe('2');
+  });
+});
+
+describe('the side of the joypad', () => {
+  beforeEach(start);
+  afterEach(() => { localStorage.clear(); loadSide(localStorage); });
+  const isLeft = (): boolean => document.body.classList.contains('lefty');
+
+  it('is the right one at first, and the pause menu switches it', () => {
+    expect(isLeft()).toBe(false);
+    lift(tool('Pause'));
+    expect(button('side').textContent).toBe('JoypadRight');
+    lift(button('side'));
+    expect(button('side').textContent).toBe('JoypadLeft');
+    expect(isLeft()).toBe(true);
+    lift(button('side'));
+    expect(isLeft()).toBe(false);
+  });
+
+  it('stays after a reload, and in a new game', () => {
+    lift(tool('Pause'));
+    lift(button('side'));
+    document.body.classList.remove('lefty');
+    loadSide(localStorage);
+    expect(isLeft()).toBe(true);
+    begin(createGame(2));
+    expect(isLeft()).toBe(true);
+  });
+
+  it('is the right one when the stored value is damaged or the storage is blocked', () => {
+    localStorage.setItem('gravelheart.joypad', '{"left"');
+    loadSide(localStorage);
+    expect(isLeft()).toBe(false);
+    const blocked = (): never => { throw new Error('blocked'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(blocked);
+    loadSide(localStorage);
+    expect(isLeft()).toBe(false);
+    lift(tool('Pause'));
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(blocked);
+    lift(button('side'));
+    expect(button('side').textContent).toBe('JoypadLeft');
+  });
+
+  it('lets go of the rig when it switches', () => {
+    thumb('pointerdown', 0, -1);
+    lift(tool('Pause'), { alone: false });
+    lift(button('side'), { alone: false });
+    lift(button('resume'), { alone: false });
+    play(0.1);
+    expect(menuTitle()).toBeNull();
+    expect(game.rig.thrusting).toBe(false);
+  });
+
+  it('is no choice for a player with a keyboard', () => {
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    expect(document.querySelector('#screen button[data-key="side"]')).toBeNull();
+  });
+});
+
+describe('the places of the controls', () => {
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  beforeEach(start);
+  afterEach(() => {
+    Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
+    document.body.classList.remove('lefty');
+    holdPhone('sideways');
+  });
+
+  const px = (selector: string, property: string): number => {
+    const value = Number.parseFloat(getComputedStyle(find(selector)).getPropertyValue(property));
+    if (Number.isNaN(value)) throw new Error(`${selector} has no ${property}`);
+    return value;
+  };
+  /** How far something reaches in from its side of the screen. */
+  const reach = (selector: string, side: 'start' | 'end', width = px(selector, 'width')): number => px(selector, `inset-inline-${side}`) + width;
+  const COLUMNS = 3;
+  /** The height of the block with every item, Cargo, and Pause. */
+  const blockHeight = (): number =>
+    px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 2) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
+
+  it('take touches, and hide while the player uses the keyboard', () => {
+    for (const selector of ['.stick', '.stick-label', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    // Without this, a browser can take a drag for a scroll.
+    for (const selector of ['.stick', '.knob']) expect(getComputedStyle(find(selector)).touchAction, selector).toBe('none');
+    expect(getComputedStyle(find('.stick')).display).toBe('grid');
+    expect(getComputedStyle(find('.tool')).display).toBe('block');
+    expect(getComputedStyle(find('.prompt')).display).toBe('none');
+    tap('ArrowLeft');
+    expect(usesTouch()).toBe(false);
+    parkAt('depot');
+    expect(getComputedStyle(find('.stick')).display).toBe('none');
+    expect(getComputedStyle(find('.tool')).display).toBe('none');
+    expect(getComputedStyle(find('.prompt')).display).not.toBe('none');
+  });
+
+  it('swap sides together', () => {
+    const directions = (): string[] => ['.stick', '.hotbar'].map((selector) => getComputedStyle(find(selector)).direction);
+    expect(directions()).toEqual(['ltr', 'ltr']);
+    document.body.classList.add('lefty');
+    expect(directions()).toEqual(['rtl', 'rtl']);
+    document.body.classList.remove('lefty');
+  });
+
+  it('start with Cargo and Pause, so items that come and go never move them', () => {
+    expect([...find('.hotbar').children].slice(0, 2)).toEqual([tool('Cargo bay'), tool('Pause')]);
+    expect(getComputedStyle(find('.hotbar')).flexWrap).toBe('wrap-reverse');
+  });
+
+  it('leave room for buttons of 46 pixels in three columns, also at 320 pixels', () => {
+    for (const selector of ['.slot', '.tool']) expect([px(selector, 'width'), px(selector, 'height')], selector).toEqual([46, 46]);
+    expect(px('.hotbar', 'width')).toBe(COLUMNS * 46 + (COLUMNS - 1) * px('.hotbar', 'gap'));
+    expect(reach('.hotbar', 'start') + reach('.stick', 'end')).toBeLessThanOrEqual(320);
+  });
+
+  it('match what the camera keeps clear, held sideways', () => {
+    Object.assign(window, { innerWidth: 667, innerHeight: 331 });
+    const { sides } = coveredByControls();
+    expect(reach('.hotbar', 'start')).toBe(sides);
+    expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
+    for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
+  });
+
+  it('match what the camera keeps clear, held upright', () => {
+    Object.assign(window, { innerWidth: 390, innerHeight: 664 });
+    expect(blockHeight()).toBe(coveredByControls().bottom);
+    expect(px('.stick', 'height')).toBeLessThanOrEqual(coveredByControls().bottom);
+  });
+
+  type Size = readonly [width: number, height: number];
+  interface Box { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }
+  const overlap = (a: Box, b: Box): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+
+  /** Where the stylesheet puts something. jsdom does no layout, so this needs the size of what is inside. */
+  function box(selector: string, [width, height]: Size, tall: number, wide?: number): Box {
+    const style = getComputedStyle(find(selector));
+    const at = (property: string, whole: number): number | undefined => {
+      const value = Number.parseFloat(style.getPropertyValue(property)); // Not a number for "auto" and "none".
+      return Number.isNaN(value) ? undefined : style.getPropertyValue(property).endsWith('%') ? value / 100 * whole : value;
+    };
+    const [left, right, top, bottom] = [at('left', width), at('right', width), at('top', height), at('bottom', height)];
+    const w = wide ?? Math.min(width - (left ?? 0) - (right ?? 0), at('max-width', width) ?? Infinity);
+    const x = (left ?? width - (right ?? NaN) - w) - (style.transform === 'translateX(-50%)' ? w / 2 : 0);
+    const y = top ?? height - (bottom ?? NaN) - tall;
+    if (Number.isNaN(x + y)) throw new Error(`${selector} has no place`);
+    return { left: x, right: x + w, top: y, bottom: y + tall };
+  }
+
+  /** The height of some lines of text with the space around them. */
+  const lines = (count: number, text: string, panel = text): number => {
+    const height = Number.parseFloat(getComputedStyle(find(text)).lineHeight) || px(text, 'font-size') * 1.25;
+    return count * height + px(panel, 'padding-top') + px(panel, 'padding-bottom');
+  };
+
+  /** Everything on the screen, with three jobs, all items, and $999,999,999. */
+  function layout(screen: Size): Map<string, Box> {
+    const [width, height] = screen;
+    const [, besideGauges] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
+    const besideToast = size.width - (Number.parseFloat(getComputedStyle(find('#toast')).maxWidth) || 0);
+    const stick = box('.stick', screen, px('.stick', 'height'), px('.stick', 'width'));
+    const name = box('.stick-label', [px('.stick', 'width'), px('.stick', 'height')], lines(1, '.stick-label'), 130);
+    const boxes = new Map([
+      ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), Math.min(px('.gauges', 'width'), width - Number(besideGauges)))],
+      ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + lines(1, '.stratum') + lines(1, '.echoes'), 134)],
+      ['.stick', stick],
+      ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
+      ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
+      ['.jobs', box('.jobs', screen, lines(3, '.jobs') + 2 * px('.jobs', 'gap'))],
+      ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
+      ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
+      ['#toast', box('#toast', screen, lines(2, '#toast'), getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast)],
+    ]);
+    for (const selector of boxes.keys()) {
+      const element = find(selector);
+      if (element.hidden || getComputedStyle(element).display === 'none') boxes.delete(selector);
+    }
+    return boxes;
+  }
+
+  const PASSING = new Set(['#radio', '#toast']);
+  /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
+  const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
+  const SCREENS = {
+    sideways: [[844, 390], [812, 375], [667, 331], [640, 360]],
+    upright: [[390, 664], [375, 812], [360, 640], [320, 568]],
+  } as const;
+
+  it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
+    'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
+      for (const job of game.jobs) job.accepted = true;
+      game.echoes = 123;
+      parkAt('depot');
+      document.body.classList.toggle('lefty', side === 'left');
+      holdPhone(way);
+      // Held upright, there is no room for a message and the red note side by side.
+      const allowed = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
+      find('#toast').hidden = false;
+      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio']]) {
+        for (const selector of ['#radio', '.boss']) find(selector).hidden = !more.includes(selector);
+        for (const [width, height] of SCREENS[way]) {
+          Object.assign(window, { innerWidth: width, innerHeight: height });
+          const boxes = [...layout([width, height])];
+          const names = boxes.map(([name]) => name);
+          const seen = `at ${width} x ${height} with ${more.join(' and ') || 'nothing more'}`;
+          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', '.stick', '.stick-label', '.hotbar', '#toast', ...more]));
+
+          const tile = tileSize(width, height);
+          const ring = (3 + RIG.halfWidth) * tile;
+          const middle = { left: width / 2 - ring, right: width / 2 + ring, top: height / 2 - ring, bottom: height / 2 + ring };
+          // The camera keeps the rig in here. In town and on the floor of the chamber it is lower than the middle.
+          const { sides, bottom } = coveredByControls();
+          const rig = { left: sides, right: width - sides, top: height / 2 - RIG.halfHeight * tile, bottom: height - bottom };
+          const wrong = boxes.flatMap(([name, place], i) => [
+            overlap(place, rig) ? `${name} on the rig` : '',
+            !PASSING.has(name) && overlap(place, middle) ? `${name} in the middle` : '',
+            ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
+          ]).filter((problem) => problem && !allowed.includes(problem));
+          expect(wrong, seen).toEqual([]);
+        }
+      }
+    });
 });

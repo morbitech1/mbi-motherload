@@ -1,8 +1,21 @@
 import { NO_INPUT, type Controls } from '../sim/state';
-import { h } from './dom';
+import { h, onPress } from './dom';
+import { controlIcon, type ControlIcon } from './icons';
+import { MAX_SLIP } from './touch';
 
-/** The thumb has to move this far from the center, as a share of the stick's radius. */
-const DEAD_ZONE = 0.28;
+/** What the player can enter or travel to right now. */
+export interface Entry {
+  /** Finishes the sentence "Press E to ...". */
+  readonly prompt: string;
+  /** The short name that fits at the joypad. */
+  readonly label: string;
+  readonly icon: ControlIcon;
+}
+
+/** The middle, as a share of the stick's radius. It is as large as the knob. A thumb in it does not steer. */
+const MIDDLE = 0.35;
+/** Most milliseconds of a tap. A thumb that stays longer only rests. */
+const MAX_TAP = 300;
 /** Degrees from straight up or straight down. */
 const UP_ONLY = 25;
 const UP = 62;
@@ -13,36 +26,64 @@ const DOWN = 42;
  * to fly at an angle. Down works alone, so a thumb that slips a little while driving never starts a dig.
  */
 export function stickControls(x: number, y: number): Controls {
-  if (Math.hypot(x, y) < DEAD_ZONE) return NO_INPUT;
+  if (Math.hypot(x, y) < MIDDLE) return NO_INPUT;
   const fromUp = Math.abs(Math.atan2(x, -y)) * (180 / Math.PI);
   if (fromUp > 180 - DOWN) return { ...NO_INPUT, down: true };
   const sideways = fromUp > UP_ONLY;
   return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP, down: false };
 }
 
-/** The joypad for touchscreens. */
+/** The joypad for touchscreens. A short tap in its middle does what E does on a keyboard. */
 export class Stick {
-  private readonly knob = h('div', { class: 'knob' });
-  readonly root = h('div', { class: 'stick' }, h('div', { class: 'stick-base' }, this.knob));
+  private readonly knob = h('button', { class: 'knob' });
+  private readonly label = h('button', { class: 'stick-label' });
+  readonly root = h('div', { class: 'stick' }, h('div', { class: 'stick-base' }, this.knob), this.label);
   private finger: number | null = null;
+  /** When and where the thumb went down in the middle. Null once it has moved, because then it steers. */
+  private tapFrom: { readonly at: number; readonly x: number; readonly y: number } | null = null;
 
-  constructor(private readonly onMove: (controls: Controls) => void) {
-    this.root.setAttribute('aria-label', 'Joypad');
+  constructor(private readonly onMove: (controls: Controls) => void, onTap: () => void) {
+    this.offer(null);
+    onPress(this.knob, onTap);
+    onPress(this.label, onTap);
+    // The label is a button on its own. A press on it never steers.
+    this.label.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.root.addEventListener('pointerdown', (e) => {
       // The first finger steers. If the browser never said that it lifted, the next first finger takes over.
       if (this.finger !== null && !e.isPrimary) return;
       this.finger = e.pointerId;
+      this.tapFrom = { at: performance.now(), x: e.clientX, y: e.clientY };
       this.root.setPointerCapture(e.pointerId);
       this.follow(e);
     });
     this.root.addEventListener('pointermove', (e) => { if (e.pointerId === this.finger) this.follow(e); });
-    for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    this.root.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== this.finger) return;
+      this.follow(e); // A quick flick can end without a move.
+      const tapped = this.tapFrom !== null && performance.now() - this.tapFrom.at <= MAX_TAP;
+      this.release();
+      if (tapped) this.knob.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    // The browser's own click would come late, and land in the menu that just opened.
+    this.root.addEventListener('touchend', (e) => e.preventDefault());
+    for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
       this.root.addEventListener(kind, (e) => { if (e.pointerId === this.finger) this.release(); });
     }
     window.addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
     // Windows opens its menu after a long press.
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Shows on the knob whether a tap enters something, and what. */
+  offer(entry: Entry | null): void {
+    const label = entry?.label ?? '';
+    if (this.label.textContent === label && this.knob.title) return;
+    this.label.textContent = label;
+    this.label.hidden = !entry;
+    this.root.classList.toggle('ready', entry !== null);
+    this.knob.replaceChildren(...(entry ? [controlIcon(entry.icon)] : []));
+    this.knob.title = entry ? entry.prompt.charAt(0).toUpperCase() + entry.prompt.slice(1) : 'Nothing to enter here';
   }
 
   private follow(e: PointerEvent): void {
@@ -54,11 +95,16 @@ export class Stick {
     const y = (e.clientY - box.top - box.height / 2) / radius;
     const reach = Math.max(1, Math.hypot(x, y) / 0.6);
     this.knob.style.transform = `translate(${(x / reach) * radius}px, ${(y / reach) * radius}px)`;
+    const { tapFrom } = this;
+    const slip = tapFrom ? Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) : 0;
+    if (slip > MAX_SLIP || Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
     this.onMove(stickControls(x, y));
   }
 
-  private release(): void {
+  /** Lets go, also while the finger still rests on the joypad. */
+  release(): void {
     this.finger = null;
+    this.tapFrom = null;
     this.knob.style.transform = '';
     this.onMove(NO_INPUT);
   }
