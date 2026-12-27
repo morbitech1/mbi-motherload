@@ -44,7 +44,8 @@ export const TURN_BACK = { seconds: 5, slack: 1.2, bend: 0.1 } as const;
 
 /**
  * Flying over town, and down to so many rows below it, never takes the last liters. So a rig that made it home
- * can hop over a shaft on the way to the depot, and get out of one that it slips into. Digging takes them.
+ * can hop over a shaft on the way to the depot, and get out of one that it slips into. Digging takes them, but
+ * there the rig does not start a dig that the tank cannot finish.
  */
 export const TOWN_RESERVE = { liters: 0.5, rows: 12 } as const;
 

@@ -14,7 +14,7 @@ import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { byId, h } from './ui/dom';
-import { Hud, RadioPanel, Toast } from './ui/hud';
+import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
@@ -31,6 +31,8 @@ const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
 const FIRST_LOOK = 1;
+/** A dig that the rig refuses this many seconds after the last one is a new try, and the game says why again. */
+const NEW_TRY = 0.5;
 /** Seconds between the fall of the Keeper and the ending. */
 const ENDING_DELAY = 6;
 
@@ -73,6 +75,8 @@ let saveIn = SAVE_EVERY;
 let toldRefused = false;
 let fuelWatch = new FuelWatch();
 let lookIn = 0;
+/** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
+let refusedAgo = Infinity;
 /** Tells this page from the same game in another tab. */
 const page = String(Math.random());
 
@@ -122,6 +126,7 @@ function begin(next: Game): void {
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
+  refusedAgo = Infinity;
   endingTimer = game.endingDue ? ENDING_DELAY : 0;
   phase = 'playing';
   fx.clear();
@@ -483,7 +488,8 @@ function onCommand(command: Command): void {
 
 function warnAboutFuel(dt: number): void {
   lookIn -= dt;
-  if (lookIn > 0) return;
+  // This would take the place of the message that says why the rig does not dig.
+  if (lookIn > 0 || refusedAgo < TOAST_SECONDS) return;
   lookIn = LOOK_EVERY;
   const news = fuelWatch.look(game);
   if (news) toast.show(FUEL_TEXT[news]);
@@ -499,6 +505,10 @@ function drainEvents(): boolean {
     switch (event.kind) {
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;
+      case 'digRefused':
+        if (refusedAgo > NEW_TRY) toast.show('Not enough fuel to dig. Fill up first.');
+        refusedAgo = 0;
+        break;
       case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'keeperFell': endingTimer = ENDING_DELAY; break;
       case 'wrecked': loseRig(event.cause); break;
@@ -526,6 +536,7 @@ function frame(now: number): void {
     if (game.status.kind !== 'active') owed = 0;
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
+    refusedAgo += dt;
     if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
     warnAboutFuel(dt);
     fx.emitRigTrail(game, dt);

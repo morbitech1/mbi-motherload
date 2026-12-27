@@ -2,26 +2,28 @@ import { describe, expect, it } from 'vitest';
 import { BURN, RIG, TOWN_RESERVE, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
 import { PARTS } from '../src/data/parts';
+import { NO_PERKS, PERKS, type PerkLevels } from '../src/data/perks';
+import { ROCKS } from '../src/data/rocks';
 import { step } from '../src/sim/game';
 import { placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, NO_INPUT, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { baySize, maxHull, NO_INPUT, type Game } from '../src/sim/state';
+import { CELL, oreCell, rockCell } from '../src/sim/tiles';
 import { getCell, layFoundations, setCell } from '../src/sim/world';
-import { DT, plainGame, run } from './helpers';
+import { DT, plainGame, putInCell, run } from './helpers';
 import { steer, type Pilot } from './pilot';
 
 const DEPOT = 6.5;
 const COLUMNS = Array.from({ length: WORLD.width }, (_, x) => x);
 
 /** A town with its foundations. The driver may have dug a shaft wherever the ground allows it. */
-function town(shafts: boolean): Game {
+function town(shafts: boolean, depth = 30): Game {
   const g = plainGame();
   layFoundations(g.world);
   if (!shafts) return g;
   for (const x of COLUMNS) {
     if (getCell(g.world, x, 0) === CELL.foundation) continue;
-    for (let y = 0; y < 30; y++) setCell(g.world, x, y, CELL.empty);
+    for (let y = 0; y < depth; y++) setCell(g.world, x, y, CELL.empty);
   }
   return g;
 }
@@ -91,29 +93,105 @@ describe('a rig that slips into a shaft in town', () => {
     }
   });
 
+  it.each([1, 2, 3, 6, 11])('does not start a dig that would end the run while the key is still down, %i tiles deep', (depth) => {
+    for (const engine of [0, 5]) for (const fuel of [0, 0.05, 0.2, 0.25]) for (const held of [0.4, 1, 8]) {
+      const from = `engine ${engine}, ${fuel} L, held for ${held} s`;
+      const g = town(true, depth);
+      g.upgrades.engine = engine;
+      placeRig(g, WORLD.spawnX, -RIG.halfHeight);
+      Object.assign(g.rig, { grounded: true, fuel });
+      steer(g, () => ({ left: true }), () => g.rig.y > 0);
+      steer(g, () => ({ left: true }), (seconds) => seconds >= held);
+      expect(g.rig.y, from).toBeGreaterThan(0);
+      driveToDepot(g);
+      expectAtDepot(g, from);
+      expect(g.rig.fuel).toBe(fuel);
+      expect(g.stats.tilesDug).toBe(0);
+    }
+  });
+
   it('gets no fuel for free, however often it digs, climbs out, and loads the game', () => {
     let g = plainGame();
     Object.assign(g.rig, { x: 17.5, fuel: 1.5 });
     let { fuel } = g.rig;
     const pilots: [Pilot, (seconds: number) => boolean][] = [
-      [() => ({ down: true }), () => g.rig.action.kind === 'digging'],
+      [() => ({ down: true }), (seconds) => g.rig.action.kind === 'digging' || seconds > 1],
       [() => ({}), () => g.rig.action.kind === 'free'],
       [() => ({ up: true, left: g.rig.y < -0.5 }), () => g.rig.y < -1 && g.rig.x < 16],
       [() => ({}), () => g.rig.grounded],
       [() => ({ right: true }), () => g.rig.x > 17.2],
     ];
-    for (let round = 0; round < 20 && g.status.kind === 'active'; round++) for (const [pilot, until] of pilots) {
+    for (let round = 0; round < 20; round++) for (const [pilot, until] of pilots) {
       steer(g, pilot, until);
       expect(g.rig.fuel).toBeLessThanOrEqual(fuel);
       ({ fuel } = g.rig);
-      if (g.status.kind !== 'active') break;
       const text = serialize(g);
       const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
       if (loaded.kind !== 'loaded') throw new Error('the save did not load');
       g = loaded.game;
+      g.rig.hull = maxHull(g); // It falls into its own shaft each time.
     }
-    expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(g.status).toEqual({ kind: 'active' });
+    expect(fuel).toBeLessThan(BURN.dig);
+    expect(g.stats.tilesDug).toBeGreaterThan(1);
     expect(g.stats.tilesDug).toBeLessThan(1.5 / (BURN.dig * 0.75) + 1);
+  });
+});
+
+describe('a dig near town', () => {
+  type Dig = readonly [name: string, cell: number, drill: number, perks: Partial<PerkLevels>];
+  const DIGS: readonly Dig[] = [
+    ...PARTS.drill.tiers.map((tier, drill): Dig => [`soil with ${tier.name}`, CELL.soil, drill, {}]),
+    ...ROCKS.flatMap((rock, i) => [...new Set([rock.minDrill, PARTS.drill.tiers.length - 1])].map((drill): Dig => [`${rock.name} with drill ${drill}`, rockCell(i), drill, {}])),
+    ['ore', oreCell(0), 0, {}],
+    ['soil with the perk for digging', CELL.soil, 1, { dig: 1 }],
+    ['soil with the perk for fuel', CELL.soil, 1, { fuel: 1 }],
+    ['rock with the best of both perks', rockCell(0), 5, { dig: PERKS.dig.levels.length, fuel: PERKS.fuel.levels.length }],
+  ];
+
+  /** The rig stands at the wall, so that it digs at the first step. */
+  function ready([, cell, drill, perks]: Dig, row: number, fuel: number): Game {
+    const g = plainGame();
+    Object.assign(g, { perks: { ...NO_PERKS, ...perks } });
+    g.upgrades.drill = drill;
+    putInCell(g, 10, row);
+    setCell(g.world, 9, row, cell);
+    setCell(g.world, 10, row + 1, cell);
+    Object.assign(g.rig, { x: 10 + RIG.halfWidth, fuel });
+    return g;
+  }
+
+  it.each(DIGS.map((dig) => [dig[0], dig] as const))('starts when the tank can finish it, and only then: %s', (_, dig) => {
+    for (const row of [0, TOWN_RESERVE.rows - 1]) for (const input of [{ left: true }, { down: true }]) {
+      const rich = ready(dig, row, 12);
+      let after = 12;
+      steer(rich, () => {
+        if (rich.rig.action.kind === 'digging') after = rich.rig.fuel;
+        return input;
+      }, () => rich.stats.tilesDug > 0);
+      const burned = 12 - after;
+      expect(burned).toBeGreaterThan(0.01);
+
+      const enough = ready(dig, row, burned + 0.004);
+      steer(enough, () => input, (seconds) => enough.stats.tilesDug > 0 || seconds > 10);
+      expect(enough.status, 'with just enough').toEqual({ kind: 'active' });
+      expect(enough.stats.tilesDug).toBe(1);
+
+      const short = ready(dig, row, burned - 0.001);
+      const events = run(short, 5, input);
+      expect(short.status, 'with a drop too little').toEqual({ kind: 'active' });
+      expect(short.stats.tilesDug).toBe(0);
+      expect(short.rig.fuel).toBeGreaterThanOrEqual(Math.min(burned - 0.001, TOWN_RESERVE.liters));
+      expect(events.map((event) => event.kind)).toContain('digRefused');
+    }
+  });
+
+  it('is the only one that is refused: further down, a dig still takes the last drop', () => {
+    const g = ready(['soil', CELL.soil, 0, {}], TOWN_RESERVE.rows, 0.1);
+    const events = run(g, 1, { left: true }).map((event) => event.kind);
+    expect(events).toContain('digStart');
+    expect(events).not.toContain('digRefused');
+    expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 });
 
@@ -144,16 +222,14 @@ describe('fuel in town', () => {
     expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 
-  it('still runs out when the rig digs near town, or flies further down', () => {
-    const lost = (y: number, input: Partial<Controls>): Game => {
+  it('still runs out when the rig flies further down', () => {
+    const climb = (y: number): Game => {
       const g = town(true);
-      setCell(g.world, 17, 6, CELL.soil);
       Object.assign(g.rig, { x: 17.5, y, fuel: 0.2, hull: 1e9 });
-      run(g, 3, input);
+      run(g, 3, { up: true });
       return g;
     };
-    expect(lost(5, { down: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
-    expect(lost(5, { up: true }).status).toEqual({ kind: 'active' });
-    expect(lost(16, { up: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(climb(5).status).toEqual({ kind: 'active' });
+    expect(climb(16).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 });

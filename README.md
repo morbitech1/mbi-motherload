@@ -60,7 +60,7 @@ On a phone or tablet, the game shows a joypad on the right, and an icon on the l
 
 ## Rules
 
-- The rig is lost if it runs out of fuel or hull. That ends the run for good. In town, standing and driving burn no fuel. Over town, and down to 60 m below it, flying never takes the last half liter. So a rig that made it home can always get to the depot, also after a slip into a shaft, if you catch it within those 60 m. Digging on an almost empty tank still ends the run.
+- The rig is lost if it runs out of fuel or hull. That ends the run for good. In town, standing and driving burn no fuel. Over town, and down to 60 m below it, flying never takes the last half liter. There, the rig also does not start a dig that its tank cannot finish. So a rig that made it home can always get to the depot, also after a slip into a shaft, if you catch it within those 60 m.
 - When the fuel is just enough for the way to the surface, or to an outpost the rig can fly to, the game tells you to turn back. While you dig, that leaves you about 3 seconds to react. In a free fall down an old shaft it is only about 1 second, so fill up before you go back down.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.

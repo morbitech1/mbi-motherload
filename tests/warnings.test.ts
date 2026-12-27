@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CELL } from '../src/sim/tiles';
-import { setCell } from '../src/sim/world';
+import { layFoundations, setCell } from '../src/sim/world';
 import type { Game } from '../src/sim/state';
 import { plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, play, reload, tap, up } from './page';
@@ -140,6 +140,52 @@ describe('the warning to turn back', () => {
     begin(game);
     play(1);
     expect(toast()).toBe('');
+  });
+});
+
+describe('a dig that the tank cannot finish near town', () => {
+  const REFUSED = 'Not enough fuel to dig. Fill up first.';
+
+  /** Plays on, and counts how often the message appears. */
+  function timesShown(seconds: number): number {
+    let shown = 0;
+    let before = toast();
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      play(1 / 60);
+      const now = toast();
+      if (now === REFUSED && before !== REFUSED) shown += 1;
+      before = now;
+    }
+    return shown;
+  }
+
+  beforeEach(() => {
+    layFoundations(game.world);
+    for (let y = 0; y < 2; y++) setCell(game.world, 15, y, CELL.empty);
+    game.rig.fuel = 0.2;
+    begin(game);
+  });
+
+  it('says why once while the key is down, and again after a new try', () => {
+    down('ArrowLeft');
+    expect(timesShown(10)).toBe(1);
+    up('ArrowLeft');
+    expect(timesShown(1)).toBe(0);
+    down('ArrowLeft');
+    expect(timesShown(3)).toBe(1);
+    up('ArrowLeft');
+    expect(game.status).toEqual({ kind: 'active' });
+    expect(game.stats.tilesDug).toBe(0);
+  });
+
+  it('keeps the message on the screen when the player lets go at once', () => {
+    down('ArrowLeft');
+    for (let i = 0; i < 180 && toast() !== REFUSED; i++) play(1 / 60);
+    up('ArrowLeft');
+    for (let i = 0; i < 36; i++) {
+      play(0.05);
+      expect(toast()).toBe(REFUSED);
+    }
   });
 });
 

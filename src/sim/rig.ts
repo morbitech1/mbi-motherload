@@ -84,22 +84,31 @@ function moveY(g: Game, dy: number): void {
   }
 }
 
-function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile): void {
+const nearTown = (g: Game): boolean => g.rig.y <= TOWN_RESERVE.rows;
+
+/** Liters per second for this work, on top of what the rig always burns. */
+const burnRate = (g: Game, work: number): number => (BURN.idle + work) * (1 - perkValue(g.perks, 'fuel'));
+
+function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile, dt: number): void {
   const { rig } = g;
   const slowdown = tile.kind === 'rock' ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1;
+  const duration = soilSeconds(g, ty) * slowdown;
+  // A dig cannot stop halfway, and a rig that slips into a shaft in town often still has a key down. The step
+  // that starts a dig burns fuel too.
+  if (nearTown(g) && rig.fuel <= burnRate(g, BURN.dig) * (duration + dt)) {
+    g.events.push({ kind: 'digRefused' });
+    return;
+  }
   rig.vx = 0;
   rig.vy = 0;
-  rig.action = {
-    kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0,
-    duration: soilSeconds(g, ty) * slowdown,
-  };
+  rig.action = { kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0, duration };
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
 
 const rockOf = (tile: Tile): Rock | null => (tile.kind === 'rock' ? tile.rock : null);
 
 /** Starts a dig if the controls ask for one and the ground allows it. */
-function tryDig(g: Game, input: Controls): void {
+function tryDig(g: Game, input: Controls, dt: number): void {
   const { rig, world } = g;
   if (!rig.grounded || rig.onKeeper || input.up) return;
   const cx = Math.floor(rig.x);
@@ -112,7 +121,7 @@ function tryDig(g: Game, input: Controls): void {
       // Balanced on a ledge: slide over the gap so the rig drops in.
       rig.vx = clamp((cx + 0.5 - rig.x) * 8, -3, 3);
     } else if (isDiggable(tile, g.upgrades.drill)) {
-      startDig(g, 'down', cx, ty, tile);
+      startDig(g, 'down', cx, ty, tile, dt);
     } else {
       g.events.push({ kind: 'blocked', x: cx + 0.5, y: ty, rock: rockOf(tile) });
     }
@@ -124,7 +133,7 @@ function tryDig(g: Game, input: Controls): void {
   if (wall !== cx + dir) return;
   const tile = tileOf(getCell(world, wall, cy));
   if (tile.kind === 'empty') return;
-  if (isDiggable(tile, g.upgrades.drill)) startDig(g, input.left ? 'left' : 'right', wall, cy, tile);
+  if (isDiggable(tile, g.upgrades.drill)) startDig(g, input.left ? 'left' : 'right', wall, cy, tile, dt);
   else g.events.push({ kind: 'blocked', x: input.left ? wall + 1 : wall, y: cy + 0.5, rock: rockOf(tile) });
 }
 
@@ -230,23 +239,19 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
 
   moveX(g, rig.vx * dt);
   moveY(g, rig.vy * dt);
-  tryDig(g, input);
+  tryDig(g, input, dt);
 }
 
 function burnFuel(g: Game, dt: number): void {
   const { rig } = g;
   // A rig that made it home always gets to the depot, so in town only flying costs anything.
   if (rig.y <= 0 && rig.grounded && !rig.thrusting && rig.action.kind === 'free') return;
-  const nearTown = rig.y <= TOWN_RESERVE.rows && rig.action.kind === 'free';
-  let rate: number = BURN.idle;
-  if (rig.action.kind === 'digging') rate += BURN.dig;
-  else {
-    if (rig.thrusting) rate += BURN.thrust;
-    if (rig.driving) rate += BURN.drive;
-  }
-  const least = nearTown ? Math.min(rig.fuel, TOWN_RESERVE.liters) : 0;
-  rig.fuel = Math.max(least, rig.fuel - rate * (1 - perkValue(g.perks, 'fuel')) * dt);
-  if (rig.fuel <= 0 && !nearTown) wreck(g, 'fuel');
+  const digging = rig.action.kind === 'digging';
+  const safe = nearTown(g) && !digging;
+  const work = digging ? BURN.dig : (rig.thrusting ? BURN.thrust : 0) + (rig.driving ? BURN.drive : 0);
+  const least = safe ? Math.min(rig.fuel, TOWN_RESERVE.liters) : 0;
+  rig.fuel = Math.max(least, rig.fuel - burnRate(g, work) * dt);
+  if (rig.fuel <= 0 && !safe) wreck(g, 'fuel');
 }
 
 export function stepRig(g: Game, input: Controls, dt: number): void {
