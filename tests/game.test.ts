@@ -242,21 +242,37 @@ describe('radio', () => {
   it.each([
     [320, 3, 30_000],
     [400, 4, 120_000],
-  ])('pays the bonus at row %i only once the drill cuts the rock above', (row, drill, bonus) => {
+  ])('pays the bonus at row %i only while a rig with the right drill is down there', (row, drill, bonus) => {
     const g = plainGame();
     const id = `d${row}`;
+    const visit = (y: number): number => {
+      putInCell(g, 10, y);
+      const before = g.cash;
+      run(g, 0.1);
+      return g.cash - before;
+    };
     g.upgrades.drill = drill - 1;
-    putInCell(g, 10, row + 5);
-    run(g, 0.1);
+    visit(row + 5);
     expect(g.radioLog).toContain('d255');
     expect(g.radioLog).not.toContain(id);
+    const deepest = g.deepestRow;
     g.upgrades.drill = drill;
-    const before = g.cash;
-    run(g, 0.1);
+    expect(visit(20)).toBe(0);
+    expect(g.deepestRow).toBe(deepest);
+    expect(visit(row + 5)).toBe(bonus);
     expect(g.radioLog).toContain(id);
-    expect(g.cash - before).toBe(bonus);
+    expect(visit(row + 5)).toBe(0);
+  });
+
+  it('tells about the heart before it tells what guards it', () => {
+    const g = plainGame();
+    g.upgrades.drill = 3;
+    putInCell(g, 10, 480);
     run(g, 0.1);
-    expect(g.cash - before).toBe(bonus);
+    expect(g.radioLog).not.toContain('d470');
+    g.upgrades.drill = 4;
+    run(g, 0.1);
+    expect(g.radioLog.slice(-2)).toEqual(['d400', 'd470']);
   });
 
   it('sends each message once and pays its bonus once', () => {
