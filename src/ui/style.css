@@ -176,7 +176,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .stick.ready .knob { background: var(--amber); opacity: 1; }
 .stick-label {
   position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%); padding: 2px 8px;
-  background: var(--amber); color: var(--ink); font-size: 14px; line-height: 18px; border-radius: 4px; white-space: nowrap;
+  background: var(--amber); color: var(--ink); font: inherit; font-size: 14px; line-height: 18px; border: 0; border-radius: 4px; white-space: nowrap;
+  touch-action: manipulation;
 }
 .touch .prompt { display: none; }
 /* Three columns that grow upward. Cargo and Pause come first, so they never move. */

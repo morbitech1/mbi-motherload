@@ -48,13 +48,10 @@ export function play(seconds: number): void {
   }
 }
 
-/** The size of the page in jsdom never changes, so this turns on the styles for a phone held upright. */
-export function holdUpright(): void {
-  const rules = [...style.sheet?.cssRules ?? []].find((rule) => rule instanceof CSSMediaRule && rule.conditionText === '(orientation: portrait)');
-  if (!(rules instanceof CSSMediaRule)) throw new Error('no styles for an upright phone');
-  const upright = document.createElement('style');
-  upright.textContent = [...rules.cssRules].map((rule) => rule.cssText).join('\n');
-  document.head.append(upright);
+/** jsdom never turns its page, so this turns the styles for one way of holding a phone on, and the others off. */
+export function holdPhone(way: 'sideways' | 'upright'): void {
+  const [on, off] = way === 'upright' ? ['portrait', 'landscape'] : ['landscape', 'portrait'];
+  style.textContent = css.replaceAll(`(orientation: ${on})`, 'all').replaceAll(`(orientation: ${off})`, 'not all');
 }
 
 let armed: Element | null = null;
