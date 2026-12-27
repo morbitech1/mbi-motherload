@@ -754,6 +754,21 @@ describe('a job in the fog', () => {
     }
     expect(without).toBeGreaterThan(300);
   });
+
+  it('keeps its arrow on ground that the driver has only seen before', () => {
+    const g = rigged(plainGame(), 0, 100);
+    putInCell(g, 20, 300);
+    g.seen.fill(1);
+    for (const [column, row] of [[23, 300], [17, 300], [20, 296], [22, 303]] as const) {
+      g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: column, row, reached: false }], pay: 1, accepted: true });
+      expect(Math.hypot(column + 0.5 - g.rig.x, row + 0.5 - g.rig.y)).toBeLessThan(5);
+      expect(sightAt(g, column, row), `${column}, ${row}`).toBe('remembered');
+      expect(pointerTargets(g), `${column}, ${row}`).toHaveLength(1);
+    }
+    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 304, side: null, found: [0, 0] }, pay: 1, accepted: true });
+    expect(sightAt(g, 20, 304)).toBe('remembered');
+    expect(pointerTargets(g)).toHaveLength(1);
+  });
 });
 
 describe('two offers in a row', () => {
