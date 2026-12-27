@@ -35,16 +35,16 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
-| 1 to 7 | Use an item. |
+| 1 to 7 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
 
-On a phone or tablet, the game shows a joypad, a row of items, and buttons for the cargo bay and pause. A yellow button appears where you can enter a building or travel. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
+On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
 
 ## Rules
 
-- The rig is lost if it runs out of fuel or hull. That ends the run for good.
+- The rig is lost if it runs out of fuel or hull. That ends the run for good. A rig that stands still in town burns no fuel.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.

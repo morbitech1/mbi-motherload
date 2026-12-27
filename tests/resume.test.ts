@@ -106,6 +106,7 @@ describe('a reload at any moment', () => {
 
   it('adds no fuel to a tank that is almost empty', () => {
     const g = plainGame();
+    putInCell(g, 10, 50);
     g.rig.fuel = 0.01;
     for (const after of bothWays(g, 0.5)) expect(after.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });

@@ -287,6 +287,7 @@ describe('permanent upgrades', () => {
   it('save fuel by the promised amount, whatever the rig does', () => {
     const burned = (level: number, input: Partial<Controls>): number => {
       const g = withPerk('fuel', level);
+      putInCell(g, 10, 50); // Standing still in town burns nothing.
       const { fuel } = g.rig;
       run(g, 10, input);
       return fuel - g.rig.fuel;

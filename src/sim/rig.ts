@@ -235,6 +235,8 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
 
 function burnFuel(g: Game, dt: number): void {
   const { rig } = g;
+  // Otherwise a rig left alone in town would end the run after a few minutes.
+  if (rig.grounded && rig.y <= 0 && !rig.driving && !rig.thrusting && rig.action.kind === 'free') return;
   let rate: number = BURN.idle;
   if (rig.action.kind === 'digging') rate += BURN.dig;
   else {

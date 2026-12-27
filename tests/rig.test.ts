@@ -110,8 +110,24 @@ describe('damage and loss', () => {
     expect(long.status.kind).toBe('active');
   });
 
+  it('burns no fuel while the rig stands still in town', () => {
+    const g = plainGame();
+    run(g, 600);
+    expect(g.rig.fuel).toBe(12);
+    run(g, 1, { right: true });
+    expect(g.rig.fuel).toBeLessThan(12);
+  });
+
+  it('burns fuel while the rig stands still below the ground', () => {
+    const g = plainGame();
+    putInCell(g, 10, 0);
+    run(g, 1);
+    expect(g.rig.fuel).toBeLessThan(12);
+  });
+
   it('wrecks the rig when the fuel runs out', () => {
     const g = plainGame();
+    putInCell(g, 10, 50);
     g.rig.fuel = 0.1;
     run(g, 5);
     expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
