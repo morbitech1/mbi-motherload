@@ -428,6 +428,19 @@ describe('the equipment jobs on the board', () => {
     expect(row('engine')?.classList.contains('taken')).toBe(true);
   });
 
+  it('say which hull the magma needs, and are not open then', () => {
+    game.gear.cooling.step = 3;
+    Object.assign(game.upgrades, { cooling: 3, hull: 2 });
+    open('jobs');
+    expect(says(row('cooling'), 'offer-title')).toBe('Drill 3 tiles of magma');
+    expect(says(row('cooling'), 'offer-progress')).toBe('Needs the Ceramic laminate');
+    expect(row('cooling')?.classList.contains('taken')).toBe(false);
+    game.upgrades.hull = 3;
+    open('jobs');
+    expect(says(row('cooling'), 'offer-progress')).toBe('0 of 3 tiles');
+    expect(row('cooling')?.classList.contains('taken')).toBe(true);
+  });
+
   it('pay with one tap, and nothing on the board changes its place', () => {
     for (const id of PART_IDS) {
       for (let step = 0; step < GEAR[id].length; step++) {
@@ -469,6 +482,11 @@ describe('the equipment jobs on the board', () => {
         game.upgrades[id] = step;
         if (id === 'engine') game.upgrades.bay = step;
         game.gear[id].count = 1e9;
+        for (const hull of id === 'cooling' ? PARTS.hull.tiers.keys() : []) {
+          game.upgrades.hull = hull;
+          open('jobs');
+          expect(held).toContain(says(row(id), 'offer-progress'));
+        }
         open('jobs');
         expect(held).toContain(says(row(id), 'offer-progress'));
       }

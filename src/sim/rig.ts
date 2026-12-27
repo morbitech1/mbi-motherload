@@ -1,12 +1,14 @@
 import { BURN, DIG, RIG, TOWN_RESERVE, WORLD } from '../config';
 import { betterEchoes, echoesAt } from '../data/echoes';
+import { MAGMA_SHARE } from '../data/gear';
+import { PARTS, type Tier } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import { keeperPlatform } from './keeper';
 import {
-  baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
+  baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -142,6 +144,12 @@ function heatDamage(g: Game, base: number): number {
   return base * (1 - partValue(g, 'cooling'));
 }
 
+const magmaDamage = (g: Game): number => heatDamage(g, 46);
+
+/** The first hull that some tiles of magma leave enough of, with the cooling and the upgrades of the driver. */
+export const hullForMagma = (g: Game, tiles: number): Tier | null =>
+  PARTS.hull.tiers.find(({ value }) => value * MAGMA_SHARE >= tiles * damageTaken(g, magmaDamage(g))) ?? null;
+
 function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
@@ -175,7 +183,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
     case 'magma':
       g.trip.heat += 1;
       g.events.push({ kind: 'magma', ...at });
-      damageRig(g, heatDamage(g, 46), 'magma');
+      damageRig(g, magmaDamage(g), 'magma');
       return;
     case 'gas':
       g.events.push({ kind: 'gas', ...at });

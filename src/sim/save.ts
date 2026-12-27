@@ -216,8 +216,10 @@ function readOrNull<T>(read: () => T): T | null {
  */
 function parseGear(g: Game, data: Record<string, unknown>): void {
   for (const id of PART_IDS) {
-    g.gear[id] = readOrNull(() => parseGearLine(record(data, 'gear'), id)) ?? newGearLine();
-    if (g.gear[id].ready && tierNeeded(g, id) !== null) g.gear[id] = newGearLine();
+    const line = readOrNull(() => parseGearLine(record(data, 'gear'), id)) ?? newGearLine();
+    g.gear[id] = line.ready && g.upgrades[id] < line.step ? newGearLine() : line;
+    // In an older save, a job can have a count that waits for a better hull now.
+    if (tierNeeded(g, id) !== null) g.gear[id].count = 0;
   }
   fillCounts(g.rocksCut, readOrNull(() => list(data, 'rocksCut')) ?? []);
   const trip = readOrNull(() => parseTrip(record(data, 'trip')));

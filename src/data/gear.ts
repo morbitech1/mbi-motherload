@@ -29,13 +29,16 @@ export interface GearStep {
   readonly item?: ItemId;
 }
 
+/** The magma for a job takes at most this part of a full hull. The job stays closed until the driver has such a hull. */
+export const MAGMA_SHARE = 0.7;
+
 /**
  * One line of jobs for each part of the rig. A step opens when the driver has the tier at the same position
  * in PARTS and has done the step before it. So the first ones are open in a new game.
  *
  * The cash is a part of what the next tier costs, and the last steps pay about as much as the ones before
- * them. Damage and magma can end a run, so those steps pay more. With a hull of the same tier, the damage
- * takes at most half of it, and the magma three quarters.
+ * them. Damage and magma can end a run, so those steps pay more. The damage is at most half of a hull of the
+ * same tier.
  */
 export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
   drill: [

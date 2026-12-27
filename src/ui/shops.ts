@@ -235,7 +235,8 @@ const gearTexts = (id: PartId): readonly JobTexts[] => [
   ...GEAR[id].flatMap((step, i) => {
     const texts = describeGear(step);
     const bay = step.goal.kind === 'lift' ? bayFor(step.goal.units) : null;
-    const waits = [pick(PARTS[id].tiers, i), ...(bay ? [bay] : [])];
+    // Which hull a cooling job waits for also depends on the cooling and the upgrades of the driver.
+    const waits = [pick(PARTS[id].tiers, i), ...(bay ? [bay] : []), ...(step.goal.kind === 'heat' ? PARTS.hull.tiers : [])];
     return [describeGearProgress(step, Infinity), ...waits.map(({ name }) => needs(name))].map((progress) => ({ ...texts, progress }));
   }),
 ];

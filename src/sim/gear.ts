@@ -7,7 +7,8 @@ import { ROCKS } from '../data/rocks';
 import { formatCash, formatInt, pick } from '../util';
 import { orePrice } from './game';
 import { payFor } from './jobs';
-import { cargoUnits, partValue, type Game } from './state';
+import { hullForMagma } from './rig';
+import { baySize, cargoUnits, maxHull, type Game } from './state';
 import { bandOf, newTrip, stepTrip, type Trip } from './trip';
 
 /** How far the driver is with the jobs for one part. */
@@ -29,12 +30,16 @@ export const gearStep = (g: Pick<Game, 'gear'>, id: PartId): GearStep | null => 
 export const bayFor = (units: number): Tier | null => PARTS.bay.tiers.find(({ value }) => value >= units) ?? null;
 
 /** The name of the part that a line waits for, or null if it waits for none. */
-export function tierNeeded(g: Pick<Game, 'gear' | 'upgrades'>, id: PartId): string | null {
+export function tierNeeded(g: Game, id: PartId): string | null {
   const step = gearStep(g, id);
-  if (!step) return null;
+  if (!step || g.gear[id].ready) return null;
   if (g.upgrades[id] < g.gear[id].step) return pick(PARTS[id].tiers, g.gear[id].step).name;
-  return step.goal.kind === 'lift' && partValue(g, 'bay') < step.goal.units ? bayFor(step.goal.units)?.name ?? null : null;
+  const { goal } = step;
+  if (goal.kind === 'lift') return nameIfBetter(bayFor(goal.units), baySize(g));
+  return goal.kind === 'heat' ? nameIfBetter(hullForMagma(g, goal.count), maxHull(g)) : null;
 }
+
+const nameIfBetter = (tier: Tier | null, value: number): string | null => (tier && tier.value > value ? tier.name : null);
 
 const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock' || goal.kind === 'light';
 

@@ -240,9 +240,12 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
   return g;
 }
 
+/** What is left of some damage with the permanent upgrades of the driver. */
+export const damageTaken = (g: Game, amount: number): number => amount * (1 - perkValue(g.perks, 'armor'));
+
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
-  const taken = amount * (1 - perkValue(g.perks, 'armor'));
+  const taken = damageTaken(g, amount);
   g.rig.hull = Math.max(0, g.rig.hull - taken);
   const band = bandOf(rigRow(g));
   g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;

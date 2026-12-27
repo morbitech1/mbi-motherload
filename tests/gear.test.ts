@@ -4,7 +4,7 @@ import { GEAR, type GearGoal } from '../src/data/gear';
 import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
-import { NO_PERKS, perkValue } from '../src/data/perks';
+import { NO_PERKS, PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
@@ -43,8 +43,9 @@ function reload(g: Game, change?: (data: Record<string, unknown>) => void): Game
 function atStep(id: PartId, step: number): Game {
   const g = plainGame();
   g.upgrades[id] = step;
-  // An engine job also needs a bay for its load.
+  // An engine job also needs a bay for its load, and a cooling job a hull for the magma.
   if (id === 'engine') g.upgrades.bay = step;
+  if (id === 'cooling') g.upgrades.hull = step;
   g.gear[id].step = step;
   g.rig.fuel = maxFuel(g);
   g.rig.hull = maxHull(g);
@@ -153,23 +154,23 @@ describe('a trip', () => {
     expect(g.gear.drill.count).toBe(9);
     visit(g, 2, 25);
     visit(g, 3, 25);
-    comeHome(g);
     // On its way down the rig passes 19 m, and that is not deep enough yet.
     setCell(g.world, 25, 3, CELL.empty);
     Object.assign(g.rig, { y: 3.8 - RIG.halfHeight, grounded: false });
     run(g, DT);
     expect(depthMeters(g)).toBe(19);
     expect(g.trip.away).toBe(false);
+    comeHome(g);
     expect(g.trip).toMatchObject({ away: false, deepest: 12, tiles: 9 });
     expect(g.gear.drill.count).toBe(9);
     g.rig.x = 25.5;
     for (let i = 0; !g.trip.away && i < 100; i++) run(g, 0.05, { down: true });
     expect(g.trip).toMatchObject({ away: true, tiles: 1 });
-  });
     const deeper = plainGame();
     visit(deeper, 4, 25);
     expect(depthMeters(deeper)).toBe(20);
     expect(deeper.trip).toMatchObject({ away: true, tiles: 0 });
+  });
 
   it('starts over with a ride from an outpost to town and with the ride back', () => {
     const g = plainGame();
@@ -264,6 +265,7 @@ describe('equipment jobs', () => {
       }
       g.upgrades[id] = at;
       if (id === 'engine') g.upgrades.bay = at;
+      if (id === 'cooling') g.upgrades.hull = at;
       expect(tierNeeded(g, id)).toBeNull();
     }
   });
@@ -280,6 +282,53 @@ describe('equipment jobs', () => {
       expect(tierNeeded(g, 'engine')).toBe(PARTS.engine.tiers[at]?.name);
     }
     expect([14, 15, 1000].map((units) => bayFor(units)?.name)).toEqual(['Crate', 'Hopper', undefined]);
+  });
+
+  /** The part of a full hull that is left after some tiles of magma, or 0 if the rig is lost. */
+  function leftAfterMagma(g: Game, tiles: number): number {
+    g.rig.hull = maxHull(g);
+    visit(g, 210, 5);
+    for (let i = 0; i < tiles; i++) {
+      if (g.status.kind !== 'active') return 0;
+      digRight(g, CELL.magma);
+    }
+    return g.rig.hull / maxHull(g);
+  }
+
+  it('wait for a hull that the magma leaves enough of', () => {
+    for (const { at, goal } of STEPS) {
+      if (goal.kind !== 'heat') continue;
+      for (let cooling = at; cooling < PARTS.cooling.tiers.length; cooling++) for (const armor of [0, PERKS.armor.levels.length]) {
+        const what = `job ${at + 1} with cooling ${cooling + 1} and ${armor} levels of armor`;
+        const make = (hull: number): Game => {
+          const g = Object.assign(plainGame(), { perks: { ...NO_PERKS, armor } });
+          Object.assign(g.upgrades, { cooling, hull });
+          g.gear.cooling.step = at;
+          return g;
+        };
+        const enough = PARTS.hull.tiers.findIndex((_, hull) => leftAfterMagma(make(hull), goal.count) >= 0.3);
+        expect(enough, what).toBeGreaterThanOrEqual(0);
+        // The driver never has to buy a hull that is further than the cooling.
+        expect(enough, what).toBeLessThanOrEqual(at);
+        for (const hull of PARTS.hull.tiers.keys()) {
+          expect(tierNeeded(make(hull), 'cooling'), `${what}, hull ${hull + 1}`).toBe(hull >= enough ? null : PARTS.hull.tiers[enough]?.name);
+        }
+      }
+    }
+  });
+
+  it('do not count magma while they wait for the hull', () => {
+    const g = atStep('cooling', 3);
+    g.upgrades.hull = 2;
+    expect(tierNeeded(g, 'cooling')).toBe('Ceramic laminate');
+    expect(openGearJobs(g).map(({ title }) => title)).not.toContain('Drill 3 tiles of magma');
+    work(g, { kind: 'heat', count: 3 });
+    expect(gearToBringHome(g)).not.toContain('cooling');
+    comeHome(g);
+    expect(g.gear.cooling).toEqual({ step: 3, count: 0, ready: false });
+    // The board names the cooling first, because no hull helps without it.
+    g.upgrades.cooling = 2;
+    expect(tierNeeded(g, 'cooling')).toBe('Brine loop');
   });
 
   it('are done only when the rig is home again, and the rock at once', () => {
@@ -755,16 +804,20 @@ describe('the rewards and amounts', () => {
     for (const { id, at, goal } of STEPS) {
       const hull = PARTS.hull.tiers[at]?.value ?? 0;
       const cooling = PARTS.cooling.tiers[at]?.value ?? 0;
-      if (goal.kind === 'damage') expect(goal.amount / hull, `${id} ${at}`).toBeLessThanOrEqual(0.5);
+      if (goal.kind === 'damage') {
+        expect(goal.amount / hull, `${id} ${at}`).toBeLessThanOrEqual(0.5);
+        // Nobody can stop right at the goal. This is what it takes with the hardest falls.
+        const fall = (RIG.terminalFall - RIG.safeLanding) * RIG.landingDamagePerSpeed;
+        expect(Math.ceil(goal.amount / fall) * fall / hull, `${id} ${at} with falls`).toBeLessThan(0.55);
+      }
       // Whatever counts for the job must not break the rig, also at the bottom.
       if (goal.kind === 'heat') for (const code of [CELL.magma, CELL.gas]) {
         const g = atStep('cooling', at);
-        g.upgrades.hull = at;
         visit(g, 500, 5);
         for (let i = 0; i < goal.count; i++) { g.rig.hull = 1e6; digRight(g, code); }
         if (g.gear.cooling.count === 0) continue;
         const damage = g.trip.damage.reduce((sum, d) => sum + d, 0);
-        expect(damage / hull, `${id} ${at} ${code === CELL.gas ? 'gas' : 'magma'}`).toBeLessThan(0.75);
+        expect(damage / hull, `${id} ${at} ${code === CELL.gas ? 'gas' : 'magma'}`).toBeLessThanOrEqual(0.7);
         expect(cooling).toBeGreaterThan(0);
       }
     }
@@ -846,6 +899,7 @@ describe('a save with equipment jobs', () => {
     const g = createGame(1);
     g.cash = 777;
     g.gear.hull = { step: 2, count: 3, ready: false };
+    g.upgrades.hull = 2;
     const load = (line: unknown): Game => reload(g, (data) => { (data['gear'] as Record<string, unknown>)['drill'] = line; });
     // A finished line stays finished, so it cannot pay again.
     expect(load({ step: 99, count: 5, ready: true }).gear.drill).toEqual({ step: 6, count: 5, ready: false });
@@ -855,6 +909,22 @@ describe('a save with equipment jobs', () => {
       expect(later.gear.hull).toEqual(g.gear.hull);
       expect(later.cash).toBe(777);
     }
+  });
+
+  it('from before the cooling jobs asked for a hull keeps the pay, and counts nothing for a job that is closed now', () => {
+    const g = atStep('cooling', 3);
+    g.upgrades.hull = 2;
+    g.gear.cooling = { step: 3, count: 3, ready: true };
+    const done = reload(g);
+    expect(done.gear.cooling).toEqual(g.gear.cooling);
+    expect(tierNeeded(done, 'cooling')).toBeNull();
+    expect(collectGear(done, 'cooling')).toBeGreaterThan(0);
+    visit(g, 210);
+    g.trip.heat = 3;
+    g.gear.cooling.ready = false;
+    const below = reload(g);
+    expect(below.gear.cooling).toEqual({ step: 3, count: 0, ready: false });
+    expect(gearToBringHome(below)).not.toContain('cooling');
   });
 
   it('loses only the part of the save that is damaged, and counts nothing for it', () => {
