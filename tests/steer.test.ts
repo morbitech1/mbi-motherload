@@ -443,6 +443,30 @@ describe('a short tap on the game', () => {
     pass(4);
     expect(game.stats.tilesDug).toBe(3);
   });
+
+  it.each([
+    ['down', 0, 1.6, 0.28],
+    ['down', 0, 1.6, 0.35],
+    ['down', 0, 1.6, 0.7],
+    ['sideways', 1.6, 0, 0.35],
+    ['sideways', 1.6, 0, 0.7],
+  ] as const)('is not what a longer press during a dig leaves behind (%s, %d x %d, %d s)', (_, x, y, held) => {
+    inCell();
+    shortTap(1, 0);
+    pass(0.3);
+    const { action } = game.rig;
+    if (action.kind !== 'digging') throw new Error('not digging');
+    game.rig.action = { ...action, duration: action.elapsed + held + 0.1 };
+    const finger = resting(x, y);
+    press(0, 0, finger);
+    pass(held);
+    // Down, the ring is full by now, so the rig would dig if the finger stayed.
+    if (y > 0) expect(find('.steer-mark').style.getPropertyValue('--fill')).toBe('1');
+    lift(0, 0, finger);
+    expect(game.stats.tilesDug).toBe(0);
+    pass(4);
+    expect(game.stats.tilesDug).toBe(1);
+  });
 });
 
 describe('digging down with a press', () => {

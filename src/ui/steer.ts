@@ -95,7 +95,7 @@ const TAP_SIDEWAYS = 0.15;
 const TAP_UP = 0.25;
 /** A tap during a dig counts after it, unless that takes more seconds than this. */
 const REMEMBER = 0.8;
-/** Most seconds of a tap on the rig. */
+/** Most seconds of a tap. A longer press ends when the finger lifts, and so does every dig down. */
 const MAX_TAP = 0.3;
 /** Most seconds that two thumbs are down together, when one takes over from the other or only brushes the screen. */
 const MAX_PAIR = 0.4;
@@ -203,8 +203,8 @@ export class Steer {
       follow(press, e);
       if (press.isMissed || (press.wasInPair && press.age < PINCH_WAIT) || (press.isSecondTap && press.age < SECOND_TAP)) this.release();
       else if (this.isTapOnRig(press)) { this.release(); hooks.onTapRig(); }
-      else if (press.isDone) this.release();
-      else press.lifted = 0;
+      else if (press.isDone || press.age > MAX_TAP || press.dig.kind === 'down') this.release();
+      else press.lifted = 0; // A tap goes on until it has done its part.
     });
     for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
       canvas.addEventListener(kind, (e) => {
