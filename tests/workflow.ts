@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import text from '../.github/workflows/ci.yml?raw';
@@ -133,7 +133,9 @@ export function runJob(name: string, github: Run, standIns: string, token = 'tok
   const job = workflow.jobs[name];
   if (!job) throw new Error(`no job ${name}`);
   const folder = mkdtempSync(join(tmpdir(), 'gravelheart-'));
+  const workspace = join(folder, 'workspace');
   const output = join(folder, 'output');
+  mkdirSync(workspace);
   const steps: Record<string, { outputs: Texts }> = {};
   const actions: [string, Texts][] = [];
   let ok = true;
@@ -152,7 +154,7 @@ export function runJob(name: string, github: Run, standIns: string, token = 'tok
       writeFileSync(output, '');
       const { status, stdout, stderr, error } = spawnSync(bash, ['-e', '-c', `${standIns}\n${step.run}`], {
         env: { PATH: '', GITHUB_REPOSITORY: 'owner/game', GITHUB_SHA: github.sha, GITHUB_OUTPUT: output, ...jobEnv, ...all(step.env, { ...contexts, env: jobEnv }) },
-        encoding: 'utf8',
+        cwd: workspace, encoding: 'utf8',
       });
       if (error) throw error;
       ok &&= status === 0;
@@ -161,7 +163,7 @@ export function runJob(name: string, github: Run, standIns: string, token = 'tok
     }
     return { ok, log, actions };
   } finally {
-    for (const file of [output, join(folder, 'wrangler.json')]) rmSync(file, { force: true });
-    rmdirSync(folder);
+    for (const file of [output, join(folder, 'wrangler.json'), join(workspace, 'wrangler.json')]) rmSync(file, { force: true });
+    for (const empty of [workspace, folder]) rmdirSync(empty);
   }
 }

@@ -77,10 +77,13 @@ describe('the rights in the workflow', () => {
 });
 
 const says = (line: object): string => `echo '${JSON.stringify(line)}' >> "$WRANGLER_OUTPUT_FILE_PATH"`;
-/** What wrangler does without the right to create or delete, taken from a real run. The file has no code then. */
-const noRights = `${says({ type: 'command-failed', version: 1, message: 'A request to the Cloudflare API failed.' })}
-  echo "  No access to the specified resource." >&2; return 1`;
-const badToken = 'echo "  Authentication error [code: 10000]" >&2; return 1';
+const fails = (code?: number): string => `${says({ type: 'command-failed', version: 1, code, message: 'A request to the Cloudflare API failed.' })}; return 1`;
+/** What wrangler prints when Cloudflare refuses. The first comes from a real run, and its file had no code. */
+const refusals: [reason: string, npx: string][] = [
+  ['No access to the specified resource', `echo "  No access to the specified resource." >&2; ${fails()}`],
+  ['Authentication error [code: 10000]', `echo "  Authentication error [code: 10000]" >&2; ${fails(10000)}`],
+];
+const advice = "Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README.";
 const errors = (log: string): string[] => log.split('\n').filter((line) => line.startsWith('::error::'));
 
 const onlyNodeVersion = [
@@ -92,9 +95,9 @@ describe('the built files', () => {
   const check = (github: Run, npm = ':'): ReturnType<typeof runJob> => runJob('checks', github, `npm() { ${npm}; }; npx() { :; }`);
   const files = { name: 'game', path: 'dist', 'if-no-files-found': 'error', 'retention-days': '7', overwrite: 'true' };
 
-  it('go from the checks to the preview, into the folder with the number', () => {
+  it('go from the checks to the preview', () => {
     expect(check(pull(16, 'opened')).actions.at(-1)).toEqual(['actions/upload-artifact', files]);
-    expect(preview('echo open b').actions).toEqual([...onlyNodeVersion, ['actions/download-artifact', { name: files.name, path: 'site/16' }]]);
+    expect(preview('echo open b').actions).toEqual([...onlyNodeVersion, ['actions/download-artifact', { name: files.name, path: 'site' }]]);
   });
 
   it.each([['of a push', push('a'), ':'], ['when a test fails', pull(16, 'opened'), '[ "$1" != test ]']])('are not handed over %s', (_, github, npm) => {
@@ -102,11 +105,11 @@ describe('the built files', () => {
   });
 });
 
-// Wrangler names the Worker's address without https://.
-const deployed = says({ type: 'deploy', worker_name: 'gravelheart-pr-16', targets: ['gravelheart-pr-16.someone.workers.dev'] });
+const address = 'https://pr-16-gravelheart.someone.workers.dev';
+const published = says({ type: 'preview', version: 1, worker_name: 'gravelheart', preview_name: 'pr-16', preview_urls: [address], deployment_urls: ['https://abc-gravelheart.someone.workers.dev'] });
 
-/** `answer` is what GitHub says about the pull request, and `upload` what wrangler does. */
-function preview(answer: string, upload = deployed, token?: string): ReturnType<typeof runJob> & { uploads: string[]; comments: string[] } {
+/** `answer` is what GitHub says about the pull request, and `npx` what wrangler does. */
+function preview(answer: string, npx = published, token?: string): ReturnType<typeof runJob> & { uploads: string[]; comments: string[] } {
   const result = runJob('preview', pull(16, 'synchronize'), `
     gh() {
       case "$*" in
@@ -115,17 +118,18 @@ function preview(answer: string, upload = deployed, token?: string): ReturnType<
         *) return 9 ;;
       esac
     }
-    npx() { echo "npx $*"; ${upload}; }`, token);
+    npx() { echo "npx $* with $(<wrangler.json)"; ${npx}; }`, token);
   const lines = result.log.split('\n');
   return { ...result, uploads: lines.filter((line) => line.startsWith('npx ')), comments: lines.filter((line) => line.startsWith('comment: ')) };
 }
 
 describe('publishing a preview', () => {
-  const upload = 'npx --yes wrangler@4.177.0 deploy --name gravelheart-pr-16 --assets site --compatibility-date 2026-12-27';
+  const upload = 'npx --yes wrangler@4.177.0 preview --name pr-16 --tag b --message Pull request 16 with '
+    + '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }';
 
-  it('publishes the newest commit and keeps one comment with the address and the commit', () => {
+  it('publishes the newest commit inside the Worker of the game, and keeps one comment with the address and the commit', () => {
     const { ok, uploads, comments, log } = preview('echo open b');
-    expect({ ok, uploads, comments }).toEqual({ ok: true, uploads: [upload], comments: ['comment: Play this pull request: https://gravelheart.someone.workers.dev/16/'] });
+    expect({ ok, uploads, comments }).toEqual({ ok: true, uploads: [upload], comments: [`comment: Play this pull request: ${address}`] });
     expect(log).toContain('\nThis is commit b. ');
   });
 
@@ -137,23 +141,26 @@ describe('publishing a preview', () => {
     expect(preview('return 1')).toMatchObject({ ok: false, uploads: [], comments: [] });
   });
 
-  it.each([['wrangler fails', `${deployed}; return 1`], ['wrangler does not say where', says({ type: 'deploy', targets: [] })]])(
-    'fails without a comment when %s', (_, does) => {
-      const { ok, uploads, comments, log } = preview('echo open b', does);
-      expect({ ok, uploads, comments }).toEqual({ ok: false, uploads: [upload], comments: [] });
-      expect(log).not.toContain('Admin');
-    },
-  );
+  it('fails without a comment when wrangler fails', () => {
+    expect(preview('echo open b', `${published}; return 1`)).toMatchObject({ ok: false, uploads: [upload], comments: [] });
+    expect(errors(preview('echo open b', fails(10013)).log)).toEqual([]);
+  });
 
-  it.each([['No access', noRights], ['code 10000', badToken]])('ends with the missing right when Cloudflare says %s', (_, does) => {
-    const { ok, log, comments } = preview('echo open b', does);
+  it.each([['an empty list', []], ['no list', undefined]])('says how to turn addresses on when the preview has none: %s', (_, urls) => {
+    const { ok, comments, log } = preview('echo open b', says({ type: 'preview', preview_urls: urls, deployment_urls: urls }));
+    expect({ ok, comments }).toEqual({ ok: false, comments: [] });
+    expect(errors(log)).toEqual([expect.stringContaining('open the Worker gravelheart, then Domains, and turn on Preview under Worker URL')]);
+  });
+
+  it.each(refusals)('ends with what Cloudflare said and what to do: %s', (reason, npx) => {
+    const { ok, log, comments } = preview('echo open b', npx);
     expect({ ok, comments }).toEqual({ ok: false, comments: [] });
     expect(errors(log)).toEqual([log.trimEnd().split('\n').at(-1)]);
-    expect(errors(log)[0]).toBe("::error::Cloudflare did not let this token create a preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README.");
+    expect(errors(log)).toEqual([`::error::Cloudflare refused the preview: ${reason}. ${advice}`]);
   });
 
   it('only warns without the secrets', () => {
-    const { ok, log, actions } = preview('echo open b', deployed, '');
+    const { ok, log, actions } = preview('echo open b', published, '');
     expect([ok, actions]).toEqual([true, []]);
     expect(log).toMatch(/^::warning::[^\n]+\n$/);
   });
@@ -178,9 +185,9 @@ describe('cleaning up', () => {
     return { ...result, deleted: lines.filter((line) => line.startsWith('npx ')), comments: lines.filter((line) => line.startsWith('comment: ')) };
   }
   const comment = 'comment: The preview of this pull request is deleted, because the pull request is closed.';
-  const command = 'npx --yes wrangler@4.177.0 delete --name gravelheart-pr-16 --force';
+  const command = 'npx --yes wrangler@4.177.0 preview delete --worker-name gravelheart --name pr-16 --skip-confirmation';
 
-  it.each([['merged', merged(16)], ['closed', pull(16, 'closed')]])('deletes the Worker of a pull request that was %s, and says so in the same comment', (_, github) => {
+  it.each([['merged', merged(16)], ['closed', pull(16, 'closed')]])('deletes the preview of a pull request that was %s, and says so in the same comment', (_, github) => {
     expect(clean({ github })).toMatchObject({ ok: true, deleted: [command], comments: [comment], actions: onlyNodeVersion });
   });
 
@@ -188,37 +195,33 @@ describe('cleaning up', () => {
     expect(clean({ answer })).toMatchObject({ ok, deleted: [], comments: [] });
   });
 
-  it.each(['gravelheart', 'gravelheart-pr-', 'gravelheart-pr-16x', 'my-gravelheart-pr-16'])('refuses to delete a Worker named %s', (name) => {
+  it.each(['', 'pr-', 'pr-16x', 'my-pr-16', 'gravelheart'])('refuses to delete a preview named "%s"', (name) => {
     const job = workflow.jobs['clean-up'];
-    const real = job?.env?.['WORKER'] ?? '';
-    Object.assign(job?.env ?? {}, { WORKER: name });
+    const real = job?.env?.['PREVIEW'] ?? '';
+    Object.assign(job?.env ?? {}, { PREVIEW: name });
     try {
       const { ok, deleted, comments, log } = clean();
       expect({ ok, deleted, comments }).toEqual({ ok: false, deleted: [], comments: [] });
       expect(errors(log)).toEqual([`::error::Nothing deleted, because this is not the name of a preview: ${name}`]);
     } finally {
-      Object.assign(job?.env ?? {}, { WORKER: real });
+      Object.assign(job?.env ?? {}, { PREVIEW: real });
     }
   });
 
-  it.each([10007, 10090])('passes when Cloudflare says with code %i that there is no such Worker', (code) => {
-    expect(clean({ npx: `${says({ type: 'command-failed', version: 1, code, message: 'no' })}; return 1` })).toMatchObject({ ok: true, comments: [comment] });
+  it('passes when there is no such preview, for example the second time', () => {
+    expect(clean({ npx: fails(10025) })).toMatchObject({ ok: true, comments: [comment] });
   });
 
-  it.each([
-    ['Cloudflare has another problem', `${says({ type: 'command-failed', version: 1, code: 10013, message: 'no' })}; return 1`],
-    ['wrangler does not start', 'return 1'],
-  ])('fails when %s', (_, npx) => {
+  it.each([['Cloudflare has another problem', fails(10007)], ['wrangler does not start', 'return 1']])('fails when %s', (_, npx) => {
     const { ok, comments, log } = clean({ npx });
-    expect({ ok, comments }).toEqual({ ok: false, comments: [] });
-    expect(log).not.toContain('Admin');
+    expect({ ok, comments, errors: errors(log) }).toEqual({ ok: false, comments: [], errors: [] });
   });
 
-  it.each([['No access', noRights], ['code 10000', badToken]])('ends with the missing right when Cloudflare says %s', (_, npx) => {
+  it.each(refusals)('ends with what Cloudflare said and what to do: %s', (reason, npx) => {
     const { ok, log, comments } = clean({ npx });
     expect({ ok, comments }).toEqual({ ok: false, comments: [] });
     expect(errors(log)).toEqual([log.trimEnd().split('\n').at(-1)]);
-    expect(errors(log)[0]).toBe("::error::Cloudflare did not let this token delete the preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README.");
+    expect(errors(log)).toEqual([`::error::Cloudflare refused to delete the preview: ${reason}. ${advice}`]);
   });
 
   it('adds no comment to a pull request without one, but fails when the comment still promises a preview', () => {
@@ -233,10 +236,7 @@ describe('cleaning up', () => {
   });
 });
 
-it('explains the missing right where the errors point to', () => {
+it('has the template in the README where the errors point to', () => {
   const section = readme.split(/^## /m).find((part) => part.startsWith('Publish the game')) ?? '';
-  const step = section.slice(section.indexOf('\n4. '), section.indexOf('\n5. '));
-  expect(step).toContain('role **Admin** for the **Workers product**');
-  expect(step).toContain('(https://developers.cloudflare.com/workers/authorization/workers/)');
-  expect(step).toContain('can delete the published game too');
+  expect(section.slice(section.indexOf('\n4. '), section.indexOf('\n5. '))).toContain('**Edit Cloudflare Workers**');
 });

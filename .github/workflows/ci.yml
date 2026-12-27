@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-  # Puts the game from an open pull request at /<number>/, in a Worker of its own.
+  # A preview lives inside the Worker of the published game, with an address of its own, and cannot change it.
   preview:
     name: Publish a preview
     needs: checks
@@ -111,7 +111,7 @@ jobs:
       READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       NUMBER: ${{ github.event.pull_request.number }}
       COMMIT: ${{ github.event.pull_request.head.sha }}
-      WORKER: gravelheart-pr-${{ github.event.pull_request.number }}
+      PREVIEW: pr-${{ github.event.pull_request.number }}
     steps:
       - if: ${{ env.READY != 'true' }}
         run: echo "::warning::No preview, because this run cannot see the two Cloudflare secrets that the README describes. Runs for Dependabot never can."
@@ -131,7 +131,7 @@ jobs:
         if: ${{ env.READY == 'true' }}
         with:
           name: game
-          path: site/${{ github.event.pull_request.number }}
+          path: site
       # Somebody can run an old job again, so this publishes only the newest commit of an open pull request.
       - id: deploy
         if: ${{ env.READY == 'true' }}
@@ -141,20 +141,21 @@ jobs:
             echo "::notice::No preview, because the pull request is closed or has a newer commit. It is now: $now"
             exit 0
           fi
-          if ! said=$(npx --yes "$WRANGLER" deploy --name "$WORKER" --assets site --compatibility-date 2026-12-27 2>&1); then
+          # Not the file from the pull request, because it could make wrangler run a command.
+          echo '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }' > wrangler.json
+          if ! said=$(npx --yes "$WRANGLER" preview --name "$PREVIEW" --tag "${COMMIT::7}" --message "Pull request $NUMBER" 2>&1); then
             echo "$said"
-            if [[ $said == *"No access to the specified resource"* || $said == *"[code: 10000]"* ]]; then
-              echo "::error::Cloudflare did not let this token create a preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README."
+            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
+              echo "::error::Cloudflare refused the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
             fi
             exit 1
           fi
           echo "$said"
-          # The published game has the same address, except for the name of the Worker.
-          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ "$WORKER."([a-z0-9-]+\.workers\.dev) ]]; then
-            echo "::error::The preview is published, but wrangler did not say where."
+          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[\"(https://[^\"]+)\" ]]; then
+            echo "::error::The preview is published, but has no address. In the Cloudflare dashboard, open the Worker gravelheart, then Domains, and turn on Preview under Worker URL. Then run this job again."
             exit 1
           fi
-          echo "address=https://gravelheart.${BASH_REMATCH[1]}/$NUMBER/" >> "$GITHUB_OUTPUT"
+          echo "address=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -163,7 +164,7 @@ jobs:
         run: |
           gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "Play this pull request: $ADDRESS
 
-          This is commit $COMMIT. The preview has its own save, changes with every commit that passes the checks, and goes away when the pull request is closed."
+          This is commit $COMMIT. The preview changes with every commit that passes the checks, and goes away when the pull request is closed."
         env:
           GH_TOKEN: ${{ github.token }}
           ADDRESS: ${{ steps.deploy.outputs.address }}
@@ -180,7 +181,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
       NUMBER: ${{ github.event.pull_request.number }}
-      WORKER: gravelheart-pr-${{ github.event.pull_request.number }}
+      PREVIEW: pr-${{ github.event.pull_request.number }}
     steps:
       - if: ${{ env.READY != 'true' }}
         run: echo "::warning::Nothing deleted, because this run cannot see the two Cloudflare secrets that the README describes."
@@ -199,9 +200,8 @@ jobs:
       - id: delete
         if: ${{ env.READY == 'true' }}
         run: |
-          # The token can delete every Worker of the account, the published game too.
-          if [[ ! $WORKER =~ ^gravelheart-pr-[0-9]+$ ]]; then
-            echo "::error::Nothing deleted, because this is not the name of a preview: $WORKER"
+          if [[ ! $PREVIEW =~ ^pr-[0-9]+$ ]]; then
+            echo "::error::Nothing deleted, because this is not the name of a preview: $PREVIEW"
             exit 1
           fi
           now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .state)
@@ -209,16 +209,16 @@ jobs:
             echo "::notice::Nothing deleted, because the pull request is not closed. It is now: $now"
             exit 0
           fi
-          if said=$(npx --yes "$WRANGLER" delete --name "$WORKER" --force 2>&1); then
+          if said=$(npx --yes "$WRANGLER" preview delete --worker-name gravelheart --name "$PREVIEW" --skip-confirmation 2>&1); then
             echo "$said"
           else
             echo "$said"
-            if [[ $said == *"No access to the specified resource"* || $said == *"[code: 10000]"* ]]; then
-              echo "::error::Cloudflare did not let this token delete the preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README."
+            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
+              echo "::error::Cloudflare refused to delete the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
               exit 1
             fi
-            # Cloudflare answers with one of these codes when there is no such Worker. Then there is nothing to delete.
-            [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":(10007|10090), ]]
+            # Cloudflare answers with this code when there is no such preview. Then there is nothing to delete.
+            [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":10025, ]]
           fi
           echo "done=true" >> "$GITHUB_OUTPUT"
         env:
