@@ -7,6 +7,8 @@ import { ORE_VARIANTS, paintEcho, paintOreTile, paintRelic } from './ores';
 
 /** Ground textures repeat every this many tiles. */
 export const PATCH = 6;
+/** Size of a rounded tunnel corner, as a share of a tile. */
+export const CORNER = 0.3;
 
 export interface GroundSprites {
   readonly tile: number;
@@ -86,7 +88,7 @@ function paintPatch(s: Stratum, tile: number, seed: number, wall: boolean): HTML
 }
 
 function paintCorners(s: Stratum, tile: number): HTMLCanvasElement[] {
-  const r = tile * 0.3;
+  const r = tile * CORNER;
   return [0, 1, 2, 3].map((turn) => {
     const { canvas, ctx } = makeCanvas(r, r);
     ctx.translate(r / 2, r / 2);
@@ -285,19 +287,38 @@ function paintGlow(): HTMLCanvasElement {
   return canvas;
 }
 
-export function buildGroundSprites(tile: number): GroundSprites {
+/** Paints one item at a time and stops after each. */
+function* paintEach<T, R>(items: readonly T[], paint: (item: T, index: number) => R): Generator<void, R[], void> {
+  const painted: R[] = [];
+  for (const [index, item] of items.entries()) {
+    painted.push(paint(item, index));
+    yield;
+  }
+  return painted;
+}
+
+/** Painting everything takes long enough to stop the game for a moment, so this does it in small parts. */
+export function* paintGroundSprites(tile: number): Generator<void, GroundSprites, void> {
   return {
     tile,
-    soil: STRATA.map((s, i) => paintPatch(s, tile, 100 + i, false)),
-    wall: STRATA.map((s, i) => paintPatch(s, tile, 200 + i, true)),
-    corners: STRATA.map((s) => paintCorners(s, tile)),
-    ores: ORES.map((ore) => Array.from({ length: ORE_VARIANTS }, (_, v) => paintOreTile(ore, tile, v))),
-    relics: RELICS.map((_, i) => paintRelic(i, tile)),
+    soil: yield* paintEach(STRATA, (s, i) => paintPatch(s, tile, 100 + i, false)),
+    wall: yield* paintEach(STRATA, (s, i) => paintPatch(s, tile, 200 + i, true)),
+    corners: yield* paintEach(STRATA, (s) => paintCorners(s, tile)),
+    ores: yield* paintEach(ORES, (ore) => Array.from({ length: ORE_VARIANTS }, (_, v) => paintOreTile(ore, tile, v))),
+    relics: yield* paintEach(RELICS, (_, i) => paintRelic(i, tile)),
     echo: paintEcho(tile),
-    rocks: ROCKS.map((_, i) => [0, 1, 2].map((v) => paintRock(i, tile, v))),
+    rocks: yield* paintEach(ROCKS, (_, i) => [0, 1, 2].map((v) => paintRock(i, tile, v))),
     magma: paintMagma(tile),
     glow: paintGlow(),
   };
+}
+
+export function buildGroundSprites(tile: number): GroundSprites {
+  const painting = paintGroundSprites(tile);
+  for (;;) {
+    const step = painting.next();
+    if (step.done) return step.value;
+  }
 }
 
 /** The stratum for a row, and how far the next one has faded in over the last rows. */

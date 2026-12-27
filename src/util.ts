@@ -54,6 +54,16 @@ export function base64ToBytes(text: string): Uint8Array {
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
 }
+/** Packs bytes that are 0 or 1, eight to a byte. */
+export function packBits(flags: Uint8Array): Uint8Array {
+  const bytes = new Uint8Array(Math.ceil(flags.length / 8));
+  flags.forEach((flag, i) => { if (flag) bytes[i >> 3] = (bytes[i >> 3] ?? 0) | (1 << (i & 7)); });
+  return bytes;
+}
+
+export const unpackBits = (bytes: Uint8Array, length: number): Uint8Array =>
+  Uint8Array.from({ length }, (_, i) => ((bytes[i >> 3] ?? 0) >> (i & 7)) & 1);
+
 export const formatEchoes = (n: number): string => (n === 1 ? '1 echo' : `${formatInt(n)} echoes`);
 /** For example "1 h 5 min". */
 export const formatDuration = (seconds: number): string => `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`;

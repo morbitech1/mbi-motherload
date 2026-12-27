@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { createGame } from '../src/sim/state';
+import { loadZooms, ZOOM_STEP } from '../src/ui/zoom';
 
 it('starts with the touch controls on a device that mainly has a touchscreen, on the side it remembers', async () => {
   const real = window.matchMedia.bind(window);
   vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
     Object.defineProperty(real(query), 'matches', { value: query === '(pointer: coarse)' }));
   localStorage.setItem('gravelheart.joypad', 'left');
+  localStorage.setItem('gravelheart.zoom', '0.9');
   const { button, menuTitle } = await import('./page');
   expect(menuTitle()).toBe('Gravelheart');
   expect(document.body.classList.contains('touch')).toBe(true);
@@ -14,4 +17,15 @@ it('starts with the touch controls on a device that mainly has a touchscreen, on
   expect(getComputedStyle(button('new')).width).toContain('100%');
   button('controls').click();
   expect(document.querySelector('.keys')?.textContent).toContain('Joypad down');
+});
+
+it('starts with the zoom this device had last, and changes it only for the way the screen is held', async () => {
+  const { begin } = await import('./page');
+  begin(createGame(1));
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
+  expect(loadZooms(localStorage)).toEqual({ sideways: expect.closeTo(0.9 / ZOOM_STEP), upright: 0.9 });
+  Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+  window.dispatchEvent(new Event('resize'));
+  for (let i = 0; i < 2; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
+  expect(loadZooms(localStorage)).toEqual({ sideways: expect.closeTo(0.9 / ZOOM_STEP), upright: expect.closeTo(0.9 / ZOOM_STEP ** 2) });
 });

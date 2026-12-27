@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, closed]
   push:
     branches: [master]
 
@@ -12,14 +13,18 @@ env:
   WRANGLER_SEND_METRICS: 'false'
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  # A new push replaces the running check of a pull request. On master every commit gets its own result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # After a merge, github.ref is master, so only the number tells which pull request a run belongs to.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  # A new push replaces the running check of a pull request, and closing it stops a preview that is still on
+  # its way before the clean-up starts. An old job that somebody runs again waits instead of stopping the
+  # newest one. On master every commit gets its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.run_attempt > 1) }}
 
 jobs:
   # A merge rule can require this check by its name.
   checks:
     name: Types, build, and tests
+    if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -39,6 +44,16 @@ jobs:
         if: ${{ !cancelled() }}
       # Finds a broken publishing setup here, before it reaches master. This uploads nothing.
       - run: npx --yes "$WRANGLER" deploy --dry-run
+      # Code from a pull request must not run next to the Cloudflare token, so the preview gets only these files.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          name: game
+          path: dist
+          if-no-files-found: error
+          # Long enough to repair the token and run only the failed preview again.
+          retention-days: 7
+          overwrite: true
 
   publish:
     name: Publish the game
@@ -80,3 +95,141 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  # A preview lives inside the Worker of the published game, with an address of its own, and cannot change it.
+  preview:
+    name: Publish a preview
+    needs: checks
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      COMMIT: ${{ github.event.pull_request.head.sha }}
+      PREVIEW: pr-${{ github.event.pull_request.number }}
+    steps:
+      - if: ${{ env.READY != 'true' }}
+        run: echo "::warning::No preview, because this run cannot see the two Cloudflare secrets that the README describes. Runs for Dependabot never can."
+      # Only the Node.js version, and from master, so nothing from the pull request decides what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.READY == 'true' }}
+        with:
+          ref: master
+          sparse-checkout: .nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ env.READY == 'true' }}
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ env.READY == 'true' }}
+        with:
+          name: game
+          path: site
+      # Somebody can run an old job again, so this publishes only the newest commit of an open pull request.
+      - id: deploy
+        if: ${{ env.READY == 'true' }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.state + " " + .head.sha')
+          if [ "$now" != "open $COMMIT" ]; then
+            echo "::notice::No preview, because the pull request is closed or has a newer commit. It is now: $now"
+            exit 0
+          fi
+          # Not the file from the pull request, because it could make wrangler run a command.
+          echo '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }' > wrangler.json
+          if ! said=$(npx --yes "$WRANGLER" preview --name "$PREVIEW" --tag "${COMMIT::7}" --message "Pull request $NUMBER" 2>&1); then
+            echo "$said"
+            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
+              echo "::error::Cloudflare refused the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
+            fi
+            exit 1
+          fi
+          echo "$said"
+          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[\"(https://[^\"]+)\" ]]; then
+            echo "::error::The preview is published, but has no address. In the Cloudflare dashboard, open the Worker gravelheart, then Domains, and turn on Preview under Worker URL. Then run this job again."
+            exit 1
+          fi
+          echo "address=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.json
+      - if: ${{ steps.deploy.outputs.address }}
+        run: |
+          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "Play this pull request: $ADDRESS
+
+          This is commit $COMMIT. The preview changes with every commit that passes the checks, and goes away when the pull request is closed."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADDRESS: ${{ steps.deploy.outputs.address }}
+
+  clean-up:
+    name: Delete the preview
+    if: ${{ github.event.action == 'closed' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      PREVIEW: pr-${{ github.event.pull_request.number }}
+    steps:
+      - if: ${{ env.READY != 'true' }}
+        run: echo "::warning::Nothing deleted, because this run cannot see the two Cloudflare secrets that the README describes."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ env.READY == 'true' }}
+        with:
+          ref: master
+          sparse-checkout: .nvmrc
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ env.READY == 'true' }}
+        with:
+          node-version-file: .nvmrc
+      # Somebody can run an old job again, so this deletes nothing while the pull request is open.
+      - id: delete
+        if: ${{ env.READY == 'true' }}
+        run: |
+          if [[ ! $PREVIEW =~ ^pr-[0-9]+$ ]]; then
+            echo "::error::Nothing deleted, because this is not the name of a preview: $PREVIEW"
+            exit 1
+          fi
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .state)
+          if [ "$now" != closed ]; then
+            echo "::notice::Nothing deleted, because the pull request is not closed. It is now: $now"
+            exit 0
+          fi
+          if said=$(npx --yes "$WRANGLER" preview delete --worker-name gravelheart --name "$PREVIEW" --skip-confirmation 2>&1); then
+            echo "$said"
+          else
+            echo "$said"
+            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
+              echo "::error::Cloudflare refused to delete the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
+              exit 1
+            fi
+            # Cloudflare answers with this code when there is no such preview. Then there is nothing to delete.
+            [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":10025, ]]
+          fi
+          echo "done=true" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.json
+      # A pull request that never had a preview has no comment either, and gets none now.
+      - if: ${{ steps.delete.outputs.done }}
+        run: |
+          said=$(gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --body "The preview of this pull request is deleted, because the pull request is closed." 2>&1) && exit 0
+          echo "$said"
+          [[ $said == *"no comments found"* ]]
+        env:
+          GH_TOKEN: ${{ github.token }}

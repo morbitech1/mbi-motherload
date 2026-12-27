@@ -216,8 +216,13 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     now: (d) => { d.g.upgrades.tank += 1; d.look(); },
   },
   allParts: {
-    almost: (d) => { for (const id of PART_IDS) d.g.upgrades[id] = 3; d.g.upgrades.bay = 1; d.look(); },
-    now: (d) => { d.g.upgrades.bay = 2; d.look(); },
+    almost: (d) => {
+      for (const weak of PART_IDS) {
+        for (const id of PART_IDS) d.g.upgrades[id] = id === weak ? 1 : 2;
+        d.look();
+      }
+    },
+    now: (d) => { for (const id of PART_IDS) d.g.upgrades[id] = 2; d.look(); },
   },
   fumes: {
     almost: (d) => {
@@ -648,6 +653,17 @@ describe('an old save', () => {
     d.look();
     expect(d.got).toEqual([]);
     expect(new Driver(d.store, d.g).earlier).toEqual([]);
+  });
+
+  it('from before the lamp proves a rig without weak spots, because it loads with a lamp of tier 3', () => {
+    const store = makeStore();
+    const save = JSON.parse(serialize(veteran()));
+    delete save.upgrades.lamp;
+    store.data.set('gravelheart.save', JSON.stringify(save));
+    const result = loadGame(store);
+    if (result.kind !== 'loaded') throw new Error('not loaded');
+    expect(result.game.upgrades.lamp).toBe(2);
+    expect(new Driver(store, result.game).earlier).toContain('allParts');
   });
 
   it('proves the Keeper, both that it woke and that it fell', () => {

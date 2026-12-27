@@ -70,6 +70,17 @@ function tapMiddle({ after = 1000, lasts = 80, slip = 0 } = {}): void {
   letGo(slip / 80);
 }
 
+/** A second finger on the game. */
+function moveOther(clientX: number, kind: Kind = 'pointermove', { clientY = 80, pointerType = 'touch' } = {}): void {
+  find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 2, pointerType, bubbles: true, clientX, clientY }));
+}
+
+/** A second finger that goes down on the game and moves over it. */
+function pinchWith(first: number, ...places: readonly number[]): void {
+  moveOther(first, 'pointerdown');
+  for (const x of places) moveOther(x);
+}
+
 const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
 
 function parkAt(id: BuildingId): void {
@@ -287,6 +298,17 @@ describe('the middle of the joypad', () => {
     ['pushes a little inside the middle and stops', () => tapMiddle({ slip: 14 })],
     ['pushes a little inside the middle and comes back', () => { thumb('pointerdown', -0.1); thumb('pointermove', 0.1); thumb('pointermove', -0.1); letGo(-0.1); }],
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+    ['is one half of a pinch of a single move', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 300 + 13); letGo(); }],
+    ['joins a finger that then makes a single move', () => { pinchWith(300); thumb('pointerdown', 0.1, 0); moveOther(313); letGo(0.1, 0); }],
+    ['is one half of a pinch up or down', () => { pinchWith(300); thumb('pointerdown'); moveOther(300, 'pointermove', { clientY: 93 }); letGo(); }],
+    ['is one half of a pinch that the browser reports only at its end', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300); moveOther(400, 'pointerup'); letGo(); }],
+    ['is one half of a quick pinch', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 340, 380); letGo(); }],
+    ['joins a finger that already moves over the game', () => {
+      pinchWith(200, 260);
+      thumb('pointerdown', 0.1, 0);
+      pinchWith(280, 300, 340);
+      letGo(0.1, 0);
+    }],
   ])('does not enter when the thumb %s', (_, move) => {
     parkAt('depot');
     clock += 1000;
@@ -294,6 +316,71 @@ describe('the middle of the joypad', () => {
     play(0.1);
     expect(menuTitle()).toBeNull();
     expect(label()).toBe('Fuel depot');
+  });
+
+  it('still enters while another finger only rests on the screen', () => {
+    parkAt('depot');
+    clock += 1000;
+    thumb('pointerdown');
+    pinchWith(300, 303, 298);
+    letGo();
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it.each([
+    ['slips by 12 pixels', () => { thumb('pointerdown'); pinchWith(300, 300 + 12); }],
+    ['slid a little while the thumb rested before', () => {
+      pinchWith(100);
+      thumb('pointerdown');
+      clock += 1000;
+      for (let x = 101; x <= 112; x++) moveOther(x);
+      letGo();
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(113);
+    }],
+    ['slid a long way while the thumb rested before', () => { pinchWith(100); thumb('pointerdown'); clock += 1000; moveOther(300); letGo(); thumb('pointerdown'); moveOther(301); }],
+    ['lands far from where the browser lost it', () => { pinchWith(100); clock += 5000; thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 301); }],
+    ['is a mouse', () => {
+      moveOther(500, 'pointermove', { pointerType: 'mouse' });
+      thumb('pointerdown');
+      moveOther(100, 'pointermove', { pointerType: 'mouse' });
+    }],
+    ['rests after it moved a long way', () => { pinchWith(100, 200, 300); thumb('pointerdown'); moveOther(304); moveOther(296); }],
+  ])('still enters while another finger %s', (_, touch) => {
+    parkAt('depot');
+    clock += 1000;
+    touch();
+    letGo();
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('enters with each tap while another finger slides a little during every one', () => {
+    parkAt('depot');
+    pinchWith(100);
+    for (const x of [105, 110, 115]) {
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(x);
+      letGo();
+      expect(menuTitle(), `at ${x}`).toBe('Fuel depot');
+      clock += 1000;
+      lift(button('close'));
+      play(0.1);
+    }
+  });
+
+  it('never zooms while one finger is on the joypad', () => {
+    localStorage.removeItem('gravelheart.zoom');
+    for (const [x, y] of [[0, 0], [0.9, 0], [0, -1]] as const) {
+      thumb('pointerdown', x, y, 1, true);
+      pinchWith(300, 400, 500);
+      thumb('pointermove', x + 0.2, y);
+      pinchWith(600);
+      thumb('pointerup', x + 0.2, y);
+      find('#game').dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, pointerType: 'touch', bubbles: true }));
+    }
+    expect(localStorage.getItem('gravelheart.zoom')).toBeNull();
   });
 
   it.each([['takes its time', { lasts: MAX_TAP - 10 }], ['is not quite still', { slip: 10 }]])('enters with a tap that %s', (_, how) => {
@@ -796,6 +883,12 @@ describe('the places of the controls', () => {
     expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
     for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
     expect(px('#banner', 'left') + px('#banner', 'max-width')).toBeLessThanOrEqual(sides);
+  });
+
+  it('match what the camera keeps clear on a computer', () => {
+    tap('ArrowLeft');
+    expect(px('.hotbar', 'bottom') + px('.slot', 'height')).toBe(coveredByControls().bottom);
+    expect(coveredByControls().sides).toBe(0);
   });
 
   it('match what the camera keeps clear, held upright', () => {
