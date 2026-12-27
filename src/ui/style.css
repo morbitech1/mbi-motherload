@@ -85,6 +85,9 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
   padding: 9px 16px; background: var(--coral); color: var(--ink); font-size: 16px; border-radius: 6px; pointer-events: none;
 }
 
+/* Without this, the browser draws a white scrollbar. */
+#screen, .menu-body, .badge-detail { scrollbar-width: thin; scrollbar-color: #7d6b92 transparent; }
+
 /* Under the cash, where neither the radio nor a button is. */
 #banner {
   position: fixed; top: 152px; right: 16px; max-width: min(300px, calc(100vw - 32px)); display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px;
@@ -101,6 +104,7 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
 .menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
+.menu.job-board { width: min(1240px, 100%); }
 .menu header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 0; }
 .menu h2 { margin: 0; font-size: 26px; font-weight: 600; }
 .menu h3 { margin: 18px 0 6px; font-size: 18px; font-weight: 600; }
@@ -144,22 +148,35 @@ small { display: block; font-size: 14px; color: var(--dim); }
 /* A job on the board. The hidden longest texts of its kind hold its place, so nothing moves when the job changes. */
 .offers { display: grid; gap: 6px; margin-top: 8px; }
 .offer {
-  display: grid; grid-template: 'top top' 'title button' 'detail button' 'progress button' / minmax(0, 1fr) 116px;
+  display: grid; grid-template: 'top top' 'work work' 1fr 'progress button' / minmax(0, 1fr) 116px;
   gap: 2px 12px; padding: 8px 10px; background: var(--panel-raised); border-radius: 5px;
 }
 .offer.taken { box-shadow: inset 4px 0 0 var(--teal); }
 .offer-top { grid-area: top; display: flex; justify-content: space-between; height: 20px; line-height: 20px; white-space: nowrap; }
 .offer-level, .offer-detail, .offer-progress { font-size: 14px; color: var(--dim); }
-.offer-title { grid-area: title; }
-.offer-detail { grid-area: detail; }
-.offer-progress { grid-area: progress; }
+.offer-work { grid-area: work; }
+.offer-title { display: block; margin-bottom: 2px; }
+.offer-progress { grid-area: progress; align-items: end; padding-bottom: 10px; }
 .offer.taken .offer-progress { color: var(--teal); }
-.offer button { grid-area: button; align-self: center; white-space: nowrap; }
+.offer button { grid-area: button; align-self: end; white-space: nowrap; }
 .roomy { display: grid; }
 .roomy > * { grid-area: 1 / 1; }
 .ghost { visibility: hidden; }
-@media (max-width: 480px) {
-  .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; }
+/* Four columns at most. */
+.gear { grid-template-columns: repeat(auto-fit, minmax(min(max(210px, 24%), 100%), 1fr)); }
+.gear .offer { grid-template-columns: minmax(0, 1fr) auto; }
+.gear .offer-progress { padding-bottom: 5px; }
+#screen .gear button { padding: 2px 12px; }
+.gear-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
+.gear-head > * { margin-block: 12px 0; }
+/* The three jobs to take lie side by side, or each one has its button on the right. */
+@media (min-width: 760px) {
+  .offers:not(.gear) { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 481px) and (max-width: 759px) {
+  .offers:not(.gear) .offer { grid-template: 'top top' 'work button' 'progress button' / minmax(0, 1fr) 116px; }
+  .offers:not(.gear) .offer-progress { padding-bottom: 0; }
+  .offers:not(.gear) .offer button { align-self: center; }
 }
 .menu .icon { width: 32px; height: 32px; flex: none; }
 .menu .icon svg { width: 100%; height: 100%; }
@@ -167,6 +184,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .stats { display: grid; grid-template-columns: auto 1fr; gap: 4px 20px; margin: 12px 0 0; }
 .stats dt { color: var(--dim); }
 .stats dd { margin: 0; }
+.goals { display: grid; gap: 6px; }
+.goals > * { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
 .log { display: grid; gap: 2px; }
 .log strong { color: var(--teal); font-weight: 600; }
 
@@ -235,6 +254,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch :is(.slot, .tool) { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
 .touch #hud .jobs { top: 8px; left: 224px; right: 164px; width: auto; max-width: 420px; padding: 5px 9px; gap: 1px; font-size: 13px; line-height: 1.2; }
+/* A fourth line only fits above the rig if all of them move closer together. */
+.touch #hud .jobs:has(.job:nth-child(4)) { padding-block: 2px; gap: 0; line-height: 1.12; }
 .touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .touch .boss { top: 10px; left: 224px; right: 164px; width: auto; transform: none; font-size: 15px; }
 .touch:has(.boss:not([hidden])) #hud .jobs { display: none; }
@@ -253,6 +274,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
 @media (orientation: landscape) {
   .touch:has(#radio:not([hidden])) #toast { top: 56px; bottom: auto; left: 224px; right: 164px; transform: none; width: auto; max-width: none; }
+  .touch #hud .jobs:has(.job:nth-child(4)) { top: 4px; }
 }
 /* Upright, there is no room between the controls, so all of this goes below the gauges. */
 @media (orientation: portrait) {

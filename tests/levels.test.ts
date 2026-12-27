@@ -312,7 +312,7 @@ describe('a delivery from one part of the map', () => {
 
   it('says why the count stays the same, now and then, and only for ore it still needs', () => {
     const { g, dig } = wanting({ fromRow: 20, side: 'left' });
-    const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' ? [e.text] : []));
+    const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' && e.text.startsWith('Only') ? [e.text] : []));
     const text = 'Only counts from the left side, 100 m or deeper';
     expect(say(5, 9)).toEqual([text]);
     expect(say(30, 30)).toEqual([]);
@@ -600,7 +600,7 @@ describe('a level that opens on the way down', () => {
     g.jobLevels.survey = 4;
     const texts = (row: number): string[] => {
       putInCell(g, 20, row - 1);
-      return run(g, 0.1).flatMap((e) => (e.kind === 'job' ? [e.text] : []));
+      return run(g, 0.1).flatMap((e) => (e.kind === 'job' && e.text.endsWith('job board') ? [e.text] : []));
     };
     const row = JOB_OPENS.survey[3] ?? 0;
     expect(texts(row - 1)).toEqual([]);
@@ -1026,7 +1026,7 @@ describe('a gallery', () => {
     const texts: string[] = [];
     const drive = (seconds: number, input: object): void => {
       g.rig.fuel = 10;
-      texts.push(...run(g, seconds, input).flatMap((e) => (e.kind === 'job' ? [e.text] : [])));
+      texts.push(...run(g, seconds, input).flatMap((e) => (e.kind === 'job' && !e.text.includes('get home') ? [e.text] : [])));
     };
     until(() => job.dug >= 6, () => drive(0.1, { down: true }));
     expect(isJobReady(g, job)).toBe(false);

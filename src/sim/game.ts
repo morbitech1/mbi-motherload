@@ -1,14 +1,15 @@
-import { MAX_ITEM_STACK, PRICES, RIG, TREMOR, WORLD } from '../config';
+import { MAX_ITEM_STACK, PRICES, TREMOR, WORLD } from '../config';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { heldForDelivery, noteDepth, noteThrown, stepJobs } from './jobs';
+import { isGearDone, openGear, stepGear } from './gear';
+import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
-import { placeRig, stepRig } from './rig';
+import { placeRig, rideHome, stepRig } from './rig';
 import { look } from './sight';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -110,6 +111,8 @@ export function step(g: Game, input: Controls, dt: number): void {
     g.endingDue = true;
   }
   stepTremor(g, dt);
+  if (g.status.kind === 'active') stepGear(g);
+  sendRadio(g, (t) => (t.kind === 'jobsDone' && isLineDone(g, t.job)) || (t.kind === 'gearDone' && isGearDone(g, t.part)));
   const row = rigRow(g);
   noteDepth(g, row);
   sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
@@ -132,6 +135,7 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'refuel':
       if (rig.fuel >= maxFuel(g) - 0.5) return refuse('Tank is already full');
       rig.fuel = Math.min(maxFuel(g), rig.fuel + effect.liters);
+      g.trip.jerrycan = true;
       break;
     case 'repair':
       if (rig.hull >= maxHull(g)) return refuse('Hull is already sound');
@@ -146,10 +150,11 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'fling':
       if (atSurface) return refuse('You are already up top');
       placeRig(g, WORLD.spawnX + (g.rng() - 0.5) * 10, -7 - g.rng() * 6, (g.rng() - 0.5) * 10, 4);
+      g.trip.ride = true;
       break;
     case 'recall':
       if (atSurface) return refuse('You are already up top');
-      placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+      rideHome(g);
       break;
     case 'outpost': {
       const problem = outpostProblem(g);
@@ -244,6 +249,7 @@ export function buyPart(g: Game, id: PartId, tier: number): boolean {
   g.upgrades[id] = tier;
   // The added plating is new, so it counts as undamaged. Old dents stay until repaired.
   if (id === 'hull') g.rig.hull += maxHull(g) - hullBefore;
+  openGear(g, id);
   return true;
 }
 

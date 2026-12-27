@@ -22,6 +22,10 @@ const note = (x: number, y: number, width: number, height: number): string =>
   `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="1" fill="#f2e6cf"/>`
   + `<circle cx="${x + width / 2}" cy="${y}" r="1.7" fill="#ef6a5b" stroke="none"/>`;
 
+/** Five strokes, the last one across the others. */
+const tally = (x: number, y: number): string =>
+  `<path class="cut" d="M${x + 0.6} ${y}v5M${x + 2.4} ${y}v5M${x + 4.2} ${y}v5M${x + 6} ${y}v5M${x - 0.4} ${y + 4}l7.4-3" fill="none" stroke="#1f8a74" stroke-width="0.9"/>`;
+
 /** The posts and beam of an outpost, standing at x, y. */
 const gate = (x: number, y: number, size: number): string =>
   `<path d="M${x + size * 0.15} ${y}v${-size * 0.75}M${x + size * 0.85} ${y}v${-size * 0.75}" fill="none" stroke="#a8784a" stroke-width="${size * 0.15}"/>`
@@ -63,7 +67,7 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
     + '<rect x="1.5" y="13.5" width="9" height="8.5" rx="1" fill="#628996"/><path class="cut" d="M4 16v3.5M6 16v2M8 16v3.5" fill="none"/>'
     + '<path d="M18 14c-3.8 0-2.6 3.5-3.7 5.2h7.4c-1.1-1.7.1-5.2-3.7-5.2zM18 14v-.8" fill="#f2b14a"/><path d="M13.3 21.9h9.4" fill="none" stroke-width="1.6"/>',
   job: `${note(4.5, 3, 15, 18.5)}<path class="cut" d="M8 7.5h8M8 10.5h5" fill="none" stroke="#a08c63"/><path class="cut" d="M8 16l3 2.5 5-6" fill="none" stroke="#1f8a74" stroke-width="2"/>`,
-  tenJobs: `${note(4.5, 3, 15, 18.5)}<path class="cut" d="M8 7v5M10.7 7v5M13.3 7v5M16 7v5M6.5 11.5l11-4M8 14.5v5M10.7 14.5v5M13.3 14.5v5M16 14.5v5M6.5 19l11-4" fill="none" stroke="#1f8a74" stroke-width="1.3"/>`,
+  tenJobs: `${note(2.5, 3, 19, 19)}${[6, 14.2].map((y) => tally(4.3, y) + tally(13, y)).join('')}`,
   payday: [0.9, 9, 17.1].map((x) => `${note(x, 3.5, 6, 11)}<path class="cut" d="M${x + 1.3} 9.5l1.4 1.5 2.1-3.5" fill="none" stroke="#1f8a74" stroke-width="1.4"/>`
     + `<circle cx="${x + 3}" cy="19.5" r="2.3" fill="#f2b14a"/>`).join(''),
   outpost: `${gate(4, 20.5, 16)}<path d="M1.5 21.5h21" fill="none" stroke-width="1.8"/>`,

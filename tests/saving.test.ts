@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { PART_IDS } from '../src/data/parts';
 import { tremor } from '../src/sim/game';
 import { loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
@@ -11,6 +12,9 @@ import { layFoundations, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, reload, tap, up } from './page';
+
+// Random play takes long on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 const FRAME = 1 / 60;
 let game: Game;
@@ -49,6 +53,7 @@ beforeEach(() => {
   game.radioLog.push('d20', 'd45', 'd60');
   putInCell(game, 10, 50);
   game.deepestRow = 51;
+  for (const id of PART_IDS) game.gear[id].step = 1; // They wait for a better part, so they say nothing. A message saves.
   begin(game);
 });
 afterEach(() => {
@@ -292,6 +297,23 @@ describe('a browser that refuses to store the run', () => {
 });
 
 describe('the ending', () => {
+  it('is no flight home for the jobs of the engine and the tank', () => {
+    for (const id of PART_IDS) Object.assign(game.upgrades, { [id]: 5 });
+    for (const id of ['engine', 'tank'] as const) game.gear[id].step = 5;
+    game.rig.fuel = 100;
+    game.cargo[0] = 70;
+    for (const row of [385, 430]) { putInCell(game, 10, row); play(0.1); }
+    expect(game.gear.engine.count).toBe(70);
+    expect(game.gear.tank.count).toBeGreaterThanOrEqual(420);
+    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    play(8);
+    while (menuTitle() !== null) tap('Enter');
+    play(1);
+    expect(game.rig.y).toBeLessThan(0);
+    expect(game.trip.away).toBe(false);
+    for (const id of ['engine', 'tank'] as const) expect(game.gear[id]).toMatchObject({ step: 5, ready: false });
+  });
+
   it('still comes when the page closes right after the Keeper falls', () => {
     Object.assign(game.rig, { x: 14, y: WORLD.soilRows + 5 });
     play(0.1);

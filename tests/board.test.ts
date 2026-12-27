@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { GEAR } from '../src/data/gear';
 import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
+import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { Effects } from '../src/render/fx';
 import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
-import { finishJob } from './helpers';
-import { begin, button, menuTitle, mouseClick, play, tap } from './page';
+import { finishGear, finishJob, putInCell } from './helpers';
+import { begin, button, css, menuTitle, mouseClick, play, tap } from './page';
 
 // Some tests open the board for every job there is, and a busy machine takes long for that.
 vi.setConfig({ testTimeout: 20_000 });
@@ -138,6 +140,12 @@ describe('the job board', () => {
   });
 });
 
+/** What a row says to the player, without the hidden texts that hold its place. */
+const says = (row: HTMLElement | undefined, part: string): string =>
+  row?.querySelector(part === 'offer-progress' ? '.offer-progress > :not(.ghost)' : `.offer-work > :not(.ghost) .${part}`)?.textContent ?? 'nothing';
+const heldBy = (row: HTMLElement): string[] =>
+  [...row.querySelectorAll('.ghost :is(.offer-title, .offer-detail), .offer-progress .ghost, button.ghost')].map((ghost) => ghost.textContent);
+
 describe('the text of a job at the rig', () => {
   it.each([
     ['5 of 16 tiles, 3 of 8 columns', 1.4],
@@ -178,10 +186,9 @@ describe('the list of jobs on the screen', () => {
 });
 
 describe('the place of things on the board', () => {
-  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offer')];
-  /** What a row says to the player, without the hidden texts that hold its place. */
-  const shown = (row: number, part: string): string => rows()[row]?.querySelector(`.${part} > :not(.ghost)`)?.textContent ?? 'nothing';
-  const held = (): string[][] => rows().map((row) => [...row.querySelectorAll('.ghost')].map((ghost) => ghost.textContent));
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offers:not(.gear) .offer')];
+  const shown = (row: number, part: string): string => says(rows()[row], part);
+  const held = (): string[][] => rows().map(heldBy);
   const body = (): Element => document.querySelector('.menu-body') ?? document.body;
 
   it('says how a job is going in the same place before, while, and after you do it', () => {
@@ -230,7 +237,6 @@ describe('the place of things on the board', () => {
   });
 
   it('has room for every text that a job can show', () => {
-    const width = (texts: readonly string[]): number => Math.max(...texts.map((t) => t.length));
     open('jobs');
     for (const [seed, tier, deepest, level] of [[1, 2, 110, 5], [2, 4, 330, 8], [3, 5, 500, 10], [4, 5, 500, 10]] as const) {
       game = begin(createGame(seed));
@@ -241,10 +247,13 @@ describe('the place of things on the board', () => {
         game.stats.trips += 1;
         open('jobs');
         rows().forEach((row, at) => {
-          for (const part of ['offer-title', 'offer-detail']) {
-            const ghosts = [...row.querySelectorAll(`.${part} > .ghost`)].map((ghost) => ghost.textContent);
-            expect(width(ghosts), shown(at, part)).toBeGreaterThanOrEqual(shown(at, part).length);
-          }
+          const [title, detail] = [shown(at, 'offer-title'), shown(at, 'offer-detail')];
+          // One place has to be long enough for the title and the text together.
+          const isRoomy = [...row.querySelectorAll('.offer-work > .ghost')].some((ghost) => {
+            const [first, second] = [...ghost.children].map((part) => part.textContent.length);
+            return (first ?? 0) >= title.length && (second ?? 0) >= detail.length;
+          });
+          expect(isRoomy, `${title}. ${detail}`).toBe(true);
         });
         tap('Escape');
       }
@@ -276,9 +285,29 @@ describe('the place of things on the board', () => {
     expect(body().scrollTop).toBe(0);
   });
 
+  // These tests have no layout, so they can only look at the rules.
+  it('uses the width of a large window, and never shows the white scrollbar of the browser', () => {
+    open('jobs');
+    const menu = document.querySelector('#screen .menu');
+    expect(menu?.classList.contains('job-board')).toBe(true);
+    // The achievements have a board too. No rule for anything but menus may hit this one.
+    const selectors = [...css.replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}@;]+)\{[^{}]*\}/g)].flatMap((rule) => rule[1]?.trim().split(/,(?![^(]*\))\s*/) ?? []);
+    const hits = selectors.filter((selector) => /[.#]/.test(selector) && menu?.matches(selector));
+    expect(hits).toContain('.menu');
+    expect(hits.filter((selector) => !selector.includes('.menu'))).toEqual([]);
+    const width = (menu: string): number => Number(new RegExp(`^\\.menu\\.${menu} \\{ width: min\\((\\d+)px, 100%\\); \\}`, 'm').exec(css)?.[1]);
+    expect(width('job-board')).toBeGreaterThan(width('large') * 1.5);
+    expect(css).toMatch(/@media \(min-width: 760px\) \{\s+\.offers:not\(\.gear\) \{ grid-template-columns: repeat\(3, 1fr\); \}/);
+    // Everything that scrolls.
+    const scrolls = [...css.matchAll(/^([^\n{]+) \{[^}]*overflow(?:-y)?: auto/gm)].map((rule) => rule[1]);
+    expect(scrolls).toContain('.menu-body');
+    const styled = /^([^\n{]+) \{ scrollbar-width: thin; scrollbar-color: #/m.exec(css)?.[1]?.split(', ');
+    expect(styled).toEqual(expect.arrayContaining(scrolls));
+  });
+
   it('says that jobs grow, and how many there are', () => {
     open('jobs');
-    expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish. Each kind has 10 levels, and each level pays once.');
+    expect(text('.menu-body')).toContain('Each kind has 10 levels that grow with your depth, and each pays once.');
   });
 
   it('shows where the next level opens, in the place of its last job', () => {
@@ -313,15 +342,15 @@ describe('the place of things on the board', () => {
       open('jobs');
       button(`job-${kind}`).click();
       expect(rows()[at]?.textContent).toContain('finished');
-      expect(shown(at, 'offer-title')).toBe('All 10 levels done');
-      expect(held()[at]).toEqual(expect.arrayContaining(['All 10 levels done', shown(at, 'offer-detail')]));
+      expect(shown(at, 'offer-title')).toBe('All 10 jobs done');
+      expect(held()[at]).toEqual(expect.arrayContaining(['All 10 jobs done', shown(at, 'offer-detail')]));
       expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
       expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
     }
   });
 
   it('says that nothing more comes once all jobs are done, in the place of the text about jobs', () => {
-    const how = 'Jobs grow with your depth';
+    const how = 'levels that grow with your depth';
     for (const kind of JOB_KINDS) {
       open('jobs');
       expect(text('.menu-body')).toContain(how);
@@ -355,5 +384,160 @@ describe('free fuel', () => {
     open('depot');
     expect(button('charity').disabled).toBe(false);
     expect(text('.menu-body')).not.toContain('empty bay');
+  });
+});
+
+describe('the equipment jobs on the board', () => {
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .gear .offer')];
+  const row = (id: PartId): HTMLElement | undefined => rows()[PART_IDS.indexOf(id)];
+
+  it('come after the three other jobs, one for each part, with nothing to take', () => {
+    open('jobs');
+    expect(rows().map((r) => r.querySelector('.offer-level')?.textContent)).toEqual(PART_IDS.map((id) => `${PARTS[id].label}, 1 of 6`));
+    expect([...document.querySelectorAll('#screen .offer')].slice(3)).toEqual(rows());
+    expect(rows().every((r) => r.querySelector('button')?.disabled)).toBe(true);
+    expect(says(row('drill'), 'offer-title')).toBe('Dig 25 tiles in one trip');
+    expect(says(row('drill'), 'offer-progress')).toBe('0 of 25 tiles');
+  });
+
+  it('say how the last trip went, and which part the next one needs', () => {
+    game.gear.drill.count = 12;
+    game.gear.hull.step = 1;
+    open('jobs');
+    expect(says(row('drill'), 'offer-progress')).toBe('Last trip: 12 of 25 tiles');
+    expect(row('drill')?.querySelector('button')?.disabled).toBe(true);
+    expect(says(row('hull'), 'offer-progress')).toBe('Needs the Riveted steel');
+    expect(row('hull')?.classList.contains('taken')).toBe(false);
+    game.upgrades.hull = 1;
+    open('jobs');
+    expect(says(row('hull'), 'offer-progress')).toBe('0 of 14 damage');
+    expect(row('hull')?.classList.contains('taken')).toBe(true);
+  });
+
+  it('say that the engine needs a larger bay, and are not open then', () => {
+    game.gear.engine.step = 3;
+    game.upgrades.engine = 3;
+    game.upgrades.bay = 2;
+    open('jobs');
+    expect(says(row('engine'), 'offer-title')).toBe('Fly 28 units up from 750 m');
+    expect(says(row('engine'), 'offer-progress')).toBe('Needs the Double hopper');
+    expect(row('engine')?.classList.contains('taken')).toBe(false);
+    game.upgrades.bay = 3;
+    open('jobs');
+    expect(says(row('engine'), 'offer-progress')).toBe('0 of 28 units');
+    expect(row('engine')?.classList.contains('taken')).toBe(true);
+  });
+
+  it('say which hull the magma needs, and are not open then', () => {
+    game.gear.cooling.step = 3;
+    Object.assign(game.upgrades, { cooling: 3, hull: 2 });
+    open('jobs');
+    expect(says(row('cooling'), 'offer-title')).toBe('Drill 3 tiles of magma');
+    expect(says(row('cooling'), 'offer-progress')).toBe('Needs the Ceramic laminate');
+    expect(row('cooling')?.classList.contains('taken')).toBe(false);
+    game.upgrades.hull = 3;
+    open('jobs');
+    expect(says(row('cooling'), 'offer-progress')).toBe('0 of 3 tiles');
+    expect(row('cooling')?.classList.contains('taken')).toBe(true);
+  });
+
+  it('pay with one tap, and nothing on the board changes its place', () => {
+    for (const id of PART_IDS) {
+      for (let step = 0; step < GEAR[id].length; step++) {
+        game = begin(createGame(1));
+        game.upgrades[id] = step;
+        game.gear[id].step = step;
+        open('jobs');
+        // The place of each button is as wide as the button that comes there.
+        const places = rows().map(heldBy);
+        expect(places.every((held) => held.includes('Collect') && !held.includes('Take job'))).toBe(true);
+        finishGear(game, id);
+        open('jobs');
+        expect(row(id)?.querySelector('button')?.textContent).toBe('Collect');
+        expect(says(row(id), 'offer-progress')).toBe('Done. Collect your pay.');
+        const { cash } = game;
+        button(`gear-${id}`).click();
+        expect(game.cash).toBeGreaterThan(cash);
+        expect(rows().map(heldBy)).toEqual(places);
+        expect(row(id)?.textContent).toContain(step === 5 ? 'All 6 jobs done' : `${step + 2} of 6`);
+        expect(document.querySelector(`#screen button[data-key="gear-${id}"]`)).toBeNull();
+      }
+    }
+  });
+
+  it('have room for every text of their line', () => {
+    for (const id of PART_IDS) {
+      game = begin(createGame(1));
+      open('jobs');
+      const held = heldBy(row(id) ?? document.body);
+      expect(held).toEqual(expect.arrayContaining(['All 6 jobs done', 'There is no more work of this kind in this run.']));
+      for (const [step, { name }] of PARTS[id].tiers.entries()) {
+        game = begin(createGame(1));
+        game.gear[id].step = step;
+        open('jobs');
+        expect(held).toContain(says(row(id), 'offer-title'));
+        expect(held).toContain(says(row(id), 'offer-detail'));
+        if (step > 0) expect(held).toContain(`Needs the ${name}`);
+        if (step > 0 && id === 'engine') expect(held).toContain(`Needs the ${PARTS.bay.tiers[step]?.name}`);
+        game.upgrades[id] = step;
+        if (id === 'engine') game.upgrades.bay = step;
+        game.gear[id].count = 1e9;
+        for (const hull of id === 'cooling' ? PARTS.hull.tiers.keys() : []) {
+          game.upgrades.hull = hull;
+          open('jobs');
+          expect(held).toContain(says(row(id), 'offer-progress'));
+        }
+        open('jobs');
+        expect(held).toContain(says(row(id), 'offer-progress'));
+      }
+    }
+  });
+
+  it('show below ground what only needs the way home, and list the others in the pause menu', () => {
+    // Below ground, a goal that is met stays on the screen until the rig is home.
+    putInCell(game, 20, 15);
+    play(0.1);
+    expect(text('.jobs')).toBe('Fuel tank jobGet home to finish it');
+    game.trip.tiles = 25;
+    play(0.1);
+    expect(text('.jobs')).toBe('2 equipment jobsGet home to finish them');
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    const goals = [...document.querySelectorAll('#screen .goals > *')].map((goal) => [...goal.children].map((part) => part.textContent));
+    expect(goals).toHaveLength(7);
+    expect(goals[0]).toEqual(['Dig 25 tiles in one trip', '25 of 25 tiles']);
+    expect(goals[3]).toEqual(['Go to 75 m and back on one tank', '75 of 75 m']);
+    // It comes after every button, so it pushes none of them away.
+    const body = [...document.querySelectorAll('#screen .menu-body > *')];
+    expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);
+    expect(document.querySelector('#screen .menu')?.textContent).toContain('Jobs for your equipment');
+    tap('Escape');
+    for (const id of PART_IDS) game.gear[id].step = 6;
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    expect(document.querySelector('#screen .menu')?.textContent).not.toContain('Jobs for your equipment');
+  });
+
+  it('all have a line on the game screen of a computer', () => {
+    for (const job of game.jobs) job.accepted = true;
+    finishGear(game, 'hull');
+    putInCell(game, 20, 15);
+    play(0.1);
+    expect(document.querySelectorAll('.job')).toHaveLength(5);
+    expect(text('.jobs')).toContain('Fuel tank jobGet home to finish itHull job done');
+  });
+
+  it('show on the game screen that there is something to collect', () => {
+    const sign = (): string => { tap('Escape'); play(0.1); return text('.jobs'); };
+    game.gear.drill.count = 12;
+    expect(sign()).toBe('');
+    finishGear(game, 'drill');
+    expect(sign()).toContain('Drill job doneCollect $80 at the job board');
+    finishGear(game, 'bay');
+    expect(sign()).toContain('2 equipment jobs doneCollect $200 at the job board');
+    open('jobs');
+    button('gear-drill').click();
+    button('gear-bay').click();
+    expect(sign()).toBe('');
   });
 });

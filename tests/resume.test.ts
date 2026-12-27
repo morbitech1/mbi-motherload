@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS } from '../src/data/items';
+import { GEAR } from '../src/data/gear';
 import { JOB_KINDS } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
+import { PART_IDS } from '../src/data/parts';
 import { step, tremor, useItem } from '../src/sim/game';
+import { collectGear } from '../src/sim/gear';
 import { acceptJob, dropJob, jobProgress } from '../src/sim/jobs';
 import { KEEPER } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
@@ -61,6 +64,11 @@ function takeJobsNear(g: Game): void {
     { ...base, kind: 'gallery', fromRow: row, tiles: 30, dug: 0, width: 25, columns: [] });
 }
 
+/** Puts every equipment job at the step for the part the rig has, so that a trip counts in many ways. */
+function openGearJobs(g: Game): void {
+  for (const id of PART_IDS) g.gear[id].step = Math.min(g.upgrades[id], GEAR[id].length - 1);
+}
+
 /** Starts for random play, each with something else going on. */
 const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
   ['from town', createGame],
@@ -68,6 +76,8 @@ const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
   ['among magma and gas', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; return g; }],
   ['with three jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; takeJobsNear(g); return g; }],
   ['with three jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 12, 90); g.deepestRow = 110; takeJobsNear(g); return g; }],
+  ['with equipment jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; return g; }],
+  ['with equipment jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; openGearJobs(g); return g; }],
   ['with a tremor about to come', (seed) => { const g = equipped(seed); putInCell(g, 20, 150); g.deepestRow = 300; g.tremorIn = 5; return g; }],
   ['with the Keeper', (seed) => { const g = equipped(seed); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
 ];
@@ -75,6 +85,7 @@ const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
 describe('a reload at any moment', () => {
   it.each(SCENES)('changes nothing about the rest of the run, %s', (name, make) => {
     const worked = new Set<string>();
+    const counted = new Set<string>();
     for (let seed = 1; seed <= 3; seed++) {
       const dice = makeRng(seed * 7_919);
       const straight = make(seed);
@@ -92,9 +103,13 @@ describe('a reload at any moment', () => {
           if (item && item !== 'recall' && item !== 'slingshot') for (const g of [straight, reloaded]) useItem(g, item);
         }
         // The page only lets a driver drop a job in town, but here it rolls the dice for the next one.
-        const kind = JOB_KINDS[Math.floor(dice() * 2_000)];
+        const roll = Math.floor(dice() * 2_000);
+        const kind = JOB_KINDS[roll];
         if (kind) for (const g of [straight, reloaded]) { dropJob(g, kind); acceptJob(g, kind); }
+        const part = PART_IDS[roll - 10];
+        if (part) for (const g of [straight, reloaded]) collectGear(g, part);
         for (const g of [straight, reloaded]) step(g, controls, DT);
+        for (const id of PART_IDS) if (straight.gear[id].count > 0) counted.add(id);
         for (const job of straight.jobs) if (jobProgress(straight, job).done > 0) worked.add(job.kind);
         if (reloadIn-- > 0 || reloaded.status.kind !== 'active') continue;
         reloadIn = dice() * 120;
@@ -108,8 +123,10 @@ describe('a reload at any moment', () => {
       expect(reloads).toBeGreaterThan(3);
       expect(reloaded.status, `seed ${seed}`).toEqual(straight.status);
       expect(contents(reloaded), `seed ${seed}`).toEqual(contents(straight));
+      for (const key of ['gear', 'trip', 'rocksCut'] as const) expect(reloaded[key], `seed ${seed}`).toEqual(straight[key]);
     }
-    if (name.includes('jobs')) expect(worked).toEqual(new Set(JOB_KINDS));
+    if (name.includes('three jobs')) expect(worked).toEqual(new Set(JOB_KINDS));
+    if (name.includes('equipment jobs')) expect(counted.size).toBeGreaterThan(3);
   });
 
   /** Plays on from the same moment twice, once after a reload. */
