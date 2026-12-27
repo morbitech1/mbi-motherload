@@ -25,6 +25,8 @@ export class MenuHost {
   private pressedAt = -Infinity;
   /** Whether something else has come under the pointer since the last click. */
   private isNew = false;
+  /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
+  private readonly places = new Map<string, { readonly key: string | undefined; readonly scroll: number }>();
 
   constructor() {
     // The page starts listening before any button does.
@@ -55,6 +57,7 @@ export class MenuHost {
   open(render: () => MenuView): void {
     this.render = render;
     this.fresh.clear();
+    this.places.clear();
     this.refresh(true);
   }
 
@@ -70,9 +73,12 @@ export class MenuHost {
   refresh(fresh = false): void {
     if (!this.render) return;
     const active = document.activeElement;
-    const key = !fresh && active instanceof HTMLElement ? active.dataset['key'] : undefined;
-    const scroll = this.root.querySelector('.menu-body')?.scrollTop ?? 0;
+    if (this.view && !fresh) {
+      const key = active instanceof HTMLElement ? active.dataset['key'] : undefined;
+      this.places.set(this.view.title, { key, scroll: this.root.querySelector('.menu-body')?.scrollTop ?? 0 });
+    }
     const view = this.render();
+    const place = this.places.get(view.title);
     if (fresh || view.title !== this.view?.title) this.isNew = true;
     this.view = view;
     const { onClose } = view;
@@ -85,9 +91,9 @@ export class MenuHost {
     this.root.replaceChildren(menu);
     this.root.hidden = false;
     const body = this.root.querySelector('.menu-body');
-    if (body && !fresh) body.scrollTop = scroll;
+    if (body && place) body.scrollTop = place.scroll;
     const buttons = this.buttons();
-    const same = key ? buttons.find((b) => b.dataset['key'] === key) : undefined;
+    const same = place?.key ? buttons.find((b) => b.dataset['key'] === place.key) : undefined;
     (same ?? this.startButton())?.focus({ preventScroll: !fresh });
   }
 

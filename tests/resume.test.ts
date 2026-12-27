@@ -1,16 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS } from '../src/data/items';
+import { JOB_KINDS } from '../src/data/jobs';
+import { ORES } from '../src/data/ores';
 import { step, tremor, useItem } from '../src/sim/game';
+import { acceptJob, dropJob, jobProgress } from '../src/sim/jobs';
 import { KEEPER } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { isInGround } from '../src/sim/rig';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, oreCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bytesToBase64, makeRng } from '../src/util';
 import { DT, plainGame, putInCell, run } from './helpers';
+
+// Random play takes long on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 /** Loads a game from the text of a save, after an edit that a test may want. */
 function reload(g: Game, edit: (data: Record<string, unknown>) => void = () => {}): Game {
@@ -38,17 +44,37 @@ function equipped(seed: number): Game {
   return g;
 }
 
+/** Takes three long jobs that lie around the rig, so that almost every dig counts for one of them. */
+function takeJobsNear(g: Game): void {
+  const x = Math.floor(g.rig.x);
+  const row = Math.max(0, Math.floor(g.rig.y));
+  const near = ORES.map(() => 0);
+  for (let y = row; y < row + 8; y++) for (let dx = -6; dx <= 6; dx++) {
+    const tile = tileOf(getCell(g.world, x + dx, y));
+    if (tile.kind === 'ore') near[tile.index] = (near[tile.index] ?? 0) + 1;
+  }
+  const [ore = 0, other = 1] = [...near.keys()].sort((a, b) => (near[b] ?? 0) - (near[a] ?? 0));
+  const base = { pay: 100, share: 0.7, accepted: true };
+  g.jobs.splice(0, g.jobs.length,
+    { ...base, kind: 'delivery', ore, units: 20, second: { ore: other, units: 20 }, place: { fromRow: row + 1, side: x < 20 ? 'left' : null, found: [0, 0] } },
+    { ...base, kind: 'survey', shape: 'line', markers: [0, 2, 4, 6].map((d) => ({ x: x + d - 3, row: row + d, reached: false })) },
+    { ...base, kind: 'gallery', fromRow: row, tiles: 30, dug: 0, width: 25, columns: [] });
+}
+
 /** Starts for random play, each with something else going on. */
 const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
   ['from town', createGame],
   ['in rock, with charges', (seed) => { const g = equipped(seed); putInCell(g, 12, 90); return g; }],
   ['among magma and gas', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; return g; }],
+  ['with three jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; takeJobsNear(g); return g; }],
+  ['with three jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 12, 90); g.deepestRow = 110; takeJobsNear(g); return g; }],
   ['with a tremor about to come', (seed) => { const g = equipped(seed); putInCell(g, 20, 150); g.deepestRow = 300; g.tremorIn = 5; return g; }],
   ['with the Keeper', (seed) => { const g = equipped(seed); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
 ];
 
 describe('a reload at any moment', () => {
-  it.each(SCENES)('changes nothing about the rest of the run, %s', (_, make) => {
+  it.each(SCENES)('changes nothing about the rest of the run, %s', (name, make) => {
+    const worked = new Set<string>();
     for (let seed = 1; seed <= 3; seed++) {
       const dice = makeRng(seed * 7_919);
       const straight = make(seed);
@@ -65,7 +91,11 @@ describe('a reload at any moment', () => {
           // The two that go home would end the trip early.
           if (item && item !== 'recall' && item !== 'slingshot') for (const g of [straight, reloaded]) useItem(g, item);
         }
+        // The page only lets a driver drop a job in town, but here it rolls the dice for the next one.
+        const kind = JOB_KINDS[Math.floor(dice() * 2_000)];
+        if (kind) for (const g of [straight, reloaded]) { dropJob(g, kind); acceptJob(g, kind); }
         for (const g of [straight, reloaded]) step(g, controls, DT);
+        for (const job of straight.jobs) if (jobProgress(straight, job).done > 0) worked.add(job.kind);
         if (reloadIn-- > 0 || reloaded.status.kind !== 'active') continue;
         reloadIn = dice() * 120;
         reloads += 1;
@@ -79,6 +109,7 @@ describe('a reload at any moment', () => {
       expect(reloaded.status, `seed ${seed}`).toEqual(straight.status);
       expect(contents(reloaded), `seed ${seed}`).toEqual(contents(straight));
     }
+    if (name.includes('jobs')) expect(worked).toEqual(new Set(JOB_KINDS));
   });
 
   /** Plays on from the same moment twice, once after a reload. */
@@ -102,6 +133,37 @@ describe('a reload at any moment', () => {
     run(g, 0.2, { down: true });
     expect(g.rig.action.kind).toBe('digging');
     for (const after of bothWays(g, 6)) expect(after.status).toEqual({ kind: 'wrecked', cause: 'gas' });
+  });
+
+  it('counts a dig for the jobs once, also when the reload comes in the middle of it', () => {
+    const g = plainGame();
+    putInCell(g, 10, 50);
+    takeJobsNear(g);
+    const [delivery] = g.jobs;
+    if (delivery?.kind !== 'delivery') throw new Error('no delivery');
+    setCell(g.world, 10, 51, oreCell(delivery.ore));
+    run(g, 0.2, { down: true });
+    expect(g.rig.action.kind).toBe('digging');
+    for (const after of bothWays(g, 3)) {
+      expect(after.jobs).toMatchObject([{ place: { found: [1, 0] } }, { kind: 'survey' }, { dug: 1, columns: [10] }]);
+      expect(after.cargo[delivery.ore]).toBe(1);
+    }
+  });
+
+  it('counts nothing for the jobs when the tank is too empty to start a dig near town', () => {
+    const g = plainGame();
+    putInCell(g, 10, 3);
+    takeJobsNear(g);
+    const [delivery] = g.jobs;
+    if (delivery?.kind !== 'delivery') throw new Error('no delivery');
+    setCell(g.world, 10, 4, oreCell(delivery.ore));
+    g.rig.fuel = 0.05;
+    for (const after of bothWays(g, 3, { down: true })) {
+      expect(getCell(after.world, 10, 4)).toBe(oreCell(delivery.ore));
+      expect(after.jobs).toMatchObject([{ place: { found: [0, 0] } }, { kind: 'survey' }, { dug: 0, columns: [] }]);
+    }
+    g.rig.fuel = 5;
+    for (const after of bothWays(g, 1, { down: true })) expect(after.jobs).toMatchObject([{ place: { found: [1, 0] } }, { kind: 'survey' }, { columns: [10] }]);
   });
 
   it('adds no fuel to a tank that is almost empty', () => {
