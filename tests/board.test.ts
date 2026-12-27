@@ -518,6 +518,15 @@ describe('the equipment jobs on the board', () => {
     expect(document.querySelector('#screen .menu')?.textContent).not.toContain('Jobs for your equipment');
   });
 
+  it('all have a line on the game screen of a computer', () => {
+    for (const job of game.jobs) job.accepted = true;
+    finishGear(game, 'hull');
+    putInCell(game, 20, 15);
+    play(0.1);
+    expect(document.querySelectorAll('.job')).toHaveLength(5);
+    expect(text('.jobs')).toContain('Fuel tank jobGet home to finish itHull job done');
+  });
+
   it('show on the game screen that there is something to collect', () => {
     const sign = (): string => { tap('Escape'); play(0.1); return text('.jobs'); };
     game.gear.drill.count = 12;

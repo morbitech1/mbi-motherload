@@ -254,6 +254,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch :is(.slot, .tool) { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
 .touch #hud .jobs { top: 8px; left: 224px; right: 164px; width: auto; max-width: 420px; padding: 5px 9px; gap: 1px; font-size: 13px; line-height: 1.2; }
+/* A fourth line only fits above the rig if all of them move closer together. */
+.touch #hud .jobs:has(.job:nth-child(4)) { padding-block: 2px; gap: 0; line-height: 1.12; }
 .touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .touch .boss { top: 10px; left: 224px; right: 164px; width: auto; transform: none; font-size: 15px; }
 .touch:has(.boss:not([hidden])) #hud .jobs { display: none; }
@@ -272,6 +274,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
 @media (orientation: landscape) {
   .touch:has(#radio:not([hidden])) #toast { top: 56px; bottom: auto; left: 224px; right: 164px; transform: none; width: auto; max-width: none; }
+  .touch #hud .jobs:has(.job:nth-child(4)) { top: 4px; }
 }
 /* Upright, there is no room between the controls, so all of this goes below the gauges. */
 @media (orientation: portrait) {

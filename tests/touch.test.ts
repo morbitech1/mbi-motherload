@@ -987,7 +987,8 @@ describe('the places of the controls', () => {
     expect(label()).toContain('2,545 m');
   }
 
-  /** Everything on the screen, with three jobs, all items, and $999,999,999. */
+  const jobRows = (): number => document.querySelectorAll('.job').length;
+  /** Everything on the screen, with the jobs on the page, all items, and $999,999,999. */
   function layout(screen: Size): Map<string, Box> {
     const [width, height] = screen;
     const [, besideGauges] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
@@ -1003,7 +1004,7 @@ describe('the places of the controls', () => {
       ['.stick', stick],
       ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
       ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
-      ['.jobs', box('.jobs', screen, lines(3, '.jobs') + 2 * px('.jobs', 'gap'))],
+      ['.jobs', box('.jobs', screen, lines(jobRows(), '.jobs') + (jobRows() - 1) * px('.jobs', 'gap'))],
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
       ['#toast', box('#toast', screen, lines(linesIn('#toast', note.right - note.left), '#toast'), noteWidth)],
@@ -1060,68 +1061,49 @@ describe('the places of the controls', () => {
     expect(lines()[0]).toBe('Delivery Collect $976,000');
   });
 
-  it('say that an equipment job is done, and never need a fourth line for it', () => {
+  describe('of a phone, with jobs for the equipment', () => {
     const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
-    finishGear(game, 'tank');
-    play(0.1);
-    expect(lines()).toEqual(['Fuel tank job Collect $80']);
-    takeJobs();
-    for (const id of PART_IDS) {
-      game.gear[id].step = 5;
-      finishGear(game, id);
-    }
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
-    for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
-    putInCell(game, 20, 30);
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
-    game.jobs.pop();
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
-  });
+    const TAKEN = ['Delivery right side, 2,590 m+', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns'];
 
-  it('say which job only needs the way home, and drop the line that matters least', () => {
-    const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
-    const survey = 'Survey 0/1 markers';
-    const gallery = 'Gallery 20/39 tiles, 20/32 columns';
-    putInCell(game, 20, 15);
-    play(0.1);
-    expect(lines()).toEqual(['Fuel tank job Get home to finish it']);
-    takeJobs();
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', survey, 'Fuel tank job Get home to finish it']);
-    // Pay that waits in town matters less down here.
-    game.gear.hull.step = 5;
-    finishGear(game, 'hull');
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', survey, 'Fuel tank job Get home to finish it']);
-    game.jobs.splice(1, 1);
-    play(0.1);
-    expect(lines()).toEqual(['Delivery right side, 2,590 m+', gallery, 'Fuel tank job Get home to finish it']);
-    game.jobs.splice(0);
-    play(0.1);
-    expect(lines()).toEqual(['Fuel tank job Get home to finish it', 'Hull job Collect $150,000']);
-    // A job that can be collected matters more than all of them.
-    takeJobs();
-    for (const job of game.jobs) finishJob(game, job);
-    play(0.1);
-    const ready = lines();
-    expect(ready).toHaveLength(3);
-    expect(ready.filter((line) => line.includes('Collect'))).toHaveLength(3);
-    expect(ready.join()).not.toContain('Hull');
-    game.jobs.splice(1, 1);
-    play(0.1);
-    // The ore for the delivery is also a load for the engine.
-    expect(lines()[2]).toBe('2 equipment jobs Get home to finish');
-    game.jobs.splice(0);
-    for (const id of PART_IDS) Object.assign(game.gear[id], { step: 0, count: 0, ready: false });
-    Object.assign(game.trip, { tiles: 30 });
-    game.cargo.fill(0);
-    putInCell(game, 20, 22);
-    play(0.1);
-    expect(lines()).toEqual(['3 equipment jobs Get home to finish']);
-    for (const line of [...ready, ...lines()]) expect(line.length).toBeLessThanOrEqual(36);
+    it('say that one is done, below the jobs you took', () => {
+      finishGear(game, 'tank');
+      play(0.1);
+      expect(lines()).toEqual(['Fuel tank job Collect $80']);
+      takeJobs();
+      for (const id of PART_IDS) {
+        game.gear[id].step = 5;
+        finishGear(game, id);
+      }
+      play(0.1);
+      expect(lines()).toEqual([...TAKEN, '7 equipment jobs Collect $880,000']);
+      for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
+    });
+
+    it('say which one only needs the way home, and never drop a job you took for it', () => {
+      const home = 'Fuel tank job Get home to finish it';
+      putInCell(game, 20, 15);
+      play(0.1);
+      expect(lines()).toEqual([home]);
+      takeJobs();
+      play(0.1);
+      expect(lines()).toEqual([...TAKEN, home]);
+      // There is no fifth line. Pay that waits in town can wait for its line too.
+      game.gear.hull.step = 5;
+      finishGear(game, 'hull');
+      play(0.1);
+      expect(lines()).toEqual([...TAKEN, home]);
+      game.jobs.splice(1, 1);
+      play(0.1);
+      expect(lines()).toEqual([TAKEN[0], TAKEN[2], home, 'Hull job Collect $150,000']);
+      takeJobs();
+      for (const job of game.jobs) finishJob(game, job);
+      play(0.1);
+      expect(lines()).toHaveLength(4);
+      expect(lines().filter((line) => line.includes('Collect'))).toHaveLength(3);
+      // The ore for the delivery is also a load for the engine.
+      expect(lines()[3]).toBe('2 equipment jobs Get home to finish');
+      for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
+    });
   });
 
   const PASSING = new Set(['#radio', '#toast', '#banner']);
@@ -1135,6 +1117,9 @@ describe('the places of the controls', () => {
   it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
     'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
       takeJobs();
+      finishGear(game, 'tank');
+      play(0.1);
+      expect(jobRows()).toBe(4);
       game.echoes = 123;
       refuseOutpost();
       offerOutpost();

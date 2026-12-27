@@ -32,15 +32,13 @@ const KEEP_PLACE = 1.5;
 /** Seconds without an answer after the items did move, for a tap that was already on its way. */
 const SETTLE = 0.4;
 
-/** Lines of jobs that a phone has room for. */
-const PHONE_LINES = 3;
+/** Lines of jobs that a phone has room for: the three that the board offers, and one for the equipment. */
+const PHONE_LINES = 4;
 
 interface JobLine {
   readonly ready: boolean;
   readonly title: string;
   readonly note: string;
-  /** A phone shows the lines with the lowest ranks. */
-  readonly rank: number;
 }
 
 class Gauge {
@@ -164,16 +162,11 @@ export class Hud {
   private updateJobs(g: Game): void {
     const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
-      const rank = ready ? 1 : 3;
-      if (usesTouch()) return { ready, rank, ...describeShort(g, job) };
+      if (usesTouch()) return { ready, ...describeShort(g, job) };
       const place = job.kind === 'delivery' && job.place && !ready ? `, ${describePlace(job.place)}` : '';
-      return { ready, rank, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
+      return { ready, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
     });
-    const rows = [...jobs, ...gearLines(g)];
-    if (usesTouch()) {
-      const kept = [...rows].sort((a, b) => a.rank - b.rank).slice(0, PHONE_LINES);
-      rows.splice(0, rows.length, ...rows.filter((row) => kept.includes(row)));
-    }
+    const rows = [...jobs, ...gearLines(g)].slice(0, usesTouch() ? PHONE_LINES : undefined);
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
     this.jobsShown = next;
@@ -183,17 +176,16 @@ export class Hud {
   }
 }
 
-/** One line for the equipment jobs that only need the way home, and one for those to collect. */
+/** One line for the equipment jobs that only need the way home, and then one for those to collect, which can wait. */
 function gearLines(g: Game): readonly JobLine[] {
   const met = gearToBringHome(g);
   const done = PART_IDS.filter((id) => g.gear[id].ready);
   const collect = `Collect ${formatCash(done.reduce((sum, id) => sum + gearPay(g, id), 0))}`;
   const finish = met.length === 1 ? 'Get home to finish it' : `Get home to finish${usesTouch() ? '' : ' them'}`;
   return [
-    ...(met.length > 0 ? [{ ready: true, rank: 2, title: gearName(met), note: finish }] : []),
-    // Below ground, the driver needs the numbers of the other jobs more than this.
+    ...(met.length > 0 ? [{ ready: true, title: gearName(met), note: finish }] : []),
     ...(done.length > 0 ? [{
-      ready: true, rank: g.rig.y < 0 ? 0 : 4,
+      ready: true,
       ...(usesTouch() ? { title: gearName(done), note: collect } : { title: `${gearName(done)} done`, note: `${collect} at the job board` }),
     }] : []),
   ];
