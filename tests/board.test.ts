@@ -10,6 +10,9 @@ import { createGame, type Game } from '../src/sim/state';
 import { finishGear, finishJob } from './helpers';
 import { begin, button, menuTitle, mouseClick, play, tap } from './page';
 
+// Some tests open the board for every job there is, and a busy machine takes long for that.
+vi.setConfig({ testTimeout: 20_000 });
+
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
 

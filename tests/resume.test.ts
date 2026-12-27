@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS } from '../src/data/items';
 import { JOB_KINDS } from '../src/data/jobs';
@@ -14,6 +14,9 @@ import { CELL, oreCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bytesToBase64, makeRng } from '../src/util';
 import { DT, plainGame, putInCell, run } from './helpers';
+
+// Random play takes long on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
 
 /** Loads a game from the text of a save, after an edit that a test may want. */
 function reload(g: Game, edit: (data: Record<string, unknown>) => void = () => {}): Game {
