@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { ROCKS } from '../src/data/rocks';
+import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
 import { hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
@@ -106,6 +106,18 @@ describe('items', () => {
     expect(left('breach')).toEqual([]);
   });
 
+  it('opens a whole shelf with one blast cap', () => {
+    for (const kind of [0, 1]) {
+      const g = plainGame();
+      for (let x = 0; x < g.world.width; x++) for (let dy = 1; dy <= SHELF_ROWS; dy++) setCell(g.world, x, 60 + dy, rockCell(kind));
+      putInCell(g, 10, 60);
+      g.items.cap = 1;
+      useItem(g, 'cap');
+      run(g, 6, { down: true });
+      expect(g.rig.y).toBeGreaterThan(60 + SHELF_ROWS + 1);
+    }
+  });
+
   it('says which rock a charge was too weak for', () => {
     const g = plainGame();
     putInCell(g, 10, 60);
@@ -174,6 +186,39 @@ describe('tremors', () => {
       }
     }
     expect(filled).toBeGreaterThan(50);
+  });
+});
+
+describe('a tremor with the rig underground', () => {
+  it('leaves the rig a way to fly home, and still closes side tunnels', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 90;
+      for (let y = 0; y <= 80; y++) setCell(g.world, 16, y, CELL.empty);
+      for (let x = 17; x < 35; x++) setCell(g.world, x, 40, CELL.empty);
+      putInCell(g, 16, 80);
+      tremor(g);
+      const closed = Array.from({ length: 18 }, (_, i) => getCell(g.world, 17 + i, 40)).filter((cell) => cell !== CELL.empty);
+      if (seed === 1) expect(closed.length).toBeGreaterThan(0);
+      for (let t = 0; t < 60 && g.rig.y > 0; t++) {
+        g.rig.fuel = 10;
+        run(g, 1, { up: true });
+      }
+      expect(g.rig.y, `seed ${seed}`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  it('keeps a winding way home open too', () => {
+    const g = plainGame(3);
+    g.deepestRow = 90;
+    const route: (readonly [number, number])[] = [];
+    for (let y = 0; y <= 30; y++) route.push([5, y]);
+    for (let x = 5; x <= 30; x++) route.push([x, 30]);
+    for (let y = 30; y <= 70; y++) route.push([30, y]);
+    for (const [x, y] of route) setCell(g.world, x, y, CELL.empty);
+    putInCell(g, 30, 70);
+    tremor(g);
+    for (const [x, y] of route) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.empty);
   });
 });
 

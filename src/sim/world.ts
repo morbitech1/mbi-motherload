@@ -152,6 +152,36 @@ export function openRoute(world: World): void {
   }
 }
 
+/**
+ * The cells of the shortest open way from a cell to the surface, as indexes into `cells`. It is empty
+ * if there is none. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ */
+export function openWayUp(world: World, fromX: number, fromY: number): ReadonlySet<number> {
+  const { width } = world;
+  const start = fromY * width + fromX;
+  const cameFrom = new Map([[start, start]]);
+  const queue = [start];
+  for (const cell of queue) {
+    const x = cell % width;
+    const y = Math.floor(cell / width);
+    if (y <= 0) {
+      const way = new Set([cell]);
+      for (let at = cell; at !== start;) {
+        at = cameFrom.get(at) ?? start;
+        way.add(at);
+      }
+      return way;
+    }
+    for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
+      const next = ny * width + nx;
+      if (cameFrom.has(next) || getCell(world, nx, ny) !== CELL.empty) continue;
+      cameFrom.set(next, cell);
+      queue.push(next);
+    }
+  }
+  return new Set();
+}
+
 /** Short random walks that leave small natural caves. */
 function carveCaves(world: World, rng: Rng): void {
   for (let i = 0; i < 95; i++) {

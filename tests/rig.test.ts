@@ -78,10 +78,11 @@ describe('digging', () => {
       return t;
     };
     const extra = (drill: number): number => seconds(rockCell(0), drill) / seconds(CELL.soil, drill);
-    expect(extra(2)).toBeGreaterThan(4.6);
-    expect(extra(2)).toBeLessThan(5.4);
-    expect(extra(5)).toBeGreaterThan(1);
-    expect(extra(5)).toBeLessThan(extra(2));
+    // Five times as long with the minimum drill, then three, then about one and a half.
+    for (const [drill, times] of [[2, 5], [3, 3], [4, 1.6], [5, 1.6]] as const) {
+      expect(extra(drill) / times, `drill ${drill}`).toBeGreaterThan(0.85);
+      expect(extra(drill) / times, `drill ${drill}`).toBeLessThan(1.15);
+    }
   });
 
   it('loads ore until the bay is full, then loses it', () => {
