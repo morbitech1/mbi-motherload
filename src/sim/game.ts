@@ -27,12 +27,14 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 
 // ---- Charges and tremors ----------------------------------------------------
 
+/** Clears a square, and one more tile straight down so the smallest charge gets through a whole shelf. */
 function explode(g: Game, { x, y, radius, keeperDamage, maxRock }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
-  for (let ty = cy - radius; ty <= cy + radius; ty++) {
-    for (let tx = cx - radius; tx <= cx + radius; tx++) {
+  for (let ty = cy - radius; ty <= cy + radius + 1; ty++) {
+    const reach = ty > cy + radius ? 0 : radius;
+    for (let tx = cx - reach; tx <= cx + reach; tx++) {
       const tile = tileOf(getCell(g.world, tx, ty));
       if (tile.kind === 'foundation') continue;
       if (tile.kind === 'rock' && tile.index > maxRock) {
@@ -177,8 +179,10 @@ export function buyFuel(g: Game, liters: number): Quote {
   return quote;
 }
 
-export const canTakeCharity = (g: Game): boolean =>
-  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters && cargoUnits(g) === 0;
+export const needsCharity = (g: Game): boolean =>
+  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters;
+
+export const canTakeCharity = (g: Game): boolean => needsCharity(g) && cargoUnits(g) === 0;
 
 export function takeCharity(g: Game): void {
   if (canTakeCharity(g)) g.rig.fuel = PRICES.charityLiters;

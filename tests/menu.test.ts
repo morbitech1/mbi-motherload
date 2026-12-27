@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { PART_IDS, PARTS } from '../src/data/parts';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { begin, button, down, hold, menuTitle, place, play, tap, up } from './page';
 
@@ -74,19 +75,33 @@ describe('Enter in a menu', () => {
 });
 
 describe('moving through the Works by keyboard', () => {
-  it('starts on the open tab and gets to Repair from there and from Esc', () => {
+  /** Opens the Works with a damaged hull and puts its top rows where a wide window has them. */
+  function openWorks(): void {
     game.rig.hull = 5;
     parkAt('works');
     tap('KeyE');
-    expect(document.activeElement).toBe(button('tab-drill'));
     place('close', 740, 0, 60);
     place('repair', 0, 100, 800);
-    ['drill', 'hull', 'engine', 'tank', 'cooling', 'bay'].forEach((id, i) => place(`tab-${id}`, i * 134, 160, 128));
+    PART_IDS.forEach((id, i) => place(`tab-${id}`, i * 134, 160, 128));
+    PARTS.drill.tiers.slice(1).forEach((_, i) => place(`buy-drill-${i + 1}`, 690, 290 + i * 56, 104));
+  }
+
+  it('starts on the open tab and gets to Repair from there and from Esc', () => {
+    openWorks();
+    expect(document.activeElement).toBe(button('tab-drill'));
     tap('ArrowUp');
     expect(document.activeElement).toBe(button('repair'));
     button('close').focus();
     tap('ArrowDown');
     expect(document.activeElement).toBe(button('repair'));
+  });
+
+  it('goes through the tabs in order with Right and Left, and stops at both ends', () => {
+    openWorks();
+    const tabs = PART_IDS.map((id) => button(`tab-${id}`));
+    const walk = (code: string): (Element | null)[] => tabs.map(() => { tap(code); return document.activeElement; });
+    expect(walk('ArrowRight')).toEqual([...tabs.slice(1), tabs.at(-1)]);
+    expect(walk('ArrowLeft')).toEqual([...tabs.slice(0, -1).reverse(), tabs[0]]);
   });
 
   it('stays at the parts after you buy one', () => {
@@ -96,6 +111,34 @@ describe('moving through the Works by keyboard', () => {
     tap('Enter');
     expect(game.upgrades.drill).toBe(1);
     expect(document.activeElement).toBe(button('tab-drill'));
+  });
+});
+
+describe('reading a long menu by keyboard', () => {
+  it('visits every row of a scrolled cargo bay, and goes to Esc only from the first one', () => {
+    game.cargo.fill(1);
+    tap('KeyC');
+    place('close', 740, 10, 60);
+    const drops = game.cargo.map((_, i) => button(`drop${i}`));
+    // The list is scrolled down by four rows, so the first ones lie above Esc.
+    drops.forEach((_, i) => place(`drop${i}`, 690, 60 + (i - 4) * 50, 80));
+    drops.at(-1)?.focus();
+    const seen = drops.map(() => { tap('ArrowUp'); return document.activeElement; });
+    expect(seen).toEqual([...drops.slice(0, -1).reverse(), button('close')]);
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('close'));
+  });
+
+  it('scrolls when there is no further button in that direction', () => {
+    parkAt('bunk');
+    tap('KeyE');
+    const body = document.querySelector('.menu-body');
+    expect(body?.scrollTop).toBe(0);
+    tap('ArrowDown', 3);
+    expect(body?.scrollTop).toBeGreaterThan(100);
+    tap('ArrowUp', 3);
+    expect(body?.scrollTop).toBe(0);
+    expect(document.activeElement).toBe(button('close'));
   });
 });
 

@@ -4,11 +4,11 @@ import { BUILDINGS } from '../src/data/buildings';
 import { GALLERY, JOB_KINDS, type JobKind } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { sellAll } from '../src/sim/game';
-import { acceptJob, collectJob, dropJob, heldForDelivery, isJobReady, jobProgress, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
+import { acceptJob, collectJob, dropJob, heldForDelivery, isJobReady, jobProgress, refreshBoard, rollJob, type Job, type Marker } from '../src/sim/jobs';
 import { loadGame, serialize, type SaveStore } from '../src/sim/save';
-import { createGame, type Game } from '../src/sim/state';
-import { isDiggable, tileOf } from '../src/sim/tiles';
-import { getCell } from '../src/sim/world';
+import { baySize, createGame, type Game } from '../src/sim/state';
+import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
+import { getCell, oreValueAt, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
 
 function jobOf<K extends JobKind>(g: Game, kind: K): Extract<Job, { kind: K }> {
@@ -41,12 +41,13 @@ describe('job offers', () => {
     for (const deepest of [40, 150, 300, WORLD.soilRows]) {
       const g = createGame(deepest);
       g.deepestRow = deepest;
-      for (let i = 0; i < 40; i++) {
+      // A gallery low enough to break the rule is rare, and the search takes longer the deeper it goes.
+      for (let i = 0; i < (deepest === 40 ? 300 : 40); i++) {
         const survey = rollJob(g, 'survey');
         const gallery = rollJob(g, 'gallery');
         if (survey.kind !== 'survey' || gallery.kind !== 'gallery') throw new Error('wrong kind');
         for (const m of survey.markers) expect(m.row).toBeLessThanOrEqual(deepest);
-        expect(gallery.fromRow + GALLERY.rows).toBeLessThanOrEqual(deepest + GALLERY.rows);
+        expect(gallery.fromRow + GALLERY.rows - 1).toBeLessThanOrEqual(deepest);
       }
     }
   });
@@ -55,6 +56,64 @@ describe('job offers', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const xs = jobOf(createGame(seed), 'survey').markers.map((m) => m.x);
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('never puts a marker where rock closes it off from the driver', () => {
+    const g = plainGame();
+    g.deepestRow = 80;
+    const inRoom = (x: number, row: number): boolean => x < 24 && row > 25 && row < 75;
+    // One wall of boulders around the left part of the map, and loose boulders everywhere else.
+    for (let y = 25; y <= 75; y++) for (let x = 0; x <= 24; x++) if (!inRoom(x, y) || x === 24) setCell(g.world, x, y, rockCell(0));
+    for (let y = 25; y <= 75; y += 2) for (let x = 26; x < WORLD.width; x += 2) setCell(g.world, x, y, rockCell(0));
+    const markers = (drill: number): readonly Marker[] => {
+      g.upgrades.drill = drill;
+      return Array.from({ length: 80 }, () => rollJob(g, 'survey')).flatMap((job) => (job.kind === 'survey' ? job.markers : []));
+    };
+    for (const m of markers(1)) {
+      expect(inRoom(m.x, m.row), `marker at ${m.x}, ${m.row}`).toBe(false);
+      expect(tileOf(getCell(g.world, m.x, m.row)).kind).not.toBe('rock');
+    }
+    expect(markers(2).some((m) => inRoom(m.x, m.row))).toBe(true);
+  });
+
+  it('asks for ore that is still there, in loads that fit the bay', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = createGame(seed);
+      for (let i = 0; i < 5; i++) {
+        const job = rollJob(g, 'delivery');
+        if (job.kind !== 'delivery') throw new Error('wrong kind');
+        const left = g.world.cells.slice(0, 18 * WORLD.width).filter((code) => code === oreCell(job.ore)).length;
+        expect(left, `seed ${seed}, ore ${job.ore}`).toBeGreaterThanOrEqual(job.units);
+        expect(job.units).toBeLessThan(baySize(g));
+      }
+    }
+  });
+
+  it('pays about 16 ores for a survey and 13 for a gallery, and more than a small fixed sum', () => {
+    for (const deepest of [14, 100, 250, 450]) {
+      const g = createGame(deepest);
+      g.deepestRow = deepest;
+      for (let i = 0; i < 20; i++) {
+        const survey = rollJob(g, 'survey');
+        const gallery = rollJob(g, 'gallery');
+        if (survey.kind !== 'survey' || gallery.kind !== 'gallery') throw new Error('wrong kind');
+        const row = Math.round(survey.markers.reduce((sum, m) => sum + m.row, 0) / survey.markers.length);
+        expect(survey.pay / Math.max(450, 16 * oreValueAt(row))).toBeCloseTo(1, 0);
+        expect(gallery.pay / Math.max(380, 13 * oreValueAt(gallery.fromRow))).toBeCloseTo(1, 1);
+      }
+    }
+  });
+
+  it('puts a gallery in the one band that is not dug out yet', () => {
+    const g = plainGame();
+    g.deepestRow = 60;
+    for (let y = 1; y < 70; y++) for (let x = 0; x < WORLD.width; x++) if (y < 40 || y > 46) setCell(g.world, x, y, CELL.empty);
+    for (let i = 0; i < 30; i++) {
+      const job = rollJob(g, 'gallery');
+      if (job.kind !== 'gallery') throw new Error('wrong kind');
+      expect(job.fromRow).toBeGreaterThan(40 - GALLERY.rows);
+      expect(job.fromRow).toBeLessThanOrEqual(46);
     }
   });
 
@@ -128,6 +187,19 @@ describe('doing jobs', () => {
     expect(collectJob(g, 'survey')).toBe(0);
   });
 
+  it('counts a marker from the next tile, but not from two tiles away', () => {
+    const g = plainGame();
+    const marker = jobOf(g, 'survey').markers[1];
+    if (!marker) throw new Error('no marker');
+    acceptJob(g, 'survey');
+    putInCell(g, marker.x + 2, marker.row);
+    run(g, 0.05);
+    expect(marker.reached).toBe(false);
+    putInCell(g, marker.x + 1, marker.row);
+    run(g, 0.05);
+    expect(marker.reached).toBe(true);
+  });
+
   it('ignores markers and digging for a job that was not accepted', () => {
     const g = plainGame();
     const marker = jobOf(g, 'survey').markers[0];
@@ -146,6 +218,29 @@ describe('doing jobs', () => {
     while (g.rig.y < job.fromRow - 1) run(g, 0.1, { down: true });
     expect(g.stats.tilesDug).toBeGreaterThan(before);
     expect(job.dug).toBe(0);
+  });
+
+  it('counts the last row of a gallery, but not the row under it', () => {
+    const digBelow = (rowsDown: number): number => {
+      const g = plainGame();
+      const job = jobOf(g, 'gallery');
+      acceptJob(g, 'gallery');
+      putInCell(g, 10, job.fromRow + rowsDown);
+      while (g.stats.tilesDug === 0) run(g, 0.05, { down: true });
+      return job.dug;
+    };
+    expect(digBelow(GALLERY.rows - 2)).toBe(1);
+    expect(digBelow(GALLERY.rows - 1)).toBe(0);
+  });
+
+  it('starts a gallery from zero after you drop it', () => {
+    const g = plainGame();
+    const job = jobOf(g, 'gallery');
+    acceptJob(g, 'gallery');
+    job.dug = 7;
+    dropJob(g, 'gallery');
+    acceptJob(g, 'gallery');
+    expect(jobProgress(g, job).done).toBe(0);
   });
 
   it('finishes a gallery dug sideways, which a straight shaft cannot do', () => {

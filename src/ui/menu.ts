@@ -85,25 +85,35 @@ export class MenuHost {
     this.moveFocus(direction[0] ?? 0, direction[1] ?? 0);
   }
 
-  /** Picks the nearest button in the pressed direction. */
+  /** Goes to the nearest button in the pressed direction. If there is none, it scrolls, so long text stays readable. */
   private moveFocus(dx: number, dy: number): void {
-    const from = document.activeElement?.getBoundingClientRect();
+    const active = document.activeElement;
     const buttons = this.buttons();
-    if (!from || !buttons.some((b) => b === document.activeElement)) { buttons[0]?.focus(); return; }
-    let best: HTMLButtonElement | null = null;
-    let bestScore = Infinity;
-    for (const b of buttons) {
-      if (b === document.activeElement) continue;
-      const r = b.getBoundingClientRect();
-      const gapX = r.left + r.width / 2 - (from.left + from.width / 2);
-      const gapY = r.top + r.height / 2 - (from.top + from.height / 2);
-      const along = gapX * dx + gapY * dy;
-      if (along < 4) continue;
-      // A wide button counts as straight ahead wherever it overlaps, not only at its center.
-      const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
-      const score = along + aside * 2;
-      if (score < bestScore) { bestScore = score; best = b; }
-    }
-    best?.focus();
+    if (!active || !buttons.some((b) => b === active)) { buttons[0]?.focus(); return; }
+    const body = this.root.querySelector('.menu-body');
+    const inBody = (b: Element): boolean => body?.contains(b) ?? false;
+    const rows = buttons.filter((b) => b !== active && inBody(b));
+    // Rows of a scrolled list can lie behind the header, so its button only comes after the first row.
+    const next = inBody(active)
+      ? nearest(active, rows, dx, dy) ?? (dy < 0 ? buttons.find((b) => !inBody(b)) : undefined)
+      : dy > 0 ? nearest(active, rows, dx, dy) : undefined;
+    if (next) next.focus();
+    else if (body) body.scrollTop += dy * 60;
   }
+}
+
+function nearest(start: Element, buttons: readonly HTMLButtonElement[], dx: number, dy: number): HTMLButtonElement | undefined {
+  const from = start.getBoundingClientRect();
+  let best: HTMLButtonElement | undefined;
+  let bestScore = Infinity;
+  for (const b of buttons) {
+    const r = b.getBoundingClientRect();
+    // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
+    const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
+    if (ahead < -4) continue;
+    const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
+    const score = ahead + aside * 2;
+    if (score < bestScore) { bestScore = score; best = b; }
+  }
+  return best;
 }

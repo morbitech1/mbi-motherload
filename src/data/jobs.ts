@@ -4,7 +4,7 @@ export type JobKind = (typeof JOB_KINDS)[number];
 
 /**
  * Jobs stay between these shares of the deepest row reached, so they pay for work across the map
- * and never ask the driver to go deeper.
+ * and never ask the driver to go deeper. In a new game they start in the first rows.
  */
 export const JOB_DEPTH = { from: 0.4, to: 0.9, minFrom: 6, minTo: 14 } as const;
 
@@ -23,6 +23,8 @@ export const SURVEY = {
   spread: 8,
   spreadPerTank: 3,
   maxSpread: 17,
+  /** How far a marker may lie above or below the depth of the job. */
+  rowsAround: 3,
   /** The rig has reached a marker when it is this close. */
   reach: 1.2,
 } as const;

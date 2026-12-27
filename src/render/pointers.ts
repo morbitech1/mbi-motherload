@@ -14,6 +14,7 @@ interface Target {
   readonly dx: number;
   readonly dy: number;
   readonly color: string;
+  readonly name?: string;
 }
 
 const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
@@ -41,7 +42,7 @@ function pointer(ctx: Ctx, g: Game, target: Target, radius: number): void {
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(20,14,28,0.85)';
-  const text = `${Math.round(distance(target) * WORLD.metersPerRow)} m`;
+  const text = `${target.name ?? ''}${Math.round(distance(target) * WORLD.metersPerRow)} m`;
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = '#f4ecdc';
   ctx.fillText(text, 0, 0);
@@ -56,8 +57,8 @@ function jobTargets(g: Game): Target[] {
     if (job.kind === 'survey') {
       for (const m of job.markers) if (!m.reached) targets.push({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, color: JOB_COLOR });
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
-      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR });
-      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR });
+      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });
     }
   }
   return targets;
@@ -68,7 +69,7 @@ function outpostTarget(g: Game): Target[] {
   const { rig } = g;
   if (rig.y < NEAR) return [];
   const nearest = g.outposts
-    .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, color: OUTPOST_COLOR }))
+    .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, color: OUTPOST_COLOR, name: 'Outpost ' }))
     .sort((a, b) => distance(a) - distance(b))[0];
   return nearest && distance(nearest) < rig.y ? [nearest] : [];
 }

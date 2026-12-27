@@ -3,7 +3,7 @@ import { BUILDINGS } from '../data/buildings';
 import { ORES, RELICS } from '../data/ores';
 import { ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp, makeRng, type Rng } from '../util';
-import { CELL, oreCell, relicCell, rockCell, tileOf, type Tile } from './tiles';
+import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from './tiles';
 
 export interface World {
   readonly width: number;
@@ -126,30 +126,56 @@ function layShelves(world: World, rng: Rng): void {
   }
 }
 
+const isBlocked = (world: World, x: number, y: number, drill: number): boolean => {
+  const tile = tileOf(getCell(world, x, y));
+  return tile.kind !== 'empty' && !isDiggable(tile, drill);
+};
+
+/** The columns of the top row that a rig can start in. */
+function topRow(world: World, drill: number): Set<number> {
+  const columns = Array.from({ length: world.width }, (_, x) => x);
+  return new Set(columns.filter((x) => !isBlocked(world, x, 0, drill)));
+}
+
+/** The columns of a row that a rig can get to from the row above, down and then sideways. */
+function nextRow(world: World, above: ReadonlySet<number>, y: number, drill: number): Set<number> {
+  const next = new Set<number>();
+  const sides = [{ side: -1, walked: new Set<number>() }, { side: 1, walked: new Set<number>() }];
+  for (const start of above) {
+    for (const { side, walked } of sides) {
+      for (let x = start; !walked.has(x) && !isBlocked(world, x, y, drill); x += side) {
+        walked.add(x);
+        next.add(x);
+        // Over a hole the rig can fly on through open cells, but it has nothing to stand on to dig.
+        if (!isSolid(world, x, y + 1) && isSolid(world, x + side, y)) break;
+      }
+    }
+  }
+  return next;
+}
+
 /**
  * Follows every path a stock drill could take from the surface down. Where rock closes the last one,
  * it turns one cell back into soil, so no world needs a better drill or a charge to finish.
  */
 export function openRoute(world: World): void {
-  const kindAt = (x: number, y: number): Tile['kind'] => tileOf(getCell(world, x, y)).kind;
-  const blocked = (x: number, y: number): boolean => ['rock', 'foundation', 'bedrock'].includes(kindAt(x, y));
-  let reached = new Set<number>();
-  for (let x = 0; x < world.width; x++) if (!blocked(x, 0)) reached.add(x);
+  let reached = topRow(world, 0);
   for (let y = 1; y < world.soilRows; y++) {
     const [fallback] = reached;
-    if (fallback !== undefined && [...reached].every((x) => blocked(x, y))) setCell(world, fallback, y, CELL.soil);
-    const next = new Set<number>();
-    for (const start of reached) {
-      for (const side of [-1, 1]) {
-        for (let x = start; !blocked(x, y); x += side) {
-          next.add(x);
-          // Over a hole the rig can fly on through open cells, but it has nothing to stand on to dig.
-          if (kindAt(x, y + 1) === 'empty' && kindAt(x + side, y) !== 'empty') break;
-        }
-      }
-    }
-    reached = next;
+    if (fallback !== undefined && [...reached].every((x) => isBlocked(world, x, y, 0))) setCell(world, fallback, y, CELL.soil);
+    reached = nextRow(world, reached, y, 0);
   }
+}
+
+/** Every cell down to a row that a rig with this drill can dig or fly to from the surface, as indexes into `cells`. */
+export function reachableCells(world: World, drill: number, lastRow: number): ReadonlySet<number> {
+  const cells = new Set<number>();
+  let reached = topRow(world, drill);
+  for (let y = 0; y <= lastRow; y++) {
+    if (y > 0) reached = nextRow(world, reached, y, drill);
+    for (const x of reached) cells.add(y * world.width + x);
+  }
+  return cells;
 }
 
 /**

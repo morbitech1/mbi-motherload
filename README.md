@@ -4,7 +4,7 @@ Gravelheart is a browser game about mining a moon. You dig up ore, haul it to th
 
 ## Run the game
 
-You need Node.js 24.15 or later, or 22.22.2 or later in the 22 line.
+You need Node.js 26 or later, 24.15 or later in the 24 line, or 22.22.2 or later in the 22 line.
 
 1. Install the dependencies: `npm install`
 2. Start the development server: `npm run dev`
@@ -31,10 +31,10 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 - The game saves to the browser's local storage when you enter or leave a building.
 - The rig digs only while it stands on the ground.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
-- A blast cap breaks boulders and ironstone. A breaching charge breaks every kind of rock.
-- Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps, and a gap nearby is quicker than cutting through.
-- The job board offers a delivery, a survey, and a gallery. They stay at depths you have already reached, and you collect the pay at the board.
+- The job board offers a delivery, a survey, and a gallery. In a new game they lie within 100 m of the surface. Later they stay above your deepest point. You collect the pay at the board.
 - An outpost kit sets up a permanent outpost where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can have four, and each kit costs more than the last.
+- A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
+- Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface or to an outpost.
 - The Keeper waits in the chamber at 2,600 m.
@@ -55,3 +55,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
+
+## Add a feature
+
+In Claude Code, run `/review-pr-loop <feature>`. It builds the feature, opens a draft pull request, and reviews and playtests it in rounds. Each round is a comment on the pull request. The pull request leaves draft when a round scores 8 or higher with no must-fix findings. New functionality needs tests, and every fix needs a test that fails without it. Significant problems outside the change are reported to you and fixed in the pull request that caused them, or in a new one. To review a pull request that is already open, give its number instead.
