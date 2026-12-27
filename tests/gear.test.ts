@@ -4,6 +4,7 @@ import { GEAR, type GearGoal } from '../src/data/gear';
 import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { NO_PERKS, perkValue } from '../src/data/perks';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
@@ -12,16 +13,18 @@ import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
 import { baySize, createGame, damageRig, maxFuel, maxHull, partValue, type Game } from '../src/sim/state';
 import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
-import { getCell, setCell } from '../src/sim/world';
+import { getCell, oreIndexAt, setCell } from '../src/sim/world';
+import { makeRng } from '../src/util';
 import { comeHome, DT, finishGear, plainGame, putInCell, run } from './helpers';
 
 const STEPS = PART_IDS.flatMap((id) => GEAR[id].map((step, at) => ({ id, at, ...step })));
 /** Whether a goal starts over with every trip. */
 const isPerTrip = (goal: GearGoal): boolean => goal.kind !== 'rock' && goal.kind !== 'light';
-/** What the driver has seen from some row down. */
+
 // Some tests play every job of every line, and a busy machine takes long for that.
 vi.setConfig({ testTimeout: 20_000 });
 
+/** What the driver has seen from some row down. */
 const seenFrom = (g: Game, row: number): Uint8Array => g.seen.subarray(row * WORLD.width, WORLD.soilRows * WORLD.width);
 
 function stored(g: Game, change: (data: Record<string, unknown>) => void = () => undefined): ReturnType<typeof loadGame> {
@@ -40,6 +43,8 @@ function reload(g: Game, change?: (data: Record<string, unknown>) => void): Game
 function atStep(id: PartId, step: number): Game {
   const g = plainGame();
   g.upgrades[id] = step;
+  // An engine job also needs a bay for its load.
+  if (id === 'engine') g.upgrades.bay = step;
   g.gear[id].step = step;
   g.rig.fuel = maxFuel(g);
   g.rig.hull = maxHull(g);
@@ -93,7 +98,7 @@ function work(g: Game, goal: GearGoal): void {
       for (let i = 0; i < goal.count; i++) {
         g.rig.hull = 1e6;
         if (Math.floor(g.rig.x) === WORLD.width - 1) visit(g, Math.floor(g.rig.y) + 3, 0);
-        digRight(g, goal.kind === 'rock' ? rockCell(goal.rock) : i % 2 ? CELL.gas : CELL.magma);
+        digRight(g, goal.kind === 'rock' ? rockCell(goal.rock) : CELL.magma);
       }
       return;
     case 'light':
@@ -135,9 +140,25 @@ describe('a trip', () => {
     expect(g.trip.mined[2]).toBe(1);
     run(g, 1);
     expect(g.trip.tiles).toBe(2);
-    visit(g, 3);
-    expect(g.trip).toMatchObject({ away: true, deepest: 3, tiles: 0 });
+    visit(g, 8);
+    expect(g.trip).toMatchObject({ away: true, deepest: 8, tiles: 0 });
     expect(g.trip.mined[2]).toBe(0);
+  });
+
+  it('starts with the first tile, and not when the rig slips into a shaft in town', () => {
+    const g = plainGame();
+    visit(g, 12);
+    g.trip.tiles = 9;
+    comeHome(g);
+    expect(g.gear.drill.count).toBe(9);
+    visit(g, 2, 25);
+    visit(g, 3, 25);
+    comeHome(g);
+    expect(g.trip).toMatchObject({ away: false, deepest: 12, tiles: 9 });
+    expect(g.gear.drill.count).toBe(9);
+    g.rig.x = 25.5;
+    for (let i = 0; !g.trip.away && i < 100; i++) run(g, 0.05, { down: true });
+    expect(g.trip).toMatchObject({ away: true, tiles: 1 });
   });
 
   it('starts over with a ride from an outpost to town and with the ride back', () => {
@@ -232,7 +253,21 @@ describe('equipment jobs', () => {
         expect(g.gear[id], `${id} ${at}`).toEqual({ step: at, count: 0, ready: false });
       }
       g.upgrades[id] = at;
+      if (id === 'engine') g.upgrades.bay = at;
       expect(tierNeeded(g, id)).toBeNull();
+    }
+  });
+
+  it('wait for a bay that holds the load of the engine', () => {
+    for (const { at, goal } of STEPS.filter((s) => s.id === 'engine')) {
+      const g = atStep('engine', at);
+      const bay = PARTS.bay.tiers.findIndex(({ value }) => value >= goalAmount(goal));
+      expect(tierNeeded(g, 'engine')).toBeNull();
+      if (bay === 0) continue;
+      g.upgrades.bay = bay - 1;
+      expect(tierNeeded(g, 'engine'), `${at}`).toBe(PARTS.bay.tiers[bay]?.name);
+      g.upgrades.engine = at - 1;
+      expect(tierNeeded(g, 'engine')).toBe(PARTS.engine.tiers[at]?.name);
     }
   });
 
@@ -297,7 +332,7 @@ describe('equipment jobs', () => {
       g.gear[id].step = GEAR[id].length;
       comeHome(g);
       g.gear[id].step = at;
-      visit(g, 1);
+      visit(g, 6);
       comeHome(g);
       expect(g.gear[id].ready, `${id} ${at}`).toBe(false);
     }
@@ -316,6 +351,29 @@ describe('equipment jobs', () => {
       comeHome(sold);
       expect(sold.gear.bay.count, `${goal.kind}`).toBe(0);
     }
+  });
+
+  it('count magma, and not gas, which hurts more the deeper it is', () => {
+    for (const { id, at, goal } of STEPS.filter((s) => s.goal.kind === 'heat')) {
+      const g = atStep(id, at);
+      visit(g, 5, 0);
+      g.rig.hull = 1e6;
+      for (let i = 0; i < goalAmount(goal); i++) digRight(g, CELL.gas);
+      comeHome(g);
+      expect(g.gear.cooling, `${at}`).toEqual({ step: at, count: 0, ready: false });
+      expect(Object.values(describeGear({ goal, cash: 0 })).join(' ')).not.toMatch(/gas/);
+    }
+  });
+
+  it('take the damage that is left after "Steady nerves"', () => {
+    const g = createGame(1, { ...NO_PERKS, armor: 3 });
+    visit(g, 12);
+    damageRig(g, 5, 'fall');
+    run(g, DT);
+    const taken = 5 * (1 - perkValue(g.perks, 'armor'));
+    expect(taken).toBeLessThan(5);
+    expect(g.gear.hull.count).toBeCloseTo(taken);
+    expect(maxHull(g) - g.rig.hull).toBeCloseTo(taken);
   });
 
   it('count damage and cargo only from their depth', () => {
@@ -385,7 +443,8 @@ describe('equipment jobs', () => {
         const isRuledOut = goal.kind === 'lift' ? name !== 'jerrycan' : (goal.kind === 'tiles' || goal.kind === 'depth') && goal.oneTank;
         expect(g.gear[id].ready, `${id} ${at} ${name}`).toBe(!isRuledOut);
         const { detail } = describeGear(GEAR[id][at] ?? { goal, cash: 0 });
-        expect(/^No (jerrycan|slingshot)/.test(detail), detail).toBe(goal.kind === 'lift' || ('oneTank' in goal && goal.oneTank));
+        const rules = goal.kind === 'lift' ? 'No slingshot, recall line, or outpost.' : 'No jerrycan, slingshot, recall line, or outpost.';
+        expect(detail.includes(rules), detail).toBe(goal.kind === 'lift' || ('oneTank' in goal && goal.oneTank));
       }
     }
   });
@@ -581,13 +640,15 @@ describe('the rewards and amounts', () => {
       const hull = PARTS.hull.tiers[at]?.value ?? 0;
       const cooling = PARTS.cooling.tiers[at]?.value ?? 0;
       if (goal.kind === 'damage') expect(goal.amount / hull, `${id} ${at}`).toBeLessThanOrEqual(0.5);
-      if (goal.kind === 'heat') {
+      // Whatever counts for the job must not break the rig, also at the bottom.
+      if (goal.kind === 'heat') for (const code of [CELL.magma, CELL.gas]) {
         const g = atStep('cooling', at);
         g.upgrades.hull = at;
-        g.rig.hull = maxHull(g);
-        visit(g, 100);
-        for (let i = 0; i < goal.count; i++) digRight(g, CELL.magma);
-        expect(g.rig.hull / hull, `${id} ${at}`).toBeGreaterThan(0.25);
+        visit(g, 500, 5);
+        for (let i = 0; i < goal.count; i++) { g.rig.hull = 1e6; digRight(g, code); }
+        if (g.gear.cooling.count === 0) continue;
+        const damage = g.trip.damage.reduce((sum, d) => sum + d, 0);
+        expect(damage / hull, `${id} ${at} ${code === CELL.gas ? 'gas' : 'magma'}`).toBeLessThan(0.75);
         expect(cooling).toBeGreaterThan(0);
       }
     }
@@ -611,7 +672,7 @@ describe('the rewards and amounts', () => {
       }
       // Less than the lamp shows in a few shafts, and less than two thirds of what is there.
       if (goal.kind === 'light') expect(goal.count, name).toBeLessThan(((WORLD.soilRows - goal.fromRow) * WORLD.width * 2) / 3);
-      if (goal.kind === 'heat') expect(inGround((tile) => tile.kind === 'magma' || tile.kind === 'gas'), name).toBeGreaterThan(5 * goal.count);
+      if (goal.kind === 'heat') expect(inGround((tile) => tile.kind === 'magma'), name).toBeGreaterThan(5 * goal.count);
     }
   });
 
@@ -628,7 +689,13 @@ describe('the rewards and amounts', () => {
         if (i > 10_000) throw new Error(`${id} ${at} did not get down`);
         run(g, 0.05, { down: true });
       }
-      if (goal.kind === 'lift') g.cargo[0] = goal.units;
+      // The ore of that depth is heavy. A driver on the way to a depth brings some home too.
+      const rng = makeRng(at);
+      const units = goal.kind === 'lift' ? goal.units : baySize(g) / 2;
+      for (let i = 0; i < units; i++) {
+        const ore = oreIndexAt(row, rng);
+        g.cargo[ore] = (g.cargo[ore] ?? 0) + 1;
+      }
       for (let i = 0; g.rig.y > -1; i++) {
         if (i > 10_000 || g.status.kind !== 'active') throw new Error(`${id} ${at} did not get home`);
         run(g, 0.05, { up: true });

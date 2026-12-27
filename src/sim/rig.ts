@@ -10,6 +10,7 @@ import {
   type Controls, type DigDirection, type Game,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
+import { startTrip } from './trip';
 import { getCell, isSolid, setCell } from './world';
 
 const { halfWidth: HW, halfHeight: HH } = RIG;
@@ -145,6 +146,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
+  startTrip(g);
   g.trip.tiles += 1;
   noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
@@ -176,7 +178,6 @@ function finishDig(g: Game, tx: number, ty: number): void {
       damageRig(g, heatDamage(g, 46), 'magma');
       return;
     case 'gas':
-      g.trip.heat += 1;
       g.events.push({ kind: 'gas', ...at });
       damageRig(g, heatDamage(g, 30 + ty * 0.16), 'gas');
       return;
@@ -275,4 +276,10 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
 /** Puts the rig somewhere new and stops whatever it was doing. */
 export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
   Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onKeeper: false });
+}
+
+/** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */
+export function rideHome(g: Game): void {
+  placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  g.trip.ride = true;
 }

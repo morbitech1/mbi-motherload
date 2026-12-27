@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { OUTPOST } from '../data/outposts';
 import { perkValue } from '../data/perks';
-import { placeRig } from './rig';
+import { placeRig, rideHome } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { newTrip } from './trip';
@@ -70,8 +70,7 @@ export function travel(g: Game, outpost: Outpost): boolean {
     placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
     g.trip = newTrip(true, true);
   } else {
-    placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
-    g.trip.ride = true;
+    rideHome(g);
   }
   g.events.push({ kind: 'traveled' });
   return true;

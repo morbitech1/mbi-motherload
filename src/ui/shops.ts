@@ -7,7 +7,7 @@ import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
-import { collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
+import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
 import {
@@ -233,7 +233,9 @@ const gearTexts = (id: PartId): readonly JobTexts[] => [
   finishedTexts(GEAR[id].length),
   ...GEAR[id].flatMap((step, i) => {
     const texts = describeGear(step);
-    return [{ ...texts, progress: describeGearProgress(step, Infinity) }, { ...texts, progress: needs(pick(PARTS[id].tiers, i).name) }];
+    const bay = step.goal.kind === 'lift' ? bayFor(step.goal.units) : null;
+    const waits = [pick(PARTS[id].tiers, i), ...(bay ? [bay] : [])];
+    return [describeGearProgress(step, Infinity), ...waits.map(({ name }) => needs(name))].map((progress) => ({ ...texts, progress }));
   }),
 ];
 

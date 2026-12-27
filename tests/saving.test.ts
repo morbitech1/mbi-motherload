@@ -294,6 +294,23 @@ describe('a browser that refuses to store the run', () => {
 });
 
 describe('the ending', () => {
+  it('is no flight home for the jobs of the engine and the tank', () => {
+    for (const id of PART_IDS) Object.assign(game.upgrades, { [id]: 5 });
+    for (const id of ['engine', 'tank'] as const) game.gear[id].step = 5;
+    game.rig.fuel = 100;
+    game.cargo[0] = 70;
+    for (const row of [385, 430]) { putInCell(game, 10, row); play(0.1); }
+    expect(game.gear.engine.count).toBe(70);
+    expect(game.gear.tank.count).toBeGreaterThanOrEqual(420);
+    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    play(8);
+    while (menuTitle() !== null) tap('Enter');
+    play(1);
+    expect(game.rig.y).toBeLessThan(0);
+    expect(game.trip.away).toBe(false);
+    for (const id of ['engine', 'tank'] as const) expect(game.gear[id]).toMatchObject({ step: 5, ready: false });
+  });
+
   it('still comes when the page closes right after the Keeper falls', () => {
     Object.assign(game.rig, { x: 14, y: WORLD.soilRows + 5 });
     play(0.1);

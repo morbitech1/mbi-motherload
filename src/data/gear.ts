@@ -6,7 +6,7 @@ import type { PartId } from './parts';
  * trip, and only once the rig is back in town. A job with `fromRow` counts what happens in that row or deeper.
  */
 export type GearGoal =
-  /** `oneTank` also rules out a jerrycan and every way home but flying. */
+  /** `oneTank` rules out a jerrycan and every ride, also the one down to an outpost. */
   | { readonly kind: 'tiles'; readonly count: number; readonly oneTank: boolean }
   | { readonly kind: 'depth'; readonly row: number; readonly oneTank: boolean }
   /** `rock` is a position in ROCKS. Only the drill counts, not a blast. */
@@ -14,7 +14,7 @@ export type GearGoal =
   | { readonly kind: 'damage'; readonly amount: number; readonly fromRow: number }
   /** Cargo that the rig flies up by itself. */
   | { readonly kind: 'lift'; readonly units: number; readonly fromRow: number }
-  /** Tiles of magma or gas that the rig drills into. */
+  /** Tiles of magma that the rig drills into. Gas does not count, because it hurts more the deeper it is. */
   | { readonly kind: 'heat'; readonly count: number }
   | { readonly kind: 'units'; readonly count: number }
   /** Kinds of ore, with at least this many units of each. */
@@ -34,9 +34,8 @@ export interface GearStep {
  * in PARTS and has done the step before it. So the first ones are open in a new game.
  *
  * The cash is a part of what the next tier costs, and the last steps pay about as much as the ones before
- * them. Damage, magma, and gas can end a run, so those steps pay more. With a hull of the same tier, the
- * damage takes at most half of it, and the magma three quarters. Gas hurts more the deeper it is, and
- * three pockets can break the hull that goes with the step for three.
+ * them. Damage and magma can end a run, so those steps pay more. With a hull of the same tier, the damage
+ * takes at most half of it, and the magma three quarters.
  */
 export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
   drill: [

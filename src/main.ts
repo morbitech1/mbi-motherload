@@ -1,4 +1,4 @@
-import { LOW_FRACTION, RIG, WORLD } from './config';
+import { LOW_FRACTION } from './config';
 import { BUILDINGS, type Building } from './data/buildings';
 import { ENDING } from './data/radio';
 import { STRATA, stratumIndexAt } from './data/strata';
@@ -9,7 +9,7 @@ import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
-import { placeRig } from './sim/rig';
+import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
@@ -396,7 +396,7 @@ function showEnding(page = 0): void {
 
 /** The ending takes the rig back to town and saves, so the win cannot be lost on the way up. */
 function goHome(): void {
-  placeRig(game, WORLD.spawnX, -RIG.halfHeight - 0.02);
+  rideHome(game);
   game.rig.fuel = maxFuel(game);
   game.endingDue = false;
   scene.snapTo(game);

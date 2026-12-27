@@ -7,7 +7,7 @@ import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { Effects } from '../src/render/fx';
 import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
-import { finishGear, finishJob } from './helpers';
+import { finishGear, finishJob, putInCell } from './helpers';
 import { begin, button, css, menuTitle, mouseClick, play, tap } from './page';
 
 // Some tests open the board for every job there is, and a busy machine takes long for that.
@@ -408,6 +408,20 @@ describe('the equipment jobs on the board', () => {
     expect(row('hull')?.classList.contains('taken')).toBe(true);
   });
 
+  it('say that the engine needs a larger bay, and are not open then', () => {
+    game.gear.engine.step = 3;
+    game.upgrades.engine = 3;
+    game.upgrades.bay = 2;
+    open('jobs');
+    expect(says(row('engine'), 'offer-title')).toBe('Fly 28 units up from 750 m');
+    expect(says(row('engine'), 'offer-progress')).toBe('Needs the Double hopper');
+    expect(row('engine')?.classList.contains('taken')).toBe(false);
+    game.upgrades.bay = 3;
+    open('jobs');
+    expect(says(row('engine'), 'offer-progress')).toBe('0 of 28 units');
+    expect(row('engine')?.classList.contains('taken')).toBe(true);
+  });
+
   it('pay with one tap, and nothing on the board changes its place', () => {
     for (const id of PART_IDS) {
       for (let step = 0; step < GEAR[id].length; step++) {
@@ -445,7 +459,9 @@ describe('the equipment jobs on the board', () => {
         expect(held).toContain(says(row(id), 'offer-title'));
         expect(held).toContain(says(row(id), 'offer-detail'));
         if (step > 0) expect(held).toContain(`Needs the ${name}`);
+        if (step > 0 && id === 'engine') expect(held).toContain(`Needs the ${PARTS.bay.tiers[step]?.name}`);
         game.upgrades[id] = step;
+        if (id === 'engine') game.upgrades.bay = step;
         game.gear[id].count = 1e9;
         open('jobs');
         expect(held).toContain(says(row(id), 'offer-progress'));

@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES, RIG, TREMOR, WORLD } from '../config';
+import { MAX_ITEM_STACK, PRICES, TREMOR, WORLD } from '../config';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
@@ -9,7 +9,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
-import { placeRig, stepRig } from './rig';
+import { placeRig, rideHome, stepRig } from './rig';
 import { look } from './sight';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -154,8 +154,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'recall':
       if (atSurface) return refuse('You are already up top');
-      placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
-      g.trip.ride = true;
+      rideHome(g);
       break;
     case 'outpost': {
       const problem = outpostProblem(g);

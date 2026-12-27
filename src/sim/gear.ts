@@ -2,12 +2,12 @@ import { WORLD } from '../config';
 import { GEAR, type GearGoal, type GearStep } from '../data/gear';
 import { ITEMS } from '../data/items';
 import { ORES } from '../data/ores';
-import { PART_IDS, PARTS, type PartId } from '../data/parts';
+import { PART_IDS, PARTS, type PartId, type Tier } from '../data/parts';
 import { ROCKS } from '../data/rocks';
 import { formatCash, formatInt, pick } from '../util';
 import { orePrice } from './game';
 import { payFor } from './jobs';
-import { cargoUnits, type Game } from './state';
+import { cargoUnits, partValue, type Game } from './state';
 import { bandOf, newTrip, stepTrip } from './trip';
 
 /** How far the driver is with the jobs for one part. */
@@ -25,10 +25,15 @@ export const newGearLine = (step = 0): GearLine => ({ step, count: 0, ready: fal
 /** The next job of a line, open or not, or null after the last one. */
 export const gearStep = (g: Pick<Game, 'gear'>, id: PartId): GearStep | null => GEAR[id][g.gear[id].step] ?? null;
 
-/** The name of the tier that a line waits for, or null if it waits for none. */
+/** The first bay that holds a load. */
+export const bayFor = (units: number): Tier | null => PARTS.bay.tiers.find(({ value }) => value >= units) ?? null;
+
+/** The name of the part that a line waits for, or null if it waits for none. */
 export function tierNeeded(g: Pick<Game, 'gear' | 'upgrades'>, id: PartId): string | null {
-  const { step } = g.gear[id];
-  return gearStep(g, id) && g.upgrades[id] < step ? pick(PARTS[id].tiers, step).name : null;
+  const step = gearStep(g, id);
+  if (!step) return null;
+  if (g.upgrades[id] < g.gear[id].step) return pick(PARTS[id].tiers, g.gear[id].step).name;
+  return step.goal.kind === 'lift' && partValue(g, 'bay') < step.goal.units ? bayFor(step.goal.units)?.name ?? null : null;
 }
 
 const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock' || goal.kind === 'light';
@@ -168,7 +173,7 @@ export function describeCount(goal: GearGoal, count: number): string {
   }
 }
 
-const ON_ONE_TANK = 'No jerrycan, and no way home but flying.';
+const ON_ONE_TANK = 'No jerrycan, slingshot, recall line, or outpost.';
 
 function describeGoal(goal: GearGoal): { readonly title: string; readonly detail: string } {
   switch (goal.kind) {
@@ -181,7 +186,7 @@ function describeGoal(goal: GearGoal): { readonly title: string; readonly detail
     case 'rock': return { title: `Cut ${rockTiles(goal.count, goal.rock)}`, detail: 'With the drill, on as many trips as you like.' };
     case 'damage': return { title: `Take ${goal.amount} damage in one trip`, detail: `Only at ${meters(goal.fromRow)} or deeper. Then bring the rig home.` };
     case 'lift': return { title: `Fly ${goal.units} units up from ${meters(goal.fromRow)}`, detail: 'No slingshot, recall line, or outpost.' };
-    case 'heat': return { title: `Drill ${goal.count} ${goal.count === 1 ? 'tile' : 'tiles'} of magma or gas`, detail: 'In one trip. Then bring the rig home.' };
+    case 'heat': return { title: `Drill ${goal.count} ${goal.count === 1 ? 'tile' : 'tiles'} of magma`, detail: 'In one trip. Then bring the rig home.' };
     case 'units': return { title: `Bring home ${goal.count} units of ore`, detail: 'All dug up in one trip.' };
     case 'kinds': return { title: `Bring home ${goal.count} kinds of ore`, detail: `At least ${goal.units} units of each, from one trip.` };
     case 'worth': return { title: `Bring home ore worth ${formatCash(goal.cash)}`, detail: 'All dug up in one trip.' };

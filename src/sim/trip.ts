@@ -7,17 +7,20 @@ export const BAND = 10;
 const BANDS = Math.ceil((WORLD.soilRows + WORLD.chamberRows) / BAND) + 1;
 export const bandOf = (row: number): number => Math.max(0, Math.floor(row / BAND));
 
+/** A rig above this row that has not dug may have slipped into a shaft in town. */
+const START_ROW = 4;
+
 /**
- * What happened since the rig left town. A trip starts when the rig goes below the ground and ends when it
- * stands in town again. A hop over the roofs does not start one. A ride from an outpost to town ends a
- * trip, and the ride back starts the next. In town the numbers of the last trip stay.
+ * What happened since the rig left town. A trip starts with the first tile that the rig digs or when it gets
+ * to START_ROW, and ends when it stands in town again. A ride from an outpost to town ends a trip, and the
+ * ride back starts the next. In town the numbers of the last trip stay.
  */
 export interface Trip {
   away: boolean;
   deepest: number;
   /** Tiles that the drill dug out. */
   tiles: number;
-  /** How many of them were magma or gas. */
+  /** How many of them were magma. */
   heat: number;
   /** Used a jerrycan. */
   jerrycan: boolean;
@@ -38,9 +41,13 @@ export const newTrip = (away = false, ride = false): Trip => ({
 
 export const standsInTown = (g: Game): boolean => g.rig.grounded && g.rig.y < 0;
 
+export function startTrip(g: Game): void {
+  if (!g.trip.away) g.trip = newTrip(true);
+}
+
 /** Follows the rig. Returns true in the step in which it comes home. */
 export function stepTrip(g: Game): boolean {
-  if (!g.trip.away && g.rig.y > 0) g.trip = newTrip(true);
+  if (g.rig.y > START_ROW) startTrip(g);
   const { trip } = g;
   if (!trip.away) return false;
   const row = rigRow(g);
