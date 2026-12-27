@@ -96,10 +96,12 @@ describe('the job board', () => {
     open('jobs');
     clock.mockReturnValue(12_000);
     mouseClick('job-survey');
-    clock.mockReturnValue(12_200);
+    clock.mockReturnValue(12_404);
+    button('drop').focus();
     mouseClick('drop');
     expect(menuTitle()).toBe('Drop this job?');
     expect(job.accepted).toBe(true);
+    expect(document.activeElement).toBe(button('keep'));
     clock.mockReturnValue(12_600);
     mouseClick('drop');
     expect(menuTitle()).toBe('Job board');

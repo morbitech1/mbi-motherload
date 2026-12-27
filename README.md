@@ -35,10 +35,12 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
-| 1 to 7 | Use an item. |
+| 1 to 7 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
+
+On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
 
 ## Rules
 

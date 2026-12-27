@@ -5,7 +5,7 @@ import {
 } from '../data/jobs';
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
-import { formatInt, lerp, pick } from '../util';
+import { formatCash, formatInt, lerp, pick } from '../util';
 import { climbSpeed, digSeconds } from './rig';
 import { baySize, cargoUnits, maxFuel, partValue, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
@@ -594,6 +594,22 @@ export function describePlace({ fromRow, side }: OrePlace, sideText: (side: stri
   const depth = `${formatInt(meters(fromRow))} m or deeper`;
   if (!side) return depth;
   return sideText(side) + (fromRow > 0 ? `, ${depth}` : '');
+}
+
+/** A job in one line, for a phone. An arrow shows where the ore of a delivery has to come from. */
+export function describeShort(g: Game, job: Job): { readonly title: string; readonly note: string } {
+  const { done, goal } = jobProgress(g, job);
+  const title = KIND_NAMES[job.kind];
+  if (isJobReady(g, job)) return { title, note: `Collect ${formatCash(job.pay)}` };
+  switch (job.kind) {
+    case 'delivery': return { title: loadsOf(job).map((load) => `${inBay(g, job, load)}/${load.units} ${pick(ORES, load.ore).name}`).join(', '), note: '' };
+    case 'survey': return { title, note: `${done}/${goal} markers` };
+    case 'gallery': return { title, note: `${done}/${goal} tiles${job.width > 0 ? `, ${Math.min(job.width, job.columns.length)}/${job.width} columns` : ''}` };
+    default: {
+      const _exhaustive: never = job;
+      return _exhaustive;
+    }
+  }
 }
 
 export function describeJob(job: Job): { readonly title: string; readonly detail: string } {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import html from '../index.html?raw';
 import type { Game } from '../src/sim/state';
 
@@ -15,7 +16,12 @@ const nothing: unknown = new Proxy(function () {}, {
 let nextFrame: FrameRequestCallback = () => {};
 
 document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+export const css = readFileSync(`${import.meta.dirname}/../src/ui/style.css`, 'utf8');
+const style = document.createElement('style');
+style.textContent = css;
+document.head.append(style);
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
+Object.assign(HTMLElement.prototype, { setPointerCapture: () => {} });
 Object.assign(window, {
   AudioContext: nothing,
   requestAnimationFrame: (callback: FrameRequestCallback) => { nextFrame = callback; return 0; },
@@ -40,6 +46,12 @@ export function play(seconds: number): void {
     now += 1000 / 60;
     nextFrame(now);
   }
+}
+
+/** jsdom never turns its page, so this turns the styles for one way of holding a phone on, and the others off. */
+export function holdPhone(way: 'sideways' | 'upright'): void {
+  const [on, off] = way === 'upright' ? ['portrait', 'landscape'] : ['landscape', 'portrait'];
+  style.textContent = css.replaceAll(`(orientation: ${on})`, 'all').replaceAll(`(orientation: ${off})`, 'not all');
 }
 
 let armed: Element | null = null;

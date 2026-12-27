@@ -2,12 +2,33 @@ import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
-import { describeJob, describePlace, describeProgress, isJobReady } from '../sim/jobs';
+import { describeJob, describePlace, describeProgress, describeShort, isJobReady } from '../sim/jobs';
 import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
-import { byId, h } from './dom';
-import { itemIcon } from './icons';
+import { byId, h, onPress } from './dom';
+import { controlIcon, itemIcon } from './icons';
+import type { Entry, Stick } from './stick';
+import { usesTouch } from './touch';
+
+interface HudActions {
+  readonly onItem: (id: ItemId) => void;
+  readonly onDock: () => void;
+  readonly onCargo: () => void;
+  readonly onPause: () => void;
+}
+
+interface Slot {
+  readonly root: HTMLElement;
+  readonly count: HTMLElement;
+  /** Seconds since the last one was used, or since the last press on the empty place. */
+  emptyFor: number;
+}
+
+/** Seconds that a used-up item keeps its place, so the next item does not slide under the finger. */
+const KEEP_PLACE = 1.5;
+/** Seconds without an answer after the items did move, for a tap that was already on its way. */
+const SETTLE = 0.4;
 
 class Gauge {
   private readonly fill = h('div', { class: 'gauge-fill' });
@@ -41,34 +62,52 @@ export class Hud {
   private readonly depth = h('div', { class: 'depth' });
   private readonly stratum = h('div', { class: 'stratum' });
   private readonly echoes = h('div', { class: 'echoes' });
-  private readonly prompt = h('div', { class: 'prompt' });
+  private readonly prompt = h('button', { class: 'prompt' });
   private readonly bossFill = h('div', { class: 'boss-fill' });
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
-  private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
+  private readonly slots = new Map<ItemId, Slot>();
+  private sinceMove = 0;
   private shownCash = 0;
 
-  constructor(onItem: (id: ItemId) => void) {
-    const bar = h('div', { class: 'hotbar' });
+  constructor(actions: HudActions, private readonly stick: Stick) {
+    const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
+    const pause = h('button', { class: 'tool', title: 'Pause' }, controlIcon('pause'));
+    onPress(cargo, actions.onCargo);
+    onPress(pause, actions.onPause);
+    const bar = h('div', { class: 'hotbar' }, cargo, pause);
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
-      const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}`, onClick: () => { root.blur(); onItem(id); } },
+      const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
         h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
       root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
-      this.slots.set(id, { root, count });
+      root.hidden = true;
+      const slot: Slot = { root, count, emptyFor: Infinity };
+      onPress(root, () => {
+        if (this.sinceMove < SETTLE) return;
+        slot.emptyFor = 0;
+        actions.onItem(id);
+      });
+      this.slots.set(id, slot);
       bar.append(root);
     });
+    onPress(this.prompt, actions.onDock);
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
-      this.jobs, this.boss, this.prompt, bar);
+      this.jobs, this.boss, stick.root, bar, this.prompt);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
-  syncCash(g: Game): void { this.shownCash = g.cash; }
 
-  update(g: Game, prompt: string | null, dt: number): void {
+  /** For a game that just began. Nothing in it changed yet, so the cash does not count and no item leaves a gap. */
+  start(g: Game): void {
+    this.shownCash = g.cash;
+    for (const slot of this.slots.values()) slot.emptyFor = Infinity;
+  }
+
+  update(g: Game, entry: Entry | null, dt: number): void {
     const { rig } = g;
     const fuel = rig.fuel / maxFuel(g);
     const hull = rig.hull / maxHull(g);
@@ -89,12 +128,20 @@ export class Hud {
     this.echoes.hidden = g.echoes === 0;
     setText(this.echoes, formatEchoes(g.echoes));
 
+    this.sinceMove += dt;
     for (const [id, slot] of this.slots) {
+      const none = g.items[id] === 0;
+      slot.emptyFor = none ? slot.emptyFor + dt : 0;
       setText(slot.count, String(g.items[id]));
-      slot.root.classList.toggle('none', g.items[id] === 0);
+      slot.root.classList.toggle('none', none);
+      const hidden = slot.emptyFor > KEEP_PLACE;
+      if (slot.root.hidden === hidden) continue;
+      slot.root.hidden = hidden;
+      this.sinceMove = 0;
     }
-    this.prompt.hidden = prompt === null;
-    if (prompt) setText(this.prompt, `Press E to ${prompt}`);
+    this.prompt.hidden = entry === null;
+    if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
+    this.stick.offer(entry);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
@@ -104,8 +151,9 @@ export class Hud {
   private updateJobs(g: Game): void {
     const rows = g.jobs.filter((job) => job.accepted).map((job) => {
       const ready = isJobReady(g, job);
-      const progress = describeProgress(g, job) + (job.kind === 'delivery' && job.place ? `, ${describePlace(job.place)}` : '');
-      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : progress };
+      if (usesTouch()) return { ready, ...describeShort(g, job) };
+      const place = job.kind === 'delivery' && job.place && !ready ? `, ${describePlace(job.place)}` : '';
+      return { ready, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
     });
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
