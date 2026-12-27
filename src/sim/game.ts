@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES, TREMOR, WORLD } from '../config';
+import { MAX_ITEM_STACK, PRICES, SIGHT, TREMOR, WORLD } from '../config';
 import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
@@ -12,7 +12,7 @@ import { blastBoss, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, rideHome, stepRig } from './rig';
-import { look } from './sight';
+import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
 import { cargoUnits, hasWon, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
@@ -64,11 +64,22 @@ function stepCharges(g: Game, dt: number): void {
   }
 }
 
+/**
+ * The cells that no tremor may fill. The shortest way home can lead through a cave that the driver never saw in
+ * the dark. Then the shortest one over seen ground stays open too, or the rig would seem to be buried.
+ */
+function waysToKeep(g: Game): ReadonlySet<number> {
+  const light = lightOf(g);
+  const waysOver = (isKnown?: (x: number, y: number) => boolean): ReadonlySet<number> =>
+    openWaysHome(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), (x, y) => isOutpostCell(g, x, y), isKnown);
+  return new Set([...waysOver(), ...waysOver((x, y) => sightAt(g, x, y, light) !== 'unseen')]);
+}
+
 /** Fills some open cells back in. Cells near the rig and in the chamber stay open. */
 export function tremor(g: Game): void {
   const { world, rig } = g;
   const last = Math.min(world.soilRows - 3, g.deepestRow + 8);
-  const waysHome = openWaysHome(world, Math.floor(rig.x), Math.floor(rig.y), (x, y) => isOutpostCell(g, x, y));
+  const waysHome = waysToKeep(g);
   for (let y = 3; y <= last; y++) {
     for (let x = 0; x < world.width; x++) {
       if (getCell(world, x, y) !== CELL.empty || g.rng() >= TREMOR.refillChance) continue;
@@ -103,6 +114,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   g.playTime += dt;
   stepRig(g, input, dt);
   look(g);
+  if (lampPower(g) < SIGHT.tellBelow && !inChamber(g)) sendRadio(g, (t) => t.kind === 'dark');
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);

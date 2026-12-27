@@ -57,8 +57,17 @@ export const DIG = {
 } as const;
 
 export const SIGHT = {
-  /** The lamp reaches at least this far up and down, or a falling rig would meet the ground too late. */
+  /**
+   * A bright lamp reaches at least this far up and down, and the light down an open shaft always does. With
+   * less, a falling rig would meet the ground too late.
+   */
   minUpDown: 6.5,
+  /** What is left of any lamp far below its depth, from the middle of the rig. */
+  leastReach: 2,
+  /** How far away magma shows by its own glow. */
+  glowRadius: 5,
+  /** The player hears that it gets dark once the lamp has less of its light than this. */
+  tellBelow: 0.8,
   /** The first rows under the sky are always lit. */
   openRows: 2,
   outpostRadius: 3,

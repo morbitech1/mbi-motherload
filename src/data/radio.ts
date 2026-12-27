@@ -10,6 +10,8 @@ export type RadioTrigger =
    * from when a win did not end it.
    */
   | { readonly kind: 'depth'; readonly row: number; readonly drill?: number }
+  /** The rig is below the depth of its lamp. */
+  | { readonly kind: 'dark' }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'echo' }
   /** Every job of a kind, or for a part of the rig, is done and paid. */
@@ -32,6 +34,7 @@ const FIRST = [
   { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. A lost rig ends the run for good.' },
   { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
   { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. A Carbide helix cuts them. Until you can pay for one, go around, or buy blast caps at Odds & Ends. The rock only gets harder further down.' },
+  { id: 'dark', from: 'Bellwether', trigger: { kind: 'dark' }, text: 'Getting dark down there? Every lamp is made for a depth, and you are below yours. From here on it lights less and less. The Works in town sells lamps that reach deeper.' },
   { id: 'd60', from: 'Bellwether', trigger: { kind: 'depth', row: 60 }, text: '300 meters. That is a long way to fly for every load. Odds & Ends sells outpost kits. Set one up where the digging is good, and the landing pad takes you straight to it and back.' },
   { id: 'd80', from: 'Unknown signal', trigger: { kind: 'depth', row: 80 }, text: '...anyone on this band? If you hear it hum, that is normal. If you hear it stop, climb.' },
   { id: 'd100', from: 'Bellwether', trigger: { kind: 'depth', row: 100 }, bonus: 1_500, text: '500 meters. Bonus sent. You picked up a voice down there? The last driller on this claim was called Quill. We lost that rig nine years ago. Old signals bounce around.' },
@@ -69,6 +72,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks.'),
   d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
   d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Everything else goes around.'),
+  dark: quill('You are below the depth of your lamp now, so it lights less and less from here. The Works sells lamps that reach deeper. I have had enough of the dark for both of us.'),
   d60: quill('300 meters. Get an outpost kit from Odds & Ends before you fly all of that again. I flew it for months. Nobody told me what the landing pad was for.'),
   d80: unknown('...there are three of us. When we hum, dig. When we stop, get off the floor.'),
   d100: quill('500 meters. Bonus sent, I signed it myself. I heard that voice on the band too. It is not me this time. I checked.'),
@@ -99,6 +103,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix or blast caps, or go around.'),
+  dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
   d60: bellwether('300 meters. An outpost kit saves you the flight.'),
   d100: quill('500 meters. Bonus sent. The form comes with your name printed on it now.'),
   d195: bellwether('Magma below. Steer around it, or bring good cooling and a thick hull. Bonus sent.'),

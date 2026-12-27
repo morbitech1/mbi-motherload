@@ -5,7 +5,7 @@ import { ORES } from '../src/data/ores';
 import { PARTS } from '../src/data/parts';
 import { pointerTargets } from '../src/render/pointers';
 import { dropOre, sellAll } from '../src/sim/game';
-import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
+import { acceptJob, collectJob, columnsOf as sideColumns, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
 import { baySize, createGame, depthMeters, maxFuel, type Game, type GameEvent } from '../src/sim/state';
@@ -313,7 +313,7 @@ describe('a delivery from one part of the map', () => {
   it('says why the count stays the same, now and then, and only for ore it still needs', () => {
     const { g, dig } = wanting({ fromRow: 20, side: 'left' });
     const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' && e.text.startsWith('Only') ? [e.text] : []));
-    const text = 'Only counts from the left side, 100 m or deeper';
+    const text = 'Only counts from the left side, 100\u00a0m or deeper';
     expect(say(5, 9)).toEqual([text]);
     expect(say(30, 30)).toEqual([]);
     expect(say(5, 30)).toEqual([]);
@@ -352,9 +352,9 @@ describe('a delivery from one part of the map', () => {
 
   it('says where the ore has to come from', () => {
     const say = (fromRow: number, side: 'left' | 'right' | null): string => describeJob(wanting({ fromRow, side }).job).detail;
-    expect(say(20, null)).toBe('The ore must come from 100 m or deeper.');
+    expect(say(20, null)).toBe('The ore must come from 100\u00a0m or deeper.');
     expect(say(0, 'left')).toBe('The ore must come from the left side of the map.');
-    expect(say(240, 'right')).toBe('The ore must come from the right side of the map, 1,200 m or deeper.');
+    expect(say(240, 'right')).toBe('The ore must come from the right side of the map, 1,200\u00a0m or deeper.');
   });
 
   it('has an arrow that points there until the rig is inside or the job is done', () => {
@@ -720,12 +720,12 @@ describe('harder jobs', () => {
 });
 
 describe('a job in the fog', () => {
-  it('keeps its arrow until the first lamp shows the marker or the band', () => {
+  it.each([[30, 60], [60, 60], [300, 8]])('keeps its arrow until the first lamp shows the marker or the band, also in the dark: row %i', (depth, least) => {
     const g = rigged(plainGame(), 0, 100);
-    putInCell(g, 20, 60);
+    putInCell(g, 20, depth);
     const { x, y } = g.rig;
     let without = 0;
-    for (let row = 48; row <= 72; row++) {
+    for (let row = depth - 12; row <= depth + 12; row++) {
       for (let column = 8; column <= 32; column++) {
         g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: column, row, reached: false }], pay: 1, accepted: true });
         if (pointerTargets(g).length > 0) continue;
@@ -736,7 +736,38 @@ describe('a job in the fog', () => {
       const isInside = row <= y && row + GALLERY.rows >= y;
       if (pointerTargets(g).length === 0 && !isInside) expect(sightAt(g, 20, row > y ? row : row + GALLERY.rows - 1), `band ${row}`).toBe('lit');
     }
-    expect(without).toBeGreaterThan(60);
+    expect(without).toBeGreaterThan(least);
+  });
+
+  it('keeps its arrow to the ore until the first lamp shows ground where it counts', () => {
+    const g = rigged(plainGame(), 0, 100);
+    let without = 0;
+    for (const side of ['left', 'right', null] as const) for (let column = 1; column < WORLD.width - 1; column++) {
+      putInCell(g, column, 300);
+      for (let fromRow = 296; fromRow <= 306; fromRow++) {
+        g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow, side, found: [0, 0] }, pay: 1, accepted: true });
+        const [first, last] = sideColumns(side);
+        const counts = sightAt(g, Math.min(last, Math.max(first, column)), Math.max(300, fromRow)) === 'lit';
+        expect(pointerTargets(g).length, `${side} ${column}, ${fromRow}`).toBe(counts ? 0 : 1);
+        if (counts) without += 1;
+      }
+    }
+    expect(without).toBeGreaterThan(300);
+  });
+
+  it('keeps its arrow on ground that the driver has only seen before', () => {
+    const g = rigged(plainGame(), 0, 100);
+    putInCell(g, 20, 300);
+    g.seen.fill(1);
+    for (const [column, row] of [[23, 300], [17, 300], [20, 296], [22, 303]] as const) {
+      g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: column, row, reached: false }], pay: 1, accepted: true });
+      expect(Math.hypot(column + 0.5 - g.rig.x, row + 0.5 - g.rig.y)).toBeLessThan(5);
+      expect(sightAt(g, column, row), `${column}, ${row}`).toBe('remembered');
+      expect(pointerTargets(g), `${column}, ${row}`).toHaveLength(1);
+    }
+    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 304, side: null, found: [0, 0] }, pay: 1, accepted: true });
+    expect(sightAt(g, 20, 304)).toBe('remembered');
+    expect(pointerTargets(g)).toHaveLength(1);
   });
 });
 
@@ -1078,19 +1109,19 @@ describe('a delivery of two ores', () => {
   it('says which ores it wants and where each one starts', () => {
     const { title, detail } = describeJob({ kind: 'delivery', ore: 1, units: 3, second: { ore: 3, units: 2 }, pay: 900, accepted: true });
     expect(title).toBe('Deliver 3 Saltglass and 2 Moonmilk');
-    expect(detail).toBe('Saltglass starts at 40 m, Moonmilk at 325 m.');
+    expect(detail).toBe('Saltglass starts at 40\u00a0m, Moonmilk at 325\u00a0m.');
   });
 });
 
 describe('arrows', () => {
   it('point at the three nearest markers of a large survey, and at the next one when those are reached', () => {
     const g = plainGame();
-    const markers = [2, 8, 14, 20, 26, 32, 38].map((x) => ({ x, row: 40, reached: false }));
+    const markers = [38, 14, 2, 26, 8, 32, 20].map((x) => ({ x, row: 40, reached: false }));
     g.jobs.splice(0, g.jobs.length, { kind: 'survey', shape: 'line', markers, pay: 100, accepted: true });
     putInCell(g, 2, 10);
     const targets = (): number[] => pointerTargets(g).map((t) => Math.round(t.dx) + 2);
     expect(targets()).toEqual([2, 8, 14]);
-    for (const m of markers.slice(0, 2)) m.reached = true;
+    for (const m of markers) m.reached = m.x < 14;
     expect(targets()).toEqual([14, 20, 26]);
   });
 });

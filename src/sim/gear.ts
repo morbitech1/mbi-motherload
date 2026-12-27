@@ -4,7 +4,7 @@ import { ITEMS } from '../data/items';
 import { ORES } from '../data/ores';
 import { PART_IDS, PARTS, type PartId, type Tier } from '../data/parts';
 import { ROCKS } from '../data/rocks';
-import { formatCash, formatInt, pick } from '../util';
+import { formatCash, formatInt, formatMeters, pick } from '../util';
 import { orePrice } from './game';
 import { payFor } from './jobs';
 import { hullForMagma } from './rig';
@@ -180,7 +180,7 @@ export function openGear(g: Game, id: PartId): void {
   if (countFor(g, id, false, true)) announce(g, [id]);
 }
 
-const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;
+const meters = (row: number): string => formatMeters(row * WORLD.metersPerRow);
 const rockTiles = (count: number | string, rock: number): string => {
   const { plural } = pick(ROCKS, rock);
   return plural === 'boulders' ? `${count} boulders` : `${count} tiles of ${plural}`;

@@ -28,6 +28,6 @@ export const ITEMS: Readonly<Record<ItemId, Item>> = {
   breach: { name: 'Breaching charge', price: 4_500, blurb: 'Clears the 5x5 around you and a tile more below, ore included. Breaks every kind of rock.', effect: { kind: 'blast', radius: 2, bossDamage: 140, maxRock: 3 } },
   slingshot: { name: 'Slingshot', price: 1_800, blurb: 'Hurls you above the surface. Be ready to brake.', effect: { kind: 'fling' } },
   recall: { name: 'Recall line', price: 9_000, blurb: 'Sets you down on the surface, unharmed.', effect: { kind: 'recall' } },
-  outpost: { name: 'Outpost kit', price: OUTPOST.prices[0], blurb: 'Sets up a permanent way to and from town, 55 m down or deeper. It cannot be moved, and each kit costs more than the last.', effect: { kind: 'outpost' } },
+  outpost: { name: 'Outpost kit', price: OUTPOST.prices[0], blurb: 'Sets up a permanent way to and from town, 55\u00a0m down or deeper. It cannot be moved, and each kit costs more than the last.', effect: { kind: 'outpost' } },
   fork: { name: 'Tuning fork', price: 2_500, blurb: 'Calls down the nearest bell of the Choir. It stays down longer, and the others keep quiet.', effect: { kind: 'fork' } },
 };

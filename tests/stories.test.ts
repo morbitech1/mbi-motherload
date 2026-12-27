@@ -23,6 +23,7 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS) {
       expect(say(number, 'd45')).toMatch(/Carbide helix/);
       expect(say(number, 'd60')).toMatch(/outpost kit/i);
+      expect(say(number, 'dark')).toMatch(/lamp.*The Works.*lamps that reach deeper/s);
       expect(say(number, 'd195')).toMatch(/magma.*cooling.*hull/is);
       expect(say(number, 'd255')).toMatch(/bubbles/);
       expect(say(number, 'tremor')).toMatch(/tunnels/i);

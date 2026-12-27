@@ -5,7 +5,7 @@ import {
 } from '../data/jobs';
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
-import { formatCash, formatInt, lerp, pick } from '../util';
+import { formatCash, formatInt, formatMeters, lerp, pick } from '../util';
 import { climbSpeed, soilSeconds } from './rig';
 import { baySize, cargoUnits, maxFuel, rigRow, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
@@ -688,15 +688,15 @@ export const jobLabel = (g: Game, kind: JobKind): string =>
   `${KIND_NAMES[kind]}, ${isLineDone(g, kind) ? 'finished' : `${g.jobLevels[kind]} of ${JOB_LEVEL.max}`}`;
 
 const SHAPE_TEXTS: Readonly<Record<SurveyShape, (top: string, bottom: string) => string>> = {
-  line: (_, bottom) => `In a line, about ${bottom} m down.`,
-  slope: (top, bottom) => `On a slope from ${top} to ${bottom} m.`,
-  zigzag: (top, bottom) => `In a zigzag between ${top} and ${bottom} m.`,
-  sides: (top, bottom) => `On both sides of the map, from ${top} to ${bottom} m.`,
+  line: (_, bottom) => `In a line, about ${bottom} down.`,
+  slope: (top, bottom) => `On a slope from ${top} to ${bottom}.`,
+  zigzag: (top, bottom) => `In a zigzag between ${top} and ${bottom}.`,
+  sides: (top, bottom) => `On both sides of the map, from ${top} to ${bottom}.`,
 };
 
 /** For example "left side, 1,200 m or deeper". */
 export function describePlace({ fromRow, side }: OrePlace, sideText: (side: string) => string = (name) => `${name} side`): string {
-  const depth = `${formatInt(meters(fromRow))} m or deeper`;
+  const depth = `${formatMeters(meters(fromRow))} or deeper`;
   if (!side) return depth;
   return sideText(side) + (fromRow > 0 ? `, ${depth}` : '');
 }
@@ -739,25 +739,25 @@ export function describeJob(job: Job): { readonly title: string; readonly detail
     case 'delivery': {
       const names = loadsOf(job).map((load) => `${load.units} ${pick(ORES, load.ore).name}`).join(' and ');
       const deep = job.second && pick(ORES, job.second.ore);
-      const startOf = (ore: number): string => formatInt(meters(pick(ORES, ore).rows[0]));
+      const startOf = (ore: number): string => formatMeters(meters(pick(ORES, ore).rows[0]));
       return {
         title: `Deliver ${names}`,
         detail: job.place ? `The ore must come from ${describePlace(job.place, (side) => `the ${side} side of the map`)}.`
-          : deep ? `${pick(ORES, job.ore).name} starts at ${startOf(job.ore)} m, ${deep.name} at ${startOf(job.second.ore)} m.`
+          : deep ? `${pick(ORES, job.ore).name} starts at ${startOf(job.ore)}, ${deep.name} at ${startOf(job.second.ore)}.`
           : 'Bring the ore here. It pays twice the market price, plus a fee.',
       };
     }
     case 'survey': {
       const rows = job.markers.map((m) => m.row);
-      const [top, bottom] = [Math.min(...rows), Math.max(...rows)].map((row) => formatInt(meters(row)));
-      const place = job.shape ? SHAPE_TEXTS[job.shape](top ?? '', bottom ?? '') : `Between ${top} and ${bottom} m.`;
+      const top = formatInt(meters(Math.min(...rows)));
+      const bottom = formatMeters(meters(Math.max(...rows)));
+      const place = job.shape ? SHAPE_TEXTS[job.shape](top, bottom) : `Between ${top} and ${bottom}.`;
       return { title: `Survey ${job.markers.length} markers`, detail: `${place} Arrows point the way.` };
     }
     case 'gallery': {
-      const [top, bottom] = [job.fromRow, job.fromRow + GALLERY.rows].map((row) => formatInt(meters(row)));
       return {
         title: `Dig a gallery of ${job.tiles} tiles`,
-        detail: `Drill between ${top} and ${bottom} m${job.width > 0 ? `, in at least ${job.width} different columns` : ''}.`,
+        detail: `Drill between ${formatInt(meters(job.fromRow))} and ${formatMeters(meters(job.fromRow + GALLERY.rows))}${job.width > 0 ? `, in at least ${job.width} different columns` : ''}.`,
       };
     }
     default: {

@@ -5,8 +5,9 @@ import { GEAR } from '../src/data/gear';
 import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
 import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { Effects } from '../src/render/fx';
-import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
+import { acceptJob, jobProgress, opensAtMeters, type Job, type OrePlace } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
+import { formatMeters } from '../src/util';
 import { finishGear, finishJob, putInCell } from './helpers';
 import { begin, button, css, menuTitle, mouseClick, play, tap } from './page';
 
@@ -64,7 +65,7 @@ describe('the job board', () => {
     const at = game.jobs.findIndex((job) => job.kind === 'delivery');
     game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: true };
     play(0.1);
-    expect(text('.jobs')).toContain('0 of 6, left side, 100 m or deeper');
+    expect(text('.jobs')).toContain('0 of 6, left side, 100\u00a0m or deeper');
   });
 
   it('asks before it drops a job, and Enter keeps the job', () => {
@@ -137,6 +138,69 @@ describe('the job board', () => {
     expect(game.stats.jobsDone).toBe(1);
     tap('Enter', 5);
     expect(jobProgress(game, survey).done).toBe(2);
+  });
+});
+
+describe('a depth in a shop', () => {
+  /** The first two find a depth with its unit, and the last one a number that could end up on another line than its unit. */
+  const depths = (): number => text('#screen').match(/\d\u00a0m(?![a-z])/g)?.length ?? 0;
+  const loose = (): string[] => text('#screen').match(/.{0,20}\d m(?![a-z])/g) ?? [];
+
+  it('never leaves its unit alone on the next line: job board', () => {
+    const base = { pay: 100, accepted: false };
+    const markers = [{ x: 5, row: 30, reached: false }, { x: 9, row: 250, reached: false }];
+    const place: OrePlace = { fromRow: 231, side: 'left', found: [0, 0] };
+    const delivery = { ...base, kind: 'delivery', ore: 0, units: 6 } as const;
+    const jobs: Job[] = [
+      ...(['line', 'slope', 'zigzag', 'sides'] as const).map((shape): Job => ({ ...base, kind: 'survey', shape, markers })),
+      { ...base, kind: 'survey', markers },
+      { ...delivery, place },
+      { ...delivery, place: { ...place, side: null } },
+      { ...delivery, second: { ore: 3, units: 2 } },
+      { ...base, kind: 'gallery', fromRow: 40, tiles: 9, dug: 0, width: 9, columns: [] },
+    ];
+    for (const job of jobs) {
+      const at = game.jobs.findIndex((j) => j.kind === job.kind);
+      game.jobs[at] = job;
+      open('jobs');
+      expect(loose(), JSON.stringify(job)).toEqual([]);
+      expect(depths(), JSON.stringify(job)).toBeGreaterThan(0);
+      tap('Escape');
+    }
+    game.jobs.splice(0);
+    game.deepestRow = 5;
+    for (const kind of JOB_KINDS) game.jobLevels[kind] = 9;
+    open('jobs');
+    expect(text('#screen')).toContain('Opens at');
+    expect(loose()).toEqual([]);
+  });
+
+  it('never leaves its unit alone on the next line: jobs for the equipment, on the board and in the pause menu', () => {
+    open('jobs');
+    // The board holds a place for every job of a line, so all of them are on it.
+    const gear = [...document.querySelectorAll('.gear .offer')].map((row) => row.textContent).join(' ');
+    const goals = PART_IDS.flatMap((id) => GEAR[id].map(({ goal }) => goal));
+    for (const goal of goals) {
+      const row = goal.kind === 'depth' ? goal.row : 'fromRow' in goal ? goal.fromRow : null;
+      if (row !== null) expect(gear).toContain(formatMeters(row * 5));
+    }
+    expect(loose()).toEqual([]);
+    tap('Escape');
+    putInCell(game, 20, 15);
+    play(0.1);
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    expect(depths()).toBeGreaterThan(3);
+    expect(loose()).toEqual([]);
+  });
+
+  it.each([['works', 6], ['supply', 1], ['bunk', 3]] as const)('never leaves its unit alone on the next line: %s', (id, least) => {
+    game.deepestRow = 311;
+    game.outposts.push({ x: 10, row: 60 }, { x: 30, row: 260 });
+    open(id);
+    if (id === 'works') button('tab-lamp').click();
+    expect(loose()).toEqual([]);
+    expect(depths()).toBeGreaterThanOrEqual(least);
   });
 });
 
@@ -323,8 +387,8 @@ describe('the place of things on the board', () => {
       button(`job-${kind}`).click();
       const meters = opensAtMeters(game, kind) ?? 0;
       expect(rows()[at]?.textContent).toContain('7 of 10');
-      expect(shown(at, 'offer-title')).toBe(`Opens at ${meters} m`);
-      expect(held()[at]).toContain('Opens at ' + Math.max(...JOB_OPENS[kind].map((row) => row * 5)).toLocaleString('en-US') + ' m');
+      expect(shown(at, 'offer-title')).toBe(`Opens at ${meters}\u00a0m`);
+      expect(held()[at]).toContain('Opens at ' + Math.max(...JOB_OPENS[kind].map((row) => row * 5)).toLocaleString('en-US') + '\u00a0m');
       expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
       expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
     }
@@ -419,7 +483,7 @@ describe('the equipment jobs on the board', () => {
     game.upgrades.engine = 3;
     game.upgrades.bay = 2;
     open('jobs');
-    expect(says(row('engine'), 'offer-title')).toBe('Fly 28 units up from 750 m');
+    expect(says(row('engine'), 'offer-title')).toBe('Fly 28 units up from 750\u00a0m');
     expect(says(row('engine'), 'offer-progress')).toBe('Needs the Double hopper');
     expect(row('engine')?.classList.contains('taken')).toBe(false);
     game.upgrades.bay = 3;
@@ -506,7 +570,7 @@ describe('the equipment jobs on the board', () => {
     const goals = [...document.querySelectorAll('#screen .goals > *')].map((goal) => [...goal.children].map((part) => part.textContent));
     expect(goals).toHaveLength(7);
     expect(goals[0]).toEqual(['Dig 25 tiles in one trip', '25 of 25 tiles']);
-    expect(goals[3]).toEqual(['Go to 75 m and back on one tank', '75 of 75 m']);
+    expect(goals[3]).toEqual(['Go to 75\u00a0m and back on one tank', '75 of 75\u00a0m']);
     // It comes after every button, so it pushes none of them away.
     const body = [...document.querySelectorAll('#screen .menu-body > *')];
     expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);

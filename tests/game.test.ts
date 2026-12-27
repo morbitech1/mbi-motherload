@@ -238,6 +238,86 @@ describe('a tremor with the rig underground', () => {
     tremor(g);
     for (const [x, y] of route) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.empty);
   });
+
+  /** A rig at the bottom of a winding shaft, with a straight cave from its bend to the surface. That is the shorter way. */
+  function belowTheCave(seed: number): { g: Game; shaft: [number, number][]; cave: [number, number][] } {
+    const g = plainGame(seed);
+    g.deepestRow = 90;
+    const shaft: [number, number][] = [];
+    for (let y = 0; y <= 30; y++) shaft.push([5, y]);
+    for (let x = 6; x <= 30; x++) shaft.push([x, 30]);
+    for (let y = 31; y <= 70; y++) shaft.push([30, y]);
+    const cave = Array.from({ length: 30 }, (_, y): [number, number] => [30, y]);
+    for (const [x, y] of [...shaft, ...cave]) setCell(g.world, x, y, CELL.empty);
+    putInCell(g, 30, 70);
+    return { g, shaft, cave };
+  }
+  const see = (g: Game, cells: [number, number][]): void => { for (const [x, y] of cells) g.seen[y * g.world.width + x] = 1; };
+  const closedIn = (g: Game, cells: [number, number][]): number => cells.filter(([x, y]) => getCell(g.world, x, y) !== CELL.empty).length;
+
+  it('keeps the way home that the driver has seen, also where a cave in the dark is shorter', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const { g, shaft, cave } = belowTheCave(seed);
+      see(g, shaft);
+      for (let i = 0; i < 5; i++) tremor(g);
+      expect(closedIn(g, shaft), `seed ${seed}`).toBe(0);
+      expect(closedIn(g, cave), `seed ${seed}`).toBe(0);
+    }
+  });
+
+  it('keeps only the shortest way once the driver has seen that one', () => {
+    let closed = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const { g, shaft, cave } = belowTheCave(seed);
+      see(g, [...shaft, ...cave]);
+      tremor(g);
+      expect(closedIn(g, cave), `seed ${seed}`).toBe(0);
+      closed += closedIn(g, shaft);
+    }
+    expect(closed).toBeGreaterThan(20);
+  });
+
+  it('keeps the shortest way when the driver has seen no whole way, for example after a landing pad', () => {
+    let closed = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const { g, shaft, cave } = belowTheCave(seed);
+      see(g, shaft.filter(([, y]) => y !== 10));
+      tremor(g);
+      expect(closedIn(g, [...cave, ...shaft.filter(([x]) => x === 30)]), `seed ${seed}`).toBe(0);
+      closed += closedIn(g, shaft);
+    }
+    expect(closed).toBeGreaterThan(20);
+  });
+
+  it('keeps the seen way to an outpost, also where a cave in the dark is shorter', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 110;
+      g.outposts.push({ x: 19, row: 60 });
+      const known: [number, number][] = [];
+      for (let x = 10; x <= 20; x++) known.push([x, 60], [x, 100]);
+      for (let y = 61; y < 100; y++) known.push([10, y]);
+      for (const [x, y] of known) setCell(g.world, x, y, CELL.empty);
+      for (let y = 61; y < 100; y++) setCell(g.world, 20, y, CELL.empty);
+      putInCell(g, 20, 100);
+      see(g, known);
+      tremor(g);
+      expect(closedIn(g, known.filter(([x]) => x < 20)), `seed ${seed}`).toBe(0);
+    }
+  });
+
+  it('keeps the seen shaft over a rig in the chamber, also where another one is closer', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const g = plainGame(seed);
+      g.deepestRow = 525;
+      const column = (x: number): [number, number][] => Array.from({ length: 520 }, (_, y) => [x, y]);
+      for (const [x, y] of [...column(8), ...column(20)]) setCell(g.world, x, y, CELL.empty);
+      see(g, column(8));
+      Object.assign(g.rig, { x: 20.5, y: 530 });
+      tremor(g);
+      expect(closedIn(g, column(8)), `seed ${seed}`).toBe(0);
+    }
+  });
 });
 
 describe('radio', () => {

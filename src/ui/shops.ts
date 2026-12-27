@@ -3,7 +3,7 @@ import type { BuildingId } from '../data/buildings';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
-import { PART_IDS, PARTS, type PartId } from '../data/parts';
+import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../data/parts';
 import { radioFor } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
@@ -16,7 +16,7 @@ import {
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
-import { formatCash, formatInt, formatTime, pick } from '../util';
+import { formatCash, formatInt, formatMeters, formatTime, pick } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -108,7 +108,8 @@ function assay(k: ShopHooks): MenuView {
 /** Adds the rock a drill tier unlocks, for example "2.5x cut, cuts boulders". */
 function tierEffect(id: PartId, tier: number, value: number): string {
   const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
-  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '');
+  const depth = id === 'lamp' ? pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow : 0;
+  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '') + (depth ? `, bright down to ${formatMeters(depth)}` : '');
 }
 
 let dropping: JobKind | null = null;
@@ -142,7 +143,7 @@ const longestName = ORES.reduce((best, ore, i) => (ore.name.length > pick(ORES, 
 const biggest = { pay: 0, accepted: true };
 
 const NO_DELIVERY: JobTexts = { title: 'No delivery job right now', detail: 'Sell the ore in your bay, and the next one goes up.', progress: '' };
-const closedTexts = (meters: number): JobTexts => ({ title: `Opens at ${formatInt(meters)} m`, detail: 'Go that deep once, and the next job goes up.', progress: '' });
+const closedTexts = (meters: number): JobTexts => ({ title: `Opens at ${formatMeters(meters)}`, detail: 'Go that deep once, and the next job goes up.', progress: '' });
 const finishedTexts = (count: number): JobTexts => ({ title: `All ${count} jobs done`, detail: 'There is no more work of this kind in this run.', progress: '' });
 const FINISHED = finishedTexts(JOB_LEVEL.max);
 
@@ -354,12 +355,12 @@ function bunk(k: ShopHooks): MenuView {
         : 'The browser refused to store the save. Check that this site may keep data.'),
       h('dl', { class: 'stats' },
         h('dt', {}, 'Time played'), h('dd', {}, formatTime(g.playTime)),
-        h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(g.deepestRow * 5)} m`),
+        h('dt', {}, 'Deepest point'), h('dd', {}, formatMeters(g.deepestRow * 5)),
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
         h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned)),
         h('dt', {}, 'Echoes in this run'), h('dd', {}, formatInt(g.echoes)),
-        h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => `${formatInt(outpostMeters(o))} m`).join(', ') || 'None yet'),
+        h('dt', {}, 'Outposts'), h('dd', {}, g.outposts.map((o) => formatMeters(outpostMeters(o))).join(', ') || 'None yet'),
         h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
       k.achievementsButton(),
       h('h3', {}, 'Radio log'),

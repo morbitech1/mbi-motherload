@@ -43,6 +43,8 @@ export function hash2(x: number, y: number, salt = 0): number {
 const cashFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const formatCash = (n: number): string => `$${cashFormat.format(Math.floor(n))}`;
 export const formatInt = (n: number): string => cashFormat.format(Math.round(n));
+/** The no-break space keeps the unit on the same line as its number. */
+export const formatMeters = (n: number): string => `${formatInt(n)}\u00a0m`;
 export const formatTime = (seconds: number): string =>
   (seconds < 60 ? `${Math.floor(seconds)} s` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`);
 
