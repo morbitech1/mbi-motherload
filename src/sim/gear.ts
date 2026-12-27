@@ -98,7 +98,10 @@ function countFor(g: Game, id: PartId, isHome: boolean, isNew = false): boolean 
 /** Follows the trip and counts for every open equipment job. The driver does not have to take them. */
 export function stepGear(g: Game): void {
   const isHome = stepTrip(g);
-  const done = PART_IDS.filter((id) => countFor(g, id, isHome));
+  announce(g, PART_IDS.filter((id) => countFor(g, id, isHome)));
+}
+
+function announce(g: Game, done: readonly PartId[]): void {
   const [first] = done;
   if (!first) return;
   const text = done.length === 1 ? `${PARTS[first].label} job done` : `${done.length} equipment jobs done`;
@@ -128,13 +131,14 @@ export function collectGear(g: Game, id: PartId): number {
   g.stats.jobPay += pay;
   if (step.item) g.items[step.item] += 1;
   g.gear[id] = newGearLine(line.step + 1);
-  openGear(g, id);
+  // Rock and light from earlier in the run count at once. The board is open and shows it.
+  countFor(g, id, false, true);
   return pay;
 }
 
-/** For a job that the last pay or a new part has just opened. Rock and light from earlier in the run count at once. */
+/** For a job that a new part has just opened. Rock and light from earlier in the run count at once. */
 export function openGear(g: Game, id: PartId): void {
-  countFor(g, id, false, true);
+  if (countFor(g, id, false, true)) announce(g, [id]);
 }
 
 const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;

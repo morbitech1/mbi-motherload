@@ -442,6 +442,7 @@ describe('equipment jobs', () => {
     // The light from before the new lamp counts as soon as the driver has it.
     later.cash = 1e6;
     expect(buyPart(later, 'lamp', 3)).toBe(true);
+    expect(later.events).toEqual([{ kind: 'job', ready: true, text: 'Lamp job done. Collect at the board.' }]);
     expect(later.gear.lamp).toMatchObject({ step: 2, ready: true });
     collectGear(later, 'lamp');
     expect(later.gear.lamp).toMatchObject({ step: 3, ready: true });
