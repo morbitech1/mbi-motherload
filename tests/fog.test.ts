@@ -14,7 +14,7 @@ import { createGame, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
-import { contextOf, makeContext, recordDrawing, type Recorded } from './recorder';
+import { contextOf, makeContext, recordDrawing, type Call, type Recorded } from './recorder';
 
 recordDrawing();
 
@@ -448,7 +448,9 @@ describe('the scene', () => {
         drawPointers(alone, g, textScale(tile, 1));
         fx.drawLabels(alone, textScale(tile, 1));
         expect(alone.calls.map((c) => c.args[0]), name).toContain('Hello');
-        expect(calls.slice(fogAt), name).toEqual(alone.calls);
+        // The scene also keeps arrows on the screen, so only their places differ.
+        const drawing = (all: readonly Call[]): unknown[] => all.map((c) => (c.name === 'fillText' ? [c.name, c.args[0]] : c.name));
+        expect(drawing(calls.slice(fogAt)), name).toEqual(drawing(alone.calls));
         return fogAt;
       };
 

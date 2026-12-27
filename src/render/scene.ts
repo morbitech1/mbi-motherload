@@ -4,7 +4,7 @@ import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
-import { coveredByControls } from '../ui/touch';
+import { coveredByControls, coveredForArrows } from '../ui/touch';
 import { clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
@@ -13,6 +13,7 @@ import type { Effects } from './fx';
 import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
+import type { Places, Room } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
@@ -36,8 +37,8 @@ export class Scene {
   private readonly ctx: Ctx;
   private readonly fog = new Fog();
   private readonly terrain = new Terrain();
-  /** Where the label of each arrow is, by its target. */
-  private readonly labelPlaces = new Map<string, number>();
+  /** Where the arrows and their labels are. */
+  private readonly arrowPlaces: Places = new Map();
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
@@ -157,6 +158,15 @@ export class Scene {
     return { x: (rig.x * tile - left) / this.ratio, y: (rig.y * tile - top) / this.ratio, tile: tile / this.ratio };
   }
 
+  /** The part of the screen that is free for arrows. The camera is not rounded here, or they would tremble. */
+  private roomForArrows(g: Game): Room {
+    const tile = this.tile / this.ratio;
+    const { top, sides, bottom } = coveredForArrows(g);
+    const [across, down] = [this.canvas.width / this.tile / 2, this.canvas.height / this.tile / 2];
+    const [x, y] = [this.camX - g.rig.x, this.camY - g.rig.y];
+    return { left: x - across + sides / tile, right: x + across - sides / tile, top: y - down + top / tile, bottom: y + down - bottom / tile };
+  }
+
   private target(g: Game): [number, number] {
     const halfW = this.canvas.width / this.tile / 2;
     const halfH = this.canvas.height / this.tile / 2;
@@ -218,7 +228,7 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
-    if (!hideRig) drawPointers(ctx, g, text, this.labelPlaces);
+    if (!hideRig) drawPointers(ctx, g, text, this.roomForArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
     if (fx.flash > 0) {
