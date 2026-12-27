@@ -78,8 +78,8 @@ describe('digging', () => {
       return t;
     };
     const extra = (drill: number): number => seconds(rockCell(0), drill) / seconds(CELL.soil, drill);
-    expect(extra(2)).toBeGreaterThan(2.2);
-    expect(extra(2)).toBeLessThan(2.6);
+    expect(extra(2)).toBeGreaterThan(4.6);
+    expect(extra(2)).toBeLessThan(5.4);
     expect(extra(5)).toBeGreaterThan(1);
     expect(extra(5)).toBeLessThan(extra(2));
   });

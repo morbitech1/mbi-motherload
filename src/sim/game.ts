@@ -3,6 +3,7 @@ import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
+import type { Rock } from '../data/rocks';
 import { heldForDelivery, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper } from './keeper';
 import { placeRig, stepRig } from './rig';
@@ -28,14 +29,20 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 function explode(g: Game, { x, y, radius, keeperDamage, maxRock }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
+  let held: Rock | null = null;
   for (let ty = cy - radius; ty <= cy + radius; ty++) {
     for (let tx = cx - radius; tx <= cx + radius; tx++) {
       const tile = tileOf(getCell(g.world, tx, ty));
-      if (tile.kind === 'foundation' || (tile.kind === 'rock' && tile.index > maxRock)) continue;
+      if (tile.kind === 'foundation') continue;
+      if (tile.kind === 'rock' && tile.index > maxRock) {
+        held = tile.rock;
+        continue;
+      }
       setCell(g.world, tx, ty, CELL.empty);
     }
   }
   g.events.push({ kind: 'explosion', x, y, radius });
+  if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
   blastKeeper(g, x, y, radius, keeperDamage);
 }
 

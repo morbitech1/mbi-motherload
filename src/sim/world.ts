@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { BUILDINGS } from '../data/buildings';
 import { ORES, RELICS } from '../data/ores';
-import { ROCKS } from '../data/rocks';
+import { ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp, makeRng, type Rng } from '../util';
 import { CELL, oreCell, relicCell, rockCell, tileOf, type Tile } from './tiles';
 
@@ -116,8 +116,9 @@ function layShelves(world: World, rng: Rng): void {
     for (let x = 0; x < world.width; x++) {
       const y = row + Math.round(Math.sin(wave + x * 0.33) * 1.6);
       const inGap = gaps.some((gap) => x >= gap && x < gap + 3);
-      for (let dy = inGap ? -1 : 0; dy <= (inGap ? 1 : 0); dy++) {
-        if (!inGap) setCell(world, x, y, rockCell(kind));
+      // A gap also loses the loose rock right above and below it.
+      for (let dy = inGap ? -1 : 0; dy < SHELF_ROWS + (inGap ? 1 : 0); dy++) {
+        if (!inGap) setCell(world, x, y + dy, rockCell(kind));
         else if (tileOf(getCell(world, x, y + dy)).kind === 'rock') setCell(world, x, y + dy, CELL.soil);
       }
     }

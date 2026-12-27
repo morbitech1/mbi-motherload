@@ -71,13 +71,13 @@ describe('world generation', () => {
     expect(Math.max(...deep)).toBe(deep.at(-1));
   });
 
-  it.each(SEEDS)('lays a shelf of rock across most of the map at least every 40 rows (seed %i)', (seed) => {
+  it.each(SEEDS)('lays a shelf of rock, two rows thick, across most of the map at least every 40 rows (seed %i)', (seed) => {
     const world = generateWorld(seed);
     const isRock = (x: number, y: number): boolean => tileOf(getCell(world, x, y)).kind === 'rock';
-    // A shelf ripples by up to two rows, so count the columns with rock in a band of five.
+    // A shelf ripples by up to two rows, so count the columns with two rocks in a stack in a band of six.
     const columnsBlocked = (y: number): number => {
       let count = 0;
-      for (let x = 0; x < world.width; x++) if ([0, 1, 2, 3, 4].some((dy) => isRock(x, y + dy))) count += 1;
+      for (let x = 0; x < world.width; x++) if ([0, 1, 2, 3, 4].some((dy) => isRock(x, y + dy) && isRock(x, y + dy + 1))) count += 1;
       return count;
     };
     for (let top = 70; top + 45 < world.soilRows - 12; top += 40) {
