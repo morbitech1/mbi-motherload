@@ -28,7 +28,6 @@ const SLAB = 10;
 const LARGEST_SLAB_TILE = 48;
 /** The most slabs painted in one frame. Ground that has to wait for its slab is painted cell by cell. */
 const SLABS_PER_FRAME = 4;
-const MOST_SLABS = 120;
 
 /** A finished picture of some ground, and the cells it shows. Its tunnel edges depend on the cells right around it too. */
 interface Slab {
@@ -43,6 +42,7 @@ interface Slab {
 
 /** Draws the ground, with all that stands still in it. */
 export class Terrain {
+  /** In the order in which they were last on the screen, so the ones away longest come first. */
   private readonly slabs = new Map<string, Slab>();
 
   draw(ctx: Ctx, g: Game, corner: Corner, sprites: GroundSprites, time: number): void {
@@ -51,13 +51,27 @@ export class Terrain {
       x0: Math.floor(left / tile), x1: Math.floor((left + ctx.canvas.width) / tile),
       y0: Math.max(0, Math.floor(top / tile)), y1: Math.floor((top + ctx.canvas.height) / tile),
     };
-    if (this.slabs.size > MOST_SLABS || tile > LARGEST_SLAB_TILE) this.slabs.clear();
+    if (tile > LARGEST_SLAB_TILE) this.drop([...this.slabs], 0);
     if (seen.y1 < seen.y0) return;
     ctx.fillStyle = DARK;
     ctx.fillRect(0, seen.y0 * tile - top, ctx.canvas.width, ctx.canvas.height);
-    if (tile <= LARGEST_SLAB_TILE) this.drawSlabs(ctx, g, corner, seen, sprites);
-    else paintCells(ctx, g.world, corner, seen, sprites, (x, y) => sightAt(g, x, y) === 'unseen');
+    if (tile <= LARGEST_SLAB_TILE) {
+      this.drawSlabs(ctx, g, corner, seen, sprites);
+      const away = [...this.slabs].filter(([, { area }]) => area.x1 < seen.x0 || area.x0 > seen.x1 || area.y1 < seen.y0 || area.y0 > seen.y1);
+      this.drop(away, ctx.canvas.width * ctx.canvas.height);
+    } else paintCells(ctx, g.world, corner, seen, sprites, (x, y) => sightAt(g, x, y) === 'unseen');
     drawMoving(ctx, g, corner, seen, sprites, time);
+  }
+
+  /** Drops slabs from the start of the list until the rest of it has no more pixels than `spare`. */
+  private drop(slabs: readonly (readonly [string, Slab])[], spare: number): void {
+    let pixels = slabs.reduce((sum, [, { canvas }]) => sum + canvas.width * canvas.height, 0);
+    for (const [key, { canvas }] of slabs) {
+      if (pixels <= spare) return;
+      pixels -= canvas.width * canvas.height;
+      this.slabs.delete(key);
+      canvas.width = 0; // Some browsers keep the memory of a canvas for a long time after its last use.
+    }
   }
 
   private drawSlabs(ctx: Ctx, g: Game, corner: Corner, seen: Area, sprites: GroundSprites): void {
@@ -67,6 +81,7 @@ export class Terrain {
       for (let sx = Math.floor(seen.x0 / SLAB); sx <= Math.floor(seen.x1 / SLAB); sx++) {
         const key = `${sx},${sy}`;
         const kept = this.slabs.get(key);
+        if (kept) { this.slabs.delete(key); this.slabs.set(key, kept); }
         let slab = kept && isCurrent(kept, g.world) ? kept : null;
         const isSharp = slab?.sprites === sprites && slab.tile === tile;
         // The sprites get the size of the tile when the zoom rests. Until then a stretched slab is good enough.

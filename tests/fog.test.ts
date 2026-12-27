@@ -239,6 +239,68 @@ describe('the ground on the screen', () => {
       expect(painted() - after).toBeGreaterThan((after - before) * 1.5);
     });
 
+    describe('that left the screen', () => {
+      const made: HTMLCanvasElement[] = [];
+      beforeEach(() => {
+        made.length = 0;
+        const create = document.createElement.bind(document);
+        vi.spyOn(document, 'createElement').mockImplementation((name: string) => {
+          const element = create(name);
+          if (element instanceof HTMLCanvasElement) made.push(element);
+          return element;
+        });
+      });
+      /** All pixels in the canvases of the slabs, without the screen of each frame. */
+      const held = (): number => made.reduce((sum, c) => sum + (c.width === 10 * SMALL ? c.width * c.height : 0), 0);
+      const work = (): number => made.reduce((sum, c) => sum + (c.width === 10 * SMALL ? contextOf(c).calls.length : 0), 0);
+      /** Shows the ground from this row down, until all of its slabs are painted. */
+      const goTo = (terrain: Terrain, row: number): void => {
+        for (let i = 0; i < 4; i++) frame(terrain, g, { ...near, top: row * SMALL });
+      };
+      /** Whether the ground from this row down needs no painting. */
+      const isReady = (terrain: Terrain, row: number): boolean => {
+        const before = work();
+        goTo(terrain, row);
+        return work() === before;
+      };
+
+      it('never leave the screen without ground on a long fall, and hold no more pixels than one more screen', () => {
+        const terrain = new Terrain();
+        goTo(terrain, 50);
+        let most = 0;
+        for (let row = 50; row < 450; row++) {
+          const { slabs, cells } = frame(terrain, g, { ...near, top: row * SMALL });
+          expect(cells, `row ${row}`).toBe(0);
+          expect(held(), `row ${row}`).toBeLessThanOrEqual((slabs * 10 * 10 + 20 * 20) * SMALL * SMALL);
+          most = Math.max(most, held() - slabs * (10 * SMALL) ** 2);
+        }
+        expect(most).toBe((20 * SMALL) ** 2);
+      });
+
+      it('count as well when the rig drives away to the side', () => {
+        const terrain = new Terrain();
+        for (const column of [0, 20]) for (let i = 0; i < 4; i++) frame(terrain, g, { ...near, left: column * SMALL });
+        const { slabs } = frame(terrain, g, { ...near, left: 20 * SMALL });
+        expect(held()).toBe((slabs + 4) * (10 * SMALL) ** 2);
+      });
+
+      it('go in the order in which they left it, and not in the order in which they were painted', () => {
+        const terrain = new Terrain();
+        // Three slabs side by side fit, and one screen has room for four more.
+        for (const row of [50, 60, 70, 60, 50]) goTo(terrain, row);
+        expect(isReady(terrain, 60)).toBe(true);
+        expect(isReady(terrain, 70)).toBe(false);
+      });
+
+      it('go at once when the tiles get large', () => {
+        const terrain = new Terrain();
+        goTo(terrain, 50);
+        expect(held()).toBeGreaterThan(0);
+        frame(terrain, g, { left: 10 * TILE, top: 50 * TILE, tile: TILE }, buildGroundSprites(TILE));
+        expect(held()).toBe(0);
+      });
+    });
+
     it('keeps the slabs while the zoom moves, and paints them again once it rests', () => {
       const terrain = new Terrain();
       for (let i = 0; i < 4; i++) frame(terrain, g);
