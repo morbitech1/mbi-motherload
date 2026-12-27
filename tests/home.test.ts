@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { RIG } from '../src/config';
 import { NO_PERKS, perkValue } from '../src/data/perks';
 import { step } from '../src/sim/game';
-import { fuelHome, fuelToTurnBack } from '../src/sim/home';
-import { maxFuel, NO_INPUT, type Controls, type Game } from '../src/sim/state';
+import { fuelHome, fuelToTurnBack, FuelWatch } from '../src/sim/home';
+import { createGame, maxFuel, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
-import { openWaysHome, setCell } from '../src/sim/world';
+import { setCell } from '../src/sim/world';
+import { makeRng } from '../src/util';
 import { DT, plainGame, putInCell } from './helpers';
+import { digAbout, flyHome, steer } from './pilot';
 
 function open(g: Game, fromX: number, fromY: number, toX: number, toY: number): void {
   for (let y = fromY; y <= toY; y++) for (let x = fromX; x <= toX; x++) setCell(g.world, x, y, CELL.empty);
@@ -86,22 +88,6 @@ describe('the fuel to turn back with', () => {
     return x < target ? { right: true } : { left: true };
   }
 
-  /** Follows the open way back like a careful player: up in the middle of a shaft, and along the floor. */
-  function flyHome(g: Game): void {
-    while (g.rig.action.kind === 'digging') step(g, NO_INPUT, DT);
-    const { width } = g.world;
-    const way = [...openWaysHome(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), () => false)].reverse();
-    let next = 1;
-    for (let t = 0; t < 120 && g.status.kind === 'active' && g.rig.y > 0; t += DT) {
-      const cell = way[next] ?? (way.at(-1) ?? 0) - width;
-      const dx = (cell % width) + 0.5 - g.rig.x;
-      const dy = Math.floor(cell / width) + 0.6 - g.rig.y;
-      if (next < way.length && Math.abs(dx) < 0.3 && Math.abs(dy) < 0.45) { next += 1; continue; }
-      const up = dy < -0.4 ? Math.abs(dx) < 0.12 || !g.rig.grounded : !g.rig.grounded && dy < -0.02;
-      step(g, { left: dx < -0.08, right: dx > 0.08, up, down: false }, DT);
-    }
-  }
-
   it.each([[0, 0], [0, 2], [1, 1], [3, 3]])('gets a rig home from a winding shaft after 3 seconds of digging on, tier %i with ore %i', (tier, ore) => {
     const g = plainGame();
     Object.assign(g.upgrades, { engine: tier, tank: tier, drill: tier });
@@ -111,6 +97,22 @@ describe('the fuel to turn back with', () => {
     while (g.rig.fuel >= fuelToTurnBack(g)) step(g, { ...NO_INPUT, ...windingDig(g) }, DT);
     for (let t = 0; t < 3; t += DT) step(g, { ...NO_INPUT, ...windingDig(g) }, DT);
     expect(g.rig.y).toBeGreaterThan(15);
+    flyHome(g);
+    expect(g.status).toEqual({ kind: 'active' });
+    expect(g.rig.y).toBeLessThanOrEqual(0);
+  });
+
+  it.each([1, 3, 4, 9])('gets a rig with good parts home from deep in a real world, with a pilot who wastes some fuel (%i)', (seed) => {
+    const g = createGame(seed);
+    Object.assign(g.upgrades, { engine: 3, tank: 3, drill: 3, bay: 3 });
+    g.tremorIn = 1e9;
+    Object.assign(g.rig, { x: 17.5, fuel: maxFuel(g), hull: 1e9 });
+    const pilot = digAbout(makeRng(seed));
+    const watch = new FuelWatch();
+    let steps = 0;
+    steer(g, pilot, () => steps++ % 30 === 0 && watch.look(g) === 'turnBack');
+    expect(g.rig.y).toBeGreaterThan(80);
+    steer(g, pilot, (seconds) => seconds >= 3);
     flyHome(g);
     expect(g.status).toEqual({ kind: 'active' });
     expect(g.rig.y).toBeLessThanOrEqual(0);

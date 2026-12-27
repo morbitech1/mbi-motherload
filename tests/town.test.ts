@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, TOWN_RESERVE, WORLD } from '../src/config';
+import { BURN, RIG, TOWN_RESERVE, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
 import { PARTS } from '../src/data/parts';
 import { step } from '../src/sim/game';
 import { placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, NO_INPUT, type Game } from '../src/sim/state';
+import { baySize, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, layFoundations, setCell } from '../src/sim/world';
 import { DT, plainGame, run } from './helpers';
+import { steer, type Pilot } from './pilot';
 
 const DEPOT = 6.5;
 const COLUMNS = Array.from({ length: WORLD.width }, (_, x) => x);
@@ -72,6 +73,50 @@ describe.each([['flat ground', false], ['a shaft in every gap', true]])('a rig i
   });
 });
 
+describe('a rig that slips into a shaft in town', () => {
+  it.each(PARTS.engine.tiers.map((_, engine) => engine))('gets out and to the depot with almost no fuel, engine %i', (engine) => {
+    const g = town(true);
+    g.upgrades.engine = engine;
+    for (const fuel of [0, 0.02, 0.2]) for (const full of [false, true]) {
+      g.cargo[8] = full ? baySize(g) : 0;
+      placeRig(g, WORLD.spawnX, -RIG.halfHeight);
+      Object.assign(g.rig, { grounded: true, fuel });
+      g.rig.hull = 1e9;
+      steer(g, () => ({ left: true }), () => g.rig.y > 0.1);
+      steer(g, () => ({}), (seconds) => seconds >= 0.6);
+      expect(g.rig.y).toBeGreaterThan(2);
+      driveToDepot(g);
+      expectAtDepot(g, `with ${fuel} L, ${full ? 'full' : 'empty'}`);
+      expect(g.rig.fuel).toBe(fuel);
+    }
+  });
+
+  it('gets no fuel for free, however often it digs, climbs out, and loads the game', () => {
+    let g = plainGame();
+    Object.assign(g.rig, { x: 17.5, fuel: 1.5 });
+    let { fuel } = g.rig;
+    const pilots: [Pilot, (seconds: number) => boolean][] = [
+      [() => ({ down: true }), () => g.rig.action.kind === 'digging'],
+      [() => ({}), () => g.rig.action.kind === 'free'],
+      [() => ({ up: true, left: g.rig.y < -0.5 }), () => g.rig.y < -1 && g.rig.x < 16],
+      [() => ({}), () => g.rig.grounded],
+      [() => ({ right: true }), () => g.rig.x > 17.2],
+    ];
+    for (let round = 0; round < 20 && g.status.kind === 'active'; round++) for (const [pilot, until] of pilots) {
+      steer(g, pilot, until);
+      expect(g.rig.fuel).toBeLessThanOrEqual(fuel);
+      ({ fuel } = g.rig);
+      if (g.status.kind !== 'active') break;
+      const text = serialize(g);
+      const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+      if (loaded.kind !== 'loaded') throw new Error('the save did not load');
+      g = loaded.game;
+    }
+    expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(g.stats.tilesDug).toBeLessThan(1.5 / (BURN.dig * 0.75) + 1);
+  });
+});
+
 describe('fuel in town', () => {
   it('lasts while the rig stands or drives', () => {
     const g = plainGame();
@@ -86,7 +131,7 @@ describe('fuel in town', () => {
     run(g, 1, { up: true });
     expect(g.rig.fuel).toBeLessThan(11.8);
     run(g, 60, { up: true });
-    expect(g.rig.fuel).toBe(TOWN_RESERVE);
+    expect(g.rig.fuel).toBe(TOWN_RESERVE.liters);
   });
 
   it('burns during a dig, also the last bit', () => {
@@ -99,14 +144,16 @@ describe('fuel in town', () => {
     expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 
-  it('leaves enough to climb out after a slip into a shaft', () => {
-    const g = town(true);
-    g.cargo[8] = baySize(g);
-    Object.assign(g.rig, { x: 17.5, fuel: TOWN_RESERVE });
-    run(g, 0.3);
-    expect(g.rig.y).toBeGreaterThan(0.2);
-    run(g, 1.5, { up: true });
-    expect(g.rig.y).toBeLessThan(0);
-    expect(g.status).toEqual({ kind: 'active' });
+  it('still runs out when the rig digs near town, or flies further down', () => {
+    const lost = (y: number, input: Partial<Controls>): Game => {
+      const g = town(true);
+      setCell(g.world, 17, 6, CELL.soil);
+      Object.assign(g.rig, { x: 17.5, y, fuel: 0.2, hull: 1e9 });
+      run(g, 3, input);
+      return g;
+    };
+    expect(lost(5, { down: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+    expect(lost(5, { up: true }).status).toEqual({ kind: 'active' });
+    expect(lost(TOWN_RESERVE.rows + 4, { up: true }).status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 });

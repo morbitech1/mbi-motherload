@@ -235,19 +235,18 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
 
 function burnFuel(g: Game, dt: number): void {
   const { rig } = g;
-  // A rig that made it home always gets to the depot. So driving there is free, and hopping over a shaft on
-  // the way leaves something in the tank.
-  const inTown = rig.y <= 0 && rig.action.kind === 'free';
-  if (inTown && rig.grounded && !rig.thrusting) return;
+  // A rig that made it home always gets to the depot, so in town only flying costs anything.
+  if (rig.y <= 0 && rig.grounded && !rig.thrusting && rig.action.kind === 'free') return;
+  const nearTown = rig.y <= TOWN_RESERVE.rows && rig.action.kind === 'free';
   let rate: number = BURN.idle;
   if (rig.action.kind === 'digging') rate += BURN.dig;
   else {
     if (rig.thrusting) rate += BURN.thrust;
     if (rig.driving) rate += BURN.drive;
   }
-  const least = inTown ? Math.min(rig.fuel, TOWN_RESERVE) : 0;
+  const least = nearTown ? Math.min(rig.fuel, TOWN_RESERVE.liters) : 0;
   rig.fuel = Math.max(least, rig.fuel - rate * (1 - perkValue(g.perks, 'fuel')) * dt);
-  if (rig.fuel <= 0 && !inTown) wreck(g, 'fuel');
+  if (rig.fuel <= 0 && !nearTown) wreck(g, 'fuel');
 }
 
 export function stepRig(g: Game, input: Controls, dt: number): void {

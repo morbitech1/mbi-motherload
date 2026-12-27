@@ -4,7 +4,10 @@ import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import type { Game } from '../src/sim/state';
 import { plainGame, putInCell } from './helpers';
-import { begin, down, play, up } from './page';
+import { begin, button, currentGame, down, play, reload, tap, up } from './page';
+
+/** The rig gets a moment to move off before the first look at the fuel. */
+const FIRST_LOOK = 1.1;
 
 let game: Game;
 const toast = (): string => document.querySelector('#toast:not([hidden])')?.textContent ?? '';
@@ -49,7 +52,7 @@ describe('the warning to turn back', () => {
   it('shows once while the rig stands still', () => {
     stranded();
     begin(game);
-    play(0.1);
+    play(FIRST_LOOK);
     expect(toast()).toContain('Turn back now');
     play(2.1);
     expect(toast()).toBe('');
@@ -61,7 +64,7 @@ describe('the warning to turn back', () => {
     stranded();
     begin(game);
     down(key);
-    play(0.5);
+    play(FIRST_LOOK);
     for (let i = 0; i < 40; i++) {
       play(0.2);
       expect(toast(), `after ${i / 5} s`).toContain('Turn back now');
@@ -82,8 +85,9 @@ describe('the warning to turn back', () => {
     }
     expect(game.rig.y).toBeGreaterThan(20);
     up('ArrowUp');
-    play(0.35); // The rig still rises until then.
-    setCell(game.world, 10, Math.floor(game.rig.y) + 1, CELL.soil);
+    const ledge = Math.floor(game.rig.y) - 1;
+    setCell(game.world, 10, ledge + 1, CELL.soil);
+    putInCell(game, 10, ledge);
     play(1);
     expect(toast(), 'during a rest on the way').toBe('');
     down('ArrowDown');
@@ -95,11 +99,33 @@ describe('the warning to turn back', () => {
   it('comes again in the next run', () => {
     stranded();
     begin(game);
-    play(3);
+    play(4);
     expect(toast()).toBe('');
     begin(game);
-    play(0.1);
+    play(FIRST_LOOK);
     expect(toast()).toContain('Turn back now');
+  });
+
+  it('does not come again when the player goes on with the way home after a break', () => {
+    stranded();
+    begin(game);
+    down('ArrowUp');
+    play(2);
+    up('ArrowUp');
+    reload();
+    button('continue').click();
+    game = currentGame();
+    expect(game.rig.y).toBeGreaterThan(40);
+    play(2.1); // A message from before the break can still be on the screen.
+    tap('Escape');
+    play(0.4); // Nobody has a key down at once.
+    down('ArrowUp');
+    for (let i = 0; i < 20; i++) {
+      play(0.2);
+      expect(toast()).toBe('');
+    }
+    up('ArrowUp');
+    expect(game.rig.y).toBeGreaterThan(15);
   });
 
   it('does not come at an outpost that the rig can reach, but does when the ground is in between', () => {
@@ -107,7 +133,7 @@ describe('the warning to turn back', () => {
     setCell(game.world, 12, 60, CELL.empty);
     game.outposts.push({ x: 12, row: 60 });
     begin(game);
-    play(0.1);
+    play(FIRST_LOOK);
     expect(toast()).toContain('Turn back now');
     setCell(game.world, 11, 60, CELL.empty);
     play(2.5);
@@ -120,7 +146,7 @@ describe('the warning to turn back', () => {
 it('says what an empty tank means when the fuel gets low in town', () => {
   game.rig.fuel = 2.9;
   begin(game);
-  play(0.1);
+  play(FIRST_LOOK);
   expect(toast()).toBe('Fuel is low. An empty tank below ground ends the run.');
   play(3);
   expect(toast()).toBe('');

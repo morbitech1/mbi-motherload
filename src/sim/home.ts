@@ -32,14 +32,14 @@ export type FuelNews = 'turnBack' | 'low';
 export class FuelWatch {
   private told: FuelNews | null = null;
   private way = 0;
-  /** Whether the way home got shorter when it last changed. */
+  /** Whether the way home got shorter when it last changed. At the first look, a rig that climbs counts too. */
   private homeward = false;
 
   /** What to say now, or null. This searches the map, so ask only a few times a second. */
   look(g: Game): FuelNews | null {
     const before = this.way;
     this.way = fuelHome(g);
-    if (this.way !== before) this.homeward = this.way < before;
+    if (this.way !== before) this.homeward = before === 0 ? g.rig.thrusting : this.way < before;
     if (this.way > 0 && g.rig.fuel < fuelToTurnBack(g, this.way)) {
       // On the way home, the player already does what this asks for. Once told, only going on brings it back.
       if (this.homeward || (this.told === 'turnBack' && this.way === before)) return null;

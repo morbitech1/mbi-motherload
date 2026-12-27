@@ -42,8 +42,11 @@ export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as cons
  */
 export const TURN_BACK = { seconds: 5, slack: 1.2, bend: 0.1 } as const;
 
-/** Liters that flying over town never takes, so that a slip into a shaft on the way to the depot is not the end. */
-export const TOWN_RESERVE = 0.5;
+/**
+ * Flying over town, and down to so many rows below it, never takes the last liters. So a rig that made it home
+ * can hop over a shaft on the way to the depot, and get out of one that it slips into. Digging takes them.
+ */
+export const TOWN_RESERVE = { liters: 0.5, rows: 12 } as const;
 
 export const DIG = {
   baseSeconds: 0.75,
