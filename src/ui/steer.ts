@@ -1,3 +1,4 @@
+import { RIG } from '../config';
 import { NO_INPUT, type Controls } from '../sim/state';
 import { h } from './dom';
 import { MAX_SLIP } from './touch';
@@ -16,7 +17,8 @@ export interface RigOnScreen extends Point {
 export interface RigMotion {
   readonly isDigging: boolean;
   readonly isStanding: boolean;
-  readonly isFalling: boolean;
+  /** Tiles per second downward, or 0. */
+  readonly fallSpeed: number;
 }
 
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
@@ -88,6 +90,8 @@ const isMoving = (c: Controls): boolean => c.left || c.right || c.up || c.down;
 
 /** Seconds before a finger steers, because it can be the first one of a pinch. */
 const PINCH_WAIT = 0.08;
+/** A rig that falls faster than this can land hard within that time, so a finger above it brakes at once. */
+const HARD_FALL = RIG.safeLanding - RIG.gravity * PINCH_WAIT;
 /** The second tap of a double-tap that closed a menu is shorter than this many seconds, and does nothing. */
 const SECOND_TAP = 0.2;
 /** A tap steers for at least this many seconds. That is enough to dig the tile next to the rig, or for a small hop. */
@@ -256,7 +260,7 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, { isDigging, isStanding, isFalling }: RigMotion, dt: number): Controls {
+  update(rig: RigOnScreen, { isDigging, isStanding, fallSpeed }: RigMotion, dt: number): Controls {
     this.rig = rig;
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
@@ -273,20 +277,25 @@ export class Steer {
     if (press.dig.kind === 'new') press.rig = rig;
     const { rig: seen, at } = press;
     press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, (at.y - seen.y) / seen.tile, dt, { isStanding, moved: distance(press.from, at) });
-    if (press.lifted === null && press.age < this.waitOf(press, isFalling && steerControls(x, y, press.dig).up)) return NO_INPUT;
+    const isFalling = fallSpeed > 0;
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
-    const brakes = isFalling && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
-    if (!brakes && !press.isMissed) {
+    const keepsBraking = isFalling && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
+    const brakes = keepsBraking || (isFalling && !press.isMissed && steerControls(x, y, press.dig).up);
+    const isWaiting = press.lifted === null && press.age < this.waitOf(press, brakes);
+    if (isWaiting && !keepsBraking && !(brakes && fallSpeed > HARD_FALL)) return NO_INPUT;
+    if (!keepsBraking && !press.isMissed) {
       press.controls = steerControls(x, y, press.dig, press.controls);
       press.brakeAt = press.at;
     }
+    // If this is a pinch, it slows the fall for a moment, which does no harm. It must not turn the rig.
+    if (isWaiting) return { ...NO_INPUT, up: press.controls.up };
     if (isMoving(press.controls)) this.count(press, isDigging, dt);
     else if (press.lifted !== null) this.release();
     if (this.press) this.show(press, rig);
     return press.controls;
   }
 
-  /** Seconds until a finger that is down does something. A fall does not wait for the end of a double-tap. */
+  /** Seconds until a finger that is down steers. A fall does not wait for the end of a double-tap. */
   private waitOf({ isSecondTap, byFinger }: Press, brakesFall: boolean): number {
     if (isSecondTap && !brakesFall) return SECOND_TAP;
     return byFinger ? PINCH_WAIT : 0;
@@ -313,8 +322,8 @@ export class Steer {
     if (!this.pair || !this.isInPair(e)) return;
     const { first, second } = this.pair;
     this.pair = null;
-    // The first one only goes on with what it did. If it did nothing yet, this can be a pinch that failed.
-    const goesOn = first.pointer === e.pointerId ? second : isMoving(first.controls) && first;
+    // The first one only goes on with what it did. If it did not steer yet, this can be a pinch that failed.
+    const goesOn = first.pointer === e.pointerId ? second : first.age >= PINCH_WAIT && isMoving(first.controls) && first;
     if (goesOn) this.press = { ...goesOn, age: 0, wasInPair: true };
   }
 

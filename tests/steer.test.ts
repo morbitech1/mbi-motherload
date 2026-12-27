@@ -249,13 +249,41 @@ describe('steering on the game', () => {
     while (game.rig.vy > 0) {
       expect(game.rig).toMatchObject({ thrusting: true, driving: false, grounded: false });
       hasPassed ||= rigOnScreen().y < finger - 5;
-      pass(0.02);
+      pass(1 / 60);
     }
     expect(hasPassed).toBe(true);
     // With the fall over, the finger below it no longer asks for the thrusters.
     pass(0.05);
     expect(game.rig.thrusting).toBe(false);
   });
+
+  /** Lets the rig fall in a wide pit until it is this fast. */
+  function fallAt(speed: number): void {
+    onTop();
+    for (let x = 14; x < 28; x++) for (let y = 0; y < 20; y++) setCell(game.world, x, y, CELL.empty);
+    Object.assign(game.rig, { x: 20.5, y: 1, vy: speed, grounded: false });
+    pass(0.02);
+  }
+
+  it('brakes at once when the rig falls so fast that the landing would hurt, but turns to the side only after the wait', () => {
+    fallAt(11);
+    press(2, -2);
+    pass(0.02);
+    expect(game.rig).toMatchObject({ thrusting: true, vx: 0 });
+    pass(0.03);
+    expect(game.rig).toMatchObject({ thrusting: true, vx: 0 });
+    pass(0.1);
+    expect(game.rig.thrusting).toBe(true);
+    expect(game.rig.vx).toBeGreaterThan(0);
+  });
+
+  it.each([['above the rig and slow', 4, 0, -2], ['beside the rig', 11, 2, 0], ['below the rig', 11, 0, 2]] as const)(
+    'waits as always during a fall when the press is %s', (_, speed, x, y) => {
+      fallAt(speed);
+      press(x, y);
+      pass(0.06);
+      expect(game.rig).toMatchObject({ thrusting: false, vx: 0 });
+    });
 
   it('stops braking when the finger itself goes elsewhere', () => {
     onTop();
@@ -765,6 +793,23 @@ describe('two fingers on the game', () => {
     }
     expect(game.stats.tilesDug).toBe(0);
     expect(localStorage.getItem('gravelheart.zoom')).not.toBeNull();
+    expect(joypadIsAway()).toBe(false);
+  });
+
+  it('never steer a rig that falls fast. The first one can only brake it until the second one lands', () => {
+    for (let x = 14; x < 28; x++) for (let y = 0; y < 24; y++) setCell(game.world, x, y, CELL.empty);
+    Object.assign(game.rig, { x: 20.5, y: 0, vy: 12, grounded: false });
+    pass(0.02);
+    press(2, -2);
+    pass(0.05);
+    expect(game.rig.thrusting).toBe(true);
+    press(-2, 2, SECOND);
+    pass(0.1);
+    expect(game.rig).toMatchObject({ x: 20.5, vx: 0, thrusting: false });
+    // A pinch that fails: neither has moved, and the second one lifts first.
+    lift(-2, 2, SECOND);
+    pass(0.2);
+    expect(game.rig).toMatchObject({ x: 20.5, vx: 0, thrusting: false });
     expect(joypadIsAway()).toBe(false);
   });
 
