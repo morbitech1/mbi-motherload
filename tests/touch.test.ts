@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
@@ -554,6 +555,23 @@ describe('buttons on a touchscreen', () => {
     expect(game.rig.thrusting).toBe(true);
   });
 
+  it('show what an achievement is about, without drawing the menu again', () => {
+    game.stats.tilesDug = 1_000;
+    play(0.1);
+    lift(tool('Pause'));
+    lift(button('achievements'));
+    const [tiles, locked] = [ACHIEVEMENT_IDS.indexOf('tiles'), ACHIEVEMENT_IDS.indexOf('beat')].map((i) => button(`badge-${i}`));
+    if (!tiles || !locked) throw new Error('no badges');
+    expect(find('.badge-detail').textContent).toContain('Tap an icon');
+    lift(tiles);
+    expect(find('.badge-detail').textContent).toContain('You dug 1,000 tiles in one run.');
+    lift(locked, { alone: false });
+    expect(find('.badge-detail').textContent).toBe('Not unlocked yet');
+    expect(tiles.isConnected).toBe(true);
+    lift(find('#screen .close'));
+    expect(menuTitle()).toBe('Paused');
+  });
+
   it('leave a finger on its own in a menu to the browser, which knows when it scrolls', () => {
     lift(tool('Pause'));
     lift(button('sound'), { y: 25 });
@@ -880,6 +898,7 @@ describe('the places of the controls', () => {
     expect(reach('.hotbar', 'start')).toBe(sides);
     expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
     for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
+    expect(px('#banner', 'left') + px('#banner', 'max-width')).toBeLessThanOrEqual(sides);
   });
 
   it('match what the camera keeps clear on a computer', () => {
@@ -988,6 +1007,7 @@ describe('the places of the controls', () => {
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
       ['#toast', box('#toast', screen, lines(linesIn('#toast', note.right - note.left), '#toast'), noteWidth)],
+      ['#banner', box('#banner', screen, lines(width > height ? 3 : 2, '#banner') + 4)],
     ]);
     for (const selector of boxes.keys()) {
       const element = find(selector);
@@ -1104,7 +1124,7 @@ describe('the places of the controls', () => {
     for (const line of [...ready, ...lines()]) expect(line.length).toBeLessThanOrEqual(36);
   });
 
-  const PASSING = new Set(['#radio', '#toast']);
+  const PASSING = new Set(['#radio', '#toast', '#banner']);
   /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
   const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
   const SCREENS = {
@@ -1121,10 +1141,13 @@ describe('the places of the controls', () => {
       document.body.classList.toggle('lefty', side === 'left');
       holdPhone(way);
       // Held upright, there is no room for a message and the red note side by side.
-      const allowed = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
+      const beside = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
       find('#toast').hidden = false;
-      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio']]) {
-        for (const selector of ['#radio', '.boss']) find(selector).hidden = !more.includes(selector);
+      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio'], ['#banner'], ['#banner', '#radio'], ['#banner', '.boss'], ['#banner', '.boss', '#radio']]) {
+        for (const selector of ['#radio', '.boss', '#banner']) find(selector).hidden = !more.includes(selector);
+        // In the Keeper fight the banner has the same place as the messages, and waits for them.
+        const waits = way === 'upright' && more.includes('.boss');
+        const allowed = waits ? [...beside, '#radio and #banner', '#toast and #banner'] : beside;
         for (const [width, height] of SCREENS[way]) {
           Object.assign(window, { innerWidth: width, innerHeight: height });
           const boxes = [...layout([width, height])];

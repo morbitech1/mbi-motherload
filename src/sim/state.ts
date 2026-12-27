@@ -75,6 +75,18 @@ export interface Stats {
   jobPay: number;
 }
 
+/** What the rig did in this trip and in this fight. Only achievements ask for it, and a reload must not forget it. */
+export interface Feats {
+  /** Deepest rows since the rig last stood in town: anywhere, and at the left and right edge of the map. */
+  deepest: number;
+  leftEdge: number;
+  rightEdge: number;
+  /** Used a slingshot, and not hurt since. */
+  flung: boolean;
+  /** A charge went off since the Keeper woke up. */
+  blasted: boolean;
+}
+
 export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
@@ -97,6 +109,8 @@ export type GameEvent =
   | { readonly kind: 'itemRefused'; readonly reason: string }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'traveled' }
+  /** Kinds of ore sold at the assay office, by position in ORES. */
+  | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
   | { readonly kind: 'keeperWindup'; readonly attack: string }
@@ -136,6 +150,7 @@ export interface Game {
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
   readonly stats: Stats;
+  readonly feats: Feats;
   readonly rng: Rng;
   /** Drained by the UI after every frame. */
   readonly events: GameEvent[];
@@ -206,6 +221,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },

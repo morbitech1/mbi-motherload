@@ -288,9 +288,15 @@ describe('the place of things on the board', () => {
   // These tests have no layout, so they can only look at the rules.
   it('uses the width of a large window, and never shows the white scrollbar of the browser', () => {
     open('jobs');
-    expect(document.querySelector('#screen .menu')?.classList.contains('board')).toBe(true);
+    const menu = document.querySelector('#screen .menu');
+    expect(menu?.classList.contains('job-board')).toBe(true);
+    // The achievements have a board too. No rule for anything but menus may hit this one.
+    const selectors = [...css.replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}@;]+)\{[^{}]*\}/g)].flatMap((rule) => rule[1]?.trim().split(/,(?![^(]*\))\s*/) ?? []);
+    const hits = selectors.filter((selector) => /[.#]/.test(selector) && menu?.matches(selector));
+    expect(hits).toContain('.menu');
+    expect(hits.filter((selector) => !selector.includes('.menu'))).toEqual([]);
     const width = (menu: string): number => Number(new RegExp(`^\\.menu\\.${menu} \\{ width: min\\((\\d+)px, 100%\\); \\}`, 'm').exec(css)?.[1]);
-    expect(width('board')).toBeGreaterThan(width('large') * 1.5);
+    expect(width('job-board')).toBeGreaterThan(width('large') * 1.5);
     expect(css).toMatch(/@media \(min-width: 760px\) \{\s+\.offers:not\(\.gear\) \{ grid-template-columns: repeat\(3, 1fr\); \}/);
     // Everything that scrolls.
     const scrolls = [...css.matchAll(/^([^\n{]+) \{[^}]*overflow(?:-y)?: auto/gm)].map((rule) => rule[1]);

@@ -124,6 +124,7 @@ export class Sound {
   click(): void { this.tone(520, 660, 0.06, 0.1); }
   sell(): void { [0, 4, 7, 12].forEach((s, i) => this.tone(440 * 2 ** (s / 12), 440 * 2 ** (s / 12), 0.22, 0.16, 'triangle', i * 0.07)); }
   buy(): void { this.tone(300, 600, 0.12, 0.18, 'square'); this.tone(600, 900, 0.16, 0.14, 'triangle', 0.1); }
+  unlock(): void { [0, 4, 9, 16].forEach((s, i) => this.tone(587 * 2 ** (s / 12), 587 * 2 ** (s / 12), 0.34, 0.12, 'triangle', i * 0.09)); }
 
   onEvent(event: GameEvent): void {
     switch (event.kind) {
@@ -163,6 +164,7 @@ export class Sound {
       case 'keeperHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
       case 'keeperFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
+      case 'sold': // The button plays it.
       case 'digStart': return;
       default: {
         const _exhaustive: never = event;
