@@ -14,7 +14,7 @@ import { drawOutposts } from './outpostArt';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
-import { tileSize, townLift } from './view';
+import { lowestMiddle, tileSize, townLift } from './view';
 import { drawSky } from './sky';
 import { drawLichen, drawTown } from './town';
 
@@ -60,9 +60,10 @@ export class Scene {
     const { rig } = g;
     // Show more sky when the rig is in town.
     const rows = halfH * 2;
-    const lift = lerp(-townLift(rows, (coveredBottom() / window.innerHeight) * rows), 0, smoothstep(0, 7, rig.y));
+    const covered = (coveredBottom() / window.innerHeight) * rows;
+    const lift = lerp(-townLift(rows, covered), 0, smoothstep(0, 7, rig.y));
     const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW, WORLD.width - halfW);
-    const y = clamp(rig.y + lift, -WORLD.skyCeiling, WORLD.soilRows + WORLD.chamberRows + 1.5 - halfH);
+    const y = clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, covered));
     return [x, y];
   }
 

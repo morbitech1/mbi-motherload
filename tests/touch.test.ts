@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
-import { tileSize, townLift } from '../src/render/view';
+import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { stickControls } from '../src/ui/stick';
 import { begin, down, menuTitle, play, tap, up } from './page';
@@ -134,24 +134,28 @@ describe('the joypad', () => {
 describe('buttons on a touchscreen', () => {
   beforeEach(start);
 
-  it('use an item once for each tap', () => {
+  /** Room in the tank for several cans, so a second press would count. */
+  function needFuel(): void {
     game.items.jerrycan = 5;
+    game.upgrades.tank = 4;
     game.rig.fuel = 1;
+  }
+
+  it('use an item once for each tap', () => {
+    needFuel();
     lift(item('Jerrycan'));
     expect(game.items.jerrycan).toBe(4);
   });
 
   it('work for a second finger while the thumb steers', () => {
-    game.items.jerrycan = 5;
-    game.rig.fuel = 1;
+    needFuel();
     thumb('pointerdown', 0, -1);
     lift(item('Jerrycan'), { alone: false });
     expect(game.items.jerrycan).toBe(4);
   });
 
   it('do nothing when the finger slides off first', () => {
-    game.items.jerrycan = 5;
-    game.rig.fuel = 1;
+    needFuel();
     lift(item('Jerrycan'), { x: 90 });
     expect(game.items.jerrycan).toBe(5);
   });
@@ -218,6 +222,13 @@ describe('the view', () => {
       expect(tileSize(w, height)).toBe(Math.round(Math.max(w / 23, height / 13)));
       expect(townLift(13, 0)).toBeCloseTo(2.73);
     }
+  });
+
+  it('keeps the floor of the chamber above the items on an upright phone', () => {
+    const [rows, covered] = [19, 5.5];
+    const bottom = lowestMiddle(534, rows, covered) + rows / 2;
+    expect(bottom - covered).toBeCloseTo(534);
+    expect(lowestMiddle(534, 13, 0)).toBe(529);
   });
 
   it('keeps the rig in town above the items on an upright phone', () => {

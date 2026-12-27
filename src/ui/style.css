@@ -180,11 +180,18 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch #toast { bottom: 70px; }
 .touch #radio { top: 12px; bottom: auto; left: 244px; right: 160px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
 .touch #radio p { font-size: 14px; line-height: 1.35; margin-top: 3px; }
+.touch .boss { top: 10px; left: 244px; right: 160px; width: auto; transform: none; font-size: 15px; }
+.touch:has(.boss:not([hidden])) #radio { top: 60px; }
 .touch #hud .jobs { top: 98px; gap: 4px; }
 .touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .touch #screen { padding: 10px; touch-action: pan-y; }
 .touch .menu { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
+/* On a small phone held sideways, a message at the top would hide the rig on the Keeper's back. */
+@media (orientation: landscape) and (max-width: 740px) {
+  .touch:has(.boss:not([hidden])) #radio { top: 168px; left: auto; right: 12px; width: 165px; padding: 6px 9px 8px; }
+  .touch:has(.boss:not([hidden])) #radio p { font-size: 13px; }
+}
 /* Upright, there is no room between the thumbs. The items sit above them, and messages go below the gauges. */
 @media (orientation: portrait) {
   .touch .hotbar { bottom: 170px; }
@@ -192,7 +199,12 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .touch #radio { top: 170px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
   .touch #hud .jobs { width: calc(100vw - 160px); }
   .touch:has(#radio:not([hidden])) .jobs { display: none; }
-  .touch .boss { top: 170px; width: calc(100vw - 24px); }
+  .touch .boss { top: 170px; left: 12px; right: 12px; }
   .touch:has(.boss:not([hidden])) #radio { top: 226px; }
+}
+/* A row that is too narrow puts its price and button under its text. */
+@media (max-width: 480px) {
+  .tier, .cargo-row { flex-wrap: wrap; justify-content: flex-end; }
+  .grow { flex-basis: 120px; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge-fill { animation: none !important; } }

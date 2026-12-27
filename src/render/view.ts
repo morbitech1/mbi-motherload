@@ -11,3 +11,8 @@ export function tileSize(width: number, height: number): number {
 export function townLift(rows: number, coveredRows: number): number {
   return Math.min(rows * 0.21, rows / 2 - coveredRows - 1);
 }
+
+/** The lowest row the middle of the screen can show, so the controls never cover the floor of the chamber. */
+export function lowestMiddle(floorRow: number, rows: number, coveredRows: number): number {
+  return floorRow + Math.max(1.5, coveredRows) - rows / 2;
+}
