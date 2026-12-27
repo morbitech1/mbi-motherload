@@ -66,6 +66,9 @@ function savedSeed(store: SaveStore): number | null {
   return result.kind === 'loaded' ? result.game.seed : null;
 }
 
+/** Whether the run of this game was cashed in, for example in another tab. */
+export const hasEnded = (store: SaveStore, g: Game): boolean => loadProfile(store).endedSeeds.includes(g.seed);
+
 /** Erases a save whose run was cashed in. Another open tab, or a page that closed too early, can leave one behind. */
 export function dropEndedSave(store: SaveStore): void {
   const seed = savedSeed(store);
@@ -80,7 +83,7 @@ export function dropEndedSave(store: SaveStore): void {
  */
 export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
-  const kept = profile.endedSeeds.includes(g.seed) || saveProfile(store, {
+  const kept = hasEnded(store, g) || saveProfile(store, {
     ...profile,
     echoes: profile.echoes + g.echoes,
     runsEnded: profile.runsEnded + 1,
