@@ -1,5 +1,4 @@
 import { LOW_FRACTION } from '../config';
-import type { Building } from '../data/buildings';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
@@ -68,7 +67,7 @@ export class Hud {
   show(on: boolean): void { this.root.hidden = !on; }
   syncCash(g: Game): void { this.shownCash = g.cash; }
 
-  update(g: Game, near: Building | null, dt: number): void {
+  update(g: Game, prompt: string | null, dt: number): void {
     const { rig } = g;
     const fuel = rig.fuel / maxFuel(g);
     const hull = rig.hull / maxHull(g);
@@ -90,8 +89,8 @@ export class Hud {
       setText(slot.count, String(g.items[id]));
       slot.root.classList.toggle('none', g.items[id] === 0);
     }
-    this.prompt.hidden = near === null;
-    if (near) setText(this.prompt, `Press E to ${near.prompt}`);
+    this.prompt.hidden = prompt === null;
+    if (prompt) setText(this.prompt, `Press E to ${prompt}`);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;

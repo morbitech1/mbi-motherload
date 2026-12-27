@@ -15,6 +15,14 @@ export function poly(ctx: Ctx, points: readonly (readonly [number, number])[]): 
   ctx.closePath();
 }
 
+export function box(ctx: Ctx, x: number, y: number, w: number, h: number, fill: string, r = 0.05): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.stroke();
+}
+
 export function disc(ctx: Ctx, x: number, y: number, r: number): void {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
