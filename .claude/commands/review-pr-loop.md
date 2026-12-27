@@ -49,6 +49,7 @@ Put these in the brief:
 - What the owner asked for, in the owner's words.
 - The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity.
 - The full text of the sections below: what to check, playtest, findings, problems outside the change, and score.
+- The rule above about `http://localhost:5178`, word for word.
 
 Do not say which score you hope for. The reviewer must not edit tracked files, commit, push, or post.
 
@@ -64,7 +65,7 @@ A playtest is required if the change affects gameplay: rules, prices, the genera
 
 Do both parts:
 
-1. **Scripted play.** Drive the real rules with `step()` from `src/sim/game.ts`, as `tests/helpers.ts` does. Play several seeds, at the start, middle, and end of the game. Keep the script outside the worktree, and run it with a Vitest config next to it. The config exports a plain object that sets `root` to the worktree, and `test.dir` and `test.include` to find the script. Report measured numbers, such as money per minute, time per trip, and how often the player gets stuck.
+1. **Scripted play.** Drive the real rules with `step()` from `src/sim/game.ts`, as `tests/helpers.ts` does. Play several seeds, at the start, middle, and end of the game. Keep the script outside the worktree, and run it with a Vitest config next to it. The config exports a plain object that sets `root` to the worktree, and `test.dir` and `test.include` to find the script. Vitest hides the output of tests that pass, so write the results to a file. Report measured numbers, such as money per minute, time per trip, and how often the player gets stuck.
 2. **Play in the browser.** Serve the review worktree on a free port. In dev builds, `window.dev` has `game` and `begin(game)` for jumping to a depth or an upgrade. Use the feature the way a player would, and read the console for errors.
 
 Use the browser built into the app instead of starting a new Chrome. When you finish, stop only the server you started.
@@ -150,7 +151,7 @@ Do this for every must-fix or should-fix problem that a review found outside the
 3. If the fix changes how the game is meant to play, ask the owner before you build it.
 4. Find where the problem comes from.
    - If an open pull request already fixes it, link that one.
-   - If an open pull request causes it, put that pull request back to draft and take it through this loop again from step 5.
+   - If an open pull request causes it, put that pull request back to draft and add a comment there with the finding and its severity. It no longer passes. Fix it there from step 5, and give the finding to its next reviewer as an earlier finding.
    - Otherwise, fix it on its own branch from `master`, and take that pull request through this whole loop.
 5. Comment on this pull request with a link to the one that fixes it.
 
