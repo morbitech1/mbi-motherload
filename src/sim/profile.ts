@@ -1,8 +1,20 @@
+import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
+import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
-import { eraseSave, isRecord, loadGame, type SaveStore } from './save';
+import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import type { Game } from './state';
 
 const KEY = 'gravelheart.profile';
+/** Where a profile goes that nobody can read, so the next write does not destroy it. */
+const UNREADABLE_KEY = `${KEY}.unreadable`;
+
+export interface Unlock {
+  /** Milliseconds since 1970. */
+  readonly at: number;
+  /** Which run it was, counted from 1, and how far into it. Null for what the driver did before the game kept track. */
+  readonly run: { readonly number: number; readonly seconds: number } | null;
+}
+export type Unlocks = Readonly<Partial<Record<AchievementId, Unlock>>>;
 
 /** What a driver keeps between runs. */
 export interface Profile {
@@ -11,22 +23,51 @@ export interface Profile {
   readonly runsEnded: number;
   /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
   readonly endedSeeds: readonly number[];
+  readonly achievements: Unlocks;
+  /** Kinds of ore sold and of relics found in any run, by position in ORES and RELICS. */
+  readonly oresSold: readonly number[];
+  readonly relicsFound: readonly number[];
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [] };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
 
-const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
-  typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
+const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
+
+const kinds = (v: unknown, length: number): number[] =>
+  Array.from({ length }, (_, i) => i).filter((i) => Array.isArray(v) && v.includes(i));
+
+function parseUnlock(v: unknown): Unlock | null {
+  if (!isRecord(v)) return null;
+  const { at, run } = v;
+  if (typeof at !== 'number' || Number.isNaN(new Date(at).getTime())) return null;
+  const number = isRecord(run) ? count(run['number']) : 0;
+  return { at, run: isRecord(run) && number > 0 ? { number, seconds: count(run['seconds']) } : null };
+}
+
+function parseUnlocks(v: unknown): Unlocks {
+  const unlocks: Partial<Record<AchievementId, Unlock>> = {};
+  if (!isRecord(v)) return unlocks;
+  for (const id of ACHIEVEMENT_IDS) {
+    const unlock = parseUnlock(v[id]);
+    if (unlock) unlocks[id] = unlock;
+  }
+  return unlocks;
+}
+
+/** Everything in the profile, also what only another version of the game knows. Null if there is nothing to read. */
+function readStored(store: SaveStore): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(store.getItem(KEY) ?? 'null');
+    return isRecord(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
 
 /** A damaged value counts as 0, so the rest of the profile survives. */
 export function loadProfile(store: SaveStore): Profile {
-  let data: unknown;
-  try {
-    data = JSON.parse(store.getItem(KEY) ?? 'null');
-  } catch {
-    return EMPTY;
-  }
-  if (!isRecord(data)) return EMPTY;
+  const data = readStored(store);
+  if (!data) return EMPTY;
   const levels = isRecord(data['perks']) ? data['perks'] : {};
   const perks = { ...NO_PERKS };
   for (const id of PERK_IDS) perks[id] = count(levels[id], PERKS[id].levels.length);
@@ -34,17 +75,43 @@ export function loadProfile(store: SaveStore): Profile {
     echoes: count(data['echoes']),
     perks,
     runsEnded: count(data['runsEnded']),
-    endedSeeds: Array.isArray(data['endedSeeds']) ? data['endedSeeds'].filter((seed) => typeof seed === 'number') : [],
+    endedSeeds: numbers(data['endedSeeds']),
+    achievements: parseUnlocks(data['achievements']),
+    oresSold: kinds(data['oresSold'], ORES.length),
+    relicsFound: kinds(data['relicsFound'], RELICS.length),
   };
 }
 
-function saveProfile(store: SaveStore, profile: Profile): boolean {
+/**
+ * Keeps what a newer version has added, because an older one can still be open in another tab. That can
+ * also be a level above the highest one here, or a kind of ore or relic that comes after the last one here.
+ */
+export function saveProfile(store: SaveStore, profile: Profile): boolean {
+  const data = readStored(store);
+  const others = (key: string): Record<string, unknown> => (isRecord(data?.[key]) ? data[key] : {});
+  const levels = others('perks');
+  const perks = { ...levels, ...profile.perks };
+  for (const id of PERK_IDS) perks[id] = Math.max(perks[id], count(levels[id]));
   try {
-    store.setItem(KEY, JSON.stringify(profile));
+    const old = store.getItem(KEY);
+    if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
+    store.setItem(KEY, JSON.stringify({
+      ...data, ...profile,
+      perks,
+      achievements: { ...others('achievements'), ...profile.achievements },
+      oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
+      relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
+    }));
     return true;
   } catch {
     return false;
   }
+}
+
+/** Adds achievements to the ones a driver has. The first time counts. Without a game they are from before the game kept track. */
+export function withUnlocks(profile: Profile, ids: readonly AchievementId[], g: Game | null): Unlocks {
+  const run = g && { number: profile.runsEnded + 1, seconds: g.playTime };
+  return { ...Object.fromEntries(ids.map((id) => [id, { at: Date.now(), run }])), ...profile.achievements };
 }
 
 /** Price of the next level, or null at the last one. */
