@@ -1,4 +1,4 @@
-export const PART_IDS = ['drill', 'hull', 'engine', 'tank', 'cooling', 'bay'] as const;
+export const PART_IDS = ['drill', 'hull', 'engine', 'tank', 'cooling', 'bay', 'lamp'] as const;
 export type PartId = (typeof PART_IDS)[number];
 
 export interface Tier {
@@ -92,6 +92,19 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
       { name: 'Double hopper', price: 14_500, value: 38 },
       { name: 'Folding hold', price: 74_000, value: 60 },
       { name: 'Cathedral hold', price: 825_000, value: 90 },
+    ],
+  },
+  lamp: {
+    label: 'Lamp',
+    blurb: 'Lights more ground, mostly to the sides, so you find more echoes and relics.',
+    describe: (v) => `${v} tiles to each side`,
+    tiers: [
+      { name: 'Candle jar', price: 0, value: 6 },
+      { name: 'Bicycle lamp', price: 600, value: 8 },
+      { name: "Miner's lamp", price: 2_400, value: 10 },
+      { name: 'Arc light', price: 12_000, value: 13 },
+      { name: 'Lighthouse lens', price: 60_000, value: 16 },
+      { name: 'Second sun', price: 700_000, value: 20 },
     ],
   },
 };

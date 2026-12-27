@@ -1,0 +1,501 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { Fog, shadeAt } from '../src/render/fog';
+import { Effects } from '../src/render/fx';
+import { buildGroundSprites } from '../src/render/ground';
+import { drawPointers } from '../src/render/pointers';
+import { Scene } from '../src/render/scene';
+import { Terrain } from '../src/render/terrain';
+import { textScale } from '../src/render/view';
+import type { Job } from '../src/sim/jobs';
+import { sightAt } from '../src/sim/sight';
+import { createGame, type Game } from '../src/sim/state';
+import { CELL, oreCell } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
+import { plainGame, putInCell, run } from './helpers';
+
+interface Call { readonly name: string; readonly args: readonly unknown[] }
+type Recorded = CanvasRenderingContext2D & { readonly calls: Call[] };
+
+/** A 2D context that writes down what is drawn, because jsdom has none. */
+function recorder(canvas: HTMLCanvasElement): Recorded {
+  const calls: Call[] = [];
+  const known: Record<string | symbol, unknown> = {
+    canvas, calls,
+    measureText: () => ({ width: 0 }),
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+  };
+  return new Proxy(Object.create(null), {
+    get: (_, key) => known[key] ?? ((...args: unknown[]) => { calls.push({ name: String(key), args }); }),
+    set: (_, key, value) => { known[key] = value; return true; },
+  });
+}
+
+const contexts = new WeakMap<HTMLCanvasElement, Recorded>();
+function contextOf(canvas: HTMLCanvasElement): Recorded {
+  const ctx = contexts.get(canvas) ?? recorder(canvas);
+  contexts.set(canvas, ctx);
+  return ctx;
+}
+
+beforeEach(() => {
+  const getContext: unknown = function (this: HTMLCanvasElement) { return contextOf(this); };
+  Object.assign(HTMLCanvasElement.prototype, { getContext });
+});
+afterEach(() => { vi.restoreAllMocks(); });
+
+function makeContext(width: number, height: number): Recorded {
+  const canvas = document.createElement('canvas');
+  Object.assign(canvas, { width, height });
+  return contextOf(canvas);
+}
+
+/** The rig in the middle of plain soil, after it looked around. */
+function gameAt(x: number, y: number): Game {
+  const g = plainGame();
+  putInCell(g, x, y);
+  run(g, 0.02);
+  return g;
+}
+
+/** Pictures drawn on a cell, as the top left corner and the size of each. */
+const picturesOn = (ctx: Recorded, left: number, top: number, tile: number): readonly (readonly unknown[])[] =>
+  ctx.calls.filter((c) => c.name === 'drawImage').map((c) => c.args.slice(-4)).filter(([x, y]) => x === left && y === top).filter(([, , w]) => w === tile);
+
+describe('how dark the ground is', () => {
+  it('is solid where nobody has been, dim where somebody was, and clear around the rig', () => {
+    const g = gameAt(10, 60);
+    putInCell(g, 30, 60);
+    run(g, 0.02);
+    expect(shadeAt(g, 20, 60)).toBe(1);
+    expect(shadeAt(g, 30, 60)).toBe(0);
+    const remembered = shadeAt(g, 10, 60);
+    expect(remembered).toBeGreaterThan(0.5);
+    expect(remembered).toBeLessThan(0.8);
+    for (let x = 30; x < 36; x++) expect(shadeAt(g, x + 1, 60)).toBeGreaterThanOrEqual(shadeAt(g, x, 60));
+    expect(shadeAt(g, 36, 60)).toBeGreaterThan(0.5);
+  });
+
+  it('is never dark in the sky and in the first two rows', () => {
+    const g = gameAt(5, 60);
+    for (const y of [-10, -1, 0, 1]) for (const x of [0, 5, 39]) expect(shadeAt(g, x, y)).toBe(0);
+    expect(shadeAt(g, 30, 2)).toBe(1);
+  });
+
+  it('stays light around an outpost and in the whole chamber around the rig', () => {
+    const g = gameAt(5, 60);
+    g.outposts.push({ x: 30, row: 60 });
+    expect(shadeAt(g, 30, 60)).toBeLessThan(0.3);
+    expect(shadeAt(g, 33, 60)).toBeLessThan(0.3);
+    expect(shadeAt(g, 35, 60)).toBe(1);
+    Object.assign(g.rig, { x: 1, y: WORLD.soilRows + 5 });
+    expect(shadeAt(g, 39, WORLD.soilRows + 10)).toBeLessThan(0.3);
+  });
+
+  it('lets remembered magma glow, but tells nothing about unseen magma', () => {
+    const g = gameAt(10, 60);
+    setCell(g.world, 8, 60, CELL.magma);
+    setCell(g.world, 20, 60, CELL.magma);
+    putInCell(g, 30, 60);
+    run(g, 0.02);
+    expect(shadeAt(g, 8, 60)).toBeLessThan(shadeAt(g, 7, 60));
+    expect(shadeAt(g, 20, 60)).toBe(1);
+  });
+});
+
+describe('the fog on the screen', () => {
+  /** Draws the fog around a cell and gives back how solid each of its points is, from 0 to 255. */
+  function drawFog(fog: Fog, g: Game, dt: number): (x: number, y: number) => number {
+    const ctx = makeContext(400, 400);
+    fog.draw(ctx, g, { left: 10 * 20, top: 50 * 20, tile: 20 }, dt);
+    const picture = ctx.calls.find((c) => c.name === 'drawImage');
+    const [small, left, top, width] = picture?.args ?? [];
+    if (!(small instanceof HTMLCanvasElement) || typeof left !== 'number' || typeof top !== 'number' || typeof width !== 'number') throw new Error('no fog was drawn');
+    const image = contextOf(small).calls.filter((c) => c.name === 'putImageData').at(-1)?.args[0];
+    if (typeof image !== 'object' || image === null || !('data' in image) || !(image.data instanceof Uint8ClampedArray)) throw new Error('no fog was painted');
+    const { data } = image;
+    const size = width / small.width;
+    return (x, y) => {
+      const column = (x * 20 - 200 - left) / size - 0.5;
+      const row = (y * 20 - 1000 - top) / size - 0.5;
+      expect([column % 1, row % 1]).toEqual([0, 0]);
+      return data[(row * small.width + column) * 4 + 3] ?? -1;
+    };
+  }
+
+  it('is solid all over an unseen cell, up to its borders, and lets seen cells through', () => {
+    const g = gameAt(20, 60);
+    const at = drawFog(new Fog(), g, 0);
+    let borders = 0;
+    for (let y = 52; y < 68; y++) {
+      for (let x = 12; x < 28; x++) {
+        const unseen = sightAt(g, x, y) === 'unseen';
+        if (unseen) {
+          for (const dx of [0, 0.5, 1]) for (const dy of [0, 0.5, 1]) expect(at(x + dx, y + dy), `${x + dx}, ${y + dy}`).toBe(255);
+          borders += 1;
+        } else {
+          expect(at(x + 0.5, y + 0.5), `${x}, ${y}`).toBeLessThan(200);
+        }
+      }
+    }
+    expect(borders).toBeGreaterThan(50);
+    expect(at(20.5, 60.5)).toBe(0);
+  });
+
+  it('fades in what comes into sight, and starts over after a trip', () => {
+    const g = gameAt(12, 60);
+    const fog = new Fog();
+    expect(drawFog(fog, g, 0.016)(25.5, 60.5)).toBe(255);
+    putInCell(g, 25, 60);
+    run(g, 0.02);
+    const first = drawFog(fog, g, 0.016)(25.5, 60.5);
+    expect(first).toBeGreaterThan(150);
+    expect(first).toBeLessThan(255);
+    for (let i = 0; i < 60; i++) drawFog(fog, g, 0.016);
+    expect(drawFog(fog, g, 0.016)(25.5, 60.5)).toBeLessThan(3);
+    putInCell(g, 12, 60);
+    run(g, 0.02);
+    fog.clear();
+    expect(drawFog(fog, g, 0.016)(12.5, 60.5)).toBe(0);
+  });
+});
+
+describe('the ground on the screen', () => {
+  const TILE = 60;
+  const corner = { left: 10 * TILE, top: 50 * TILE, tile: TILE };
+
+  it('draws nothing of an unseen cell', () => {
+    const g = gameAt(20, 60);
+    setCell(g.world, 12, 60, oreCell(0));
+    setCell(g.world, 15, 60, oreCell(0));
+    for (const cell of [CELL.echo, CELL.gas, CELL.magma, CELL.empty]) {
+      setCell(g.world, 12, 61, cell);
+      const ctx = makeContext(20 * TILE, 20 * TILE);
+      new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
+      expect(picturesOn(ctx, 2 * TILE, 10 * TILE, TILE)).toHaveLength(0);
+      expect(picturesOn(ctx, 2 * TILE, 11 * TILE, TILE)).toHaveLength(0);
+      expect(ctx.calls.filter((c) => c.name === 'arc')).toHaveLength(0);
+      expect(picturesOn(ctx, 5 * TILE, 10 * TILE, TILE)).toHaveLength(2);
+    }
+  });
+
+  it('shows remembered ground with everything that is in it now', () => {
+    const g = gameAt(20, 60);
+    setCell(g.world, 15, 60, oreCell(0));
+    putInCell(g, 35, 60);
+    expect(sightAt(g, 15, 60)).toBe('remembered');
+    const ctx = makeContext(20 * TILE, 20 * TILE);
+    new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
+    expect(picturesOn(ctx, 5 * TILE, 10 * TILE, TILE)).toHaveLength(2);
+  });
+
+  describe('with small tiles', () => {
+    const SMALL = 20;
+    const near = { left: 10 * SMALL, top: 50 * SMALL, tile: SMALL };
+    /** Draws one frame, and counts the ready slabs and the single cells in it. */
+    const frame = (terrain: Terrain, g: Game, at = near, sprites = small): { slabs: number; cells: number } => {
+      const ctx = makeContext(20 * SMALL, 20 * SMALL);
+      terrain.draw(ctx, g, at, sprites, 0);
+      const pictures = ctx.calls.filter((c) => c.name === 'drawImage').map((c) => c.args.at(-1));
+      return { slabs: pictures.filter((size) => size === 10 * at.tile).length, cells: pictures.filter((size) => size === at.tile).length };
+    };
+    let small: ReturnType<typeof buildGroundSprites>;
+    let g: Game;
+    beforeEach(() => {
+      small = buildGroundSprites(SMALL);
+      g = gameAt(20, 60);
+      g.seen.fill(1);
+    });
+
+    it('prepares a few slabs in each frame, and draws the rest cell by cell until then', () => {
+      const terrain = new Terrain();
+      const first = frame(terrain, g);
+      expect(first.slabs).toBe(4);
+      expect(first.cells).toBeGreaterThan(100);
+      for (let i = 0; i < 4; i++) frame(terrain, g);
+      expect(frame(terrain, g)).toEqual({ slabs: 9, cells: 0 });
+    });
+
+    it('paints a slab again when a cell in it or next to it changes', () => {
+      const terrain = new Terrain();
+      for (let i = 0; i < 4; i++) frame(terrain, g);
+      /** Draws a frame, and counts what has gone into the slabs on the screen since they exist. */
+      const painted = (): number => {
+        const ctx = makeContext(20 * SMALL, 20 * SMALL);
+        terrain.draw(ctx, g, near, small, 0);
+        return ctx.calls.filter((c) => c.name === 'drawImage').reduce((sum, c) => {
+          const [canvas] = c.args;
+          return sum + (canvas instanceof HTMLCanvasElement ? contextOf(canvas).calls.length : 0);
+        }, 0);
+      };
+      const before = painted();
+      expect(painted()).toBe(before);
+      setCell(g.world, 15, 55, oreCell(0));
+      const after = painted();
+      expect(after).toBeGreaterThan(before);
+      // Column 20 is the first of its slab, so the slab to its left shows a new tunnel edge.
+      setCell(g.world, 20, 55, CELL.empty);
+      expect(painted() - after).toBeGreaterThan((after - before) * 1.5);
+    });
+
+    describe('that left the screen', () => {
+      const made: HTMLCanvasElement[] = [];
+      beforeEach(() => {
+        made.length = 0;
+        const create = document.createElement.bind(document);
+        vi.spyOn(document, 'createElement').mockImplementation((name: string) => {
+          const element = create(name);
+          if (element instanceof HTMLCanvasElement) made.push(element);
+          return element;
+        });
+      });
+      /** All pixels in the canvases of the slabs, without the screen of each frame. */
+      const held = (): number => made.reduce((sum, c) => sum + (c.width === 10 * SMALL ? c.width * c.height : 0), 0);
+      const work = (): number => made.reduce((sum, c) => sum + (c.width === 10 * SMALL ? contextOf(c).calls.length : 0), 0);
+      /** Shows the ground from this row down, until all of its slabs are painted. */
+      const goTo = (terrain: Terrain, row: number): void => {
+        for (let i = 0; i < 4; i++) frame(terrain, g, { ...near, top: row * SMALL });
+      };
+      /** Whether the ground from this row down needs no painting. */
+      const isReady = (terrain: Terrain, row: number): boolean => {
+        const before = work();
+        goTo(terrain, row);
+        return work() === before;
+      };
+
+      it('never leave the screen without ground on a long fall, and hold no more pixels than one more screen', () => {
+        const terrain = new Terrain();
+        goTo(terrain, 50);
+        let most = 0;
+        for (let row = 50; row < 450; row++) {
+          const { slabs, cells } = frame(terrain, g, { ...near, top: row * SMALL });
+          expect(cells, `row ${row}`).toBe(0);
+          expect(held(), `row ${row}`).toBeLessThanOrEqual((slabs * 10 * 10 + 20 * 20) * SMALL * SMALL);
+          most = Math.max(most, held() - slabs * (10 * SMALL) ** 2);
+        }
+        expect(most).toBe((20 * SMALL) ** 2);
+      });
+
+      it('count as well when the rig drives away to the side', () => {
+        const terrain = new Terrain();
+        for (const column of [0, 20]) for (let i = 0; i < 4; i++) frame(terrain, g, { ...near, left: column * SMALL });
+        const { slabs } = frame(terrain, g, { ...near, left: 20 * SMALL });
+        expect(held()).toBe((slabs + 4) * (10 * SMALL) ** 2);
+      });
+
+      it('go in the order in which they left it, and not in the order in which they were painted', () => {
+        const terrain = new Terrain();
+        // Three slabs side by side fit, and one screen has room for four more.
+        for (const row of [50, 60, 70, 60, 50]) goTo(terrain, row);
+        expect(isReady(terrain, 60)).toBe(true);
+        expect(isReady(terrain, 70)).toBe(false);
+      });
+
+      it('go at once when the tiles get large', () => {
+        const terrain = new Terrain();
+        goTo(terrain, 50);
+        expect(held()).toBeGreaterThan(0);
+        frame(terrain, g, { left: 10 * TILE, top: 50 * TILE, tile: TILE }, buildGroundSprites(TILE));
+        expect(held()).toBe(0);
+      });
+    });
+
+    it('keeps the slabs while the zoom moves, and paints them again once it rests', () => {
+      const terrain = new Terrain();
+      for (let i = 0; i < 4; i++) frame(terrain, g);
+      const moved = { left: 10 * 24, top: 50 * 24, tile: 24 };
+      expect(frame(terrain, g, moved).cells).toBe(0);
+      const sharp = buildGroundSprites(24);
+      for (let i = 0; i < 4; i++) frame(terrain, g, moved, sharp);
+      const ctx = makeContext(400, 400);
+      terrain.draw(ctx, g, moved, sharp, 0);
+      const sizes = ctx.calls.filter((c) => c.name === 'drawImage').map((c) => (c.args[0] instanceof HTMLCanvasElement ? c.args[0].width : 0));
+      expect(new Set(sizes)).toEqual(new Set([240]));
+    });
+  });
+});
+
+describe('the scene', () => {
+  const size = { width: window.innerWidth, height: window.innerHeight };
+  const ratio = window.devicePixelRatio;
+  beforeEach(() => { Object.assign(window, { innerWidth: 1280, innerHeight: 760, devicePixelRatio: 1 }); });
+  afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height, devicePixelRatio: ratio }));
+
+  function frame(scene: Scene, g: Game, fx = new Effects()): void { scene.draw(g, fx, 1, 0.016, null, false); }
+
+  it('hides the Keeper outside the light, and shows all of it once the rig is in the chamber', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const clips = (y: number): number => {
+      const g = plainGame();
+      Object.assign(g.rig, { x: 20, y });
+      scene.snapTo(g);
+      const { calls } = contextOf(canvas);
+      calls.length = 0;
+      frame(scene, g);
+      return calls.filter((c) => c.name === 'clip').length;
+    };
+    // The Keeper may have some of its own.
+    const usual = clips(WORLD.soilRows + 5);
+    expect(clips(WORLD.soilRows - 1)).toBe(usual + 2);
+  });
+
+  it('glides to a new zoom, and paints new sprites only when it rests there', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = createGame(1);
+    scene.snapTo(g);
+    const start = scene.corner().tile;
+    scene.zoomBy(0.9, g);
+    const sheets = (): number => {
+      const { calls } = contextOf(canvas);
+      const [canvasUsed] = calls.filter((c) => c.name === 'drawImage' && c.args.length === 9).at(-1)?.args ?? [];
+      return canvasUsed instanceof HTMLCanvasElement ? canvasUsed.width / 6 : 0;
+    };
+    const tiles: number[] = [];
+    for (let i = 0; i < 12; i++) { frame(scene, g); tiles.push(scene.corner().tile); expect(sheets()).toBe(start); }
+    expect(tiles[0]).toBeLessThan(start);
+    expect(tiles[0]).toBeGreaterThan(start * 0.9 + 2);
+    expect([...tiles].sort((a, b) => b - a)).toEqual(tiles);
+    const now = vi.spyOn(performance, 'now');
+    let clock = 0;
+    now.mockImplementation(() => (clock += 5)); // Every sheet uses up the time of its frame.
+    for (let i = 0; i < 20; i++) frame(scene, g);
+    expect(scene.corner().tile).toBe(Math.round(start * 0.9));
+    expect(sheets()).toBe(start);
+    for (let i = 0; i < 80; i++) frame(scene, g);
+    expect(sheets()).toBe(Math.round(start * 0.9));
+  });
+
+  it('keeps the zoom when the window changes its size', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas, 0.7);
+    const g = createGame(1);
+    scene.snapTo(g);
+    expect(scene.corner().tile).toBe(41);
+    Object.assign(window, { innerWidth: 1920, innerHeight: 1080 });
+    scene.resize();
+    frame(scene, g);
+    expect(scene.corner().tile).toBe(58);
+  });
+
+  it('shows a new place at once after a trip, without fading', () => {
+    const scene = new Scene(document.createElement('canvas'));
+    const clear = vi.spyOn(Fog.prototype, 'clear');
+    scene.snapTo(plainGame());
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it('gives magma a glow, but only once it has been seen', () => {
+    const glows = (x: number): number => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(20, 60);
+      setCell(g.world, x, 60, CELL.magma);
+      scene.snapTo(g);
+      frame(scene, g);
+      const { tile } = scene.corner();
+      return contextOf(canvas).calls.filter((c) => c.name === 'drawImage' && c.args.at(-1) === tile * 2.8).length;
+    };
+    expect(glows(18)).toBe(1);
+    expect(glows(12)).toBe(0);
+  });
+
+  describe('over the fog', () => {
+    const survey = (row: number): Job => ({
+      kind: 'survey', pay: 100, accepted: true,
+      markers: [{ x: 14, row, reached: true }, { x: 17, row, reached: false }, { x: 26, row, reached: false }],
+    });
+    /** Things that can be on the screen, each around this row. */
+    const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
+      ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
+      ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
+      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, keeperDamage: 0, maxRock: 1, fuse: 1 }); }],
+      ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
+      ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
+      ['shards of the Keeper', (g) => { g.keeper.shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
+    ];
+
+    it.each([
+      ['in the chamber', WORLD.soilRows + 6, WORLD.soilRows - 2, THINGS],
+      ['in town', -RIG.halfHeight, 4, THINGS.filter(([name]) => !name.includes('Keeper'))],
+    ])('are only labels and arrows %s', (_, y, row, things) => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas, 0.6);
+      const g = plainGame();
+      g.jobs.length = 0;
+      Object.assign(g.rig, { x: 20, y });
+      scene.snapTo(g);
+      const fx = new Effects();
+      fx.label(20, y, 'Hello', '#fff');
+
+      const { calls } = contextOf(canvas);
+      const drawFog = Fog.prototype.draw;
+      let fogAt = 0;
+      vi.spyOn(Fog.prototype, 'draw').mockImplementation(function (this: Fog, ...args) { drawFog.apply(this, args); fogAt = calls.length; });
+      /** Draws a frame and gives back how much of it is under the fog. */
+      const check = (name: string): number => {
+        calls.length = 0;
+        fogAt = 0;
+        frame(scene, g, fx);
+        const { left, top, tile } = scene.corner();
+        expect(top + canvas.height, name).toBeGreaterThan(y * tile);
+        expect(top, name).toBeLessThan(row * tile);
+        const alone = makeContext(canvas.width, canvas.height);
+        alone.setTransform(tile, 0, 0, tile, -left, -top);
+        drawPointers(alone, g, textScale(tile, 1));
+        fx.drawLabels(alone, textScale(tile, 1));
+        expect(alone.calls.map((c) => c.args[0]), name).toContain('Hello');
+        expect(calls.slice(fogAt), name).toEqual(alone.calls);
+        return fogAt;
+      };
+
+      for (let i = 0; i < 20; i++) frame(scene, g, fx); // By then the ground has all its slabs.
+      let before = check('nothing else');
+      for (const [name, add] of things) {
+        add(g, fx, row);
+        const now = check(name);
+        expect(now, `${name} is on the screen`).toBeGreaterThan(before);
+        before = now;
+      }
+    });
+  });
+
+  it('shakes the fog together with the ground', () => {
+    const scene = new Scene(document.createElement('canvas'));
+    const g = gameAt(20, 60);
+    scene.snapTo(g);
+    const ground = vi.spyOn(Terrain.prototype, 'draw');
+    const fog = vi.spyOn(Fog.prototype, 'draw');
+    const fx = new Effects();
+    fx.addShake(0.6);
+    frame(scene, g, fx);
+    const shaken = ground.mock.lastCall?.[2];
+    expect(shaken).not.toEqual(scene.corner());
+    expect(fog.mock.lastCall?.[2]).toEqual(shaken);
+  });
+
+  it('draws arrows and labels larger than the tiles when the camera is far away', () => {
+    const scalesAt = (zoom: number): { readonly scales: unknown[]; readonly scale: number } => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas, zoom);
+      const g = plainGame();
+      g.outposts.push({ x: 35, row: 300 });
+      putInCell(g, 10, 300);
+      scene.snapTo(g);
+      const fx = new Effects();
+      fx.label(10, 300, 'Hello', '#fff');
+      scene.draw(g, fx, 1, 0.016, null, false);
+      const { calls } = contextOf(canvas);
+      const fogAt = calls.findLastIndex((c) => c.name === 'drawImage');
+      return { scales: calls.slice(fogAt).filter((c) => c.name === 'scale').map((c) => c.args[0]), scale: textScale(scene.corner().tile, 1) };
+    };
+    const far = scalesAt(0.01);
+    expect(far.scale).toBeGreaterThan(1.1);
+    expect(far.scales).toEqual([far.scale, 0.01, 0.01 * far.scale]);
+    expect(scalesAt(1).scales).toEqual([1, 0.01, 0.01]);
+  });
+});
