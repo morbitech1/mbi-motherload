@@ -91,7 +91,7 @@ function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile
   rig.vy = 0;
   rig.action = {
     kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0,
-    duration: digSeconds(ty, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig'))) * slowdown,
+    duration: soilSeconds(g, ty) * slowdown,
   };
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
@@ -194,27 +194,27 @@ function stepDig(g: Game, dt: number): void {
 }
 
 /** Rows per second straight up. A heavy load makes the rig slower. */
-const climbSpeed = (g: Game): number =>
+export const climbSpeed = (g: Game): number =>
   (RIG.baseClimb + g.upgrades.engine * RIG.climbPerEngineTier) * (1 - 0.6 * loadRatio(g));
 
-/** Liters that flying straight to the surface or to the nearest outpost would take right now. */
-export function fuelHome(g: Game): number {
-  const rows = Math.min(Math.max(0, g.rig.y), ...g.outposts.map((o) => Math.abs(o.row - g.rig.y)));
-  return (rows / climbSpeed(g)) * (BURN.idle + BURN.thrust) * (1 - perkValue(g.perks, 'fuel'));
-}
+/** Cells per second sideways, once the rig is up to speed. */
+export const driveSpeed = (g: Game): number =>
+  (RIG.baseDrive + g.upgrades.engine * RIG.drivePerEngineTier) * (1 - 0.25 * loadRatio(g));
+
+/** How long the next soil at this row takes. */
+export const soilSeconds = (g: Game, row: number): number =>
+  digSeconds(row, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig')));
 
 function stepFlight(g: Game, input: Controls, dt: number): void {
   const { rig } = g;
   const load = loadRatio(g);
-  const engineTier = g.upgrades.engine;
   const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  const topSpeed = (RIG.baseDrive + engineTier * RIG.drivePerEngineTier) * (1 - 0.25 * load);
 
   rig.driving = steer !== 0;
   rig.thrusting = input.up;
   if (steer !== 0) {
     rig.facing = steer > 0 ? 1 : -1;
-    rig.vx = approach(rig.vx, steer * topSpeed, (rig.grounded ? RIG.groundAccel : RIG.airAccel) * dt);
+    rig.vx = approach(rig.vx, steer * driveSpeed(g), (rig.grounded ? RIG.groundAccel : RIG.airAccel) * dt);
   } else {
     rig.vx = approach(rig.vx, 0, (rig.grounded ? RIG.friction : RIG.airDrag) * dt);
   }

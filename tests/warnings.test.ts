@@ -11,6 +11,8 @@ const toast = (): string => document.querySelector('#toast:not([hidden])')?.text
 
 beforeEach(() => {
   localStorage.clear();
+  begin(plainGame());
+  play(2.1); // A message from the last test can still be on the screen.
   game = plainGame();
   game.radioLog.push('start', 'd20', 'd45', 'd60');
 });
@@ -37,17 +39,80 @@ describe('the warning to turn back', () => {
     expect(game.rig.y).toBeLessThan(0);
   });
 
-  it('shows once, and not next to an outpost', () => {
+  /** A rig at the bottom of a shaft that is 60 rows deep, with less fuel than the way home needs. */
+  function stranded(): void {
+    for (let y = 0; y < 60; y++) setCell(game.world, 10, y, CELL.empty);
     putInCell(game, 10, 60);
     game.rig.fuel = 5;
+  }
+
+  it('shows once while the rig stands still', () => {
+    stranded();
     begin(game);
     play(0.1);
     expect(toast()).toContain('Turn back now');
+    play(2.1);
+    expect(toast()).toBe('');
+    play(5);
+    expect(toast()).toBe('');
+  });
+
+  it.each(['ArrowDown', 'ArrowRight'])('stays on the screen while the player digs on (%s)', (key) => {
+    stranded();
+    begin(game);
+    down(key);
+    play(0.5);
+    for (let i = 0; i < 40; i++) {
+      play(0.2);
+      expect(toast(), `after ${i / 5} s`).toContain('Turn back now');
+    }
+    up(key);
+  });
+
+  it('leaves a player alone who is on the way home', () => {
+    stranded();
+    game.rig.fuel = 8;
+    begin(game);
+    down('ArrowUp');
+    play(1);
+    game.rig.fuel = 4;
+    for (let i = 0; i < 20; i++) {
+      play(0.2);
+      expect(toast()).toBe('');
+    }
+    expect(game.rig.y).toBeGreaterThan(20);
+    up('ArrowUp');
+    play(0.35); // The rig still rises until then.
+    setCell(game.world, 10, Math.floor(game.rig.y) + 1, CELL.soil);
+    play(1);
+    expect(toast(), 'during a rest on the way').toBe('');
+    down('ArrowDown');
+    play(1);
+    up('ArrowDown');
+    expect(toast(), 'until the rig goes down again').toContain('Turn back now');
+  });
+
+  it('comes again in the next run', () => {
+    stranded();
+    begin(game);
     play(3);
     expect(toast()).toBe('');
+    begin(game);
+    play(0.1);
+    expect(toast()).toContain('Turn back now');
+  });
+
+  it('does not come at an outpost that the rig can reach, but does when the ground is in between', () => {
+    stranded();
+    setCell(game.world, 12, 60, CELL.empty);
     game.outposts.push({ x: 12, row: 60 });
     begin(game);
     play(0.1);
+    expect(toast()).toContain('Turn back now');
+    setCell(game.world, 11, 60, CELL.empty);
+    play(2.5);
+    begin(game);
+    play(1);
     expect(toast()).toBe('');
   });
 });
@@ -56,7 +121,9 @@ it('says what an empty tank means when the fuel gets low in town', () => {
   game.rig.fuel = 2.9;
   begin(game);
   play(0.1);
-  expect(toast()).toBe('Fuel is low. An empty tank ends the run.');
+  expect(toast()).toBe('Fuel is low. An empty tank below ground ends the run.');
+  play(3);
+  expect(toast()).toBe('');
 });
 
 it('tells how to land after the first fall that hurts', () => {

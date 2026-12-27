@@ -7,8 +7,9 @@ import { Scene } from './render/scene';
 import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { startRadio, step, useItem } from './sim/game';
+import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/outposts';
-import { fuelHome, placeRig } from './sim/rig';
+import { placeRig } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { createGame, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
@@ -26,6 +27,8 @@ const STEP = 1 / 120;
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
 const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
+/** Seconds between two looks at the way home. */
+const LOOK_EVERY = 0.25;
 /** Seconds between the fall of the Keeper and the ending. */
 const ENDING_DELAY = 6;
 
@@ -36,6 +39,11 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
   keeper: 'The Keeper broke the rig apart.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
+};
+
+const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
+  turnBack: 'Turn back now. The way home needs this fuel.',
+  low: 'Fuel is low. An empty tank below ground ends the run.',
 };
 
 type Phase = 'title' | 'playing' | 'wrecked';
@@ -59,8 +67,8 @@ let endingTimer = 0;
 let saveIn = SAVE_EVERY;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
-/** The last warning about fuel, so that each one shows once. */
-let toldFuel: string | null = null;
+let fuelWatch = new FuelWatch();
+let lookIn = 0;
 /** Tells this page from the same game in another tab. */
 const page = String(Math.random());
 
@@ -97,7 +105,8 @@ function begin(next: Game): void {
   game = next;
   takeSave(store, page);
   saveIn = SAVE_EVERY;
-  toldFuel = null;
+  fuelWatch = new FuelWatch();
+  lookIn = 0;
   endingTimer = game.endingDue ? ENDING_DELAY : 0;
   phase = 'playing';
   fx.clear();
@@ -416,20 +425,12 @@ function onCommand(command: Command): void {
   }
 }
 
-/**
- * A full bay can use up more on the way home than the red gauge leaves, so depth and load count here. The
- * margin covers a few seconds of thinking and a shaft that is not straight.
- */
-function fuelWarning(): string | null {
-  const { fuel } = game.rig;
-  if (game.rig.y > 0 && fuel < fuelHome(game) * 1.5 + 0.5) return 'Turn back now. The way home needs this fuel.';
-  return fuel / maxFuel(game) < LOW_FRACTION ? 'Fuel is low. An empty tank ends the run.' : null;
-}
-
-function warnAboutFuel(): void {
-  const warning = fuelWarning();
-  if (warning && warning !== toldFuel) toast.show(warning);
-  toldFuel = warning;
+function warnAboutFuel(dt: number): void {
+  lookIn -= dt;
+  if (lookIn > 0) return;
+  lookIn = LOOK_EVERY;
+  const news = fuelWatch.look(game);
+  if (news) toast.show(FUEL_TEXT[news]);
 }
 
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
@@ -470,7 +471,7 @@ function frame(now: number): void {
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
-    warnAboutFuel();
+    warnAboutFuel(dt);
     fx.emitRigTrail(game, dt);
     radio.update(dt);
     if (endingTimer > 0) {
