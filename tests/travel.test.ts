@@ -78,6 +78,21 @@ describe('traveling with E', () => {
     expect(cell(game)).toEqual([20, 100]);
   });
 
+  it('tells outposts at the same depth apart by where they are', () => {
+    build(30, 60);
+    build(19, 90);
+    play(0.2);
+    tap('KeyE');
+    play(0.2);
+    tap('KeyE');
+    const labels = [...document.querySelectorAll('#screen button[data-key^="outpost-"]')].map((b) => b.textContent);
+    expect(labels).toEqual([
+      expect.stringMatching(/^Outpost at 455 m.+, straight down$/),
+      expect.stringMatching(/^Outpost at 305 m.+, 45 m left$/),
+      expect.stringMatching(/^Outpost at 305 m.+, 55 m right$/),
+    ]);
+  });
+
   it('does nothing next to an outpost', () => {
     putInCell(game, 12, 60);
     play(0.2);
