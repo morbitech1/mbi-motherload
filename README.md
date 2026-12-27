@@ -27,6 +27,19 @@ Set this up once:
 
 Until the secrets exist, the publishing job shows a warning and does nothing else.
 
+## Preview a pull request
+
+Every pull request, drafts included, gets a preview at `https://gravelheart.<your subdomain>.workers.dev/<number>/`. For example, pull request 16 is at `/16/`. A comment on the pull request has the link.
+
+- The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
+- Anyone with the address can open it. The repository stays private.
+- Each preview has its own save. It never touches the save of the published game.
+- When you merge or close the pull request, GitHub deletes the preview.
+
+GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete one that is left over, open **Workers & Pages** in the Cloudflare dashboard, select `gravelheart-pr-<number>`, then **Settings**, and select **Delete** at the bottom. The free plan holds 100 Workers, and each open preview is one.
+
+Each preview is a Worker of its own, so it cannot change the published game. The script in `worker` leads `/<number>/` to it. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+
 ## Controls
 
 | Key | Action |
@@ -66,6 +79,8 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
+| `src/store.ts` | Keeps the save of a preview apart from the real one. Everything that stores something goes through it. |
+| `worker` | The script that leads to the previews of pull requests |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
