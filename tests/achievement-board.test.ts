@@ -46,6 +46,7 @@ function enter(id: BuildingId): void {
 
 beforeEach(() => {
   localStorage.clear();
+  begin(createGame(99)); // Another run, so that the banners of the last test are gone.
   game = begin(createGame(1));
   play(0.1);
   ring.mockClear();
@@ -314,6 +315,30 @@ describe('the banner', () => {
     game.deepestRow = 20;
     play(0.1);
     expect(banner(), 'a new one does not wait for the old one').toContain('Still in one piece');
+  });
+
+  it('goes on where it was when the player quits and continues the same run', () => {
+    Object.assign(game.stats, { tilesDug: 1_000, oreSold: 5 });
+    saveGame(localStorage, game);
+    play(1);
+    expect(banner()).toContain('Open for business');
+    tap('Escape');
+    button('title').click();
+    button('continue').click();
+    expect(watchBanner(20)).toEqual(new Set(['AchievementOpen for business', 'AchievementMoving the moon']));
+    expect(ring).toHaveBeenCalledTimes(2);
+  });
+
+  it('still tells what unlocked just before the rig was lost when the player loads the last save', () => {
+    saveGame(localStorage, game);
+    game.deepestRow = 100;
+    play(1);
+    wreck(game, 'fuel');
+    play(3);
+    button('load').click();
+    const names = ['Still in one piece', 'Old signals', 'Company property'];
+    expect(watchBanner(20)).toEqual(new Set(names.map((name) => `Achievement${name}`)));
+    expect(ring).toHaveBeenCalledTimes(3);
   });
 
   it('does not come for a run that ended in another tab', () => {

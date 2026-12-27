@@ -34,6 +34,8 @@ const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [
 const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
 
+const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
+
 const kinds = (v: unknown, length: number): number[] =>
   Array.from({ length }, (_, i) => i).filter((i) => Array.isArray(v) && v.includes(i));
 
@@ -76,24 +78,32 @@ export function loadProfile(store: SaveStore): Profile {
     echoes: count(data['echoes']),
     perks,
     runsEnded: count(data['runsEnded']),
-    endedSeeds: Array.isArray(data['endedSeeds']) ? data['endedSeeds'].filter((seed) => typeof seed === 'number') : [],
+    endedSeeds: numbers(data['endedSeeds']),
     achievements: parseUnlocks(data['achievements']),
     oresSold: kinds(data['oresSold'], ORES.length),
     relicsFound: kinds(data['relicsFound'], RELICS.length),
   };
 }
 
-/** Keeps what a newer version has added, because an older one can still be open in another tab. */
+/**
+ * Keeps what a newer version has added, because an older one can still be open in another tab. That can
+ * also be a level above the highest one here, or a kind of ore or relic that comes after the last one here.
+ */
 export function saveProfile(store: SaveStore, profile: Profile): boolean {
   const data = readStored(store);
-  const others = (key: string): object => (isRecord(data?.[key]) ? data[key] : {});
+  const others = (key: string): Record<string, unknown> => (isRecord(data?.[key]) ? data[key] : {});
+  const levels = others('perks');
+  const perks = { ...levels, ...profile.perks };
+  for (const id of PERK_IDS) perks[id] = Math.max(perks[id], count(levels[id]));
   try {
     const old = store.getItem(KEY);
     if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
     store.setItem(KEY, JSON.stringify({
       ...data, ...profile,
-      perks: { ...others('perks'), ...profile.perks },
+      perks,
       achievements: { ...others('achievements'), ...profile.achievements },
+      oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
+      relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
     }));
     return true;
   } catch {

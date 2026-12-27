@@ -5,7 +5,7 @@ import { JOB_KINDS } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { NO_PERKS } from '../src/data/perks';
+import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { acceptJob, collectJob } from '../src/sim/jobs';
@@ -703,19 +703,54 @@ describe('a profile that this version does not fully understand', () => {
   it('keeps what a newer version has stored there, whatever this one writes', () => {
     const store = makeStore();
     const newer = {
-      echoes: 500, perks: { fuel: 1, wings: 3 }, runsEnded: 1, endedSeeds: [7],
+      echoes: 500, perks: { fuel: 1, armor: 9, wings: 3 }, runsEnded: 1, endedSeeds: [7],
       achievements: { flew: { at: 5, run: null } }, best: { depth: 480 },
+      oresSold: [0, ORES.length], relicsFound: [RELICS.length],
     };
-    const kept = { perks: { wings: 3 }, achievements: { flew: { at: 5, run: null } }, best: { depth: 480 } };
+    const kept = {
+      perks: { armor: 9, wings: 3 }, achievements: { flew: { at: 5, run: null } }, best: { depth: 480 },
+      oresSold: expect.arrayContaining([0, ORES.length]), relicsFound: expect.arrayContaining([RELICS.length]),
+    };
     store.data.set(PROFILE, JSON.stringify(newer));
     const d = new Driver(store);
     d.visit(10, 40);
     expect(read(store)).toMatchObject({ ...kept, echoes: 500, achievements: { flew: { at: 5 }, depth100: { run: { number: 2 } } } });
+    sellOre(d, 2);
+    d.g.relics[1] = 1;
+    d.look();
+    const kinds = { oresSold: [0, 2, ORES.length], relicsFound: [1, RELICS.length] };
+    expect(read(store)).toMatchObject({ ...kept, ...kinds });
     expect(buyPerk(store, 'fuel')).toBe(true);
-    expect(read(store)).toMatchObject({ ...kept, perks: { fuel: 2, wings: 3 } });
+    expect(read(store)).toMatchObject({ ...kept, perks: { fuel: 2, armor: 9, wings: 3 } });
     d.g.echoes = 3;
     expect(cashIn(store, d.g)).toBe(true);
-    expect(read(store)).toMatchObject({ ...kept, runsEnded: 2 });
+    expect(read(store)).toMatchObject({ ...kept, ...kinds, runsEnded: 2 });
+  });
+
+  it('counts and shows only what this version knows', () => {
+    const store = makeStore();
+    const last = ORES.length - 1;
+    store.data.set(PROFILE, JSON.stringify({ echoes: 9999, perks: { armor: 9 }, oresSold: [...ORES.keys()].map((i) => (i === last ? ORES.length : i)) }));
+    const d = new Driver(store);
+    d.visit(10, 40);
+    const { perks, oresSold } = loadProfile(store);
+    expect(perks.armor).toBe(PERKS.armor.levels.length);
+    expect(oresSold).toHaveLength(last);
+    expect(buyPerk(store, 'armor')).toBe(false);
+    expect(d.has('ores')).toBe(false);
+    sellOre(d, last);
+    expect(d.has('ores')).toBe(true);
+  });
+
+  it('lets a new unlock and a new level replace damaged ones', () => {
+    const store = makeStore();
+    store.data.set(PROFILE, JSON.stringify({ echoes: 50, perks: { fuel: 'x' }, achievements: { depth100: 'yes' } }));
+    const d = new Driver(store);
+    d.visit(10, 40);
+    expect(d.got).toEqual(['depth100']);
+    expect(read(store)).toMatchObject({ achievements: { depth100: { run: { number: 1 } } } });
+    expect(buyPerk(store, 'fuel')).toBe(true);
+    expect(read(store)).toMatchObject({ perks: { fuel: 1 } });
   });
 
   it.each(['{"echoes": 70, "per', '[1, 2]', '"text"'])('is put aside before the first write when it cannot be read: %s', (text) => {

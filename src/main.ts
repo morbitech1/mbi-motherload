@@ -87,10 +87,10 @@ function closeMenu(): void {
 }
 
 function begin(next: Game): void {
+  if (next.seed !== game.seed) banner.clear();
   game = next;
   const watched = watchGame(store, game);
   watch = watched.watch;
-  banner.clear();
   banner.add(fromLastRun);
   fromLastRun = [];
   banner.addEarlier(watched.earlier.length);
