@@ -88,7 +88,9 @@ describe('the Choir', () => {
     expect(g.boss.mode).toBe('asleep');
     expect(choirOf(g).turn).toEqual({ kind: 'rest', left: 2.2 });
     const h = inFight();
-    until(h, () => choirOf(h).turn.kind !== 'rest');
+    // With these dice, only the rule for the first attack makes it a song.
+    fixDice(h, 0.9);
+    until(h, () => choirOf(h).turn.kind !== 'rest' || choirOf(h).bells.some((bell) => bell.place.kind !== 'hang'));
     expect(choirOf(h).turn.kind).toBe('sing');
   });
 
@@ -163,6 +165,48 @@ describe('the Choir', () => {
     expect(bell.y).toBe(CHOIR.hangY);
   });
 
+  it('leaves a bell down for as long as a good drill needs to break it, and a moment to get onto it', () => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    standOn(g, bell);
+    const needed = until(g, () => bell.hp === 0, { down: true });
+    const h = endure(inFight());
+    hold(h);
+    const falling = bellAt(h, 1);
+    falling.place = { kind: 'fall', vy: 0, forked: false };
+    until(h, () => falling.place.kind === 'stuck', {}, 2);
+    expect(until(h, () => falling.place.kind === 'rise')).toBeGreaterThan(needed + 0.8);
+    // Then it is out of reach again within a second.
+    expect(until(h, () => falling.place.kind === 'hang')).toBeLessThan(1);
+  });
+
+  it('pushes a rig out to the side when a bell hits it, and not further under the bell', () => {
+    for (const side of [-1, 1]) {
+      const g = inFight();
+      hold(g);
+      const bell = bellAt(g, 1);
+      g.rig.x = bell.x + side * 0.6;
+      bell.place = { kind: 'fall', vy: 0, forked: false };
+      until(g, () => g.events.some((e) => e.kind === 'hurt'));
+      run(g, 0.4);
+      expect((g.rig.x - bell.x) * side).toBeGreaterThan(CHOIR.halfWidth);
+    }
+  });
+
+  it('leaves most of a second between two hits', () => {
+    const g = inFight();
+    const c = hold(g);
+    const hits: number[] = [];
+    for (let t = 0; t < 8; t += DT) {
+      c.notes = [{ x: g.rig.x, y: g.rig.y, vx: 0, vy: 0 }];
+      Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+      step(g, NO_INPUT, DT);
+      if (hurtBy(g.events.splice(0)).length > 0) hits.push(t);
+    }
+    expect(hits.length).toBeGreaterThan(5);
+    hits.slice(1).forEach((at, i) => expect(at - hits[i]!).toBeGreaterThan(0.85));
+  });
+
   it('is hurt by a rig that stands on it and drills, and not by one that only stands there', () => {
     const g = endure(inFight());
     const bell = stick(g, 20);
@@ -186,6 +230,19 @@ describe('the Choir', () => {
     const inAir = shock((g) => { Object.assign(g.rig, { y: FLOOR - 2, vy: 0 }); }, { up: true });
     expect(hurtBy(inAir)).toEqual([]);
     expect(inAir.some((e) => e.kind === 'shocked')).toBe(false);
+  });
+
+  it('misses a rig that is only one tile above the floor with the shock', () => {
+    const hitsAt = (gap: number): number => {
+      const g = inFight();
+      hold(g, { kind: 'shock', left: CHOIR.shockSeconds });
+      while (choirOf(g).turn.kind === 'shock') {
+        Object.assign(g.rig, { y: STANDING - gap, vx: 0, vy: 0 });
+        step(g, NO_INPUT, DT);
+      }
+      return hurtBy(g.events).length;
+    };
+    expect([0, 0.2, 1, 1.5].map(hitsAt)).toEqual([1, 1, 0, 0]);
   });
 
   it('leaves time to take off between the end of the hum and the shock, from the floor and from a bell', () => {
@@ -220,6 +277,51 @@ describe('the Choir', () => {
       missing.add(gap[0]!);
     }
     expect(missing).toEqual(new Set([-1, 1]));
+  });
+
+  it('sends notes that a rig on the floor sees coming for well over half a second, and faster ones with each bell that breaks', () => {
+    /** Seconds from a song until its first note reaches a rig right below the bell. */
+    const flight = (broken: number): number => {
+      const g = inFight();
+      breakBells(g, broken);
+      const c = hold(g, { kind: 'sing', bell: 2, left: DT / 2 });
+      g.rig.x = bellAt(g, 2).x;
+      until(g, () => c.notes.length > 0);
+      c.turn = { kind: 'rest', left: 1e6 };
+      return until(g, () => hurtBy(g.events).length > 0, {}, 5);
+    };
+    const seconds = [0, 1, 2].map(flight);
+    expect(Math.min(...seconds)).toBeGreaterThan(0.65);
+    expect(seconds).toEqual([...seconds].sort((a, b) => b - a));
+    expect(new Set(seconds).size).toBe(3);
+  });
+
+  it('sings less often while a bell is down, so there is time to drill', () => {
+    /** Songs in a minute, with a bell in the floor or without. */
+    const songs = (broken: number, isDown: boolean): number => {
+      const g = endure(inFight());
+      if (isDown) stick(g, 20);
+      if (broken > 0) hurtBell(g, choirOf(g), bellAt(g, 0), 1e6);
+      hold(g, { kind: 'rest', left: 0.1 });
+      fixDice(g, 0.1);
+      return run(g, 60).filter((e) => e.kind === 'bossWindup' && e.attack === 'sing').length;
+    };
+    for (const [broken, most] of [[0, 17], [1, 20]] as const) {
+      expect(songs(broken, true), `${broken} broken`).toBeGreaterThan(10);
+      expect(songs(broken, true), `${broken} broken`).toBeLessThanOrEqual(most);
+      expect(songs(broken, true), `${broken} broken`).toBeLessThan(songs(broken, false) * 0.7);
+    }
+  });
+
+  it('gives a rig a break after each bell that breaks', () => {
+    for (const broken of [0, 1]) {
+      const g = endure(inFight());
+      breakBells(g, broken);
+      hold(g, { kind: 'rest', left: 0.05 });
+      hurtBell(g, choirOf(g), bellAt(g, 1), 1e6);
+      g.events.length = 0;
+      expect(until(g, () => g.events.some((e) => e.kind === 'bossWindup'))).toBeGreaterThan(1.5);
+    }
   });
 
   it('hurts with a note once, and the note is gone', () => {

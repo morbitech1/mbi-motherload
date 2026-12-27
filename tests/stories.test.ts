@@ -3,6 +3,7 @@ import { WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
+import type { Attack } from '../src/sim/keeper';
 import { createGame } from '../src/sim/state';
 import { choirOf, keeperOf, plainGame, putInCell, run } from './helpers';
 
@@ -100,6 +101,36 @@ describe('the bosses in turn', () => {
     expect(bossStrength(1_001)).toEqual(bossStrength(BOSS_KINDS.length * ROUNDS - 1));
     expect(keeperOf(createGame(1, undefined, 2)).hp).toBeGreaterThan(keeperOf(createGame(1)).hp);
     expect(choirOf(createGame(1, undefined, 3)).bells[0]!.hp).toBeGreaterThan(choirOf(createGame(1, undefined, 1)).bells[0]!.hp);
+  });
+
+  it('come after the rig faster each time around, if it is the Keeper', () => {
+    /** Columns that the Keeper walks in one second, calm or angry. */
+    const walk = (number: number, share: number): number => {
+      const g = plainGame(1, number);
+      const k = keeperOf(g);
+      Object.assign(g.rig, { x: 4, y: WORLD.soilRows + WORLD.chamberRows - 0.4, fuel: 1e9, hull: 1e9, mercy: 1e9 });
+      run(g, 0.05);
+      Object.assign(k, { x: 30, hp: k.hp * share, attack: { kind: 'stalk', left: 9 } satisfies Attack });
+      run(g, 1);
+      return 30 - k.x;
+    };
+    for (const share of [1, 0.3]) {
+      const speeds = [0, 2, 4, 6].map((number) => walk(number, share));
+      speeds.slice(1).forEach((speed, i) => expect(speed).toBeGreaterThan(speeds[i]! * 1.05));
+    }
+  });
+
+  it('get angry at half of the health they have in that round, if it is the Keeper', () => {
+    /** Whether it lets rocks fall in the next minute. Only an angry one does. */
+    const isAngry = (number: number, share: number): boolean => {
+      const g = plainGame(3, number);
+      const k = keeperOf(g);
+      Object.assign(g.rig, { x: 8, y: WORLD.soilRows + WORLD.chamberRows - 0.4, fuel: 1e9, hull: 1e9, mercy: 1e9 });
+      run(g, 0.05);
+      k.hp *= share;
+      return run(g, 60).some((e) => e.kind === 'bossWindup' && e.attack === 'rockfall');
+    };
+    for (const number of [0, 2, 4, 6]) expect([0.52, 0.48].map((share) => isAngry(number, share)), `boss ${number}`).toEqual([false, true]);
   });
 
   it('attack more often each time around', () => {
