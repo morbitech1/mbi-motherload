@@ -2,5 +2,9 @@
   // Publishes the built game to https://gravelheart.<your subdomain>.workers.dev
   "name": "gravelheart",
   "compatibility_date": "2026-12-27",
-  "assets": { "directory": "./dist" }
+  // Lets the router reach the previews. Without it, Cloudflare blocks requests to other Workers on workers.dev.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "assets": { "directory": "./dist" },
+  // Runs only for a path without a file, and leads /<number>/ to the preview of that pull request.
+  "main": "./worker/router.ts"
 }
