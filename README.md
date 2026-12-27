@@ -10,7 +10,7 @@ You need Node.js 26 or later, 24.15 or later in the 24 line, or 22.22.2 or later
 2. Start the development server: `npm run dev`
 3. Open `http://localhost:5178`.
 
-To check a change, run `npm test` and `npm run build`. The build also checks types.
+To check a change, run `npm test` and `npm run build`. The build also checks types. GitHub runs both on every pull request and on `master`, with the Node.js version in `.nvmrc`.
 
 ## Controls
 
