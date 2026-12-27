@@ -140,6 +140,27 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .tier-n { width: 18px; text-align: center; color: var(--dim); }
 .tier button { min-width: 104px; }
 .grow { flex: 1; min-width: 0; }
+
+/* A job on the board. The hidden longest texts of its kind hold its place, so nothing moves when the job changes. */
+.offers { display: grid; gap: 6px; margin-top: 8px; }
+.offer {
+  display: grid; grid-template: 'top top' 'title button' 'detail button' 'progress button' / minmax(0, 1fr) 116px;
+  gap: 2px 12px; padding: 8px 10px; background: var(--panel-raised); border-radius: 5px;
+}
+.offer.taken { box-shadow: inset 4px 0 0 var(--teal); }
+.offer-top { grid-area: top; display: flex; justify-content: space-between; height: 20px; line-height: 20px; white-space: nowrap; }
+.offer-level, .offer-detail, .offer-progress { font-size: 14px; color: var(--dim); }
+.offer-title { grid-area: title; }
+.offer-detail { grid-area: detail; }
+.offer-progress { grid-area: progress; }
+.offer.taken .offer-progress { color: var(--teal); }
+.offer button { grid-area: button; align-self: center; white-space: nowrap; }
+.roomy { display: grid; }
+.roomy > * { grid-area: 1 / 1; }
+.ghost { visibility: hidden; }
+@media (max-width: 480px) {
+  .offer { grid-template: 'top top' 'title title' 'detail detail' 'progress button' / minmax(0, 1fr) 116px; }
+}
 .menu .icon { width: 32px; height: 32px; flex: none; }
 .menu .icon svg { width: 100%; height: 100%; }
 

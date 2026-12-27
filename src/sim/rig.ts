@@ -3,7 +3,7 @@ import { betterEchoes, echoesAt } from '../data/echoes';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
-import { noteDrilled } from './jobs';
+import { noteDrilled, noteMined } from './jobs';
 import { keeperPlatform } from './keeper';
 import {
   baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
@@ -145,7 +145,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
-  noteDrilled(g, ty);
+  noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   g.events.push({ kind: 'dug', ...at });
   switch (tile.kind) {
@@ -154,6 +154,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
         g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
+        noteMined(g, tile.index, tx, ty);
         g.events.push({ kind: 'ore', index: tile.index, ...at });
       }
       return;
@@ -202,9 +203,9 @@ function stepDig(g: Game, dt: number): void {
   }
 }
 
-/** Rows per second straight up. A heavy load makes the rig slower. */
-export const climbSpeed = (g: Game): number =>
-  (RIG.baseClimb + g.upgrades.engine * RIG.climbPerEngineTier) * (1 - 0.6 * loadRatio(g));
+/** Rows per second straight up. A heavy load makes the rig slower, and a load of 1 is all the engine can carry. */
+export const climbSpeed = (g: Game, load = loadRatio(g)): number =>
+  (RIG.baseClimb + g.upgrades.engine * RIG.climbPerEngineTier) * (1 - 0.6 * load);
 
 /** Cells per second sideways, once the rig is up to speed. */
 export const driveSpeed = (g: Game): number =>

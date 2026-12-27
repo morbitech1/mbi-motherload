@@ -10,7 +10,7 @@ import { rollJob } from '../src/sim/jobs';
 import { buyPerk, cashIn, dropEndedSave, loadProfile, perkPrice } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/sim/save';
 import { baySize, createGame, damageRig, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, scatterEchoes, setCell } from '../src/sim/world';
 import { makeStore, plainGame, putInCell, run } from './helpers';
 
@@ -22,6 +22,12 @@ function endRun(store: SaveStore, seed: number, echoes: number): Game {
   expect(cashIn(store, g)).toBe(true);
   return g;
 }
+
+/** A row of Saltglass, so there is something to deliver. */
+const withOre = (g: Game): Game => {
+  for (let x = 0; x < g.world.width; x++) setCell(g.world, x, 10, oreCell(1));
+  return g;
+};
 
 const withPerk = (id: PerkId, level: number, seed = 1): Game => {
   const g = createGame(seed, { ...NO_PERKS, [id]: level });
@@ -246,13 +252,13 @@ describe('permanent upgrades', () => {
 
   it('raise what every kind of job pays', () => {
     for (const kind of JOB_KINDS) {
-      const [plain, better] = [0, 5].map((level) => rollJob(withPerk('jobs', level), kind).pay);
+      const [plain, better] = [0, 5].map((level) => rollJob(withOre(withPerk('jobs', level)), kind).pay);
       expect((better ?? 0) / (plain ?? 1), kind).toBeCloseTo(2, 1);
     }
   });
 
   it('raise the pay for a delivery with the price of its ore', () => {
-    const [plain, better] = [0, 5].map((level) => rollJob(withPerk('price', level), 'delivery'));
+    const [plain, better] = [0, 5].map((level) => rollJob(withOre(withPerk('price', level)), 'delivery'));
     if (plain?.kind !== 'delivery' || better?.kind !== 'delivery') throw new Error('rolled another job');
     const { value } = ORES[plain.ore] ?? { value: 0 };
     expect((better.pay - plain.pay) / (value * plain.units * JOB_PAY.delivery.priceFactor)).toBeCloseTo(0.4, 1);

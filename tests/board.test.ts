@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
-import { acceptJob, jobProgress, type Job } from '../src/sim/jobs';
+import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
+import { Effects } from '../src/render/fx';
+import { acceptJob, jobProgress, opensAtMeters, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
+import { finishJob } from './helpers';
 import { begin, button, menuTitle, mouseClick, play, tap } from './page';
+
+// Some tests open the board for every job there is, and a busy machine takes long for that.
+vi.setConfig({ testTimeout: 20_000 });
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -42,11 +48,21 @@ describe('the job board', () => {
     tap('Escape');
     play(0.1);
     expect(text('.jobs')).toContain(`0 of ${jobProgress(game, job).goal}`);
-    if (job.kind === 'gallery') job.dug = job.tiles;
+    if (job.kind === 'gallery') {
+      job.dug = job.tiles;
+      job.columns.push(...Array(job.width).keys());
+    }
     const { cash } = game;
     open('jobs');
     tap('Enter');
     expect(game.cash).toBe(cash + job.pay);
+  });
+
+  it('shows on the screen where the ore of a delivery has to come from', () => {
+    const at = game.jobs.findIndex((job) => job.kind === 'delivery');
+    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: true };
+    play(0.1);
+    expect(text('.jobs')).toContain('0 of 6, left side, 100 m or deeper');
   });
 
   it('asks before it drops a job, and Enter keeps the job', () => {
@@ -59,9 +75,11 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
     expect(jobProgress(game, job).done).toBe(2);
     button('job-survey').click();
+    expect(text('.menu-body')).toContain('The board then offers the same level in another place. It is never a better deal than this one, and it only pays more if you have gone deeper or bought parts since.');
     button('drop').click();
-    expect(job.accepted).toBe(false);
-    expect(jobProgress(game, job).done).toBe(0);
+    expect(find('survey')).not.toBe(job);
+    expect(find('survey').accepted).toBe(false);
+    expect(jobProgress(game, find('survey')).done).toBe(0);
     expect(menuTitle()).toBe('Job board');
   });
 
@@ -91,7 +109,7 @@ describe('the job board', () => {
     clock.mockReturnValue(12_600);
     mouseClick('drop');
     expect(menuTitle()).toBe('Job board');
-    expect(job.accepted).toBe(false);
+    expect(find('survey').accepted).toBe(false);
     clock.mockRestore();
   });
 
@@ -117,6 +135,205 @@ describe('the job board', () => {
     expect(game.stats.jobsDone).toBe(1);
     tap('Enter', 5);
     expect(jobProgress(game, survey).done).toBe(2);
+  });
+});
+
+describe('the text of a job at the rig', () => {
+  it.each([
+    ['5 of 16 tiles, 3 of 8 columns', 1.4],
+    ['Only counts from the right side, 1,155 m or deeper', 2.6],
+  ])('stays long enough to read it: %s', (line, seconds) => {
+    const drawn: string[] = [];
+    const canvas = document.createElement('canvas').getContext('2d');
+    if (!canvas) throw new Error('no canvas');
+    const ctx = new Proxy(canvas, { get: (real, key) => (key === 'fillText' ? (shown: string) => drawn.push(shown) : Reflect.get(real, key)) });
+    const fx = new Effects();
+    fx.onRigEvent(game, { kind: 'job', ready: false, text: line });
+    fx.step(seconds - 0.1);
+    fx.drawLabels(ctx, 1);
+    expect(drawn).toEqual([line]);
+    fx.step(0.2);
+    fx.drawLabels(ctx, 1);
+    expect(drawn).toEqual([line]);
+  });
+});
+
+describe('the list of jobs on the screen', () => {
+  it('keeps the order of the board when you collect one', () => {
+    const list = (): string[] => [...document.querySelectorAll('.job > :first-child')].map((job) => job.textContent.replace(/\d+/g, '#'));
+    play(0.1);
+    expect(list()).toEqual([]);
+    for (const kind of JOB_KINDS) acceptJob(game, kind);
+    play(0.1);
+    const before = list();
+    expect(before).toEqual(['Deliver # Rustbloom', 'Survey # markers', 'Dig a gallery of # tiles']);
+    finishJob(game, find('delivery'));
+    open('jobs');
+    button('job-delivery').click();
+    button('job-delivery').click();
+    play(0.1);
+    expect(game.jobLevels.delivery).toBe(2);
+    expect(list()).toEqual(before);
+  });
+});
+
+describe('the place of things on the board', () => {
+  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offer')];
+  /** What a row says to the player, without the hidden texts that hold its place. */
+  const shown = (row: number, part: string): string => rows()[row]?.querySelector(`.${part} > :not(.ghost)`)?.textContent ?? 'nothing';
+  const held = (): string[][] => rows().map((row) => [...row.querySelectorAll('.ghost')].map((ghost) => ghost.textContent));
+  const body = (): Element => document.querySelector('.menu-body') ?? document.body;
+
+  it('says how a job is going in the same place before, while, and after you do it', () => {
+    open('jobs');
+    const places = held();
+    expect(rows().map((_, i) => shown(i, 'offer-progress'))).toEqual(['Not taken', 'Not taken', 'Not taken']);
+    button('job-survey').click();
+    expect(shown(1, 'offer-progress')).toBe('0 of 3 markers');
+    expect(held()).toEqual(places);
+    button('job-gallery').click();
+    expect(shown(2, 'offer-progress')).toMatch(/^0 of \d+ tiles, 0 of \d+ columns$/);
+    const survey = find('survey');
+    if (survey.kind === 'survey') for (const m of survey.markers) m.reached = true;
+    open('jobs');
+    expect(shown(1, 'offer-progress')).toBe('Done. Collect your pay.');
+    button('job-survey').click();
+    expect(rows()[1]?.textContent).toContain('Survey, 2 of 10');
+    expect(shown(1, 'offer-progress')).toBe('Not taken');
+    expect(held()).toEqual(places);
+  });
+
+  it('says before you take a delivery from one part of the map that ore from before does not count', () => {
+    open('jobs');
+    const places = held();
+    expect(places[0]).toContain('Not taken. Only new ore counts.');
+    const at = game.jobs.indexOf(find('delivery'));
+    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: false };
+    open('jobs');
+    expect(shown(0, 'offer-progress')).toBe('Not taken. Only new ore counts.');
+    expect(held()).toEqual(places);
+    button('job-delivery').click();
+    expect(shown(0, 'offer-progress')).toBe('0 of 6');
+  });
+
+  it('keeps the place of a delivery while there is none', () => {
+    open('jobs');
+    const [places] = held();
+    const delivery = find('delivery');
+    acceptJob(game, 'delivery');
+    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units + 1;
+    open('jobs');
+    button('job-delivery').click();
+    expect(shown(0, 'offer-title')).toBe('No delivery job right now');
+    expect(rows()[0]?.querySelector('button')?.disabled).toBe(true);
+    expect(held()[0]?.filter((text) => text !== 'Take job')).toEqual(places);
+  });
+
+  it('has room for every text that a job can show', () => {
+    const width = (texts: readonly string[]): number => Math.max(...texts.map((t) => t.length));
+    open('jobs');
+    for (const [seed, tier, deepest, level] of [[1, 2, 110, 5], [2, 4, 330, 8], [3, 5, 500, 10], [4, 5, 500, 10]] as const) {
+      game = begin(createGame(seed));
+      for (const id of ['drill', 'tank', 'bay', 'engine'] as const) game.upgrades[id] = tier;
+      game.deepestRow = deepest;
+      Object.assign(game.jobLevels, { delivery: level, survey: level, gallery: level });
+      for (let i = 0; i < 15; i++) {
+        game.stats.trips += 1;
+        open('jobs');
+        rows().forEach((row, at) => {
+          for (const part of ['offer-title', 'offer-detail']) {
+            const ghosts = [...row.querySelectorAll(`.${part} > .ghost`)].map((ghost) => ghost.textContent);
+            expect(width(ghosts), shown(at, part)).toBeGreaterThanOrEqual(shown(at, part).length);
+          }
+        });
+        tap('Escape');
+      }
+    }
+  });
+
+  it('keeps the scroll position and the button when you take, keep, and drop a job', () => {
+    open('jobs');
+    const onSurvey = (what: string): void => {
+      expect(menuTitle()).toBe('Job board');
+      expect(body().scrollTop, what).toBe(70);
+      expect(document.activeElement, what).toBe(button('job-survey'));
+    };
+    button('job-survey').focus();
+    body().scrollTop = 70;
+    button('job-survey').click();
+    onSurvey('taken');
+    button('job-survey').click();
+    expect(menuTitle()).toBe('Drop this job?');
+    expect(body().scrollTop).toBe(0);
+    expect(document.activeElement).toBe(button('keep'));
+    button('keep').click();
+    onSurvey('kept');
+    button('job-survey').click();
+    button('drop').click();
+    onSurvey('dropped');
+    tap('Escape');
+    open('jobs');
+    expect(body().scrollTop).toBe(0);
+  });
+
+  it('says that jobs grow, and how many there are', () => {
+    open('jobs');
+    expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish. Each kind has 10 levels, and each level pays once.');
+  });
+
+  it('shows where the next level opens, in the place of its last job', () => {
+    for (const [at, kind] of JOB_KINDS.entries()) {
+      game = begin(createGame(1));
+      game.jobLevels[kind] = 4;
+      game.deepestRow = 90;
+      open('jobs');
+      const places = held()[at]?.filter((text) => text !== 'Take job');
+      finishJob(game, find(kind));
+      open('jobs');
+      game.jobLevels[kind] = 6;
+      button(`job-${kind}`).click();
+      const meters = opensAtMeters(game, kind) ?? 0;
+      expect(rows()[at]?.textContent).toContain('7 of 10');
+      expect(shown(at, 'offer-title')).toBe(`Opens at ${meters} m`);
+      expect(held()[at]).toContain('Opens at ' + Math.max(...JOB_OPENS[kind].map((row) => row * 5)).toLocaleString('en-US') + ' m');
+      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
+      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
+    }
+  });
+
+  it('shows a finished line in the place of its last job', () => {
+    for (const [at, kind] of JOB_KINDS.entries()) {
+      game = begin(createGame(1));
+      game.jobLevels[kind] = 10;
+      game.deepestRow = 500;
+      open('jobs');
+      const places = held()[at]?.filter((text) => text !== 'Take job');
+      expect(rows()[at]?.textContent).toContain('10 of 10');
+      finishJob(game, find(kind));
+      open('jobs');
+      button(`job-${kind}`).click();
+      expect(rows()[at]?.textContent).toContain('finished');
+      expect(shown(at, 'offer-title')).toBe('All 10 levels done');
+      expect(held()[at]).toEqual(expect.arrayContaining(['All 10 levels done', shown(at, 'offer-detail')]));
+      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
+      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
+    }
+  });
+
+  it('says that nothing more comes once all jobs are done, in the place of the text about jobs', () => {
+    const how = 'Jobs grow with your depth';
+    for (const kind of JOB_KINDS) {
+      open('jobs');
+      expect(text('.menu-body')).toContain(how);
+      expect(text('.menu-body')).not.toContain('all 30 of these jobs');
+      game.jobLevels[kind] = 11;
+      game.jobs.splice(0, game.jobs.length, ...game.jobs.filter((job) => job.kind !== kind));
+    }
+    open('jobs');
+    const [last] = [...document.querySelectorAll('.menu-body .dim .roomy')].slice(-1);
+    expect(last?.firstElementChild?.textContent).toBe('You have done all 30 of these jobs. Nothing more goes up here in this run.');
+    expect(last?.children[1]?.textContent).toContain(how);
+    expect(last?.children[1]?.getAttribute('aria-hidden')).toBe('true');
   });
 });
 

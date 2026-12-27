@@ -8,7 +8,7 @@ import { ITEM_IDS } from '../src/data/items';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { putInCell } from './helpers';
+import { finishJob, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, place, play, reload, tap, up } from './page';
 
 let game: Game;
@@ -237,6 +237,22 @@ describe('the banner', () => {
     button('close').click();
     play(0.1);
     expect(banner()).toContain('Open for business');
+  });
+
+  it('comes for the pay you collect at the job board, once the board closes', () => {
+    const [job] = game.jobs;
+    if (!job) throw new Error('no job');
+    finishJob(game, job);
+    enter('jobs');
+    expect(loadProfile(localStorage).achievements.job).toBeUndefined();
+    button(`job-${job.kind}`).click();
+    expect(game.stats.jobsDone).toBe(1);
+    expect(loadProfile(localStorage).achievements.job).toBeDefined();
+    play(0.5);
+    expect(banner()).toBeNull();
+    tap('Escape');
+    play(0.1);
+    expect(banner()).toBe('AchievementOdd job');
   });
 
   it('makes room for a menu that opens, and comes back for the rest of its time', () => {

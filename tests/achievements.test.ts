@@ -1,23 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
-import { JOB_KINDS } from '../src/data/jobs';
+import { JOB_KINDS, JOB_LEVEL, JOB_OPENS, type JobKind } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { sellAll, step, useItem } from '../src/sim/game';
-import { acceptJob, collectJob } from '../src/sim/jobs';
+import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
 import { hurtKeeper } from '../src/sim/keeper';
 import { placeRig } from '../src/sim/rig';
 import { buyPerk, cashIn, loadProfile } from '../src/sim/profile';
 import { loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, makeStore, plainGame, putInCell, type TestStore } from './helpers';
+import { DT, finishJob, makeStore, plainGame, putInCell, type TestStore } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -84,14 +84,11 @@ function wearKeeperDown(d: Driver): void {
   d.look();
 }
 
-/** Finishes jobs the way a driver leaves them: done, and not collected yet. */
-function finishJobs(g: Game, kinds: readonly string[] = JOB_KINDS): void {
+/** Takes every job on the board and finishes some of them. None is collected yet. */
+function finishJobs(g: Game, kinds: readonly JobKind[] = JOB_KINDS): void {
   for (const job of g.jobs) {
-    acceptJob(g, job.kind);
-    if (!kinds.includes(job.kind)) continue;
-    if (job.kind === 'delivery') g.cargo[job.ore] = job.units;
-    if (job.kind === 'survey') for (const marker of job.markers) marker.reached = true;
-    if (job.kind === 'gallery') job.dug = job.tiles;
+    if (kinds.includes(job.kind)) finishJob(g, job);
+    else acceptJob(g, job.kind);
   }
 }
 
@@ -199,7 +196,7 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   },
   payday: {
     almost: (d) => { finishJobs(d.g, ['delivery', 'survey']); d.look(); },
-    now: (d) => { finishJobs(d.g); d.look(); },
+    now: (d) => { finishJobs(d.g, ['gallery']); d.look(); },
   },
   outpost: {
     almost: (d) => { d.g.items.outpost = 1; d.visit(10, 40); },
@@ -636,17 +633,158 @@ describe('the end of a run', () => {
   });
 });
 
-describe('a board with fewer than three jobs', () => {
-  it('has no payday, even with all of its jobs done, until the third kind is back', () => {
-    const d = new Driver();
-    finishJobs(d.g);
-    const [first] = d.g.jobs.splice(0, 1);
-    if (!first) throw new Error('no job');
+describe('the job board', () => {
+  /** A run on a real map, with the jobs that its board offers. */
+  const newRun = (): Driver => new Driver(makeStore(), createGame(1));
+
+  function jobOf<K extends JobKind>(g: Game, kind: K): Extract<Job, { kind: K }> {
+    const job = g.jobs.find((j): j is Extract<Job, { kind: K }> => j.kind === kind);
+    if (!job) throw new Error(`no ${kind}`);
+    return job;
+  }
+
+  /** Finishes some jobs one after the other, and collects the pay for each. */
+  function work(d: Driver, levels: number, kinds: readonly JobKind[] = JOB_KINDS): void {
+    for (let i = 0; i < levels; i++) for (const kind of kinds) {
+      const job = jobOf(d.g, kind);
+      finishJob(d.g, job);
+      expect(collectJob(d.g, kind)).toBe(job.pay);
+      d.look();
+    }
+  }
+
+  /** Digs down until there is this much of an ore in the bay. */
+  function mine(d: Driver, ore: number, units: number, x: number, row: number): void {
+    Object.assign(d.g.upgrades, { drill: 5, bay: 5 });
+    d.g.rig.fuel = 10;
+    putInCell(d.g, x, row);
+    for (let y = row + 1; y <= row + units; y++) setCell(d.g.world, x, y, oreCell(ore));
+    const wanted = (d.g.cargo[ore] ?? 0) + units;
+    d.drive(units, (g) => ({ down: (g.cargo[ore] ?? 0) < wanted }));
+    expect(d.g.cargo[ore]).toBe(wanted);
+  }
+
+  it.each([1, 2, 3])('has a payday at level %i, and only with all three jobs done', (level) => {
+    for (const last of JOB_KINDS) {
+      const d = newRun();
+      work(d, level - 1);
+      expect(d.g.jobLevels).toEqual({ delivery: level, survey: level, gallery: level });
+      finishJobs(d.g, JOB_KINDS.filter((kind) => kind !== last));
+      d.look();
+      expect(d.has('payday'), `without the ${last}`).toBe(false);
+      finishJobs(d.g, [last]);
+      d.look();
+      expect(d.has('payday')).toBe(true);
+    }
+  });
+
+  it('wants enough columns of a gallery and both ores of a delivery for a payday', () => {
+    const d = newRun();
+    d.g.deepestRow = 40;
+    work(d, 3);
+    const gallery = jobOf(d.g, 'gallery');
+    const { ore, units, second } = jobOf(d.g, 'delivery');
+    if (!second) throw new Error('level 4 asks for one ore');
+    finishJobs(d.g, ['survey']);
+    d.g.cargo[ore] = units;
+    gallery.dug = gallery.tiles;
     d.look();
-    expect(d.has('payday')).toBe(false);
-    d.g.jobs.push(first);
+    d.g.cargo[second.ore] = second.units;
+    d.look();
+    expect(d.has('payday'), 'too few columns').toBe(false);
+    finishJobs(d.g, ['gallery']);
+    d.g.cargo[second.ore] = second.units - 1;
+    d.look();
+    expect(d.has('payday'), 'too little of the second ore').toBe(false);
+    d.g.cargo[second.ore] = second.units;
     d.look();
     expect(d.has('payday')).toBe(true);
+  });
+
+  it.each([[2, 'too high up'], [3, 'from the wrong side']])('counts no ore for a payday at level %i that is %s', (level) => {
+    const d = newRun();
+    work(d, level - 1);
+    const { ore, units, place } = jobOf(d.g, 'delivery');
+    if (!place) throw new Error('the ore may come from anywhere');
+    finishJobs(d.g, ['survey', 'gallery']);
+    mine(d, ore, units, 20, 1);
+    expect(d.has('payday')).toBe(false);
+    mine(d, ore, units, columnsOf(place.side)[0] + 5, place.fromRow + 1);
+    expect(d.has('payday')).toBe(true);
+  });
+
+  it('has no payday while a level waits for more depth, and has one again after that', () => {
+    const d = newRun();
+    work(d, 3);
+    expect(d.g.jobs).toEqual([]);
+    for (const kind of JOB_KINDS) {
+      expect(d.has('payday'), `before the ${kind}`).toBe(false);
+      d.visit(10, JOB_OPENS[kind][3] ?? 0);
+      refreshBoard(d.g);
+      finishJobs(d.g, [kind]);
+      d.look();
+    }
+    expect(d.has('payday')).toBe(true);
+  });
+
+  it('has no payday once a kind is finished for the run', () => {
+    const d = newRun();
+    d.g.deepestRow = 500;
+    work(d, JOB_LEVEL.max, ['survey']);
+    expect(isLineDone(d.g, 'survey')).toBe(true);
+    finishJobs(d.g);
+    expect(d.g.jobs.map((job) => isJobReady(d.g, job))).toEqual([true, true]);
+    d.look();
+    expect(d.has('payday')).toBe(false);
+  });
+
+  it('counts every pay you collect, for the first job and for ten in one run', () => {
+    let d = newRun();
+    work(d, 1, ['gallery']);
+    expect(d.got).toEqual(['job']);
+    work(d, 2, ['gallery']);
+    work(d, 3, ['delivery', 'survey']);
+    d.visit(10, 40);
+    refreshBoard(d.g);
+    finishJobs(d.g, ['survey']);
+    d.look();
+    expect(d.got).toEqual(['job', 'depth100']);
+    d = reopen(d);
+    expect(collectJob(d.g, 'survey')).toBeGreaterThan(0);
+    d.look();
+    expect(d.got).toEqual(['tenJobs']);
+  });
+
+  /** A trip to the left edge with three jobs of level 5 that are partly done. */
+  function halfway(): Driver {
+    const d = newRun();
+    d.g.deepestRow = 500;
+    work(d, 4);
+    finishJobs(d.g, []);
+    const [delivery, survey, gallery] = [jobOf(d.g, 'delivery'), jobOf(d.g, 'survey'), jobOf(d.g, 'gallery')];
+    if (!delivery.second || !delivery.place) throw new Error('level 5 asks for too little');
+    d.g.cargo[delivery.ore] = 2;
+    d.g.cargo[delivery.second.ore] = 1;
+    delivery.place.found.splice(0, 2, 1, 1);
+    for (const marker of survey.markers.slice(1)) marker.reached = true;
+    Object.assign(gallery, { dug: 6, columns: [4, 5, 6] });
+    d.visit(0, 40);
+    return d;
+  }
+
+  it.each([
+    ['', (start: Driver) => start.g.feats, true],
+    [', also when the note about the trip is damaged', () => ({ deepest: 'x', leftEdge: -1, flung: 1 }), false],
+  ])('and what the trip has done both come back in the middle of a trip%s', (_, note, isWhole) => {
+    const start = halfway();
+    const d = reopen(start, (data) => { data['feats'] = note(start); });
+    expect(d.g.jobs).toEqual(start.g.jobs);
+    expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true });
+    expect(d.has('payday')).toBe(false);
+    finishJobs(d.g);
+    d.visit(WORLD.width - 1, 40);
+    expect(d.got).toEqual(isWhole ? ['edges', 'payday'] : ['payday']);
   });
 });
 
