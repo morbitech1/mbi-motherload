@@ -34,7 +34,7 @@ const DIG_WOBBLE = 8;
 const DIG_OUT = 42;
 /** Seconds until a finger straight below the rig digs. It takes longer for one that slid there while it steered. */
 const DIG_WAIT = 0.25;
-const SLID_WAIT = 0.7;
+const SLID_WAIT = 1;
 
 /** How far a press is on its way to dig down. */
 export type Dig =
@@ -88,6 +88,8 @@ const REMEMBER = 0.8;
 /** Most seconds and pixels of a tap on the rig. */
 const MAX_TAP = 0.3;
 const MAX_SLIP = 12;
+/** Most seconds that two thumbs are down together when one takes over from the other. */
+const TAKE_OVER = 0.4;
 /** After this many presses or seconds, the player steers this way on purpose. */
 const HABIT_PRESSES = 3;
 const HABIT_SECONDS = 3;
@@ -111,6 +113,11 @@ interface Press {
   brakeAt: Point;
 }
 
+const newPress = (e: PointerEvent, byFinger: boolean, dig: Dig): Press => {
+  const at = { x: e.clientX, y: e.clientY };
+  return { pointer: e.pointerId, byFinger, from: at, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, dig, controls: NO_INPUT, brakeAt: at };
+};
+
 interface Hooks {
   readonly isPlaying: () => boolean;
   /** Whether a press now is the second click of a double-click that closed a menu. */
@@ -127,6 +134,8 @@ export class Steer {
   /** They only show where the player presses and where the rig goes. */
   readonly marks: readonly HTMLElement[] = [this.mark, this.arrow];
   private press: Press | null = null;
+  /** Two fingers that both rest on the game. The second one steers if the first one soon lifts, and neither has moved. */
+  private pair: { readonly first: Press; readonly second: Press } | null = null;
   private rig: RigOnScreen = { x: 0, y: 0, tile: 1 };
   /** Whether the last press came from a finger or a pen. */
   private byFinger = false;
@@ -137,17 +146,15 @@ export class Steer {
     this.release();
     canvas.addEventListener('pointerdown', (e) => {
       this.byFinger = e.pointerType !== 'mouse';
-      // A second finger zooms. After that, a new first finger steers again.
-      if (!e.isPrimary) { this.release(); return; }
+      // A second finger zooms, so nothing steers until all are up.
+      if (!e.isPrimary) { this.joinedBy(newPress(e, true, OFF)); return; }
       if (e.button !== 0 || !hooks.isPlaying()) return;
-      const at = { x: e.clientX, y: e.clientY };
-      this.press = {
-        pointer: e.pointerId, byFinger: this.byFinger, from: at, at, hasSlipped: false,
-        age: 0, lifted: null, moved: 0, isDone: false, dig: { kind: 'new' }, controls: NO_INPUT, brakeAt: at,
-      };
+      this.pair = null;
+      this.press = newPress(e, this.byFinger, { kind: 'new' });
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
+      this.watchPair(e);
       const press = this.held(e);
       if (!press) return;
       // The button can come up where the page does not see it.
@@ -155,6 +162,9 @@ export class Steer {
       else follow(press, e);
     });
     canvas.addEventListener('pointerup', (e) => {
+      this.watchPair(e);
+      if (this.pair?.first.pointer === e.pointerId) this.press = { ...this.pair.second, age: 0 };
+      this.pair = null;
       const press = this.held(e);
       if (!press) return;
       follow(press, e);
@@ -163,7 +173,7 @@ export class Steer {
       else press.lifted = 0;
     });
     for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
-      canvas.addEventListener(kind, (e) => { if (this.held(e)) this.release(); });
+      canvas.addEventListener(kind, (e) => { if (this.held(e) || this.isInPair(e)) this.release(); });
     }
     // The browser's own click would come late, and land in a menu that just opened.
     canvas.addEventListener('touchend', (e) => e.preventDefault());
@@ -184,6 +194,7 @@ export class Steer {
   /** Lets go. A finger that still rests on the game then does nothing until it presses again. */
   release(): void {
     this.press = null;
+    this.pair = null;
     for (const mark of this.marks) mark.hidden = true;
   }
 
@@ -192,6 +203,7 @@ export class Steer {
   /** What the press asks for in the next `dt` seconds. */
   update(rig: RigOnScreen, { isDigging, isFalling }: RigMotion, dt: number): Controls {
     this.rig = rig;
+    if (this.pair && (this.pair.second.age += dt) > TAKE_OVER) this.pair = null;
     const { press } = this;
     if (!press) return NO_INPUT;
     if (this.hooks.isSecondClick()) {
@@ -227,6 +239,24 @@ export class Steer {
     }
     if (press.byFinger) this.seconds += dt;
     if (this.presses >= HABIT_PRESSES || this.seconds >= HABIT_SECONDS) this.hooks.onHabit();
+  }
+
+  /** Players with a thumb on each side press with one before they lift the other. Without a pinch, that is a new press. */
+  private joinedBy(second: Press): void {
+    const first = this.press;
+    this.release();
+    if (first && first.lifted === null) this.pair = { first: { ...first, from: first.at, hasSlipped: false }, second };
+  }
+
+  private isInPair({ pointerId }: PointerEvent): boolean {
+    return this.pair?.first.pointer === pointerId || this.pair?.second.pointer === pointerId;
+  }
+
+  private watchPair(e: PointerEvent): void {
+    if (!this.pair || !this.isInPair(e)) return;
+    const finger = this.pair.first.pointer === e.pointerId ? this.pair.first : this.pair.second;
+    follow(finger, e);
+    if (finger.hasSlipped) this.pair = null;
   }
 
   private held(e: PointerEvent): Press | null {

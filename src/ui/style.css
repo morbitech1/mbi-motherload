@@ -181,6 +181,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .touch .prompt { display: none; }
 /* Three columns that grow upward. Cargo and Pause come first, so they never move. */
 .touch .hotbar { left: auto; inset-inline-start: 8px; bottom: 8px; transform: none; width: 154px; flex-wrap: wrap-reverse; gap: 8px; }
+/* A finger that lands between two buttons must not steer. */
+.touch .hotbar { pointer-events: auto; }
 .touch .tool { display: block; }
 .touch :is(.slot, .tool) { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
