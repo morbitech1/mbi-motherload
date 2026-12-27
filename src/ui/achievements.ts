@@ -46,18 +46,17 @@ export function achievementsView(store: SaveStore, onClose: () => void): MenuVie
 }
 
 interface Notice {
+  /** Null for the quiet message about an older save. */
   readonly icon: AchievementId | null;
-  readonly label: string;
   readonly text: string;
-  readonly quiet: boolean;
 }
 
 /** Seconds that a notice stays. */
 const SHOWN_FOR = 4.5;
 /** Seconds that its place has to be free first. The radio leaves a short gap between two messages. */
 const CALM = 0.5;
-/** What the banner must never cover. On a small screen it needs the same place as some of these, and then it waits. */
-const IN_THE_WAY = '#radio, #toast, #hud .prompt, #hud .stick, #hud .tools, #hud .hotbar';
+/** What the banner must never cover. Where it needs the same place as one of these, it waits. */
+const IN_THE_WAY = '#radio, #toast, #hud .prompt, #hud .stick, #hud .stick-label, #hud .hotbar';
 
 /** Shows what has just unlocked, one at a time. */
 export class AchievementBanner {
@@ -70,13 +69,13 @@ export class AchievementBanner {
   constructor(private readonly ring: () => void) {}
 
   add(ids: readonly AchievementId[]): void {
-    for (const id of ids) this.queue.push({ icon: id, label: 'Achievement', text: ACHIEVEMENTS[id].name, quiet: false });
+    for (const id of ids) this.queue.push({ icon: id, text: ACHIEVEMENTS[id].name });
   }
 
   /** One quiet message for everything that an older save has proved. */
   addEarlier(count: number): void {
     if (count === 0) return;
-    this.queue.push({ icon: null, label: 'Achievements', text: `${count} ${count === 1 ? 'achievement' : 'achievements'} from your earlier digging`, quiet: true });
+    this.queue.push({ icon: null, text: `${count} ${count === 1 ? 'achievement' : 'achievements'} from your earlier digging` });
   }
 
   /** Time stands still for a notice while it cannot be seen. */
@@ -96,9 +95,9 @@ export class AchievementBanner {
   private next(): void {
     const notice = this.queue.shift();
     if (!notice) return;
-    this.root.replaceChildren(badgeIcon(notice.icon), h('div', {}, h('small', {}, notice.label), notice.text));
+    this.root.replaceChildren(badgeIcon(notice.icon), h('div', {}, notice.icon && h('small', {}, 'Achievement'), notice.text));
     this.left = SHOWN_FOR;
-    this.isNew = !notice.quiet;
+    this.isNew = notice.icon !== null;
   }
 }
 

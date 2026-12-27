@@ -3,11 +3,12 @@ import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import { describeJob, isJobReady, jobProgress } from '../sim/jobs';
-import { KEEPER } from '../sim/keeper';
+import { KEEPER, wouldWasteCharge } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
-import { byId, h } from './dom';
-import { itemIcon } from './icons';
+import { byId, h, onPress } from './dom';
+import { controlIcon, itemIcon } from './icons';
+import type { Entry, Stick } from './stick';
 import { usesTouch } from './touch';
 
 interface HudActions {
@@ -16,6 +17,18 @@ interface HudActions {
   readonly onCargo: () => void;
   readonly onPause: () => void;
 }
+
+interface Slot {
+  readonly root: HTMLElement;
+  readonly count: HTMLElement;
+  /** Seconds since the last one was used, or since the last press on the empty place. */
+  emptyFor: number;
+}
+
+/** Seconds that a used-up item keeps its place, so the next item does not slide under the finger. */
+const KEEP_PLACE = 1.5;
+/** Seconds without an answer after the items did move, for a tap that was already on its way. */
+const SETTLE = 0.4;
 
 class Gauge {
   private readonly fill = h('div', { class: 'gauge-fill' });
@@ -54,36 +67,47 @@ export class Hud {
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
-  private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
+  private readonly slots = new Map<ItemId, Slot>();
+  private sinceMove = 0;
   private shownCash = 0;
 
-  constructor(actions: HudActions, stick: HTMLElement) {
-    const bar = h('div', { class: 'hotbar' });
+  constructor(actions: HudActions, private readonly stick: Stick) {
+    const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
+    const pause = h('button', { class: 'tool', title: 'Pause' }, controlIcon('pause'));
+    onPress(cargo, actions.onCargo);
+    onPress(pause, actions.onPause);
+    const bar = h('div', { class: 'hotbar' }, cargo, pause);
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
         h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
       root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
-      onPress(root, () => actions.onItem(id));
-      this.slots.set(id, { root, count });
+      root.hidden = true;
+      const slot: Slot = { root, count, emptyFor: Infinity };
+      onPress(root, () => {
+        if (this.sinceMove < SETTLE) return;
+        slot.emptyFor = 0;
+        actions.onItem(id);
+      });
+      this.slots.set(id, slot);
       bar.append(root);
     });
     onPress(this.prompt, actions.onDock);
-    const cargo = h('button', { class: 'tool' }, 'Cargo');
-    const pause = h('button', { class: 'tool' }, 'Pause');
-    onPress(cargo, actions.onCargo);
-    onPress(pause, actions.onPause);
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
-      h('div', { class: 'tools' }, cargo, pause),
-      this.jobs, this.boss, stick, bar, this.prompt);
+      this.jobs, this.boss, stick.root, bar, this.prompt);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
-  syncCash(g: Game): void { this.shownCash = g.cash; }
 
-  update(g: Game, prompt: string | null, dt: number): void {
+  /** For a game that just began. Nothing in it changed yet, so the cash does not count and no item leaves a gap. */
+  start(g: Game): void {
+    this.shownCash = g.cash;
+    for (const slot of this.slots.values()) slot.emptyFor = Infinity;
+  }
+
+  update(g: Game, entry: Entry | null, dt: number): void {
     const { rig } = g;
     const fuel = rig.fuel / maxFuel(g);
     const hull = rig.hull / maxHull(g);
@@ -104,14 +128,23 @@ export class Hud {
     this.echoes.hidden = g.echoes === 0;
     setText(this.echoes, formatEchoes(g.echoes));
 
+    this.sinceMove += dt;
     for (const [id, slot] of this.slots) {
+      const none = g.items[id] === 0;
+      slot.emptyFor = none ? slot.emptyFor + dt : 0;
       setText(slot.count, String(g.items[id]));
-      slot.root.classList.toggle('none', g.items[id] === 0);
+      slot.root.classList.toggle('none', none);
+      const hidden = slot.emptyFor > KEEP_PLACE;
+      if (slot.root.hidden === hidden) continue;
+      slot.root.hidden = hidden;
+      this.sinceMove = 0;
     }
-    this.prompt.hidden = prompt === null;
-    if (prompt) setText(this.prompt, usesTouch() ? prompt.charAt(0).toUpperCase() + prompt.slice(1) : `Press E to ${prompt}`);
+    this.prompt.hidden = entry === null;
+    if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
+    this.stick.offer(entry);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
   }
 
@@ -119,7 +152,7 @@ export class Hud {
     const rows = g.jobs.filter((job) => job.accepted).map((job) => {
       const { done, goal } = jobProgress(g, job);
       const ready = isJobReady(g, job);
-      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : `${done} of ${goal}` };
+      return { title: describeJob(job).title, ready, note: ready ? `Collect ${formatCash(job.pay)}${usesTouch() ? '' : ' at the job board'}` : `${done} of ${goal}` };
     });
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
@@ -128,14 +161,6 @@ export class Hud {
     this.jobs.replaceChildren(...rows.map((row) =>
       h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
-}
-
-/** For buttons over the game. They give up the focus, or Space and Enter would press them again. */
-function onPress(button: HTMLButtonElement, act: () => void): void {
-  button.addEventListener('click', () => {
-    button.blur();
-    act();
-  });
 }
 
 function setText(el: HTMLElement, text: string): void {

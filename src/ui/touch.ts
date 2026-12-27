@@ -1,17 +1,42 @@
+import type { SaveStore } from '../sim/save';
+
 /** Whether the player uses a touchscreen. The styles read the same class. */
 export const usesTouch = (): boolean => document.body.classList.contains('touch');
 
 const setTouch = (on: boolean): void => { document.body.classList.toggle('touch', on); };
 
+/** Where the joypad is. The items, Cargo, and Pause go to the opposite side. */
+export type Side = 'left' | 'right';
+export const joypadSide = (): Side => (document.body.classList.contains('lefty') ? 'left' : 'right');
+
+const SIDE_KEY = 'gravelheart.joypad';
+
+/** Each device remembers its own side. Anything unreadable means right. */
+export function loadSide(store: SaveStore): void {
+  let side: string | null = null;
+  try {
+    side = store.getItem(SIDE_KEY);
+  } catch { /* The browser blocks the storage. */ }
+  document.body.classList.toggle('lefty', side === 'left');
+}
+
+export function switchSide(store: SaveStore): void {
+  document.body.classList.toggle('lefty');
+  try {
+    store.setItem(SIDE_KEY, joypadSide());
+  } catch { /* The side still holds until the page closes. */ }
+}
+
 export interface Covered {
-  readonly left: number;
+  readonly sides: number;
   readonly bottom: number;
 }
 
-/** CSS pixels at the edges of the screen that the joypad and the row of items cover. See `.stick` and `.hotbar` in style.css. */
+/** CSS pixels at the edges of the screen that the controls cover, on whichever side they are. See style.css. */
 export function coveredByControls(): Covered {
-  if (!usesTouch()) return { left: 0, bottom: 0 };
-  return window.innerHeight > window.innerWidth ? { left: 0, bottom: 216 } : { left: 164, bottom: 58 };
+  if (!usesTouch()) return { sides: 0, bottom: 0 };
+  // Upright, the joypad and the items cover the bottom. Held sideways, they cover the sides, and messages the bottom.
+  return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162 } : { sides: 162, bottom: 88 };
 }
 
 /** A finger that moves further than this in a menu scrolls it and presses nothing. */
@@ -28,7 +53,8 @@ export function watchTouch(): void {
   }, { capture: true, passive: true });
   window.addEventListener('touchend', (e) => {
     const finger = e.changedTouches[0];
-    const button = e.target instanceof Element ? e.target.closest('button') : null;
+    const target = e.target instanceof Element ? e.target.closest('button') : null;
+    const button = target?.classList.contains('knob') ? null : target; // The joypad finds taps on its knob itself.
     // Looks at the button before the joypad shows, because that can move it.
     const pressed = finger && button && !button.disabled && isTap(button, finger, starts.get(finger.identifier));
     if (finger) starts.delete(finger.identifier);

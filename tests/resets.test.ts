@@ -9,7 +9,7 @@ import { buyItem, cargoValue, itemPrice, orePrice, sellAll, tremor, useItem } fr
 import { rollJob } from '../src/sim/jobs';
 import { buyPerk, cashIn, dropEndedSave, loadProfile, perkPrice } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/sim/save';
-import { createGame, damageRig, type Game } from '../src/sim/state';
+import { baySize, createGame, damageRig, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, scatterEchoes, setCell } from '../src/sim/world';
 import { makeStore, plainGame, putInCell, run } from './helpers';
@@ -42,6 +42,15 @@ describe('echoes', () => {
       expect(g.cargo.every((units) => units === 0)).toBe(true);
     }
     expect([120, 200, 300, 450].map((row) => echoesAt(row, 5))).toEqual([1, 3, 18, 60]);
+  });
+
+  it('are collected with a full cargo bay too', () => {
+    const g = plainGame();
+    g.cargo[0] = baySize(g);
+    putInCell(g, 10, 120);
+    setCell(g.world, 10, 121, CELL.echo);
+    run(g, 6, { down: true });
+    expect(g.echoes).toBe(1);
   });
 
   it('are lost in a blast, so charges cannot collect them', () => {
@@ -120,6 +129,16 @@ describe('ending a run', () => {
     saveGame(store, g);
     dropEndedSave(store);
     expect(hasSave(store)).toBe(false);
+  });
+
+  it('counts each run once, also after you buy an upgrade', () => {
+    const store = makeStore();
+    const g = endRun(store, 5, 12);
+    expect(buyPerk(store, 'fuel')).toBe(true);
+    const { echoes } = loadProfile(store);
+    saveGame(store, g);
+    cashIn(store, g);
+    expect(loadProfile(store)).toMatchObject({ echoes, runsEnded: 1 });
   });
 
   it('counts each run once, also after thirty other runs have ended', () => {
@@ -252,10 +271,18 @@ describe('permanent upgrades', () => {
     expect(ratio).toBeLessThan(1.55);
   });
 
-  it('save fuel by the promised amount', () => {
-    const burned = (g: Game): number => { const { fuel } = g.rig; run(g, 10); return fuel - g.rig.fuel; };
-    expect(burned(withPerk('fuel', 0))).toBeCloseTo(BURN.idle * 10, 1);
-    expect(burned(withPerk('fuel', 5)) / burned(withPerk('fuel', 0))).toBeCloseTo(0.65, 2);
+  it('save fuel by the promised amount, whatever the rig does', () => {
+    const burned = (level: number, input: Partial<Controls>): number => {
+      const g = withPerk('fuel', level);
+      const { fuel } = g.rig;
+      run(g, 10, input);
+      return fuel - g.rig.fuel;
+    };
+    expect(burned(0, {})).toBeCloseTo(BURN.idle * 10, 1);
+    expect(burned(0, { up: true })).toBeCloseTo((BURN.idle + BURN.thrust) * 10, 1);
+    for (const input of [{}, { up: true }, { right: true }, { down: true }]) {
+      expect(burned(5, input) / burned(0, input), JSON.stringify(input)).toBeCloseTo(0.65, 2);
+    }
   });
 
   it('reduce every kind of damage', () => {

@@ -49,7 +49,7 @@ beforeEach(() => {
   do play(0.5); while (banner() !== null);
   ring.mockClear();
 });
-afterEach(() => { document.querySelectorAll('#radio, #banner').forEach((el) => { Reflect.deleteProperty(el, 'getBoundingClientRect'); }); });
+afterEach(() => { document.querySelectorAll('#radio, #banner, #toast, #hud *').forEach((el) => { Reflect.deleteProperty(el, 'getBoundingClientRect'); }); });
 
 describe('a locked achievement', () => {
   /** Every word that would give one away. */
@@ -193,6 +193,18 @@ describe('the banner', () => {
     expect(banner(), 'a new message comes first').toBeNull();
   });
 
+  it.each(['#toast', '#hud .stick', '#hud .stick-label', '#hud .hotbar', '#hud .prompt'])('waits while %s needs the same place', (selector) => {
+    const other = find(selector);
+    find('#banner').getBoundingClientRect = () => new DOMRect(10, 100, 300, 50);
+    other.getBoundingClientRect = () => new DOMRect(10, 100, 50, 50);
+    game.stats.tilesDug = 1_000;
+    play(1);
+    expect(banner()).toBeNull();
+    Reflect.deleteProperty(other, 'getBoundingClientRect');
+    play(1);
+    expect(banner()).toContain('Moving the moon');
+  });
+
   it('never takes a click', () => {
     expect(readFileSync(join(import.meta.dirname, '../src/ui/style.css'), 'utf8')).toMatch(/#banner \{[^}]*pointer-events: none/);
   });
@@ -230,7 +242,7 @@ describe('the banner', () => {
     old.stats.oreSold = 9;
     game = begin(old);
     play(0.1);
-    expect(banner()).toBe('Achievements6 achievements from your earlier digging');
+    expect(banner()).toBe('6 achievements from your earlier digging');
     play(6);
     expect(banner()).toBeNull();
     expect(ring).not.toHaveBeenCalled();
@@ -244,7 +256,7 @@ describe('the banner', () => {
     old.stats.oreSold = 9;
     begin(old);
     play(0.1);
-    expect(banner()).toBe('Achievements1 achievement from your earlier digging');
+    expect(banner()).toBe('1 achievement from your earlier digging');
   });
 
   it('comes with the next run for the first one you end', () => {

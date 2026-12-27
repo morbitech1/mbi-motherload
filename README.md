@@ -35,12 +35,12 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
-| 1 to 7 | Use an item. |
+| 1 to 7 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
 
-On a phone or tablet, the game shows a joypad, a row of items, and buttons for the cargo bay and pause. A yellow button appears where you can enter a building or travel. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
+On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
 
 ## Rules
 
@@ -57,7 +57,7 @@ On a phone or tablet, the game shows a joypad, a row of items, and buttons for t
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to.
-- The Keeper waits in the chamber at 2,600 m.
+- The Keeper waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
 ## Find your way around the code

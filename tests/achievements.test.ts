@@ -396,6 +396,20 @@ describe('beating the Keeper without charges', () => {
   });
 });
 
+describe('a board with fewer than three jobs', () => {
+  it('has no payday, even with all of its jobs done, until the third kind is back', () => {
+    const d = new Driver();
+    finishJobs(d.g);
+    const [first] = d.g.jobs.splice(0, 1);
+    if (!first) throw new Error('no job');
+    d.look();
+    expect(d.has('payday')).toBe(false);
+    d.g.jobs.push(first);
+    d.look();
+    expect(d.has('payday')).toBe(true);
+  });
+});
+
 describe('outposts with the kit from the permanent upgrades', () => {
   it('take one more to have them all', () => {
     const d = new Driver(makeStore(), createGame(1, { ...NO_PERKS, kit: 1 }));
