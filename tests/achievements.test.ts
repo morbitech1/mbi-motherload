@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from '../src/data/achievements';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
 import { JOB_KINDS } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
@@ -16,6 +16,7 @@ import { loadGame, saveGame, serialize } from '../src/sim/save';
 import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
+import { formatInt } from '../src/util';
 import { DT, makeStore, plainGame, putInCell, type TestStore } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
@@ -267,6 +268,45 @@ describe('every achievement', () => {
     const texts = ACHIEVEMENT_IDS.flatMap((id) => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how]);
     expect(new Set(texts).size).toBe(ACHIEVEMENT_IDS.length * 2);
     for (const id of ACHIEVEMENT_IDS) expect(ACHIEVEMENTS[id].how, id).toMatch(/^You .*\.$/);
+  });
+});
+
+describe('the text of an achievement', () => {
+  const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;
+  const WORDS: Readonly<Record<number, string>> = { 0.1: 'a tenth', 0.5: 'half a liter', 1: 'a job', 3: 'all three', 4: 'all four', 10: 'ten' };
+  const word = (n: number): string => WORDS[n] ?? `no word for ${n}`;
+
+  /** What the text has to say for the rule to be true. */
+  function facts(goal: Goal): readonly string[] {
+    switch (goal.kind) {
+      case 'depth': return [meters(goal.row)];
+      case 'keeperAwake': return [meters(WORLD.soilRows)];
+      case 'keeperBeaten': return goal.quiet ? ['No charge'] : ['beat the Keeper'];
+      case 'edges': return [meters(goal.row)];
+      case 'tiles': return [`${formatInt(goal.count)} tiles`];
+      case 'everyOre': return [word(ORES.length)];
+      case 'everyRelic': return [word(RELICS.length)];
+      case 'jobs': return [word(goal.count)];
+      case 'everyJobReady': return [word(JOB_KINDS.length)];
+      case 'outposts': return [goal.all ? 'every outpost' : 'first outpost'];
+      case 'bigEcho': return [`${goal.amount} echoes`];
+      case 'topPart': return ['last tier'];
+      case 'everyPart': return ['every part', `tier ${goal.tier + 1}`];
+      case 'lowFuel': return [meters(goal.row), word(goal.liters)];
+      case 'lowHull': return [meters(goal.row), word(goal.share)];
+      case 'sale': case 'echo': case 'runEnded': case 'softLanding': case 'rigLost': return [];
+      default: {
+        const _exhaustive: never = goal;
+        return _exhaustive;
+      }
+    }
+  }
+
+  it.each(ACHIEVEMENT_IDS)('says for %s what its rule asks for, and no other number', (id) => {
+    const { how, goal } = ACHIEVEMENTS[id];
+    const wanted = facts(goal);
+    for (const fact of wanted) expect(how).toContain(fact);
+    for (const [number] of how.matchAll(/\d[\d,.]*\d|\d/g)) expect(wanted.join(' ')).toContain(number);
   });
 });
 
@@ -654,5 +694,47 @@ describe('a damaged profile', () => {
 
   it('loses only the kinds of ore and relic that do not exist', () => {
     expect(load({ oresSold: [1, 99, 'x', 1, -1, 0.5, 3], relicsFound: 'all' })).toMatchObject({ oresSold: [1, 3], relicsFound: [] });
+  });
+});
+
+describe('a profile that this version does not fully understand', () => {
+  const read = (store: TestStore): unknown => JSON.parse(store.data.get(PROFILE) ?? 'null');
+
+  it('keeps what a newer version has stored there, whatever this one writes', () => {
+    const store = makeStore();
+    const newer = {
+      echoes: 500, perks: { fuel: 1, wings: 3 }, runsEnded: 1, endedSeeds: [7],
+      achievements: { flew: { at: 5, run: null } }, best: { depth: 480 },
+    };
+    const kept = { perks: { wings: 3 }, achievements: { flew: { at: 5, run: null } }, best: { depth: 480 } };
+    store.data.set(PROFILE, JSON.stringify(newer));
+    const d = new Driver(store);
+    d.visit(10, 40);
+    expect(read(store)).toMatchObject({ ...kept, echoes: 500, achievements: { flew: { at: 5 }, depth100: { run: { number: 2 } } } });
+    expect(buyPerk(store, 'fuel')).toBe(true);
+    expect(read(store)).toMatchObject({ ...kept, perks: { fuel: 2, wings: 3 } });
+    d.g.echoes = 3;
+    expect(cashIn(store, d.g)).toBe(true);
+    expect(read(store)).toMatchObject({ ...kept, runsEnded: 2 });
+  });
+
+  it.each(['{"echoes": 70, "per', '[1, 2]', '"text"'])('is put aside before the first write when it cannot be read: %s', (text) => {
+    const store = makeStore();
+    store.data.set(PROFILE, text);
+    const d = new Driver(store);
+    expect(store.data.get(PROFILE)).toBe(text);
+    d.visit(10, 40);
+    expect(d.got).toEqual(['depth100']);
+    expect(store.data.get(`${PROFILE}.unreadable`)).toBe(text);
+    d.visit(10, 101);
+    expect(store.data.get(`${PROFILE}.unreadable`)).toBe(text);
+    expect(d.has('depth500')).toBe(true);
+  });
+
+  it('is not put aside when there was none, or when it can be read', () => {
+    const d = new Driver();
+    d.visit(10, 40);
+    d.visit(10, 101);
+    expect([...d.store.data.keys()]).toEqual([PROFILE]);
   });
 });

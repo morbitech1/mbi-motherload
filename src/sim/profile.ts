@@ -5,6 +5,8 @@ import { eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import type { Game } from './state';
 
 const KEY = 'gravelheart.profile';
+/** Where a profile goes that nobody can read, so the next write does not destroy it. */
+const UNREADABLE_KEY = `${KEY}.unreadable`;
 
 export interface Unlock {
   /** Milliseconds since 1970. */
@@ -53,15 +55,20 @@ function parseUnlocks(v: unknown): Unlocks {
   return unlocks;
 }
 
+/** Everything in the profile, also what only another version of the game knows. Null if there is nothing to read. */
+function readStored(store: SaveStore): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(store.getItem(KEY) ?? 'null');
+    return isRecord(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A damaged value counts as 0, so the rest of the profile survives. */
 export function loadProfile(store: SaveStore): Profile {
-  let data: unknown;
-  try {
-    data = JSON.parse(store.getItem(KEY) ?? 'null');
-  } catch {
-    return EMPTY;
-  }
-  if (!isRecord(data)) return EMPTY;
+  const data = readStored(store);
+  if (!data) return EMPTY;
   const levels = isRecord(data['perks']) ? data['perks'] : {};
   const perks = { ...NO_PERKS };
   for (const id of PERK_IDS) perks[id] = count(levels[id], PERKS[id].levels.length);
@@ -76,9 +83,18 @@ export function loadProfile(store: SaveStore): Profile {
   };
 }
 
+/** Keeps what a newer version has added, because an older one can still be open in another tab. */
 export function saveProfile(store: SaveStore, profile: Profile): boolean {
+  const data = readStored(store);
+  const others = (key: string): object => (isRecord(data?.[key]) ? data[key] : {});
   try {
-    store.setItem(KEY, JSON.stringify(profile));
+    const old = store.getItem(KEY);
+    if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
+    store.setItem(KEY, JSON.stringify({
+      ...data, ...profile,
+      perks: { ...others('perks'), ...profile.perks },
+      achievements: { ...others('achievements'), ...profile.achievements },
+    }));
     return true;
   } catch {
     return false;
