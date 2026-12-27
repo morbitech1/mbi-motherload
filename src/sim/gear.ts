@@ -131,7 +131,10 @@ export function stepGear(g: Game): void {
     g.events.push({ kind: 'job', ready: false, text: `${gearName(reached)}: now get home` });
   }
   // Help sets a count back to 0. That is worth a word if the driver was already on the way home with it.
-  const lost = met.filter((id) => !isMet(g, id) && isRuledOut(g.trip, gearStep(g, id)?.goal ?? { kind: 'units', count: 0 }));
+  const lost = met.filter((id) => {
+    const step = gearStep(g, id);
+    return step && !isMet(g, id) && isRuledOut(g.trip, step.goal);
+  });
   if (lost.length > 0) g.events.push({ kind: 'job', ready: false, text: `${gearName(lost)}: ${g.trip.ride ? 'you got a ride' : 'jerrycan used'}. Try again next trip.` });
 }
 
@@ -236,7 +239,7 @@ export function describeGearProgress({ goal }: GearStep, count: number): string 
 }
 
 /** The open jobs, each with how far this trip or the last one got. */
-export function openGearJobs(g: Game): readonly { readonly id: PartId; readonly title: string; readonly progress: string }[] {
+export function openGearJobs(g: Game): readonly { readonly title: string; readonly progress: string }[] {
   return PART_IDS.flatMap((id) => {
     const step = gearStep(g, id);
     if (!step || tierNeeded(g, id) !== null) return [];
@@ -247,7 +250,7 @@ export function openGearJobs(g: Game): readonly { readonly id: PartId; readonly 
       : isRuledOut(g.trip, goal) ? 'Not on this trip. You had help.'
       // The light of this trip counts at the end of it.
       : describeCount(goal, goal.kind === 'light' ? progress(g, goal) : count);
-    return [{ id, title: describeGear(step).title, progress: text }];
+    return [{ title: describeGear(step).title, progress: text }];
   });
 }
 
