@@ -25,7 +25,7 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Take it and armor up.' },
   { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something guards the heart. I went down to look at it. I do not remember coming back up. Bring charges.' },
-  { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. Your shaft up may have gaps filled in, so keep some fuel spare for digging out.' },
+  { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is it. That is the Keeper. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'keeperFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
