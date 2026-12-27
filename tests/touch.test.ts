@@ -66,6 +66,13 @@ function tapMiddle({ after = 1000 } = {}): void {
   letGo();
 }
 
+/** A second finger that goes down on the game and moves over it. */
+function pinchWith(...places: readonly number[]): void {
+  for (const [i, clientX] of places.entries()) {
+    find('#game').dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : 'pointermove', { pointerId: 2, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
+  }
+}
+
 const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
 
 function parkAt(id: BuildingId): void {
@@ -259,6 +266,13 @@ describe('the middle of the joypad', () => {
     ['flicks to the side', () => { thumb('pointerdown'); letGo(0.6, 0); }],
     ['rests in the middle', () => { thumb('pointerdown'); clock += 350; letGo(); }],
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+    ['is one half of a quick pinch', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 340, 380); letGo(); }],
+    ['joins a finger that already moves over the game', () => {
+      pinchWith(200, 260);
+      thumb('pointerdown', 0.1, 0);
+      pinchWith(280, 300, 340);
+      letGo(0.1, 0);
+    }],
   ])('does not enter when the thumb %s', (_, move) => {
     parkAt('depot');
     clock += 1000;
@@ -266,6 +280,28 @@ describe('the middle of the joypad', () => {
     play(0.1);
     expect(menuTitle()).toBeNull();
     expect(label()).toBe('Fuel depot');
+  });
+
+  it('still enters while another finger only rests on the screen', () => {
+    parkAt('depot');
+    clock += 1000;
+    thumb('pointerdown');
+    pinchWith(300, 303, 298);
+    letGo();
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('never zooms while one finger is on the joypad', () => {
+    localStorage.removeItem('gravelheart.zoom');
+    for (const [x, y] of [[0, 0], [0.9, 0], [0, -1]] as const) {
+      thumb('pointerdown', x, y, 1, true);
+      pinchWith(300, 400, 500);
+      thumb('pointermove', x + 0.2, y);
+      pinchWith(600);
+      thumb('pointerup', x + 0.2, y);
+      find('#game').dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, pointerType: 'touch', bubbles: true }));
+    }
+    expect(localStorage.getItem('gravelheart.zoom')).toBeNull();
   });
 
   it('does not let a second tap press something in the menu that opened', () => {
@@ -730,6 +766,12 @@ describe('the places of the controls', () => {
     expect(reach('.hotbar', 'start')).toBe(sides);
     expect(reach('.stick', 'end')).toBeLessThanOrEqual(sides);
     for (const side of ['left', 'right']) expect(px('#radio', side)).toBeGreaterThanOrEqual(sides);
+  });
+
+  it('match what the camera keeps clear on a computer', () => {
+    tap('ArrowLeft');
+    expect(px('.hotbar', 'bottom') + px('.slot', 'height')).toBe(coveredByControls().bottom);
+    expect(coveredByControls().sides).toBe(0);
   });
 
   it('match what the camera keeps clear, held upright', () => {

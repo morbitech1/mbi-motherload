@@ -5,6 +5,7 @@ import { Scene } from '../src/render/scene';
 import { textScale, tileSize, zoomRange } from '../src/render/view';
 import { serialize, type SaveStore } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
+import { coveredByControls } from '../src/ui/touch';
 import { loadZoom, saveZoom, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
 import { begin, button, down, menuTitle, play, tap } from './page';
 
@@ -74,12 +75,14 @@ describe('zooming by hand', () => {
   beforeEach(() => {
     factors = [];
     canvas = document.createElement('canvas');
+    document.body.append(canvas);
     watchZoom(canvas, (factor) => factors.push(factor));
   });
   const wheel = (init: WheelEventInit): boolean => canvas.dispatchEvent(new WheelEvent('wheel', { cancelable: true, ...init }));
   const finger = (kind: string, pointerId: number, x: number, y = 0, init: PointerEventInit = {}): void => {
-    canvas.dispatchEvent(new PointerEvent(kind, { pointerId, pointerType: 'touch', clientX: x, clientY: y, ...init }));
+    canvas.dispatchEvent(new PointerEvent(kind, { pointerId, pointerType: 'touch', bubbles: true, clientX: x, clientY: y, ...init }));
   };
+  afterEach(() => canvas.remove());
 
   it('follows the mouse wheel, in whatever unit the browser counts', () => {
     wheel({ deltaY: -100 });
@@ -122,6 +125,14 @@ describe('zooming by hand', () => {
     finger('pointerdown', 1, 100, 0, { isPrimary: true });
     finger('pointerdown', 5, 300, 0, { isPrimary: true });
     finger('pointermove', 5, 600);
+    expect(factors).toEqual([]);
+  });
+
+  it('starts over as well when that first finger lands on the joypad', () => {
+    finger('pointerdown', 1, 100, 0, { isPrimary: true });
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 5, pointerType: 'touch', isPrimary: true, bubbles: true }));
+    finger('pointerdown', 6, 300);
+    finger('pointermove', 6, 600);
     expect(factors).toEqual([]);
   });
 
@@ -250,11 +261,13 @@ describe('the camera at every zoom', () => {
   }
 
   const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
-  // The last two numbers are what the controls cover, at the left and at the bottom.
   it.each([
-    [375, 553, true, 0, 216], [390, 844, true, 0, 216], [667, 331, true, 164, 58], [844, 390, true, 164, 58], [1280, 800, true, 164, 58], [1280, 760, false, 0, 72], [1920, 1080, false, 0, 72],
-  ])('keeps the rig on the screen and clear of the controls at %i x %i (touch: %s)', (width, height, touches, left, bottom) => {
+    [375, 553, true], [390, 844, true], [667, 331, true], [844, 390, true], [1280, 800, true], [1280, 760, false], [1920, 1080, false],
+  ])('keeps the rig on the screen and clear of the controls at %i x %i (touch: %s)', (width, height, touches) => {
     document.body.classList.toggle('touch', touches);
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    // tests/touch.test.ts compares these sizes with the styles.
+    const { sides, bottom } = coveredByControls();
     for (const zoom of [0.01, 0.6, 1, 1.5, 100]) {
       for (const lamp of [0, 5]) {
         game.upgrades.lamp = lamp;
@@ -265,8 +278,8 @@ describe('the camera at every zoom', () => {
             made.snapTo(game);
             const at = made.corner();
             const where = `zoom ${zoom}, lamp ${lamp}, ${x}, ${y}`;
-            expect((x - 0.36) * at.tile - at.left, where).toBeGreaterThanOrEqual(left - 1);
-            expect((x + 0.36) * at.tile - at.left, where).toBeLessThanOrEqual(width + 1);
+            expect((x - 0.36) * at.tile - at.left, where).toBeGreaterThanOrEqual(sides - 1);
+            expect((x + 0.36) * at.tile - at.left, where).toBeLessThanOrEqual(width - sides + 1);
             expect((y - 0.36) * at.tile - at.top, where).toBeGreaterThan(0);
             expect((y + 0.36) * at.tile - at.top, where).toBeLessThanOrEqual(height - bottom + 1);
           }

@@ -39,11 +39,10 @@ export function watchZoom(canvas: HTMLElement, onZoom: (factor: number) => void)
     const [a, b] = [...fingers.values()];
     return a && b ? Math.max(MIN_SPREAD, Math.hypot(a.x - b.x, a.y - b.y)) : MIN_SPREAD;
   };
+  // A first finger is alone, wherever it lands. If others are left, the browser never said that they lifted.
+  window.addEventListener('pointerdown', (e) => { if (e.isPrimary) fingers.clear(); }, { capture: true });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return;
-    // A first finger is alone. If others are left, the browser never said that they lifted.
-    if (e.isPrimary) fingers.clear();
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === 'touch') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!fingers.has(e.pointerId)) return;
