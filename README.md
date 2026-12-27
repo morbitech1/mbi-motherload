@@ -53,4 +53,4 @@ In development, the browser console has a `dev` object. For example, `dev.game.c
 
 ## Add a feature
 
-In Claude Code, run `/review-pr-loop <feature>`. It builds the feature, opens a draft pull request, and reviews and playtests it in rounds. Each round is a comment on the pull request. The pull request leaves draft when a round scores 8 or higher with no must-fix findings.
+In Claude Code, run `/review-pr-loop <feature>`. It builds the feature, opens a draft pull request, and reviews and playtests it in rounds. Each round is a comment on the pull request. The pull request leaves draft when a round scores 8 or higher with no must-fix findings. Significant problems outside the change get their own pull requests. To review a pull request that is already open, give its number instead.

@@ -24,14 +24,14 @@ A pull request is ready only when its latest review meets all three conditions:
 
 Never mark a pull request ready on any other basis. Never merge it.
 
-Never open `http://localhost:5178` in a browser. It holds the owner's save. Use another host name, such as `http://playtest.localhost:5178`, because each host name has its own save.
+Never open `http://localhost:5178` in a browser. It holds the owner's save, and it can be serving another checkout. To look at a branch, run `npx vite --port <free port> --strictPort` in its own checkout and open `http://<name>.localhost:<port>`. Each host name has its own save.
 
 ## 1. Build the feature
 
 1. Create a branch from `master`. If the feature builds on an open pull request, branch from that one instead.
 2. Build the feature, with tests for each rule it adds or changes. Break each rule once on purpose and check that a test fails.
 3. Run `npm run build` and `npm test`.
-4. If players can see the change, look at it in the browser.
+4. If players can see the change, look at it in the browser, on your own port.
 
 ## 2. Open a draft pull request
 
@@ -47,7 +47,7 @@ Put these in the brief:
 
 - The pull request link, the worktree path, and the head commit.
 - What the owner asked for, in the owner's words.
-- The comments from earlier rounds, and your reasons for anything you did not fix.
+- The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity.
 - The rules for findings, playtests, and scores below.
 
 Do not say which score you hope for. The reviewer must not edit tracked files, commit, push, or post.
@@ -64,8 +64,8 @@ A playtest is required if the change affects gameplay: rules, prices, the genera
 
 Do both parts:
 
-1. **Scripted play.** Drive the real rules with `step()` from `src/sim/game.ts`, as `tests/helpers.ts` does. Play several seeds, at the start, middle, and end of the game. Report measured numbers, such as money per minute, time per trip, and how often the player gets stuck.
-2. **Play in the browser.** Serve the review worktree with `npx vite --port <free port> --strictPort` and open `http://<name>.localhost:<port>`. In dev builds, `window.dev` has `game` and `begin(game)` for jumping to a depth or an upgrade. Use the feature the way a player would, and read the console for errors.
+1. **Scripted play.** Drive the real rules with `step()` from `src/sim/game.ts`, as `tests/helpers.ts` does. Play several seeds, at the start, middle, and end of the game. Keep the script outside the worktree, and run it with a Vitest config next to it that sets `root` to the worktree and `test.dir` to the script's folder. Report measured numbers, such as money per minute, time per trip, and how often the player gets stuck.
+2. **Play in the browser.** Serve the review worktree on a free port. In dev builds, `window.dev` has `game` and `begin(game)` for jumping to a depth or an upgrade. Use the feature the way a player would, and read the console for errors.
 
 Use the browser built into the app instead of starting a new Chrome. When you finish, stop only the server you started.
 
@@ -78,6 +78,10 @@ Use the browser built into the app instead of starting a new Chrome. When you fi
 | Nit | Wording, naming, or polish |
 
 Each finding needs the file and line, what the player did, what happened, and whether the reviewer reproduced it.
+
+### Problems outside the change
+
+The reviewer lists problems that the change did not cause under a separate heading, with their severity. They do not affect the score.
 
 ### Score
 
@@ -108,10 +112,12 @@ Commit <short sha>, reviewed by a Claude subagent (<model>).
 |---|---|---|
 | Must-fix | <what goes wrong for the player> | `src/file.ts:12` |
 
+**Found, but not part of this change:** <each problem, its severity, and the pull request that fixes it>
+
 **Result:** <"Passes" or "Another round is needed", and why>
 ```
 
-Leave out the "Changed since" line in round 1.
+Leave out the "Changed since" line in round 1, and the "Found" line if there is nothing to list.
 
 ## 5. Fix the findings and repeat
 
@@ -121,15 +127,32 @@ If the round passed, go to step 6. List the should-fix findings that are left in
 2. Fix every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one.
 3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix finding yourself.
 4. Run `npm run build` and `npm test`, then commit and push.
-5. If other branches are stacked on this one, merge it into each of them. Their last review no longer covers their head commit, so put each of their pull requests back to draft and review it again.
-6. Go back to step 3.
+5. Go back to step 3.
 
-If round 5 does not pass, stop. Leave the pull request as a draft and tell the owner what is blocking it.
+If five rounds in a row do not pass, leave the pull request as a draft and go to step 7. Count the rounds from the comments on the pull request, so that running this command again does not start over.
 
 ## 6. Mark it ready
 
 When a round passes, run `gh pr ready <number>`. Do not push anything after the passing review. If a later commit is needed, run `gh pr ready <number> --undo` and review again.
 
+If other branches are stacked on this one, update them now:
+
+1. Put their pull requests back to draft.
+2. Merge this branch into the next one up, run `npm run build` and `npm test`, and push.
+3. Review that pull request again from step 3, because its last review does not cover the new commit.
+
+## 7. Follow up and report
+
+Do this for every must-fix or should-fix problem that a review found outside the change:
+
+1. Reproduce it. If you cannot, say so in the report and stop there.
+2. Tell the owner what goes wrong for the player and how bad it is. Do not leave it only in a comment.
+3. Check whether an open pull request already fixes it. If not, fix it on its own branch from `master`, and take that pull request through this whole loop.
+4. If the fix changes how the game is meant to play, ask the owner before you build it.
+5. Link the new pull request from the round comment that found the problem.
+
+List nits outside the change in the report, and leave them alone.
+
 Remove the review worktrees with `git worktree remove <path>`. If that command refuses, leave the worktree and say so.
 
-Report the link, the score of each round, what was fixed, and what is still open.
+Report the link, the score of each round, what was fixed, what is still open, and every follow-up pull request with its state.
