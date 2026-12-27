@@ -16,6 +16,8 @@ export interface Entry {
 const MIDDLE = 0.35;
 /** Most milliseconds of a tap. A thumb that stays longer only rests. */
 const MAX_TAP = 300;
+/** A press this many pixels beside the joypad was meant for it. */
+const MISSED = 32;
 /** Degrees from straight up or straight down. */
 const UP_ONLY = 25;
 const UP = 62;
@@ -117,6 +119,15 @@ export class Stick {
     const slip = tapFrom ? Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) : 0;
     if (slip > MAX_SLIP || Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
     this.onMove(stickControls(x, y));
+  }
+
+  get isHeld(): boolean { return this.finger !== null; }
+
+  /** Whether a press there just misses the joypad. */
+  isNear({ x, y }: { readonly x: number; readonly y: number }): boolean {
+    const box = this.root.getBoundingClientRect();
+    // It has no size while it is hidden.
+    return box.width > 0 && x > box.left - MISSED && x < box.right + MISSED && y > box.top - MISSED && y < box.bottom + MISSED;
   }
 
   /** Lets go, also while the finger still rests on the joypad. */

@@ -207,8 +207,14 @@ export class Toast {
   private readonly root = byId('toast');
   private left = 0;
 
-  show(text: string, seconds = 2): void {
+  show(text: string): void { this.set(text, 2, false); }
+
+  /** Good news, or something to know. It must not look like a refusal. */
+  hint(text: string, seconds: number): void { this.set(text, seconds, true); }
+
+  private set(text: string, seconds: number, isHint: boolean): void {
     this.root.textContent = text;
+    this.root.classList.toggle('hint', isHint);
     this.root.hidden = false;
     this.left = seconds;
   }

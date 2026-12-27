@@ -15,6 +15,7 @@ export interface RigOnScreen extends Point {
 /** What the rig does on its own. */
 export interface RigMotion {
   readonly isDigging: boolean;
+  readonly isStanding: boolean;
   readonly isFalling: boolean;
 }
 
@@ -33,32 +34,37 @@ const DIG_IN = 20;
 const BESIDE = 36;
 const DIG_WOBBLE = 8;
 const DIG_OUT = 42;
-/** Seconds until a finger straight below the rig digs. It takes longer for one that slid there while it steered. */
+/** Seconds until a finger that landed straight below the rig digs. They only count while the rig stands. */
 const DIG_WAIT = 0.25;
-const SLID_WAIT = 1;
+/** A press this many seconds before the rig lands still digs. An earlier one only says where to land. */
+const MAX_AIR = 0.15;
 
-/** How far a press is on its way to dig down. */
+/** How far a press is on its way to dig down. Once it is off, only a new press digs. */
 export type Dig =
   | { readonly kind: 'new' }
   | { readonly kind: 'off' }
-  | { readonly kind: 'waiting'; readonly wait: number; readonly left: number }
+  | { readonly kind: 'waiting'; readonly left: number; readonly inAir: number }
   | { readonly kind: 'down' };
 
 const OFF: Dig = { kind: 'off' };
-const waitFor = (wait: number): Dig => ({ kind: 'waiting', wait, left: wait });
 const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -y)) * (180 / Math.PI);
 
-/** What `dt` seconds more do to a dig. x and y are the finger's distance from the rig in tiles, and y grows downward. */
-export function nextDig(dig: Dig, x: number, y: number, dt: number): Dig {
-  if (Math.hypot(x, y) < (dig.kind === 'down' ? ARRIVED : NEAR)) return OFF;
+/**
+ * What `dt` seconds more do to a dig. x and y are the finger's distance from the rig in tiles, and y grows downward.
+ * The rig and the camera can move away from a finger that rests, while they come to a stop. That does not end a dig.
+ * It never starts one either, or a rig that drives over the finger would dig.
+ */
+export function nextDig(dig: Dig, x: number, y: number, dt: number, { isStanding, isStill }: { readonly isStanding: boolean; readonly isStill: boolean }): Dig {
+  if (Math.hypot(x, y) < (dig.kind === 'new' ? NEAR : ARRIVED)) return OFF;
   const fromDown = 180 - degreesFromUp(x, y);
   switch (dig.kind) {
-    case 'new': return fromDown <= DIG_IN ? waitFor(DIG_WAIT) : OFF;
-    case 'off': return fromDown <= DIG_IN ? waitFor(SLID_WAIT) : dig;
+    case 'new': return fromDown <= DIG_IN ? { kind: 'waiting', left: DIG_WAIT, inAir: 0 } : OFF;
+    case 'off': return dig;
     case 'waiting':
-      if (fromDown > DIG_IN + DIG_WOBBLE) return OFF;
+      if (fromDown > (isStill ? 90 : DIG_IN + DIG_WOBBLE)) return OFF;
+      if (!isStanding) return dig.inAir + dt > MAX_AIR ? OFF : { ...dig, inAir: dig.inAir + dt };
       return dig.left > dt ? { ...dig, left: dig.left - dt } : { kind: 'down' };
-    case 'down': return fromDown > DIG_OUT ? OFF : dig;
+    case 'down': return fromDown > (isStill ? 90 : DIG_OUT) ? OFF : dig;
     default: {
       const _exhaustive: never = dig;
       return _exhaustive;
@@ -88,8 +94,8 @@ const TAP_UP = 0.25;
 const REMEMBER = 0.8;
 /** Most seconds of a tap on the rig. */
 const MAX_TAP = 0.3;
-/** Most seconds that two thumbs are down together when one takes over from the other. */
-const TAKE_OVER = 0.4;
+/** Most seconds that two thumbs are down together, when one takes over from the other or only brushes the screen. */
+const MAX_PAIR = 0.4;
 /** After this many presses or seconds, the player steers this way on purpose. */
 const HABIT_PRESSES = 3;
 const HABIT_SECONDS = 3;
@@ -107,6 +113,8 @@ interface Press {
   moved: number;
   /** Whether the press has done what a tap does. */
   isDone: boolean;
+  /** Whether another finger was down with it. Both can lift at almost the same time, and that is no tap. */
+  readonly wasInPair: boolean;
   dig: Dig;
   controls: Controls;
   /** Where the finger was when the rig began to fall. */
@@ -115,11 +123,22 @@ interface Press {
 
 const newPress = (e: PointerEvent, byFinger: boolean, dig: Dig): Press => {
   const at = { x: e.clientX, y: e.clientY };
-  return { pointer: e.pointerId, byFinger, from: at, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, dig, controls: NO_INPUT, brakeAt: at };
+  return { pointer: e.pointerId, byFinger, from: at, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, wasInPair: false, dig, controls: NO_INPUT, brakeAt: at };
 };
+
+/** Two fingers that both rest on the game. When one soon lifts, and neither has moved, the other one steers. */
+interface Pair {
+  readonly first: Press;
+  readonly firstFrom: Point;
+  readonly second: Press;
+  age: number;
+}
 
 interface Hooks {
   readonly isPlaying: () => boolean;
+  readonly isJoypadHeld: () => boolean;
+  /** Whether a press there was meant for the joypad. */
+  readonly isNearJoypad: (at: Point) => boolean;
   /** Whether a press now is the second click of a double-click that closed a menu. */
   readonly isSecondClick: () => boolean;
   readonly onTapRig: () => void;
@@ -134,8 +153,9 @@ export class Steer {
   /** They only show where the player presses and where the rig goes. */
   readonly marks: readonly HTMLElement[] = [this.mark, this.arrow];
   private press: Press | null = null;
-  /** Two fingers that both rest on the game. The second one steers if the first one soon lifts, and neither has moved. */
-  private pair: { readonly first: Press; readonly second: Press } | null = null;
+  private pair: Pair | null = null;
+  /** The fingers on the game. Those on the buttons do not count. */
+  private readonly fingers = new Set<number>();
   private rig: RigOnScreen = { x: 0, y: 0, tile: 1 };
   /** Whether the last press came from a finger or a pen. */
   private byFinger = false;
@@ -146,9 +166,12 @@ export class Steer {
     this.release();
     canvas.addEventListener('pointerdown', (e) => {
       this.byFinger = e.pointerType !== 'mouse';
-      // A second finger zooms, so nothing steers until all are up.
-      if (!e.isPrimary) { this.joinedBy(newPress(e, true, OFF)); return; }
-      if (e.button !== 0 || !hooks.isPlaying()) return;
+      const isSecond = this.byFinger && this.fingers.size > 0;
+      if (this.byFinger) this.fingers.add(e.pointerId);
+      // Two fingers zoom, so nothing steers until all are up.
+      if (isSecond) { this.joinedBy(newPress(e, true, OFF)); return; }
+      if (e.button !== 0 || !hooks.isPlaying() || hooks.isNearJoypad({ x: e.clientX, y: e.clientY })) return;
+      if (!e.isPrimary && hooks.isJoypadHeld()) return;
       this.pair = null;
       this.press = newPress(e, this.byFinger, { kind: 'new' });
       canvas.setPointerCapture(e.pointerId);
@@ -162,18 +185,22 @@ export class Steer {
       else follow(press, e);
     });
     canvas.addEventListener('pointerup', (e) => {
+      this.fingers.delete(e.pointerId);
       this.watchPair(e);
-      if (this.pair?.first.pointer === e.pointerId) this.press = { ...this.pair.second, age: 0 };
-      this.pair = null;
+      this.splitPair(e);
       const press = this.held(e);
       if (!press) return;
       follow(press, e);
-      if (this.isTapOnRig(press)) { this.release(); hooks.onTapRig(); }
+      if (press.wasInPair && press.age < PINCH_WAIT) this.release();
+      else if (this.isTapOnRig(press)) { this.release(); hooks.onTapRig(); }
       else if (press.isDone) this.release();
       else press.lifted = 0;
     });
     for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
-      canvas.addEventListener(kind, (e) => { if (this.held(e) || this.isInPair(e)) this.release(); });
+      canvas.addEventListener(kind, (e) => {
+        this.fingers.delete(e.pointerId);
+        if (this.held(e) || this.isInPair(e)) this.release();
+      });
     }
     // The browser's own click would come late, and land in a menu that just opened.
     canvas.addEventListener('touchend', (e) => e.preventDefault());
@@ -183,6 +210,11 @@ export class Steer {
       else this.release();
     });
     window.addEventListener('pointerdown', (e) => {
+      // A first finger is alone, wherever it lands. If others are left, the browser never said that they lifted.
+      if (e.isPrimary && e.pointerType !== 'mouse') {
+        this.fingers.clear();
+        if (this.press?.byFinger && this.press.lifted === null) this.release();
+      }
       if (!(e.target instanceof Element) || !e.target.closest('.stick')) return;
       this.release();
       this.forgetHabit();
@@ -200,9 +232,9 @@ export class Steer {
   forgetHabit(): void { this.presses = 0; this.seconds = 0; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, { isDigging, isFalling }: RigMotion, dt: number): Controls {
+  update(rig: RigOnScreen, { isDigging, isStanding, isFalling }: RigMotion, dt: number): Controls {
     this.rig = rig;
-    if (this.pair && (this.pair.second.age += dt) > TAKE_OVER) this.pair = null;
+    if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
     if (!press) return NO_INPUT;
     if (this.hooks.isSecondClick()) {
@@ -216,7 +248,7 @@ export class Steer {
     press.age += dt;
     const x = (press.at.x - rig.x) / rig.tile;
     const y = (press.at.y - rig.y) / rig.tile;
-    press.dig = nextDig(press.dig, x, y, dt);
+    press.dig = nextDig(press.dig, x, y, dt, { isStanding, isStill: !press.hasSlipped });
     if (press.byFinger && press.lifted === null && press.age < PINCH_WAIT) return NO_INPUT;
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
     const brakes = isFalling && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
@@ -240,11 +272,20 @@ export class Steer {
     if (this.presses >= HABIT_PRESSES || this.seconds >= HABIT_SECONDS) this.hooks.onHabit();
   }
 
-  /** Players with a thumb on each side press with one before they lift the other. Without a pinch, that is a new press. */
+  /** Players with a thumb on each side press with one before they lift the other, or brush the screen with it. */
   private joinedBy(second: Press): void {
     const first = this.press;
     this.release();
-    if (first && first.lifted === null) this.pair = { first: { ...first, from: first.at, hasSlipped: false }, second };
+    if (first && first.lifted === null) this.pair = { first, firstFrom: first.at, second, age: 0 };
+  }
+
+  private splitPair({ pointerId }: PointerEvent): void {
+    if (!this.pair) return;
+    const { first, second } = this.pair;
+    this.pair = null;
+    // The first one only goes on with what it did. If it did nothing yet, this can be a pinch that failed.
+    const goesOn = first.pointer === pointerId ? !this.hooks.isNearJoypad(second.from) && second : isMoving(first.controls) && first;
+    if (goesOn) this.press = { ...goesOn, age: 0, wasInPair: true };
   }
 
   private isInPair({ pointerId }: PointerEvent): boolean {
@@ -253,9 +294,10 @@ export class Steer {
 
   private watchPair(e: PointerEvent): void {
     if (!this.pair || !this.isInPair(e)) return;
-    const finger = this.pair.first.pointer === e.pointerId ? this.pair.first : this.pair.second;
+    const { first, firstFrom, second } = this.pair;
+    const [finger, from] = first.pointer === e.pointerId ? [first, firstFrom] : [second, second.from];
     follow(finger, e);
-    if (finger.hasSlipped) this.pair = null;
+    if (distance(from, finger.at) > MAX_SLIP) this.pair = null;
   }
 
   private held(e: PointerEvent): Press | null {
@@ -271,7 +313,7 @@ export class Steer {
     this.mark.hidden = lifted !== null;
     this.mark.classList.toggle('by-finger', byFinger);
     this.mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
-    this.mark.style.setProperty('--fill', dig.kind === 'waiting' ? (1 - dig.left / dig.wait).toFixed(2) : dig.kind === 'down' ? '1' : '0');
+    this.mark.style.setProperty('--fill', dig.kind === 'waiting' ? (1 - dig.left / DIG_WAIT).toFixed(2) : dig.kind === 'down' ? '1' : '0');
     const [dx, dy] = [Number(right) - Number(left), Number(down) - Number(up)];
     this.arrow.hidden = dx === 0 && dy === 0;
     const angle = Math.atan2(dy, dx);

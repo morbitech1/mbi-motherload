@@ -84,6 +84,7 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
   position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%);
   padding: 9px 16px; background: var(--coral); color: var(--ink); font-size: 16px; border-radius: 6px; pointer-events: none;
 }
+#toast.hint { background: var(--teal); }
 
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
 .menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }

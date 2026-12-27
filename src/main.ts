@@ -74,6 +74,8 @@ const hud = new Hud({
 const corner = new Corner(send({ kind: 'dock' }), () => useJoypad(true));
 const steer = new Steer(canvas, {
   isPlaying,
+  isJoypadHeld: () => stick.isHeld,
+  isNearJoypad: (at) => !joypadIsAway() && stick.isNear(at),
   isSecondClick: () => menu.isSecondClick(),
   onTapRig: () => corner.press(),
   onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
@@ -176,7 +178,7 @@ function controlsView(onClose: () => void): MenuView {
         ...(usesTouch() ? [
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
-            ...row('Hold below it', 'Dig down. Hold still right below the rig until the ring is full'),
+            ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -185,7 +187,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad up', 'Fly. You cannot dig upward'),
             ...row('Joypad down', 'Dig down'),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
-            ...row('Or hold the game', 'The rig goes toward your finger. Hold still right below it to dig down'),
+            ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
           ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
@@ -194,7 +196,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
           ...row('Down', 'Dig down'),
-          ...row('Mouse', 'Hold the left button where the rig should go. To dig down, hold it right below the rig'),
+          ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...row('1 to 7', 'Use an item'),
           ...row('C', 'Open the cargo bay'),
@@ -263,7 +265,7 @@ function useJoypad(on: boolean): void {
   stick.release();
   steer.forgetHabit();
   const isFirst = setJoypadAway(store, !on);
-  if (isFirst && !on) toast.show('Tap the small joypad to get it back', 4);
+  if (isFirst && !on) toast.hint('Tap the small joypad to get it back', 4);
 }
 
 function showPause(): void {
@@ -482,7 +484,7 @@ function frame(now: number): void {
 
   if (running) {
     const { action, grounded, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isFalling: !grounded && vy > 0 }, dt);
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isFalling: !grounded && vy > 0 }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind === 'active') {
       step(game, input.controls, STEP);
@@ -517,6 +519,7 @@ function frame(now: number): void {
 
 window.addEventListener('resize', () => {
   scene.resize();
+  if (way !== screenWay()) steer.release(); // The rig is somewhere else on the screen now, but the finger is not.
   way = screenWay();
   scene.zoom = zooms[way];
   menu.refresh(); // The menus tell how much the screen shows.
