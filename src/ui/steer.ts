@@ -1,5 +1,6 @@
 import { NO_INPUT, type Controls } from '../sim/state';
 import { h } from './dom';
+import { MAX_SLIP } from './touch';
 
 interface Point {
   readonly x: number;
@@ -85,9 +86,8 @@ const TAP_SIDEWAYS = 0.15;
 const TAP_UP = 0.25;
 /** A tap during a dig counts after it, unless that takes more seconds than this. */
 const REMEMBER = 0.8;
-/** Most seconds and pixels of a tap on the rig. */
+/** Most seconds of a tap on the rig. */
 const MAX_TAP = 0.3;
-const MAX_SLIP = 12;
 /** Most seconds that two thumbs are down together when one takes over from the other. */
 const TAKE_OVER = 0.4;
 /** After this many presses or seconds, the player steers this way on purpose. */

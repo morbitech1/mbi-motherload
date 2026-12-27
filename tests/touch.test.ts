@@ -11,12 +11,15 @@ import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, css, down, holdUpright, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
 let clock = 50_000;
 vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+/** The longest tap on the joypad that still enters, in milliseconds. */
+const MAX_TAP = 300;
 
 /** A new game that was last touched, so the joypad shows. */
 function start(): void {
@@ -59,18 +62,22 @@ function letGo(x = 0, y = 0): void {
 }
 
 /** A tap in the middle of the joypad, some time after the last one. */
-function tapMiddle({ after = 1000 } = {}): void {
+function tapMiddle({ after = 1000, lasts = 80, slip = 0 } = {}): void {
   clock += after;
   thumb('pointerdown');
-  clock += 80;
-  letGo();
+  clock += lasts;
+  letGo(slip / 80);
+}
+
+/** A second finger on the game. */
+function moveOther(clientX: number, kind: Kind = 'pointermove', { clientY = 80, pointerType = 'touch' } = {}): void {
+  find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 2, pointerType, bubbles: true, clientX, clientY }));
 }
 
 /** A second finger that goes down on the game and moves over it. */
-function pinchWith(...places: readonly number[]): void {
-  for (const [i, clientX] of places.entries()) {
-    find('#game').dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : 'pointermove', { pointerId: 2, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
-  }
+function pinchWith(first: number, ...places: readonly number[]): void {
+  moveOther(first, 'pointerdown');
+  for (const x of places) moveOther(x);
 }
 
 const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
@@ -142,6 +149,27 @@ describe('the joypad', () => {
       const c = stickControls(Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180));
       expect(c.left || c.right || c.up || c.down).toBe(true);
       if (c.down) expect(c).toEqual({ ...NO_INPUT, down: true });
+    }
+  });
+
+  it('steers from just outside the knob, and digs down 42 degrees to each side', () => {
+    expect(stickControls(0.34, 0)).toEqual(NO_INPUT);
+    expect(stickControls(0.36, 0)).toEqual({ ...NO_INPUT, right: true });
+    const at = (fromDown: number) => stickControls(Math.sin(fromDown * Math.PI / 180), Math.cos(fromDown * Math.PI / 180));
+    for (const side of [-1, 1]) {
+      expect(at(41 * side)).toEqual({ ...NO_INPUT, down: true });
+      expect(at(43 * side)).toEqual({ ...NO_INPUT, [side < 0 ? 'left' : 'right']: true });
+    }
+  });
+
+  it('flies up to 62 degrees from straight up, and only straight up within 25', () => {
+    const at = (fromUp: number) => stickControls(Math.sin(fromUp * Math.PI / 180), -Math.cos(fromUp * Math.PI / 180));
+    for (const side of [-1, 1]) {
+      const sideways = { [side < 0 ? 'left' : 'right']: true };
+      expect(at(24 * side)).toEqual({ ...NO_INPUT, up: true });
+      expect(at(26 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(61 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
+      expect(at(63 * side)).toEqual({ ...NO_INPUT, ...sideways });
     }
   });
 
@@ -263,9 +291,16 @@ describe('the middle of the joypad', () => {
   it.each([
     ['leaves the middle and comes back', () => { thumb('pointerdown'); thumb('pointermove', 0.9, 0); thumb('pointermove'); letGo(); }],
     ['starts at the edge and ends in the middle', () => { thumb('pointerdown', 0.9, 0); thumb('pointerup'); }],
+    ['nudges the edge for a moment', () => { thumb('pointerdown', 0.9, 0); clock += 100; letGo(0.9, 0); }],
     ['flicks to the side', () => { thumb('pointerdown'); letGo(0.6, 0); }],
-    ['rests in the middle', () => { thumb('pointerdown'); clock += 350; letGo(); }],
+    ['rests in the middle', () => tapMiddle({ lasts: MAX_TAP + 10 })],
+    ['pushes a little inside the middle and stops', () => tapMiddle({ slip: 14 })],
+    ['pushes a little inside the middle and comes back', () => { thumb('pointerdown', -0.1); thumb('pointermove', 0.1); thumb('pointermove', -0.1); letGo(-0.1); }],
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+    ['is one half of a pinch of a single move', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 300 + 13); letGo(); }],
+    ['joins a finger that then makes a single move', () => { pinchWith(300); thumb('pointerdown', 0.1, 0); moveOther(313); letGo(0.1, 0); }],
+    ['is one half of a pinch up or down', () => { pinchWith(300); thumb('pointerdown'); moveOther(300, 'pointermove', { clientY: 93 }); letGo(); }],
+    ['is one half of a pinch that the browser reports only at its end', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300); moveOther(400, 'pointerup'); letGo(); }],
     ['is one half of a quick pinch', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 340, 380); letGo(); }],
     ['joins a finger that already moves over the game', () => {
       pinchWith(200, 260);
@@ -291,6 +326,49 @@ describe('the middle of the joypad', () => {
     expect(menuTitle()).toBe('Fuel depot');
   });
 
+  it.each([
+    ['slips by 12 pixels', () => { thumb('pointerdown'); pinchWith(300, 300 + 12); }],
+    ['slid a little while the thumb rested before', () => {
+      pinchWith(100);
+      thumb('pointerdown');
+      clock += 1000;
+      for (let x = 101; x <= 112; x++) moveOther(x);
+      letGo();
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(113);
+    }],
+    ['slid a long way while the thumb rested before', () => { pinchWith(100); thumb('pointerdown'); clock += 1000; moveOther(300); letGo(); thumb('pointerdown'); moveOther(301); }],
+    ['lands far from where the browser lost it', () => { pinchWith(100); clock += 5000; thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 301); }],
+    ['is a mouse', () => {
+      moveOther(500, 'pointermove', { pointerType: 'mouse' });
+      thumb('pointerdown');
+      moveOther(100, 'pointermove', { pointerType: 'mouse' });
+    }],
+    ['rests after it moved a long way', () => { pinchWith(100, 200, 300); thumb('pointerdown'); moveOther(304); moveOther(296); }],
+  ])('still enters while another finger %s', (_, touch) => {
+    parkAt('depot');
+    clock += 1000;
+    touch();
+    letGo();
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('enters with each tap while another finger slides a little during every one', () => {
+    parkAt('depot');
+    pinchWith(100);
+    for (const x of [105, 110, 115]) {
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(x);
+      letGo();
+      expect(menuTitle(), `at ${x}`).toBe('Fuel depot');
+      clock += 1000;
+      lift(button('close'));
+      play(0.1);
+    }
+  });
+
   it('never zooms while one finger is on the joypad', () => {
     localStorage.removeItem('gravelheart.zoom');
     for (const [x, y] of [[0, 0], [0.9, 0], [0, -1]] as const) {
@@ -302,6 +380,23 @@ describe('the middle of the joypad', () => {
       find('#game').dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, pointerType: 'touch', bubbles: true }));
     }
     expect(localStorage.getItem('gravelheart.zoom')).toBeNull();
+  });
+
+  it.each([['takes its time', { lasts: MAX_TAP - 10 }], ['is not quite still', { slip: 10 }]])('enters with a tap that %s', (_, how) => {
+    parkAt('depot');
+    tapMiddle(how);
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('enters with a tap on the name above it, which never steers', () => {
+    parkAt('depot');
+    const name = find('.stick-label');
+    name.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'touch', bubbles: true, clientX: 80, clientY: 5 }));
+    play(0.3);
+    expect(game.rig.thrusting).toBe(false);
+    expect(game.rig.y).toBeCloseTo(-RIG.halfHeight);
+    lift(name);
+    expect(menuTitle()).toBe('Fuel depot');
   });
 
   it('does not let a second tap press something in the menu that opened', () => {
@@ -711,7 +806,11 @@ describe('the side of the joypad', () => {
 describe('the places of the controls', () => {
   const size = { width: window.innerWidth, height: window.innerHeight };
   beforeEach(start);
-  afterEach(() => Object.assign(window, { innerWidth: size.width, innerHeight: size.height }));
+  afterEach(() => {
+    Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
+    document.body.classList.remove('lefty');
+    holdPhone('sideways');
+  });
 
   const px = (selector: string, property: string): number => {
     const value = Number.parseFloat(getComputedStyle(find(selector)).getPropertyValue(property));
@@ -724,12 +823,11 @@ describe('the places of the controls', () => {
   /** The height of the block with every item, Cargo, and Pause. */
   const blockHeight = (): number =>
     px('.hotbar', 'bottom') + Math.ceil((ITEM_IDS.length + 2) / COLUMNS) * (px('.slot', 'height') + px('.hotbar', 'gap')) - px('.hotbar', 'gap');
-  const stickHeight = (): number => px('.stick-label', 'bottom') + px('.stick-label', 'line-height') + 4;
-  /** Free pixels from an edge of the screen to three tiles from a rig in the middle. */
-  const room = (length: number, tile: number): number => length / 2 - (3 + RIG.halfWidth) * tile;
 
   it('take touches, and hide while the player uses the keyboard', () => {
-    for (const selector of ['.stick', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    for (const selector of ['.stick', '.stick-label', '.slot', '.tool']) expect(getComputedStyle(find(selector)).pointerEvents, selector).toBe('auto');
+    // Without this, a browser can take a drag for a scroll.
+    for (const selector of ['.stick', '.knob']) expect(getComputedStyle(find(selector)).touchAction, selector).toBe('none');
     expect(getComputedStyle(find('.stick')).display).toBe('grid');
     expect(getComputedStyle(find('.tool')).display).toBe('block');
     expect(getComputedStyle(find('.prompt')).display).toBe('none');
@@ -778,44 +876,99 @@ describe('the places of the controls', () => {
     Object.assign(window, { innerWidth: 390, innerHeight: 664 });
     expect(blockHeight()).toBe(coveredByControls().bottom);
     expect(px('.stick', 'height')).toBeLessThanOrEqual(coveredByControls().bottom);
-    expect(stickHeight()).toBeLessThanOrEqual(coveredByControls().bottom);
   });
 
-  it('stay three tiles away from a rig in the middle', () => {
-    for (const [width, height] of [[844, 390], [812, 375], [667, 331], [640, 360]] as const) {
-      const free = room(width, tileSize(width, height));
-      expect(reach('.hotbar', 'start')).toBeLessThanOrEqual(free);
-      expect(reach('.stick', 'end')).toBeLessThanOrEqual(free);
+  type Size = readonly [width: number, height: number];
+  interface Box { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }
+  const overlap = (a: Box, b: Box): boolean =>
+    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+
+  /** Where the stylesheet puts something. jsdom does no layout, so this needs the size of what is inside. */
+  function box(selector: string, [width, height]: Size, tall: number, wide?: number): Box {
+    const style = getComputedStyle(find(selector));
+    const at = (property: string, whole: number): number | undefined => {
+      const value = Number.parseFloat(style.getPropertyValue(property)); // Not a number for "auto" and "none".
+      return Number.isNaN(value) ? undefined : style.getPropertyValue(property).endsWith('%') ? value / 100 * whole : value;
+    };
+    const [left, right, top, bottom] = [at('left', width), at('right', width), at('top', height), at('bottom', height)];
+    const w = wide ?? Math.min(width - (left ?? 0) - (right ?? 0), at('max-width', width) ?? Infinity);
+    const x = (left ?? width - (right ?? NaN) - w) - (style.transform === 'translateX(-50%)' ? w / 2 : 0);
+    const y = top ?? height - (bottom ?? NaN) - tall;
+    if (Number.isNaN(x + y)) throw new Error(`${selector} has no place`);
+    return { left: x, right: x + w, top: y, bottom: y + tall };
+  }
+
+  /** The height of some lines of text with the space around them. */
+  const lines = (count: number, text: string, panel = text): number => {
+    const height = Number.parseFloat(getComputedStyle(find(text)).lineHeight) || px(text, 'font-size') * 1.25;
+    return count * height + px(panel, 'padding-top') + px(panel, 'padding-bottom');
+  };
+
+  /** Everything on the screen, with three jobs, all items, and $999,999,999. */
+  function layout(screen: Size): Map<string, Box> {
+    const [width, height] = screen;
+    const [, besideGauges] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
+    const besideToast = size.width - (Number.parseFloat(getComputedStyle(find('#toast')).maxWidth) || 0);
+    const stick = box('.stick', screen, px('.stick', 'height'), px('.stick', 'width'));
+    const name = box('.stick-label', [px('.stick', 'width'), px('.stick', 'height')], lines(1, '.stick-label'), 130);
+    const boxes = new Map([
+      ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), Math.min(px('.gauges', 'width'), width - Number(besideGauges)))],
+      ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + lines(1, '.stratum') + lines(1, '.echoes'), 134)],
+      ['.stick', stick],
+      ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
+      ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
+      ['.jobs', box('.jobs', screen, lines(3, '.jobs') + 2 * px('.jobs', 'gap'))],
+      ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
+      ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
+      ['#toast', box('#toast', screen, lines(2, '#toast'), getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast)],
+    ]);
+    for (const selector of boxes.keys()) {
+      const element = find(selector);
+      if (element.hidden || getComputedStyle(element).display === 'none') boxes.delete(selector);
     }
-    for (const [width, height] of [[390, 664], [375, 812], [360, 640], [320, 568]] as const) {
-      const free = room(height, tileSize(width, height));
-      expect(blockHeight()).toBeLessThanOrEqual(free);
-      expect(stickHeight()).toBeLessThanOrEqual(free);
-    }
-  });
+    return boxes;
+  }
 
-  it('leave the money panel its room at 320 pixels', () => {
-    // jsdom does not change its width, so this reads the text of the rule. The panel is 134 pixels wide with $999,999,999 in it.
-    const [, taken] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
-    expect(Number(taken)).toBeGreaterThan(px('.gauges', 'left') + 134 + px('.purse', 'right'));
-  });
+  const PASSING = new Set(['#radio', '#toast']);
+  /** The label belongs to the joypad. The red note may cover a panel for its two seconds, but no gauge and no control. */
+  const ALLOWED = ['.stick and .stick-label', '.jobs and #toast', '.boss and #toast'];
+  const SCREENS = {
+    sideways: [[844, 390], [812, 375], [667, 331], [640, 360]],
+    upright: [[390, 664], [375, 812], [360, 640], [320, 568]],
+  } as const;
 
-  it('leave messages and the red note a place each, held sideways', () => {
-    expect(getComputedStyle(find('#toast')).top).toBe('auto');
-    expect(px('#toast', 'bottom')).toBeLessThan(20);
-    find('#radio').hidden = false;
-    expect(getComputedStyle(find('#radio')).top).toBe('auto');
-    expect(px('#radio', 'bottom')).toBeLessThan(8);
-    expect(getComputedStyle(find('#toast')).bottom).toBe('auto');
-    find('#radio').hidden = true;
-  });
+  it.each([['sideways', 'right'], ['sideways', 'left'], ['upright', 'right'], ['upright', 'left']] as const)(
+    'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
+      for (const job of game.jobs) job.accepted = true;
+      game.echoes = 123;
+      parkAt('depot');
+      document.body.classList.toggle('lefty', side === 'left');
+      holdPhone(way);
+      // Held upright, there is no room for a message and the red note side by side.
+      const allowed = way === 'upright' ? [...ALLOWED, '#radio and #toast'] : ALLOWED;
+      find('#toast').hidden = false;
+      for (const more of [[], ['#radio'], ['.boss'], ['.boss', '#radio']]) {
+        for (const selector of ['#radio', '.boss']) find(selector).hidden = !more.includes(selector);
+        for (const [width, height] of SCREENS[way]) {
+          Object.assign(window, { innerWidth: width, innerHeight: height });
+          const boxes = [...layout([width, height])];
+          const names = boxes.map(([name]) => name);
+          const seen = `at ${width} x ${height} with ${more.join(' and ') || 'nothing more'}`;
+          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', '.stick', '.stick-label', '.hotbar', '#toast', ...more]));
 
-  // This one runs last, because the styles stay on.
-  it('leave the place above the items free, held upright', () => {
-    holdUpright();
-    for (const selector of ['#radio', '#toast', '.boss']) {
-      expect(getComputedStyle(find(selector)).bottom, selector).toBe('auto');
-      expect(px(selector, 'top'), selector).toBeLessThanOrEqual(150);
-    }
-  });
+          const tile = tileSize(width, height);
+          const ring = (3 + RIG.halfWidth) * tile;
+          const middle = { left: width / 2 - ring, right: width / 2 + ring, top: height / 2 - ring, bottom: height / 2 + ring };
+          // The camera keeps the rig in here. In town and on the floor of the chamber it is lower than the middle.
+          const { sides, bottom } = coveredByControls();
+          const rig = { left: sides, right: width - sides, top: height / 2 - RIG.halfHeight * tile, bottom: height - bottom };
+          const wrong = boxes.flatMap(([name, place], i) => [
+            overlap(place, rig) ? `${name} on the rig` : '',
+            !PASSING.has(name) && overlap(place, middle) ? `${name} in the middle` : '',
+            ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
+          ]).filter((problem) => problem && !allowed.includes(problem));
+          expect(wrong, seen).toEqual([]);
+        }
+      }
+    });
 });

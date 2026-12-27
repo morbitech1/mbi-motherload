@@ -68,8 +68,8 @@ export function coveredByControls(): Covered {
   return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162 } : { sides: 162, bottom: 88 };
 }
 
-/** A finger that moves further than this in a menu scrolls it and presses nothing. */
-const MAX_SLIP = 12;
+/** CSS pixels. A finger that moves further scrolls a menu or steers, and presses nothing. */
+export const MAX_SLIP = 12;
 
 /** Starts with what the device mainly has, then follows what the player really uses. */
 export function watchTouch(): void {

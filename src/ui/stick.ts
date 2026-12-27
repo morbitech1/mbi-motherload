@@ -1,6 +1,7 @@
 import { NO_INPUT, type Controls } from '../sim/state';
 import { h, onPress } from './dom';
 import { controlIcon, type ControlIcon } from './icons';
+import { MAX_SLIP } from './touch';
 
 /** What the player can enter or travel to right now. */
 export interface Entry {
@@ -15,8 +16,6 @@ export interface Entry {
 const MIDDLE = 0.35;
 /** Most milliseconds of a tap. A thumb that stays longer only rests. */
 const MAX_TAP = 300;
-/** Another finger that moves this many pixels during a tap makes it one half of a pinch. */
-const PINCH = 12;
 /** Degrees from straight up or straight down. */
 const UP_ONLY = 25;
 const UP = 62;
@@ -37,23 +36,28 @@ export function stickControls(x: number, y: number): Controls {
 /** The joypad for touchscreens. A short tap in its middle does what E does on a keyboard. */
 export class Stick {
   private readonly knob = h('button', { class: 'knob' });
-  private readonly label = h('div', { class: 'stick-label' });
+  private readonly label = h('button', { class: 'stick-label' });
   readonly root = h('div', { class: 'stick' }, h('div', { class: 'stick-base' }, this.knob), this.label);
   private finger: number | null = null;
-  /** When the thumb went down in the middle. Null once it has left the middle. */
-  private tapFrom: number | null = null;
-  /** Where the other fingers on the screen were during this tap. */
+  /** When and where the thumb went down in the middle. Null once it has moved, because then it steers. */
+  private tapFrom: { readonly at: number; readonly x: number; readonly y: number } | null = null;
+  /** Where the other fingers on the screen are now. */
   private readonly others = new Map<number, { readonly x: number; readonly y: number }>();
+  /** Where they were when this tap began, or where they went down after that. */
+  private othersFrom = new Map(this.others);
 
   constructor(private readonly onMove: (controls: Controls) => void, onTap: () => void) {
     this.offer(null);
     onPress(this.knob, onTap);
+    onPress(this.label, onTap);
+    // The label is a button on its own. A press on it never steers.
+    this.label.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.root.addEventListener('pointerdown', (e) => {
       // The first finger steers. If the browser never said that it lifted, the next first finger takes over.
       if (this.finger !== null && !e.isPrimary) return;
       this.finger = e.pointerId;
-      this.tapFrom = performance.now();
-      this.others.clear();
+      this.tapFrom = { at: performance.now(), x: e.clientX, y: e.clientY };
+      this.othersFrom = new Map(this.others);
       this.root.setPointerCapture(e.pointerId);
       this.follow(e);
     });
@@ -61,16 +65,23 @@ export class Stick {
     this.root.addEventListener('pointerup', (e) => {
       if (e.pointerId !== this.finger) return;
       this.follow(e); // A quick flick can end without a move.
-      const tapped = this.tapFrom !== null && performance.now() - this.tapFrom <= MAX_TAP;
+      const tapped = this.tapFrom !== null && performance.now() - this.tapFrom.at <= MAX_TAP;
       this.release();
       if (tapped) this.knob.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     });
-    window.addEventListener('pointermove', (e) => {
-      if (this.tapFrom === null || e.pointerType !== 'touch' || e.pointerId === this.finger) return;
-      const from = this.others.get(e.pointerId) ?? { x: e.clientX, y: e.clientY };
-      this.others.set(e.pointerId, from);
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= PINCH) this.tapFrom = null;
-    });
+    // A tap is one half of a pinch when another finger moves during it.
+    for (const kind of ['pointerdown', 'pointermove', 'pointerup'] as const) {
+      window.addEventListener(kind, (e) => {
+        if (e.pointerType !== 'touch' || e.pointerId === this.finger) return;
+        const here = { x: e.clientX, y: e.clientY };
+        this.others.set(e.pointerId, here);
+        if (kind === 'pointerdown') this.othersFrom.set(e.pointerId, here);
+        const from = this.othersFrom.get(e.pointerId);
+        if (from && Math.hypot(here.x - from.x, here.y - from.y) > MAX_SLIP) this.tapFrom = null;
+      });
+    }
+    // Each touch can have a new number, so the list would grow without end.
+    for (const kind of ['pointerup', 'pointercancel'] as const) window.addEventListener(kind, (e) => this.others.delete(e.pointerId));
     // The browser's own click would come late, and land in the menu that just opened.
     this.root.addEventListener('touchend', (e) => e.preventDefault());
     for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
@@ -102,7 +113,9 @@ export class Stick {
     const y = (e.clientY - box.top - box.height / 2) / radius;
     const reach = Math.max(1, Math.hypot(x, y) / 0.6);
     this.knob.style.transform = `translate(${(x / reach) * radius}px, ${(y / reach) * radius}px)`;
-    if (Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
+    const { tapFrom } = this;
+    const slip = tapFrom ? Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) : 0;
+    if (slip > MAX_SLIP || Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
     this.onMove(stickControls(x, y));
   }
 

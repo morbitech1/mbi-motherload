@@ -1,4 +1,4 @@
-import type { SaveStore } from '../sim/save';
+import { isRecord, type SaveStore } from '../sim/save';
 
 const KEY = 'gravelheart.zoom';
 /** What one press of a key or button does. */
@@ -8,19 +8,30 @@ const WHEEL_UNITS = [1, 33, 800] as const;
 /** Fingers closer than this many pixels count as this far apart, or a tiny move would zoom a lot. */
 const MIN_SPREAD = 40;
 
+/** Without a zoom, an upright screen shows far fewer columns than the same one held sideways, so each way has its own. */
+export interface Zooms {
+  upright: number;
+  sideways: number;
+}
+export const screenWay = (): keyof Zooms => (window.innerHeight > window.innerWidth ? 'upright' : 'sideways');
+
+const parseZoom = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1);
+
 /** The zoom belongs to the device and not to the run. Without storage it is the standard one. */
-export function loadZoom(store: SaveStore): number {
+export function loadZooms(store: SaveStore): Zooms {
   try {
-    const zoom = Number(store.getItem(KEY));
-    return Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+    const stored: unknown = JSON.parse(store.getItem(KEY) ?? '1');
+    // At first there was one number for both ways.
+    const { upright, sideways } = isRecord(stored) ? stored : { upright: stored, sideways: stored };
+    return { upright: parseZoom(upright), sideways: parseZoom(sideways) };
   } catch {
-    return 1;
+    return { upright: 1, sideways: 1 };
   }
 }
 
-export function saveZoom(store: SaveStore, zoom: number): void {
+export function saveZooms(store: SaveStore, zooms: Zooms): void {
   try {
-    store.setItem(KEY, String(zoom));
+    store.setItem(KEY, JSON.stringify(zooms));
   } catch {
     // The zoom then lasts until the page closes.
   }
