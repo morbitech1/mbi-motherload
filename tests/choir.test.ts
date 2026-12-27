@@ -7,7 +7,7 @@ import { blastBoss, bossHealth } from '../src/sim/boss';
 import { bellHealth, CHOIR, hurtBell, wholeBells, type Bell, type BellPlace, type Choir, type Turn } from '../src/sim/choir';
 import { buyItem, isOffered, step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
-import { bossEchoes, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { choirOf, DT, plainGame, run } from './helpers';
 
 const STANDING = FLOOR - RIG.halfHeight;
@@ -135,6 +135,17 @@ describe('the Choir', () => {
     expect(drop(0)).toEqual([32]);
     expect(drop(1.6)).toEqual([]);
     expect(drop(-1.6)).toEqual([]);
+  });
+
+  it.each([-1.6, 1.6, 6])('slides the bell over a rig that is %d columns away from it, before it stands still', (away) => {
+    const g = endure(inFight());
+    const c = hold(g);
+    fixDice(g, 0.9);
+    Object.assign(c, { attacksMade: 1, dropsLeft: 9, turn: { kind: 'rest', left: 0.01 } });
+    g.rig.x = bellAt(g, 1).x + away;
+    until(g, () => c.bells.some((bell) => bell.place.kind === 'shake'));
+    const bell = c.bells.find((b) => b.place.kind === 'shake');
+    expect(Math.abs((bell?.x ?? 0) - g.rig.x)).toBeLessThan(0.05);
   });
 
   it('gets a bell stuck in the floor, where the rig lands on it and drills it, and then takes it back up', () => {
@@ -328,6 +339,15 @@ describe('the Choir', () => {
     expect(bossReward(1)).toBe(750);
   });
 
+  it('is not beaten by a rig that was lost in the same moment', () => {
+    const g = inFight();
+    breakBells(g, 2);
+    wreck(g, 'choir');
+    hurtBell(g, choirOf(g), bellAt(g, 2), 1e6);
+    expect(g.status.kind).toBe('wrecked');
+    expect(bossEchoes(g)).toBe(0);
+  });
+
   it('heals when the rig leaves, but does not repeat its message', () => {
     const g = endure(inFight());
     breakBells(g, 2);
@@ -382,6 +402,7 @@ describe('charges against the Choir', () => {
     blastBoss(g, bellAt(g, 0).x, CHOIR.hangY + 1, 1, 140);
     expect(bossHealth(g)).toEqual([1, 1, 1]);
     expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['shake', 'hang', 'hang']);
+    expect(g.boss.braced).toBe(3);
     run(g, 4);
     blastBoss(g, bellAt(g, 2).x, CHOIR.hangY + 1, 1, 140);
     expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['stuck', 'hang', 'hang']);

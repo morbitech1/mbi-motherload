@@ -228,6 +228,27 @@ describe('a reload at any moment', () => {
     expect(copy.boss).toEqual(g.boss);
   });
 
+  it('goes on in a fight that was saved when the Keeper was the only boss', () => {
+    const g = equipped(1);
+    const k = keeperOf(g);
+    Object.assign(g.rig, { x: k.x, y: WORLD.soilRows + 2 });
+    run(g, 0.1);
+    Object.assign(g.rig, { x: k.x, y: k.y - 4, vx: 0, vy: 0 });
+    run(g, 1);
+    g.items.cap = 1;
+    expect(useItem(g, 'cap')).toBe(true);
+    expect(g.rig.onBoss).toBe(true);
+    const copy = reload(g, (data) => {
+      const { rig, fight, charges } = data as { rig: Record<string, unknown>; fight: Record<string, unknown>; charges: Record<string, unknown>[] };
+      rig['onKeeper'] = rig['onBoss'];
+      for (const charge of charges) { charge['keeperDamage'] = charge['bossDamage']; delete charge['bossDamage']; }
+      delete rig['onBoss'];
+      delete fight['kind'];
+      delete data['bossNumber'];
+    });
+    expect(copy).toMatchObject({ bossNumber: 0, rig: { onBoss: true }, charges: g.charges, boss: g.boss });
+  });
+
   it('never rolls the dice again', () => {
     const g = createGame(3);
     g.deepestRow = 200;
