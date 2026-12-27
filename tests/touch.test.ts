@@ -4,10 +4,11 @@ import { RIG, WORLD } from '../src/config';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
+import { OUTPOST } from '../src/data/outposts';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
 import { createGame, NO_INPUT, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
@@ -438,6 +439,19 @@ describe('the middle of the joypad', () => {
     expect(game.rig.y).toBeLessThan(0);
     tapMiddle({ after: 400 });
     expect(game.rig.y).toBeGreaterThan(50);
+  });
+
+  it('opens the list of outposts, and a tap on one goes there', () => {
+    game = begin(plainGame());
+    game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
+    play(0.5);
+    expect(label()).toBe('Outposts');
+    tapMiddle();
+    expect(menuTitle()).toBe('Outposts');
+    expect(button('outpost-4-60').textContent).toContain('75\u00a0m left');
+    lift(button('outpost-4-60'));
+    expect(menuTitle()).toBeNull();
+    expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
   });
 });
 
@@ -915,13 +929,54 @@ describe('the places of the controls', () => {
       { ...base, kind: 'gallery', fromRow: 500, tiles: 39, dug: 20, width: 32, columns: Array.from({ length: 20 }, (_, x) => x) });
   }
 
+  /** The width of an average letter, as a share of the font size. In a browser, the texts here take 0.46 to 0.48. */
+  const LETTER = 0.5;
+  const textWidth = (text: string, selector: string): number => text.length * LETTER * px(selector, 'font-size');
+
+  /** How many lines the text on the page takes in a box this wide. */
+  function linesIn(selector: string, wide: number): number {
+    const room = wide - px(selector, 'padding-left') - px(selector, 'padding-right');
+    let count = 1;
+    let line = '';
+    for (const word of (find(selector).textContent ?? '').split(' ')) {
+      const longer = `${line} ${word}`.trim();
+      const fits = textWidth(longer, selector) <= room;
+      if (!fits) count++;
+      line = fits ? longer : word;
+    }
+    return count;
+  }
+
+  /** Shows the longest red note, by using a kit where an outpost would close the way down. */
+  function refuseOutpost(): void {
+    putInCell(game, 20, 60);
+    setCell(game.world, 20, 61, CELL.soil);
+    for (let x = 0; x < game.world.width; x++) setCell(game.world, x, 62, rockCell(3));
+    game.items.outpost = 1;
+    play(0.5);
+    lift(item('Outpost kit'));
+    play(0.1);
+    expect(find('#toast').textContent).toContain('would block the way down');
+  }
+
+  /** Shows the longest name at the joypad, by standing on the landing pad with one outpost as deep as they go. */
+  function offerOutpost(): void {
+    game.outposts.push({ x: 20, row: OUTPOST.maxRow });
+    Object.assign(game.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+    play(0.1);
+    expect(label()).toContain('2,545 m');
+  }
+
   /** Everything on the screen, with three jobs, all items, and $999,999,999. */
   function layout(screen: Size): Map<string, Box> {
     const [width, height] = screen;
     const [, besideGauges] = /\.touch \.gauges \{[^}]*100vw - (\d+)px/.exec(css) ?? [];
     const besideToast = size.width - (Number.parseFloat(getComputedStyle(find('#toast')).maxWidth) || 0);
     const stick = box('.stick', screen, px('.stick', 'height'), px('.stick', 'width'));
-    const name = box('.stick-label', [px('.stick', 'width'), px('.stick', 'height')], lines(1, '.stick-label'), 130);
+    const nameWidth = textWidth(label() ?? '', '.stick-label') + px('.stick-label', 'padding-left') + px('.stick-label', 'padding-right');
+    const name = box('.stick-label', [px('.stick', 'width'), px('.stick', 'height')], lines(1, '.stick-label'), nameWidth);
+    const noteWidth = getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast;
+    const note = box('#toast', screen, 0, noteWidth);
     const boxes = new Map([
       ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), Math.min(px('.gauges', 'width'), width - Number(besideGauges)))],
       ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + lines(1, '.stratum') + lines(1, '.echoes'), 134)],
@@ -931,7 +986,7 @@ describe('the places of the controls', () => {
       ['.jobs', box('.jobs', screen, lines(3, '.jobs') + 2 * px('.jobs', 'gap'))],
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
-      ['#toast', box('#toast', screen, lines(2, '#toast'), getComputedStyle(find('#toast')).width === 'auto' ? undefined : width - besideToast)],
+      ['#toast', box('#toast', screen, lines(linesIn('#toast', note.right - note.left), '#toast'), noteWidth)],
     ]);
     for (const selector of boxes.keys()) {
       const element = find(selector);
@@ -973,7 +1028,8 @@ describe('the places of the controls', () => {
     'keep the middle clear and never cover the rig or each other, held %s with the joypad on the %s', (way, side) => {
       takeJobs();
       game.echoes = 123;
-      parkAt('depot');
+      refuseOutpost();
+      offerOutpost();
       document.body.classList.toggle('lefty', side === 'left');
       holdPhone(way);
       // Held upright, there is no room for a message and the red note side by side.
@@ -995,6 +1051,7 @@ describe('the places of the controls', () => {
           const { sides, bottom } = coveredByControls();
           const rig = { left: sides, right: width - sides, top: height / 2 - RIG.halfHeight * tile, bottom: height - bottom };
           const wrong = boxes.flatMap(([name, place], i) => [
+            place.left < 0 || place.right > width ? `${name} off the screen` : '',
             overlap(place, rig) ? `${name} on the rig` : '',
             !PASSING.has(name) && overlap(place, middle) ? `${name} in the middle` : '',
             ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
