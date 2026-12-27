@@ -69,6 +69,7 @@ function closeMenu(): void {
 
 function begin(next: Game): void {
   game = next;
+  endingTimer = 0;
   phase = 'playing';
   fx.clear();
   radio.clear();
@@ -117,7 +118,7 @@ function confirmNew(): void {
     title: 'Replace your save?', onClose: showTitle,
     body: [
       h('p', {}, 'There is one save slot. A new game overwrites it.'),
-      echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep them, continue that game, scuttle the rig from the pause menu, and end the run.`) : null,
+      echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that game, scuttle the rig from the pause menu, and end the run.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
       h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
     ],
@@ -174,7 +175,7 @@ function showPause(): void {
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
-        h('span', { class: 'dim' }, 'Lets you end the run')),
+        h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
         h('span', { class: 'dim' }, 'Goes back to your last save')),
     ],
@@ -182,17 +183,21 @@ function showPause(): void {
 }
 
 function showWreck(cause: WreckCause): void {
+  const saved = loadGame(store);
+  const unsaved = game.echoes - (saved.kind === 'loaded' ? saved.game.echoes : 0);
   openMenu(() => ({
     title: 'Rig lost',
     body: [
       h('p', {}, WRECK_TEXT[cause]),
       h('p', { class: 'dim' }, `You reached ${formatInt(game.deepestRow * 5)} m and found ${game.echoes > 0 ? formatEchoes(game.echoes) : 'no echoes'} in this run.`),
-      h('button', { class: 'wide primary', key: 'load', onClick: continueSaved }, 'Load last save'),
+      h('button', { class: 'wide primary', key: 'load', onClick: continueSaved }, h('span', {}, 'Load last save'),
+        unsaved > 0 ? h('span', { class: 'dim' }, `Loses ${formatEchoes(unsaved)}`) : null),
       game.echoes > 0
         ? h('button', { class: 'wide', key: 'end', onClick: () => confirmEnd(cause) }, h('span', {}, 'End this run'),
           h('span', { class: 'dim' }, `Keep ${formatEchoes(game.echoes)} and start over`))
         : null,
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Quit to title'),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
+        h('span', { class: 'dim' }, 'Goes back to your last save')),
     ],
   }));
 }

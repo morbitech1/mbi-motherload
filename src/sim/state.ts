@@ -177,7 +177,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
-    cash: 20 + perkValue(perks, 'savings'),
+    cash: 20,
     echoes: 0,
     deepestRow: 0,
     jobsTrip: 0,
