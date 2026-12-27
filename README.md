@@ -30,7 +30,7 @@ On a phone or tablet, the game shows a joypad, a row of items, and buttons for t
 ## Rules
 
 - The rig is lost if it runs out of fuel or hull. You then continue from the last save, or end the run.
-- Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them, and every 75 m they are worth one more. They take no space, and town does not buy them.
+- Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 45 at the bottom. It gives more where harder rock lies, but only if your drill cuts that rock. They take no space, and town does not buy them.
 - When you end a run, you keep its echoes and its save is erased for good. You can end a run after losing the rig. To lose it on purpose, open the pause menu and choose **Scuttle the rig**.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage when you enter or leave a building, and when you travel to or from an outpost.

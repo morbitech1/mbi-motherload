@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BURN } from '../src/config';
-import { ECHO, echoesAt } from '../src/data/echoes';
+import { ECHO, mostEchoesAt } from '../src/data/echoes';
 import { OUTPOST } from '../src/data/outposts';
 import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
@@ -41,17 +41,18 @@ const withPerk = (id: PerkId, level: number, seed = 1): Game => {
 };
 
 describe('echoes', () => {
-  it('come from drilling, take no cargo space, and are worth more further down', () => {
-    for (const row of [100, 120, 450]) {
+  it('come from drilling, take no cargo space, and give more further down with a better drill', () => {
+    for (const [row, drill, worth] of [[120, 0, 1], [120, 2, 3], [160, 2, 3], [160, 3, 8], [450, 1, 1], [450, 5, 45]] as const) {
       const g = plainGame();
+      g.upgrades.drill = drill;
       putInCell(g, 10, row);
       setCell(g.world, 10, row + 1, CELL.echo);
       const events = run(g, 6, { down: true });
-      expect(g.echoes).toBe(echoesAt(row + 1));
-      expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: echoesAt(row + 1) }));
+      expect(g.echoes).toBe(worth);
+      expect(events).toContainEqual(expect.objectContaining({ kind: 'echo', amount: worth, most: mostEchoesAt(row + 1) }));
       expect(g.cargo.every((units) => units === 0)).toBe(true);
     }
-    expect([100, 114, 115, 130, 445].map(echoesAt)).toEqual([1, 1, 2, 3, 24]);
+    expect([120, 200, 300, 450].map(mostEchoesAt)).toEqual([3, 8, 20, 45]);
   });
 
   it('are lost in a blast, so charges cannot collect them', () => {
