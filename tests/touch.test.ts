@@ -675,7 +675,7 @@ describe('the view', () => {
   it('is the same as before on computer screens', () => {
     for (const [w, height] of [[1280, 760], [1920, 1080], [1024, 768], [2560, 1080]] as const) {
       expect(tileSize(w, height)).toBe(Math.round(Math.max(w / 23, height / 13)));
-      expect(townLift(13, 0)).toBeCloseTo(2.73);
+      expect(townLift(13, 0, 1)).toBeCloseTo(2.73);
     }
   });
 
@@ -686,11 +686,11 @@ describe('the view', () => {
     expect(lowestMiddle(534, 13, 0)).toBe(529);
   });
 
-  it('keeps the rig in town above the items on an upright phone', () => {
+  it('keeps the rig in town above the items on an upright phone, with room to press below it', () => {
     for (const [w, height] of PHONES.filter(([a, b]) => b > a)) {
       const rows = height / (tileSize(w * 2, height * 2) / 2);
       const covered = 162 / height * rows;
-      expect(rows / 2 + townLift(rows, covered)).toBeLessThanOrEqual(rows - covered - 1 + 1e-9);
+      expect(rows / 2 + townLift(rows, covered, 3.5)).toBeLessThanOrEqual(rows - covered - 3.5 + 1e-9);
     }
   });
 });

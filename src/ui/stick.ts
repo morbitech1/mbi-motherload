@@ -125,9 +125,9 @@ export class Stick {
 
   /** Whether a press there just misses the joypad. */
   isNear({ x, y }: { readonly x: number; readonly y: number }): boolean {
-    const box = this.root.getBoundingClientRect();
-    // It has no size while it is hidden.
-    return box.width > 0 && x > box.left - MISSED && x < box.right + MISSED && y > box.top - MISSED && y < box.bottom + MISSED;
+    const { left, top, width, height } = this.root.getBoundingClientRect();
+    // It is round. It has no size while it is hidden.
+    return width > 0 && Math.hypot(x - left - width / 2, y - top - height / 2) < width / 2 + MISSED;
   }
 
   /** Lets go, also while the finger still rests on the joypad. */

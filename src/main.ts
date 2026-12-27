@@ -251,7 +251,7 @@ function controlsView(onClose: () => void): MenuView {
         ...(usesTouch() ? [
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
-            ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full'),
+            ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),

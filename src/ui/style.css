@@ -217,6 +217,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .steer-mark::before, .steer-mark::after { content: ''; position: absolute; inset: calc(var(--size) / -2); --size: 26px; border-radius: 50%; }
 .steer-mark.by-finger::before, .steer-mark.by-finger::after { --size: 68px; }
 .steer-mark::before { border: 2px solid var(--cream); opacity: 0.3; }
+/* The press does nothing. */
+.steer-mark.idle::before { border-style: dashed; opacity: 0.25; }
 .steer-mark::after {
   background: conic-gradient(var(--amber) calc(var(--fill) * 1turn), transparent 0);
   -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));

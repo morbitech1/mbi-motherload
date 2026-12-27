@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
 import { NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
@@ -95,7 +95,7 @@ describe('the direction of a press', () => {
   const OFF: Dig = { kind: 'off' };
   const WAITING: Dig = { kind: 'waiting', left: 0.1, inAir: 0 };
   /** A rig that stands, and a finger that moves. */
-  const MOVES = { isStanding: true, isStill: false };
+  const MOVES = { isStanding: true, moved: 100 };
   const read = (degrees: number, before?: Controls): Controls => steerControls(...at(degrees), OFF, before);
 
   it.each([
@@ -166,17 +166,14 @@ describe('the direction of a press', () => {
     expect(nextDig(WAITING, ...at(148), 0.02, MOVES)).toEqual(OFF);
     expect(nextDig({ kind: 'down' }, ...at(142), 0.02, MOVES).kind).toBe('down');
     expect(nextDig({ kind: 'down' }, ...at(135), 0.02, MOVES)).toEqual(OFF);
-    expect(nextDig({ kind: 'down' }, ...at(180, 0.2), 0.02, MOVES)).toEqual(OFF);
   });
 
-  it('stays down for a finger that rests while the rig comes to a stop, but not above the rig', () => {
-    const rests = { isStanding: true, isStill: true };
-    for (const dig of [WAITING, { kind: 'down' }] as const) {
-      expect(nextDig(dig, ...at(120), 0.02, rests).kind).toBe(dig.kind);
-      expect(nextDig(dig, ...at(85), 0.02, rests)).toEqual(OFF);
-      expect(nextDig(dig, ...at(180, 0.2), 0.02, rests)).toEqual(OFF);
-    }
-    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, rests)).toEqual(OFF);
+  it('stays down for a finger so close to the rig that a small wobble changes the angle a lot', () => {
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, moved: 11 }).kind).toBe('waiting');
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, moved: 13 })).toEqual(OFF);
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, moved: 22 }).kind).toBe('down');
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, moved: 26 })).toEqual(OFF);
+    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, moved: 0 })).toEqual(OFF);
   });
 });
 
@@ -335,6 +332,41 @@ describe('steering on the game', () => {
     for (const mark of ['.steer-mark', '.steer-arrow']) expect(isShown(mark)).toBe(false);
   });
 
+  it('shows another ring while a press does nothing', () => {
+    const isIdle = (): boolean => find('.steer-mark').classList.contains('idle');
+    const look = (): string => { const { opacity, borderTopStyle } = getComputedStyle(find('.steer-mark'), '::before'); return `${opacity} ${borderTopStyle}`; };
+    onTop();
+    press(3, 0);
+    pass(0.2);
+    expect(isIdle()).toBe(false);
+    const usual = look();
+    lift(3, 0);
+    pass(0.5);
+    // Just beside the way down.
+    press(1.5, 3);
+    pass(0.2);
+    expect(isIdle()).toBe(true);
+    expect(look()).not.toBe(usual);
+    slide(3, 0);
+    pass(0.05);
+    expect(isIdle()).toBe(false);
+    lift(3, 0);
+    Object.assign(game.rig, { y: -3, vx: 0, vy: 0, grounded: false });
+    pass(0.02);
+    press(0, 3);
+    pass(0.1);
+    expect(isIdle()).toBe(false);
+    for (let i = 0; i < 8; i++) { pass(0.2); expect(isIdle(), String(i)).toBe(true); }
+    expect(game.rig.grounded).toBe(true);
+    lift(0, 3);
+    press(0, 2);
+    pass(0.1);
+    expect(isIdle()).toBe(false);
+    pass(0.3);
+    expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+    expect(isIdle()).toBe(false);
+  });
+
   it('opens no menu of the browser after a long press, and stops the click that would follow', () => {
     press(3, 0);
     for (const kind of ['contextmenu', 'touchend']) {
@@ -479,6 +511,18 @@ describe('digging down with a press', () => {
     expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
   });
 
+  it('does not start from a press 0.2 s before the rig lands either', () => {
+    Object.assign(game.rig, { y: -0.68, vy: 0, grounded: false });
+    press(0, 2);
+    let landed = 0;
+    for (let t = 0; t < 0.5 && !landed; t += 1 / 60) { pass(1 / 60); if (game.rig.grounded) landed = t; }
+    expect(landed).toBeGreaterThan(0.17);
+    expect(landed).toBeLessThan(0.23);
+    pass(1);
+    expect(game.rig.action.kind).toBe('free');
+    expect(game.stats.tilesDug).toBe(0);
+  });
+
   it('counts only the time on the ground when the press comes just before the rig lands', () => {
     game.rig.y = -0.45;
     game.rig.grounded = false;
@@ -492,7 +536,7 @@ describe('digging down with a press', () => {
     expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
   });
 
-  it.each([0, 5])('also starts right after the rig drove at full speed, with engine %d', (engine) => {
+  it.each([[0, 0.6, 0], [5, 0.6, 0], [5, 2, 0.7]])('also starts right after the rig drove at full speed, with engine %d, %d tiles below, with a wobble of %d', (engine, y, wobble) => {
     game.upgrades.engine = engine;
     onTop(12.5);
     press(5, 0);
@@ -500,9 +544,88 @@ describe('digging down with a press', () => {
     lift(5, 0);
     expect(game.rig.vx).toBeGreaterThan(4);
     pass(0.05);
-    press(0, 0.6);
-    pass(0.35);
+    const finger = resting(0, y);
+    press(0, y);
+    pass(0.15);
+    slide(0, 0, { ...finger, clientX: (finger.clientX ?? 0) + wobble * rigOnScreen().tile });
+    pass(0.2);
     expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+  });
+
+  /** Digs on with a fast drill, and says how many tiles that takes. */
+  const digsIn = (seconds: number): number => {
+    const before = game.stats.tilesDug;
+    pass(seconds);
+    return game.stats.tilesDug - before;
+  };
+
+  it.each([3, 4, 5])('goes on when the rig catches up with a finger that is close to it, with drill %d', (drill) => {
+    game.upgrades.drill = drill;
+    press(0, 0.6);
+    const near = digsIn(1.5);
+    lift();
+    onTop(24.5);
+    press(0, 3);
+    expect(near).toBe(digsIn(1.5));
+    expect(near).toBeGreaterThan(3);
+  });
+
+  it('goes on when the rig passes a finger that has wobbled more than that', () => {
+    game.upgrades.drill = 5;
+    const { tile } = rigOnScreen();
+    const finger = resting(0, 1);
+    press(0, 1);
+    pass(0.4);
+    slide(0, 0, { ...finger, clientX: (finger.clientX ?? 0) + 0.75 * tile });
+    expect(0.75 * tile).toBeGreaterThan(24);
+    expect(digsIn(1.5)).toBeGreaterThan(6);
+  });
+
+  it('goes on like the down key when it breaks into a cave', () => {
+    const digThrough = (dig: () => void): { readonly dug: number; readonly hull: number } => {
+      start();
+      onTop();
+      game.upgrades.drill = 3;
+      for (let y = 4; y < 9; y++) for (let x = 19; x < 22; x++) setCell(game.world, x, y, CELL.empty);
+      dig();
+      return { dug: digsIn(3), hull: game.rig.hull };
+    };
+    const byKey = digThrough(() => down('ArrowDown'));
+    up('ArrowDown');
+    const byPress = digThrough(() => press(0, 0.8));
+    expect(byKey.dug).toBeGreaterThan(5);
+    expect(byPress.hull).toBe(byKey.hull);
+    // The press starts a quarter of a second later.
+    expect(byKey.dug - byPress.dug).toBeLessThanOrEqual(2);
+  });
+
+  it('ends when the finger goes up or aside on purpose, also after the rig has passed it', () => {
+    for (const [x, y] of [[3, 0.6], [0, -2]] as const) {
+      start();
+      onTop();
+      game.upgrades.drill = 4;
+      const finger = resting(0, 0.6);
+      press(0, 0.6);
+      pass(1);
+      expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+      const { tile } = rigOnScreen();
+      const goal = { ...finger, clientX: (finger.clientX ?? 0) + x * tile, clientY: (finger.clientY ?? 0) + (y - 0.6) * tile };
+      slide(0, 0, goal);
+      pass(0.3);
+      const { tilesDug } = game.stats;
+      pass(0.5);
+      expect(game.rig.action, `${x}, ${y}`).not.toMatchObject({ dir: 'down' });
+      expect(game.stats.tilesDug - tilesDug).toBeLessThanOrEqual(x ? 4 : 0);
+      lift(0, 0, goal);
+    }
+  });
+
+  it('stays at rock that the drill cannot cut, and does nothing else there', () => {
+    setCell(game.world, 20, 1, rockCell(0));
+    press(0, 0.6);
+    pass(3);
+    expect(game.stats.tilesDug).toBe(1);
+    expect(game.rig).toMatchObject({ x: 20.5, vx: 0, thrusting: false, action: { kind: 'free' } });
   });
 
   it('does not start from a finger that only passes below the rig', () => {
@@ -568,6 +691,31 @@ describe('a finger that rests on the game while the rig comes to it', () => {
     turn(350, 844);
     pass(0.1);
     expect(game.rig.thrusting).toBe(false);
+  });
+});
+
+describe('a press right below the rig in town, next to the joypad', () => {
+  const { innerWidth, innerHeight } = window;
+  const turn = (width: number, height: number): void => {
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    window.dispatchEvent(new Event('resize'));
+  };
+  afterEach(() => turn(innerWidth, innerHeight));
+
+  it.each([[320, 568], [360, 640], [390, 664], [390, 844], [844, 390]])('digs up to 3 tiles away, at %d x %d', (width, height) => {
+    turn(width, height);
+    for (const [degrees, distance] of [[0, 1], [-19, 3], [19, 3], [0, 3]] as const) {
+      start();
+      const joypad = new DOMRect(width - 156, height - 156, 156, 156);
+      find('.stick').getBoundingClientRect = () => joypad;
+      onTop();
+      const { clientX = 0, clientY = 0 } = resting(Math.sin(degrees * Math.PI / 180) * distance, Math.cos(degrees * Math.PI / 180) * distance);
+      expect(clientX > joypad.left && clientY > joypad.top, 'on the joypad').toBe(false);
+      press(0, 0, { ...FINGER, clientX, clientY });
+      pass(0.3);
+      expect(game.rig.action, `${degrees} degrees, ${distance} tiles`).toMatchObject({ kind: 'digging', dir: 'down' });
+      lift(0, 0, { ...FINGER, clientX, clientY });
+    }
   });
 });
 
@@ -809,17 +957,74 @@ describe('menus and presses on the game', () => {
     expect(menuTitle()).toBeNull();
   });
 
-  it('steers with a finger that stays down after that', () => {
+  /** Opens the pause menu, and closes it with a tap. */
+  const pause = (): void => {
     tap('Escape');
+    touchScreen();
     clock += 1000;
     mouseClick('resume');
-    pass(0.2);
+    expect(menuTitle()).toBeNull();
+    pass(0.02);
+  };
+
+  it('steers with a finger that stays down longer than a tap after that', () => {
+    pause();
     press(3, 0);
-    pass(0.2);
+    pass(0.17);
     expect(game.rig.vx).toBe(0);
-    pass(0.4);
+    pass(0.1);
     expect(game.rig.vx).toBeGreaterThan(1);
     lift(3, 0);
+    pause();
+    press(0, 3);
+    pass(0.2);
+    expect(game.rig.action.kind).toBe('free');
+    pass(0.1);
+    expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+  });
+
+  it('brakes a fall at once after that, because the ground does not wait', () => {
+    for (let y = 0; y < 13; y++) setCell(game.world, 20, y, CELL.empty);
+    Object.assign(game.rig, { y: 0, hull: 8, grounded: false });
+    while (game.rig.vy < 12) pass(0.01);
+    pause();
+    press(0, -3);
+    pass(0.1);
+    expect(game.rig.thrusting).toBe(true);
+    pass(1);
+    expect(game.rig.hull).toBe(8);
+    expect(game.status.kind).toBe('active');
+  });
+
+  it.each([0, 5])('never dig down when the rig slides over a finger that landed beside it right after that, with engine %d', (engine) => {
+    for (const degrees of [24, 34, 45, 51]) {
+      start();
+      game.upgrades.engine = engine;
+      onTop(14.5);
+      press(5, 0);
+      for (let t = 0; t < 0.8; t += 0.05) { pass(0.05); slide(5, 0); }
+      lift(5, 0);
+      expect(game.rig.vx).toBeGreaterThan(4);
+      pause();
+      const [x, y] = [Math.sin(degrees * Math.PI / 180) * 2.5, Math.cos(degrees * Math.PI / 180) * 2.5];
+      press(x, y);
+      for (let t = 0; t < 1.2; t += 0.1) {
+        pass(0.1);
+        const { action } = game.rig;
+        expect(action.kind === 'digging' ? action.dir : 'none', `${degrees} degrees`).not.toBe('down');
+      }
+    }
+  });
+
+  it('do not dig after the landing when a press below a falling rig comes right after that', () => {
+    Object.assign(game.rig, { y: -2, vy: 0, grounded: false });
+    pass(0.02);
+    pause();
+    press(0, 2);
+    pass(1.5);
+    expect(game.rig.grounded).toBe(true);
+    expect(game.stats.tilesDug).toBe(0);
+    expect(game.rig.action.kind).toBe('free');
   });
 });
 
@@ -1059,13 +1264,24 @@ describe('the joypad steps back', () => {
     onTop();
     // The joypad starts a bit to the right of the rig and below it, as on an upright phone.
     find('.stick').getBoundingClientRect = () => new DOMRect(x + 39, y + 90, 156, 156);
-    const beside = [{ clientX: x + 33, clientY: y + 180 }, { clientX: x + 10, clientY: y + 100 }, { clientX: x + 100, clientY: y + 60 }];
+    const beside = [{ clientX: x + 33, clientY: y + 180 }, { clientX: x + 20, clientY: y + 130 }, { clientX: x + 100, clientY: y + 65 }];
     for (const at of beside) {
       press(0, 0, { ...FINGER, ...at });
       pass(0.6);
       expect(game.rig, JSON.stringify(at)).toMatchObject({ x: 20.5, vx: 0, action: { kind: 'free' } });
+      // The player sees that.
+      expect(isShown('.steer-mark') && find('.steer-mark').classList.contains('idle')).toBe(true);
       lift(0, 0, { ...FINGER, ...at });
+      expect(isShown('.steer-mark')).toBe(false);
     }
+    // It is round, so there is room next to the corners of its square.
+    press(0, 0, { ...FINGER, clientX: x + 12, clientY: y + 90 });
+    pass(0.3);
+    expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+    lift(0, 0, { ...FINGER, clientX: x + 12, clientY: y + 90 });
+    start();
+    onTop();
+    find('.stick').getBoundingClientRect = () => new DOMRect(x + 39, y + 90, 156, 156);
     // The other thumb misses it too, when it takes over.
     const [first, second] = [{ ...FINGER, clientX: x - 200, clientY: y }, { ...SECOND, clientX: x + 100, clientY: y + 60 }];
     press(0, 0, first);
@@ -1329,7 +1545,11 @@ describe('entering without the joypad', () => {
     tapOn(find('.enter'));
     expect(game.rig.y).toBeGreaterThan(50);
     pass(1);
-    for (let i = 0; i < 2; i++) { shortTap(0, 0); pass(0.05); }
+    shortTap(0, 0);
+    pass(0.05);
+    // Also when the second one is slow.
+    shortTap(0, 0, 0.25);
+    pass(0.05);
     expect(game.rig.y).toBeLessThan(0);
   });
 

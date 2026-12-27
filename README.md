@@ -59,7 +59,7 @@ If Cloudflare does not publish or delete a preview, the job fails, and its error
 | +, -, mouse wheel | Zoom in or out. |
 | Left mouse button | Steer. Hold it where the rig should go. |
 
-You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. Below and to the side means sideways only.
+You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. A dashed ring means that the press does nothing. Below and to the side means sideways only.
 
 On a phone or tablet, the game also shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. Pinch with two fingers to zoom. It works upright and sideways.
 
