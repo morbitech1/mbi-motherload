@@ -1000,19 +1000,36 @@ describe('the places of the controls', () => {
     takeJobs();
     play(0.1);
     // The ore only counts in one place, so the line first says where that is.
-    expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    // A phone of 640 pixels has 234 for a line, and a letter takes 6.4 of them.
+    const fits = (): void => { for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36); };
+    expect(lines()).toEqual(['Delivery right side, 2,590 m+', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    fits();
     for (const [x, row] of [[5, 518], [30, 100]] as const) {
       putInCell(game, x, row);
       play(0.1);
-      expect(lines()[0]).toBe('Delivery right side, from 2,590 m');
+      expect(lines()[0]).toBe('Delivery right side, 2,590 m+');
     }
     putInCell(game, 30, 518);
     play(0.1);
     expect(lines()[0]).toBe('0/10 Cobalt thread, 0/6 Dusk quartz ');
-    // A phone of 640 pixels has 234 for a line, and a letter takes 6.4 of them.
-    for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
+    fits();
+    // Once something counts, the count stays on the way home.
     const [delivery] = game.jobs;
-    if (delivery?.kind !== 'delivery') throw new Error('no delivery');
+    if (delivery?.kind !== 'delivery' || !delivery.second || !delivery.place) throw new Error('no delivery');
+    game.cargo[delivery.ore] = 10;
+    game.cargo[delivery.second.ore] = 5;
+    delivery.place.found.splice(0, 2, 10, 5);
+    play(0.1);
+    expect(lines()[0]).toBe('10/10 Cobalt thread, 5/6 Dusk quartz ');
+    putInCell(game, 20, 30);
+    play(0.1);
+    expect(lines()[0]).toBe('10/10 and 5/6 right side, 2,590 m+');
+    fits();
+    const { second: _, ...one } = delivery;
+    game.jobs[0] = { ...one, units: 12, place: { fromRow: 0, side: 'right', found: [10, 0] } };
+    play(0.1);
+    expect(lines()[0]).toBe('10/12 Cobalt thread right side');
+    game.jobs[0] = delivery;
     finishJob(game, delivery);
     play(0.1);
     expect(lines()[0]).toBe('Delivery Collect $976,000');

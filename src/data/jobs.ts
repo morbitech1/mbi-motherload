@@ -55,6 +55,8 @@ export const JOB_PAY = {
   gallery: { base: 7.8, perTile: 0.2, perColumn: 0.25 },
   /** The fee grows by `perLimit` for a depth the ore has to come from, and once more for a side. */
   delivery: { priceFactor: 2, feeUnits: 5, perLimit: 0.5 },
+  /** After a drop, the board looks for work that is worth at most this much more than it may pay. */
+  closeFactor: 1.25,
 } as const;
 
 export const SURVEY_SHAPES = ['line', 'slope', 'zigzag', 'sides'] as const;
