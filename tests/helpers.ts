@@ -1,4 +1,5 @@
-import { RIG } from '../src/config';
+import { RIG, WORLD } from '../src/config';
+import type { PartId } from '../src/data/parts';
 import { step } from '../src/sim/game';
 import type { Job } from '../src/sim/jobs';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
@@ -52,4 +53,15 @@ export function finishJob(g: Game, job: Job): void {
       return _exhaustive;
     }
   }
+}
+
+/** Puts the rig on the ground in town, and lets the game notice it. */
+export function comeHome(g: Game): GameEvent[] {
+  Object.assign(g.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
+  return run(g, DT / 2);
+}
+
+/** Finishes the open equipment job of a part, without the work. */
+export function finishGear(g: Game, id: PartId): void {
+  Object.assign(g.gear[id], { count: 1e9, ready: true });
 }

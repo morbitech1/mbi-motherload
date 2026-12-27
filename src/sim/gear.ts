@@ -167,7 +167,7 @@ function describeGoal(goal: GearGoal): { readonly title: string; readonly detail
       ? { title: `Go to ${meters(goal.row)} and back on one tank`, detail: ON_ONE_TANK }
       : { title: `Read the heat at ${meters(goal.row)}`, detail: 'Go that deep and come home.' };
     case 'rock': return { title: `Cut ${rockTiles(goal.count, goal.rock)}`, detail: 'With the drill, on as many trips as you like.' };
-    case 'damage': return { title: `Take ${goal.amount} damage in one trip`, detail: `Only below ${meters(goal.fromRow)}. Then bring the rig home.` };
+    case 'damage': return { title: `Take ${goal.amount} damage in one trip`, detail: `Only at ${meters(goal.fromRow)} or deeper. Then bring the rig home.` };
     case 'lift': return { title: `Fly ${goal.units} units up from ${meters(goal.fromRow)}`, detail: 'No slingshot, recall line, or outpost.' };
     case 'heat': return { title: `Drill ${goal.count} ${goal.count === 1 ? 'tile' : 'tiles'} of magma or gas`, detail: 'In one trip. Then bring the rig home.' };
     case 'units': return { title: `Bring home ${goal.count} units of ore`, detail: 'All dug up in one trip.' };

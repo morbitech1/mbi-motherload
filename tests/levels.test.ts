@@ -501,7 +501,7 @@ describe('a gallery', () => {
     const texts: string[] = [];
     const drive = (seconds: number, input: object): void => {
       g.rig.fuel = 10;
-      texts.push(...run(g, seconds, input).flatMap((e) => (e.kind === 'job' ? [e.text] : [])));
+      texts.push(...run(g, seconds, input).flatMap((e) => (e.kind === 'job' && !e.text.includes('get home') ? [e.text] : [])));
     };
     until(() => job.dug >= 6, () => drive(0.1, { down: true }));
     expect(isJobReady(g, job)).toBe(false);
