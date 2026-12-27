@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { GEAR } from '../data/gear';
 import { PART_IDS } from '../data/parts';
 import { radioFor } from '../data/radio';
 import { createGame, maxFuel, maxHull, type Game } from './state';
@@ -14,7 +15,10 @@ const CAVE = { left: 17, right: 23, top: WORLD.soilRows - 6, shaftTop: WORLD.soi
 export function practiceGame(seed: number, bossNumber: number): Game {
   const g = createGame(seed, undefined, bossNumber);
   const x = WORLD.spawnX;
-  for (const id of PART_IDS) g.upgrades[id] = TIER;
+  for (const id of PART_IDS) {
+    g.upgrades[id] = TIER;
+    g.gear[id].step = GEAR[id].length; // Or their jobs would count the way down.
+  }
   Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, fork: g.boss.kind === 'choir' ? 3 : 0 });
   for (let row = CAVE.shaftTop; row < WORLD.soilRows; row++) {
     for (let column = CAVE.left; column <= CAVE.right; column++) {

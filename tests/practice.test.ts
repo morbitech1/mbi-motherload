@@ -140,6 +140,7 @@ describe('the rig for practice', () => {
     const messages = events.flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages.slice(0, 2)).toEqual(['d470', 'wake']);
     expect(messages).not.toContain('dark');
+    expect(events.filter((e) => e.kind === 'job')).toEqual([]);
     for (const [x, row] of [[0, 520], [39, 520], [0, 533], [39, 533]] as const) expect(sightAt(g, x, row)).toBe('lit');
     expect(g.cash).toBe(20);
   });

@@ -178,7 +178,7 @@ export class Hud {
   }
 
   private updateJobs(g: Game): void {
-    if (this.isPractice) { this.jobs.hidden = true; this.jobsShown = ''; return; }
+    if (this.isPractice || g.status.kind === 'won') { this.jobs.hidden = true; this.jobsShown = ''; return; }
     const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };

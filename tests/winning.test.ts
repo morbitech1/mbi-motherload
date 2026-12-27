@@ -93,6 +93,17 @@ describe('beating the boss', () => {
     expect(currentGame().seed).not.toBe(1);
   });
 
+  it('leaves no job on the screen that asks for a way home', () => {
+    const job = game.jobs[0]!;
+    job.accepted = true;
+    play(0.1);
+    const jobs = document.querySelector<HTMLElement>('.panel.jobs')!;
+    expect(jobs.hidden).toBe(false);
+    beat(game);
+    play(0.1);
+    expect(jobs.hidden).toBe(true);
+  });
+
   it('counts once, whatever the driver clicks and however long it takes', () => {
     beat(game);
     play(7);
