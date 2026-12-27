@@ -1,4 +1,6 @@
 import { BURN, DIG, RIG, WORLD } from '../config';
+import { echoesAt } from '../data/echoes';
+import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled } from './jobs';
@@ -85,7 +87,7 @@ function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile
   rig.vy = 0;
   rig.action = {
     kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0,
-    duration: digSeconds(ty, partValue(g, 'drill')) * slowdown,
+    duration: digSeconds(ty, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig'))) * slowdown,
   };
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
@@ -146,6 +148,12 @@ function finishDig(g: Game, tx: number, ty: number): void {
       g.relics[tile.index] = (g.relics[tile.index] ?? 0) + 1;
       g.events.push({ kind: 'relic', relic: tile.relic, ...at });
       return;
+    case 'echo': {
+      const amount = echoesAt(ty);
+      g.echoes += amount;
+      g.events.push({ kind: 'echo', amount, ...at });
+      return;
+    }
     case 'magma':
       g.events.push({ kind: 'magma', ...at });
       damageRig(g, heatDamage(g, 46), 'magma');
@@ -219,7 +227,7 @@ function burnFuel(g: Game, dt: number): void {
     if (rig.thrusting) rate += BURN.thrust;
     if (rig.driving) rate += BURN.drive;
   }
-  rig.fuel = Math.max(0, rig.fuel - rate * dt);
+  rig.fuel = Math.max(0, rig.fuel - rate * (1 - perkValue(g.perks, 'fuel')) * dt);
   if (rig.fuel <= 0) wreck(g, 'fuel');
 }
 

@@ -5,7 +5,7 @@ import { STRATA, stratumIndexAt } from '../data/strata';
 import { describeJob, isJobReady, jobProgress } from '../sim/jobs';
 import { KEEPER } from '../sim/keeper';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
-import { clamp, formatCash, formatInt, pick } from '../util';
+import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h } from './dom';
 import { itemIcon } from './icons';
 
@@ -40,6 +40,7 @@ export class Hud {
   private readonly cash = h('div', { class: 'cash' });
   private readonly depth = h('div', { class: 'depth' });
   private readonly stratum = h('div', { class: 'stratum' });
+  private readonly echoes = h('div', { class: 'echoes' });
   private readonly prompt = h('div', { class: 'prompt' });
   private readonly bossFill = h('div', { class: 'boss-fill' });
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
@@ -60,7 +61,7 @@ export class Hud {
     });
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
-      h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum),
+      h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
       this.jobs, this.boss, this.prompt, bar);
   }
 
@@ -84,6 +85,9 @@ export class Hud {
     const altitude = -rig.y - 0.4;
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
     setText(this.stratum, rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
+
+    this.echoes.hidden = g.echoes === 0;
+    setText(this.echoes, formatEchoes(g.echoes));
 
     for (const [id, slot] of this.slots) {
       setText(slot.count, String(g.items[id]));

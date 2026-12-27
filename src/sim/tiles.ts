@@ -9,6 +9,7 @@ export const CELL = {
   gas: 4,
   foundation: 5,
   bedrock: 6,
+  echo: 10,
 } as const;
 /** Codes for ROCKS, by index. Boulders came first, so code 2 stays theirs. */
 const ROCK_CODES: readonly number[] = [2, 7, 8, 9];
@@ -23,6 +24,7 @@ export type Tile =
   | { readonly kind: 'gas' }
   | { readonly kind: 'foundation' }
   | { readonly kind: 'bedrock' }
+  | { readonly kind: 'echo' }
   | { readonly kind: 'ore'; readonly index: number; readonly ore: Ore }
   | { readonly kind: 'relic'; readonly index: number; readonly relic: Relic };
 
@@ -41,6 +43,7 @@ const TABLE = new Map<number, Tile>([
   [CELL.gas, { kind: 'gas' }],
   [CELL.foundation, { kind: 'foundation' }],
   [CELL.bedrock, BEDROCK],
+  [CELL.echo, { kind: 'echo' }],
   ...ROCKS.map((rock, index): [number, Tile] => [rockCell(index), { kind: 'rock', index, rock }]),
   ...ORES.map((ore, index): [number, Tile] => [ORE_BASE + index, { kind: 'ore', index, ore }]),
   ...RELICS.map((relic, index): [number, Tile] => [RELIC_BASE + index, { kind: 'relic', index, relic }]),
@@ -57,6 +60,7 @@ export function isDiggable(tile: Tile, drillTier: number): boolean {
     case 'soil':
     case 'ore':
     case 'relic':
+    case 'echo':
     case 'magma':
     case 'gas':
       return true;
