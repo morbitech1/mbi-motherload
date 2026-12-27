@@ -174,7 +174,7 @@ function showPause(): void {
       h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
         h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
-        h('span', { class: 'dim' }, 'Lets you end the run and keep its echoes')),
+        h('span', { class: 'dim' }, 'Lets you end the run')),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Quit to title'),
         h('span', { class: 'dim' }, 'Goes back to your last save')),
     ],
