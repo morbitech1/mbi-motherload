@@ -11,6 +11,7 @@ import { gateAt, outpostMeters, travel, type Gate, type Outpost } from './sim/ou
 import { placeRig } from './sim/rig';
 import { hasSave, loadGame, saveGame } from './sim/save';
 import { createGame, maxFuel, type Game, type WreckCause } from './sim/state';
+import { storeFor } from './store';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
@@ -38,7 +39,7 @@ const sound = new Sound();
 const menu = new MenuHost();
 const radio = new RadioPanel();
 const toast = new Toast();
-const store = window.localStorage;
+const store = storeFor(window.localStorage, window.location.pathname);
 
 let game: Game = createGame(20260);
 let phase: Phase = 'title';
