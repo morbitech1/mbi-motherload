@@ -172,9 +172,9 @@ function continueSaved(): void {
 /** For a run from when a lost rig came back. The next save has the new format, so this shows once. */
 function showNewRule(): void {
   openMenu(() => ({
-    title: 'New rule: a lost rig is gone', onClose: closeMenu,
+    title: 'New rule', onClose: closeMenu,
     body: [
-      h('p', {}, 'Losing the rig now ends the run for good. You can no longer go back to your last save. Only echoes stay.'),
+      h('p', {}, 'Losing the rig now ends the run for good. You can no longer go back to your last save. Your echoes stay.'),
       h('p', {}, 'In return, the game saves at every step. You can close the page anywhere and go on from there later.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: closeMenu }, 'Go on'),
     ],

@@ -305,8 +305,8 @@ describe('a run from before a lost rig was gone for good', () => {
     putOldSave();
     reload('kill');
     button('continue').click();
-    expect(menuTitle()).toBe('New rule: a lost rig is gone');
-    expect(text('.menu-body')).toMatch(/ends the run.*saves at every step/);
+    expect(menuTitle()).toBe('New rule');
+    expect(text('.menu-body')).toMatch(/ends the run for good.*saves at every step/);
     const { playTime } = currentGame();
     play(2);
     expect(currentGame().playTime).toBe(playTime);
