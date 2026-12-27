@@ -60,6 +60,15 @@ export function play(seconds: number): void {
   }
 }
 
+/**
+ * Moves the clock by half a step of the rules. A frame is exactly two steps long, so without this, rounding
+ * decides now and then that one frame gets a step more than the same frame of another game.
+ */
+export function playHalfStep(): void {
+  now += 1000 / 240;
+  nextFrame(now);
+}
+
 /** jsdom never turns its page, so this turns the styles for one way of holding a phone on, and the others off. */
 export function holdPhone(way: 'sideways' | 'upright'): void {
   const [on, off] = way === 'upright' ? ['portrait', 'landscape'] : ['landscape', 'portrait'];

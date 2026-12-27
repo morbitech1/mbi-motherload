@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
 import { sightAt } from '../src/sim/sight';
@@ -9,7 +9,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, mouseClick, play, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, mouseClick, play, playHalfStep, reload, rigOnScreen, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double-click. */
@@ -420,6 +420,8 @@ describe('steering on the game', () => {
 });
 
 describe('a press at a point that the lamp does not reach', () => {
+  beforeAll(() => { start(); playHalfStep(); });
+
   /** Where the rig goes and what the ring shows, frame by frame, 1,500 m down. */
   function ride(lamp: number, x: number, y: number): readonly unknown[] {
     start();
