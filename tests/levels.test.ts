@@ -313,7 +313,7 @@ describe('a delivery from one part of the map', () => {
   it('says why the count stays the same, now and then, and only for ore it still needs', () => {
     const { g, dig } = wanting({ fromRow: 20, side: 'left' });
     const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' ? [e.text] : []));
-    const text = 'Only counts from the left side, 100 m or deeper';
+    const text = 'Only counts from the left side, 100\u00a0m or deeper';
     expect(say(5, 9)).toEqual([text]);
     expect(say(30, 30)).toEqual([]);
     expect(say(5, 30)).toEqual([]);
@@ -352,9 +352,9 @@ describe('a delivery from one part of the map', () => {
 
   it('says where the ore has to come from', () => {
     const say = (fromRow: number, side: 'left' | 'right' | null): string => describeJob(wanting({ fromRow, side }).job).detail;
-    expect(say(20, null)).toBe('The ore must come from 100 m or deeper.');
+    expect(say(20, null)).toBe('The ore must come from 100\u00a0m or deeper.');
     expect(say(0, 'left')).toBe('The ore must come from the left side of the map.');
-    expect(say(240, 'right')).toBe('The ore must come from the right side of the map, 1,200 m or deeper.');
+    expect(say(240, 'right')).toBe('The ore must come from the right side of the map, 1,200\u00a0m or deeper.');
   });
 
   it('has an arrow that points there until the rig is inside or the job is done', () => {
@@ -1109,7 +1109,7 @@ describe('a delivery of two ores', () => {
   it('says which ores it wants and where each one starts', () => {
     const { title, detail } = describeJob({ kind: 'delivery', ore: 1, units: 3, second: { ore: 3, units: 2 }, pay: 900, accepted: true });
     expect(title).toBe('Deliver 3 Saltglass and 2 Moonmilk');
-    expect(detail).toBe('Saltglass starts at 40 m, Moonmilk at 325 m.');
+    expect(detail).toBe('Saltglass starts at 40\u00a0m, Moonmilk at 325\u00a0m.');
   });
 });
 

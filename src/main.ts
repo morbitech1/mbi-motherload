@@ -23,7 +23,7 @@ import { cargoView, shopView } from './ui/shops';
 import { Stick, type Entry } from './ui/stick';
 import { joypadSide, loadSide, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
-import { formatEchoes, formatInt, formatTime, pick } from './util';
+import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util';
 
 const STEP = 1 / 120;
 
@@ -437,7 +437,7 @@ function gateView(): MenuView {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
       h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
-        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))}\u00a0m`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
+        h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
   };
 }
 

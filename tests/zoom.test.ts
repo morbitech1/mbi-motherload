@@ -313,9 +313,9 @@ describe('a lamp that lights more than the screen shows', () => {
     enterWorks();
     const offers = [...document.querySelectorAll('.tier small')].map((e) => e.textContent);
     expect(offers).toEqual([
-      '6 tiles to each side, bright down to 200 m', '8 tiles to each side, bright down to 400 m',
-      '10 tiles to each side, bright down to 750 m', '13 tiles to each side, bright down to 1,350 m',
-      '16 tiles to each side, bright down to 1,950 m', '20 tiles to each side, bright down to 2,600 m',
+      '6 tiles to each side, bright down to 200\u00a0m', '8 tiles to each side, bright down to 400\u00a0m',
+      '10 tiles to each side, bright down to 750\u00a0m', '13 tiles to each side, bright down to 1,350\u00a0m',
+      '16 tiles to each side, bright down to 1,950\u00a0m', '20 tiles to each side, bright down to 2,600\u00a0m',
     ]);
     button('tab-hull').click();
     expect(document.querySelector('.tier small')?.textContent).toBe('20 hull');
