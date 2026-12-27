@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { LAMP_ROWS, PARTS } from '../src/data/parts';
+import { LAMP_ROWS, PARTS, PART_IDS } from '../src/data/parts';
 import { RADIO } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { travel } from '../src/sim/outposts';
@@ -188,6 +188,24 @@ describe('the light further down', () => {
       expect(lightAt(tier - 1, to).across, `one less than ${tier}`).toBeGreaterThan(3);
       if (tier > 1) expect(lightAt(tier - 2, (from + to) / 2).across, `two less than ${tier}`).toBeLessThan(3);
     }
+  });
+
+  it('is almost gone where the lamp two tiers better starts to fade, and lasts to the bottom without such a lamp', () => {
+    LAMP_ROWS.forEach(({ dark }, tier) => {
+      const better = LAMP_ROWS[tier + 2];
+      if (better) expect(dark, `tier ${tier}`).toBe(better.bright);
+      else expect(dark, `tier ${tier}`).toBeGreaterThan(WORLD.soilRows);
+    });
+  });
+
+  it('costs about 60 percent of the other parts of its tier, because every depth needs one', () => {
+    const others = PART_IDS.filter((id) => id !== 'lamp');
+    PARTS.lamp.tiers.forEach(({ name, price }, tier) => {
+      const average = others.reduce((sum, id) => sum + (PARTS[id].tiers[tier]?.price ?? 0), 0) / others.length;
+      if (tier === 0) return expect(price).toBe(0);
+      expect(price / average, name).toBeGreaterThan(0.55);
+      expect(price / average, name).toBeLessThan(0.65);
+    });
   });
 
   it('is bright down to the rock that the drill of the same tier does not cut', () => {
