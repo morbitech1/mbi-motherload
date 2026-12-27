@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { betterEchoes, echoesAt } from '../src/data/echoes';
+import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { PERKS } from '../src/data/perks';
 import { ORES } from '../src/data/ores';
 import { radioFor } from '../src/data/radio';
@@ -256,6 +257,14 @@ describe('a run that has ended', () => {
 });
 
 describe('the run after one that has ended', () => {
+  it('finds the key of every item in the shop', () => {
+    game = begin(createGame(2, undefined, 1));
+    enter('supply');
+    for (const [i, id] of ITEM_IDS.entries()) {
+      expect(button(`item-${id}`).parentElement?.textContent).toContain(`${ITEMS[id].name}${ITEMS[id].blurb}0 held, key ${i + 1}`);
+    }
+  });
+
   it.each([0, 1, 2])('lists its own radio messages in the bunkhouse, with boss %i', (bossNumber) => {
     game = begin(createGame(2, undefined, bossNumber));
     game.radioLog.push('start', 'd80');
