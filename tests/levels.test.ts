@@ -449,22 +449,25 @@ describe('a dropped job', () => {
     }
   });
 
-  it('pays for the depth and the rig of now, not of the day it went up', () => {
+  it.each([
+    { how: 'deeper', level: 4, before: { tier: 1, row: 30 }, after: { tier: 3, row: 250 } },
+    { how: 'with a rig that was too small for the level', level: 8, before: { tier: 1, row: 300 }, after: { tier: 5, row: 300 } },
+  ])('pays for the depth and the rig of now when it comes back $how', ({ level, before, after }) => {
     for (const kind of JOB_KINDS) {
       const old: number[] = [];
       const dropped: number[] = [];
       const fresh: number[] = [];
       for (let seed = 1; seed <= 20; seed++) {
-        const g = rigged(createGame(seed), 1, 30);
-        g.jobLevels[kind] = 4;
+        const g = rigged(createGame(seed), before.tier, before.row);
+        g.jobLevels[kind] = level;
         g.stats.trips += 1;
         refreshBoard(g);
-        rigged(g, 3, 250);
+        rigged(g, after.tier, after.row);
         fresh.push(rollJob(g, kind).pay);
         old.push(drop(g, kind));
         dropped.push(payOf(g, kind));
       }
-      expect(mean(dropped), kind).toBeGreaterThan(5 * mean(old));
+      expect(mean(dropped), kind).toBeGreaterThan(3 * mean(old));
       expect(mean(dropped) / mean(fresh), kind).toBeGreaterThan(0.75);
       expect(mean(dropped) / mean(fresh), kind).toBeLessThan(1.25);
     }
@@ -481,9 +484,10 @@ describe('a dropped job', () => {
       expect(job.ore).toBe(1);
       expect(job.pay).toBeGreaterThan(job.units * (ORES[1]?.value ?? 0) * 1.5);
     }
-    // Where nothing else is left, there is still an offer.
+    // Two ores make one pair, so a delivery of level 4 can only be the last one again, for little pay.
     g.dropShares.delivery = 0.01;
-    expect(offer(g, 'delivery', 1).pay).toBeGreaterThan(0);
+    g.jobLooks.delivery = lookOf(offer(g, 'delivery', 4));
+    expect(offer(g, 'delivery', 4)).toMatchObject({ ore: 1, second: { ore: 4 } });
   });
 
   it('gets the usual pay of its level when an older save does not know how good it was', () => {

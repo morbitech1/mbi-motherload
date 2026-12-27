@@ -158,6 +158,8 @@ describe('the text of a job at the rig', () => {
 describe('the list of jobs on the screen', () => {
   it('keeps the order of the board when you collect one', () => {
     const list = (): string[] => [...document.querySelectorAll('.job > :first-child')].map((job) => job.textContent.replace(/\d+/g, '#'));
+    play(0.1);
+    expect(list()).toEqual([]);
     for (const kind of JOB_KINDS) acceptJob(game, kind);
     play(0.1);
     const before = list();
