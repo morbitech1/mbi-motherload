@@ -11,6 +11,9 @@ export interface MenuView {
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
 
+/** Milliseconds after a menu opens in which a click still belongs to the double-click that opened it. */
+const DOUBLE_CLICK = 350;
+
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
   private readonly root = byId('screen');
@@ -18,8 +21,13 @@ export class MenuHost {
   private view: MenuView | null = null;
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
+  private shownAt = 0;
 
   constructor() {
+    // Without this, a double-click could press a button of the menu that its first click opened. Keys have no detail.
+    this.root.addEventListener('click', (e) => {
+      if (e.detail > 0 && performance.now() - this.shownAt < DOUBLE_CLICK) e.stopPropagation();
+    }, { capture: true });
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
@@ -45,6 +53,7 @@ export class MenuHost {
     const key = !fresh && active instanceof HTMLElement ? active.dataset['key'] : undefined;
     const scroll = this.root.querySelector('.menu-body')?.scrollTop ?? 0;
     const view = this.render();
+    if (view.title !== this.view?.title) this.shownAt = performance.now();
     this.view = view;
     const { onClose } = view;
     const heading = h('h2', {}, view.title);
@@ -87,23 +96,33 @@ export class MenuHost {
 
   /** Goes to the nearest button in the pressed direction. If there is none, it scrolls, so long text stays readable. */
   private moveFocus(dx: number, dy: number): void {
-    const from = document.activeElement?.getBoundingClientRect();
+    const active = document.activeElement;
     const buttons = this.buttons();
-    if (!from || !buttons.some((b) => b === document.activeElement)) { buttons[0]?.focus(); return; }
-    let best: HTMLButtonElement | null = null;
-    let bestScore = Infinity;
-    for (const b of buttons) {
-      if (b === document.activeElement) continue;
-      const r = b.getBoundingClientRect();
-      // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
-      const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
-      if (ahead < -4) continue;
-      const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
-      const score = ahead + aside * 2;
-      if (score < bestScore) { bestScore = score; best = b; }
-    }
-    if (best) { best.focus(); return; }
+    if (!active || !buttons.some((b) => b === active)) { buttons[0]?.focus(); return; }
     const body = this.root.querySelector('.menu-body');
-    if (body) body.scrollTop += dy * 60;
+    const inBody = (b: Element): boolean => body?.contains(b) ?? false;
+    const rows = buttons.filter((b) => b !== active && inBody(b));
+    // Rows of a scrolled list can lie behind the header, so its button only comes after the first row.
+    const next = inBody(active)
+      ? nearest(active, rows, dx, dy) ?? (dy < 0 ? buttons.find((b) => !inBody(b)) : undefined)
+      : dy > 0 ? nearest(active, rows, dx, dy) : undefined;
+    if (next) next.focus();
+    else if (body) body.scrollTop += dy * 60;
   }
+}
+
+function nearest(start: Element, buttons: readonly HTMLButtonElement[], dx: number, dy: number): HTMLButtonElement | undefined {
+  const from = start.getBoundingClientRect();
+  let best: HTMLButtonElement | undefined;
+  let bestScore = Infinity;
+  for (const b of buttons) {
+    const r = b.getBoundingClientRect();
+    // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
+    const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
+    if (ahead < -4) continue;
+    const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
+    const score = ahead + aside * 2;
+    if (score < bestScore) { bestScore = score; best = b; }
+  }
+  return best;
 }

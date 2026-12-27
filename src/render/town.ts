@@ -54,6 +54,33 @@ const PAINTERS: Readonly<Record<BuildingId, Painter>> = {
     ctx.lineWidth = 0.08;
     ctx.stroke();
   },
+  jobs(ctx, w) {
+    for (const x of [0.2, w - 0.34]) box(ctx, x, -1.35, 0.14, 1.35, '#8a5a3c', 0.02);
+    box(ctx, 0.06, -1.42, w - 0.12, 0.95, '#a8784a', 0.05);
+    poly(ctx, [[-0.08, -1.42], [w / 2, -1.82], [w + 0.08, -1.42]]);
+    ctx.fillStyle = '#4fa392';
+    ctx.fill();
+    ctx.stroke();
+    ctx.lineWidth = 0.03;
+    for (const [x, y, h, tilt, color] of [[0.22, -1.3, 0.52, -0.06, CREAM], [0.76, -1.24, 0.6, 0.05, LAMP], [1.3, -1.3, 0.48, -0.03, CREAM]] as const) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(tilt);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 0.44, h);
+      ctx.strokeRect(0, 0, 0.44, h);
+      ctx.beginPath();
+      for (let line = 0.2; line < h - 0.08; line += 0.1) {
+        ctx.moveTo(0.08, line);
+        ctx.lineTo(0.36, line);
+      }
+      ctx.stroke();
+      disc(ctx, 0.22, 0.05, 0.04);
+      ctx.fillStyle = '#ef6a5b';
+      ctx.fill();
+      ctx.restore();
+    }
+  },
   assay(ctx, w) {
     const c = w / 2;
     ctx.beginPath();

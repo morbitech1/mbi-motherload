@@ -4,6 +4,7 @@ import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
+import { heldForDelivery, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper } from './keeper';
 import { placeRig, stepRig } from './rig';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
@@ -89,6 +90,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.status.kind !== 'active') return;
   g.playTime += dt;
   stepRig(g, input, dt);
+  stepJobs(g);
   stepCharges(g, dt);
   const before = g.keeper.mode;
   stepKeeper(g, input.down, dt);
@@ -170,8 +172,10 @@ export function buyFuel(g: Game, liters: number): Quote {
   return quote;
 }
 
-export const canTakeCharity = (g: Game): boolean =>
-  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters && cargoUnits(g) === 0;
+export const needsCharity = (g: Game): boolean =>
+  g.cash < PRICES.fuelPerLiter * PRICES.charityLiters && g.rig.fuel < PRICES.charityLiters;
+
+export const canTakeCharity = (g: Game): boolean => needsCharity(g) && cargoUnits(g) === 0;
 
 export function takeCharity(g: Game): void {
   if (canTakeCharity(g)) g.rig.fuel = PRICES.charityLiters;
@@ -193,13 +197,18 @@ export const cargoValue = (g: Game): number =>
   ORES.reduce((sum, ore, i) => sum + ore.value * (g.cargo[i] ?? 0), 0) +
   RELICS.reduce((sum, relic, i) => sum + relic.value * (g.relics[i] ?? 0), 0);
 
+const heldValue = (g: Game): number => ORES.reduce((sum, ore, i) => sum + ore.value * heldForDelivery(g, i), 0);
+/** What "Sell everything" pays. Ore for an accepted delivery stays in the bay. */
+export const saleValue = (g: Game): number => cargoValue(g) - heldValue(g);
+
 export function sellAll(g: Game): number {
-  const total = cargoValue(g);
+  const total = saleValue(g);
   if (total === 0) return 0;
-  g.stats.oreSold += cargoUnits(g);
+  const held = ORES.map((_, i) => heldForDelivery(g, i));
+  g.stats.oreSold += cargoUnits(g) - held.reduce((a, b) => a + b, 0);
   g.stats.earned += total;
   g.stats.trips += 1;
-  g.cargo.fill(0);
+  held.forEach((units, i) => { g.cargo[i] = units; });
   g.relics.fill(0);
   g.cash += total;
   return total;

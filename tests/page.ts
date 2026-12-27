@@ -24,9 +24,7 @@ Object.assign(window, {
 await import('../src/main');
 // The page starts its own clock while it loads, so this one has to start after it.
 let now = performance.now();
-const dev: { readonly game: Game; begin(game: Game): void } = Reflect.get(window, 'dev');
-
-export const currentGame = (): Game => dev.game;
+const dev: { begin(game: Game): void } = Reflect.get(window, 'dev');
 
 /** Puts a game on the page and closes any menu. */
 export function begin(game: Game): Game {
@@ -79,6 +77,11 @@ export function button(key: string): HTMLButtonElement {
   const found = document.querySelector(`#screen button[data-key="${key}"]`);
   if (!(found instanceof HTMLButtonElement)) throw new Error(`no button ${key} in ${menuTitle() ?? 'any menu'}`);
   return found;
+}
+
+/** Clicks a button with the mouse. Unlike `button(key).click()`, this counts as a real click. */
+export function mouseClick(key: string): void {
+  button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 /** jsdom has no layout. Arrow keys need one, so tests say where the buttons are. */

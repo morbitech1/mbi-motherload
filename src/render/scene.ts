@@ -8,6 +8,7 @@ import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import type { Effects } from './fx';
 import { PATCH, blendAt, buildGroundSprites, type GroundSprites } from './ground';
+import { drawJobPointers, drawJobSites } from './jobArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
 import { drawSky } from './sky';
@@ -90,6 +91,7 @@ export class Scene {
     }
     const chamberVisible = top + canvas.height > WORLD.soilRows * tile;
     if (chamberVisible) drawKeeper(ctx, g.keeper, time);
+    if (!hideRig) drawJobSites(ctx, g, time);
     this.drawCharges(g, time);
     if (!hideRig) this.drawRigAt(g, time, dt);
     if (chamberVisible) drawKeeperAttacks(ctx, g.keeper, time);
@@ -97,6 +99,7 @@ export class Scene {
 
     this.drawDarkness(g, left, top, time);
     toWorld();
+    if (!hideRig) drawJobPointers(ctx, g);
     fx.drawLabels(ctx);
 
     if (fx.flash > 0) {

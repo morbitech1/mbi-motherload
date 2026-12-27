@@ -5,9 +5,11 @@ import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
+import { JOB_KINDS, type JobKind } from '../data/jobs';
+import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard, type Job } from '../sim/jobs';
 import {
-  buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, dropOre,
-  quoteFuel, quoteRepair, sellAll, takeCharity,
+  buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
+  quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt } from '../util';
@@ -24,6 +26,12 @@ export interface ShopHooks {
 }
 
 const purse = (g: Game): HTMLElement => h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatCash(g.cash)));
+
+function emptyBayHint(g: Game): string {
+  const delivery = g.jobs.find((job) => job.kind === 'delivery');
+  if (delivery && isJobReady(g, delivery)) return 'Collect the pay for your delivery at the job board first.';
+  return `Sell your ore first.${saleValue(g) < cargoValue(g) ? ' Drop the delivery job at the board to sell its ore.' : ''}`;
+}
 
 function depot(k: ShopHooks): MenuView {
   const { game: g } = k;
@@ -43,7 +51,9 @@ function depot(k: ShopHooks): MenuView {
       canTakeCharity(g)
         ? h('button', { class: 'wide', key: 'charity', onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
           h('span', {}, 'Ask for a free splash'), h('span', { class: 'price' }, `up to ${PRICES.charityLiters} L`))
-        : null,
+        : needsCharity(g)
+          ? h('p', { class: 'dim' }, `Free fuel is only for a rig with an empty bay. ${emptyBayHint(g)}`)
+          : null,
     ],
   };
 }
@@ -72,12 +82,14 @@ export function cargoRows(g: Game, onDrop?: (index: number) => void): HTMLElemen
 
 function assay(k: ShopHooks): MenuView {
   const { game: g } = k;
-  const total = cargoValue(g);
+  const total = saleValue(g);
+  const held = cargoValue(g) > total;
   return {
     title: 'Assay office', onClose: k.close,
     body: [
       purse(g),
       cargoRows(g),
+      held ? h('p', { class: 'dim' }, 'Ore for your delivery job stays in the bay. Drop the job at the board to sell it here.') : null,
       h('button', { class: 'wide primary', key: 'sell', disabled: total === 0, onClick: () => { sellAll(g); k.sound.sell(); k.refresh(); } },
         h('span', {}, 'Sell everything'), h('span', { class: 'price' }, formatCash(total))),
     ],
@@ -88,6 +100,53 @@ function assay(k: ShopHooks): MenuView {
 function tierEffect(id: PartId, tier: number, value: number): string {
   const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
   return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '');
+}
+
+let dropping: JobKind | null = null;
+
+function confirmDrop(k: ShopHooks, job: Job): MenuView {
+  const { done, goal } = jobProgress(k.game, job);
+  const back = (): void => { dropping = null; k.sound.click(); k.refresh(); };
+  return {
+    title: 'Drop this job?', onClose: back,
+    body: [
+      h('p', {}, `${describeJob(job).title}: ${done} of ${goal} done. `, job.kind === 'delivery'
+        ? 'The ore stays in your bay, and you can sell it.'
+        : 'You lose this progress. The job stays on the board, and you can start it again.'),
+      h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
+      h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
+    ],
+  };
+}
+
+function jobBoard(k: ShopHooks): MenuView {
+  const { game: g } = k;
+  refreshBoard(g);
+  const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
+  if (leaving) return confirmDrop(k, leaving);
+  const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
+  return {
+    title: 'Job board', className: 'large', onClose: k.close,
+    body: [
+      purse(g),
+      h('div', { class: 'tiers' }, ...JOB_KINDS.map((kind) => {
+        const job = g.jobs.find((j) => j.kind === kind);
+        if (!job) return h('div', { class: 'tier' }, h('span', { class: 'grow' }, 'No delivery job right now', h('small', {}, 'Sell the ore in your bay, and the next one goes up.')));
+        const { title, detail } = describeJob(job);
+        const { done, goal } = jobProgress(g, job);
+        const click = k.sound.click.bind(k.sound);
+        const button = isJobReady(g, job)
+          ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
+          : job.accepted
+            ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
+            : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
+        return h('div', { class: job.accepted ? 'tier fitted' : 'tier' },
+          h('span', { class: 'grow' }, title, h('small', {}, job.accepted ? `${detail} ${done} of ${goal} done.` : detail)),
+          h('span', { class: 'price' }, formatCash(job.pay)), button);
+      })),
+      h('p', { class: 'dim' }, 'You can take all three at once. Come back here for your pay. Offers you leave change after your next sale.'),
+    ],
+  };
 }
 
 let openPart: PartId = 'drill';
@@ -160,14 +219,15 @@ function bunk(k: ShopHooks): MenuView {
         h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(g.deepestRow * 5)} m`),
         h('dt', {}, 'Ground dug'), h('dd', {}, `${formatInt(g.stats.tilesDug)} tiles`),
         h('dt', {}, 'Ore sold'), h('dd', {}, `${formatInt(g.stats.oreSold)} units`),
-        h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned))),
+        h('dt', {}, 'Earned from ore'), h('dd', {}, formatCash(g.stats.earned)),
+        h('dt', {}, 'Jobs done'), h('dd', {}, `${formatInt(g.stats.jobsDone)} for ${formatCash(g.stats.jobPay)}`)),
       h('h3', {}, 'Radio log'),
       h('div', { class: 'log' }, ...log.map((m) => h('p', {}, h('strong', {}, m.from), ' ', m.text))),
     ],
   };
 }
 
-const SHOPS: Readonly<Record<BuildingId, (k: ShopHooks) => MenuView>> = { depot, assay, works, supply, bunk };
+const SHOPS: Readonly<Record<BuildingId, (k: ShopHooks) => MenuView>> = { depot, jobs: jobBoard, assay, works, supply, bunk };
 export const shopView = (id: BuildingId, hooks: ShopHooks): MenuView => SHOPS[id](hooks);
 
 export function cargoView(g: Game, refresh: () => void, close: () => void): MenuView {

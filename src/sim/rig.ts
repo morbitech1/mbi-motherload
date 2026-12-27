@@ -1,6 +1,7 @@
 import { BURN, DIG, RIG, WORLD } from '../config';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
+import { noteDrilled } from './jobs';
 import { keeperPlatform } from './keeper';
 import {
   baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
@@ -129,6 +130,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
+  noteDrilled(g, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   g.events.push({ kind: 'dug', ...at });
   switch (tile.kind) {

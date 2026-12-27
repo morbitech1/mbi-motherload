@@ -33,6 +33,11 @@ canvas { display: block; width: 100vw; height: 100vh; }
 .gauge-fuel.alert .gauge-fill, .gauge-hull.alert .gauge-fill { background: var(--coral); animation: blink 0.7s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0.35; } }
 
+#hud .jobs { top: 124px; left: 16px; width: 290px; display: grid; gap: 8px; font-size: 14px; }
+.job { display: grid; gap: 2px; }
+.job-note { color: var(--dim); }
+.job.ready .job-note { color: var(--teal); }
+
 .purse { right: 16px; text-align: right; min-width: 170px; }
 .cash { font-size: 28px; line-height: 1.1; color: var(--amber); }
 .depth { font-size: 18px; margin-top: 4px; }
@@ -132,7 +137,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .keys dd { margin: 0; }
 
 @media (max-width: 720px) {
-  .gauges { width: 220px; padding: 9px; }
+  .gauges, #hud .jobs { width: 220px; padding: 9px; }
   .gauge { grid-template-columns: 42px 1fr 54px; gap: 6px; font-size: 13px; }
   .purse { min-width: 110px; padding: 9px; }
   .cash { font-size: 20px; }

@@ -154,6 +154,7 @@ export class Sound {
       case 'itemRefused': this.tone(200, 170, 0.12, 0.14, 'square'); return;
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;
+      case 'job': (event.ready ? [0, 5, 9, 12] : [0, 7]).forEach((s, i) => this.tone(523 * 2 ** (s / 12), 523 * 2 ** (s / 12), 0.2, 0.15, 'triangle', i * 0.08)); return;
       case 'keeperWindup': this.tone(90, event.attack === 'spines' ? 420 : 180, 0.6, 0.26, 'sawtooth'); return;
       case 'keeperSlam': this.hiss(500, 0.7, 0.9); this.tone(70, 26, 0.6, 0.7, 'sine'); return;
       case 'keeperHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
