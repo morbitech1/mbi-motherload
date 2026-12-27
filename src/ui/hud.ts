@@ -8,6 +8,14 @@ import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Gam
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h } from './dom';
 import { itemIcon } from './icons';
+import { onTap, usesTouch } from './touch';
+
+interface HudActions {
+  readonly onItem: (id: ItemId) => void;
+  readonly onDock: () => void;
+  readonly onCargo: () => void;
+  readonly onPause: () => void;
+}
 
 class Gauge {
   private readonly fill = h('div', { class: 'gauge-fill' });
@@ -41,7 +49,7 @@ export class Hud {
   private readonly depth = h('div', { class: 'depth' });
   private readonly stratum = h('div', { class: 'stratum' });
   private readonly echoes = h('div', { class: 'echoes' });
-  private readonly prompt = h('div', { class: 'prompt' });
+  private readonly prompt = h('button', { class: 'prompt' });
   private readonly bossFill = h('div', { class: 'boss-fill' });
   private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
   private readonly jobs = h('div', { class: 'panel jobs' });
@@ -49,20 +57,27 @@ export class Hud {
   private readonly slots = new Map<ItemId, { root: HTMLElement; count: HTMLElement }>();
   private shownCash = 0;
 
-  constructor(onItem: (id: ItemId) => void) {
+  constructor(actions: HudActions, stick: HTMLElement) {
     const bar = h('div', { class: 'hotbar' });
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
-      const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}`, onClick: () => { root.blur(); onItem(id); } },
+      const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
         h('span', { class: 'slot-key' }, String(i + 1)), itemIcon(id), count);
       root.setAttribute('aria-label', `Use ${ITEMS[id].name}`);
+      onTap(root, () => actions.onItem(id));
       this.slots.set(id, { root, count });
       bar.append(root);
     });
+    onTap(this.prompt, actions.onDock);
+    const cargo = h('button', { class: 'tool' }, 'Cargo');
+    const pause = h('button', { class: 'tool' }, 'Pause');
+    onTap(cargo, actions.onCargo);
+    onTap(pause, actions.onPause);
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
-      this.jobs, this.boss, this.prompt, bar);
+      h('div', { class: 'tools' }, cargo, pause),
+      this.jobs, this.boss, stick, bar, this.prompt);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
@@ -94,7 +109,7 @@ export class Hud {
       slot.root.classList.toggle('none', g.items[id] === 0);
     }
     this.prompt.hidden = prompt === null;
-    if (prompt) setText(this.prompt, `Press E to ${prompt}`);
+    if (prompt) setText(this.prompt, usesTouch() ? prompt.charAt(0).toUpperCase() + prompt.slice(1) : `Press E to ${prompt}`);
     this.updateJobs(g);
     this.boss.hidden = g.keeper.mode !== 'fighting';
     this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;

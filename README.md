@@ -25,6 +25,8 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
 
+On a phone or tablet, the game shows a joypad, a row of items, and buttons for the cargo bay and pause. A yellow button appears where you can enter a building or travel. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
+
 ## Rules
 
 - The rig is lost if it runs out of fuel or hull. You then continue from the last save, or end the run.

@@ -16,6 +16,7 @@ let nextFrame: FrameRequestCallback = () => {};
 
 document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
+Object.assign(HTMLElement.prototype, { setPointerCapture: () => {} });
 Object.assign(window, {
   AudioContext: nothing,
   requestAnimationFrame: (callback: FrameRequestCallback) => { nextFrame = callback; return 0; },

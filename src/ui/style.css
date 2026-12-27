@@ -15,8 +15,11 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); }
-canvas { display: block; width: 100vw; height: 100vh; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ink); }
+/* A long press or a quick second tap must not select text or zoom the page. */
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* Phones hide and show their address bar, and dvh follows it. */
+canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
 .panel { position: absolute; top: 16px; padding: 12px 14px; background: var(--panel); border-radius: 6px; }
@@ -57,8 +60,10 @@ canvas { display: block; width: 100vw; height: 100vh; }
 
 .prompt {
   position: absolute; bottom: 92px; left: 50%; transform: translateX(-50%);
-  padding: 9px 16px; background: var(--amber); color: var(--ink); font-size: 17px; border-radius: 6px; white-space: nowrap;
+  padding: 9px 16px; background: var(--amber); color: var(--ink); font: inherit; font-size: 17px; border: 0; border-radius: 6px; white-space: nowrap;
+  pointer-events: auto; cursor: pointer;
 }
+.stick, .tools { display: none; }
 
 .boss { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: min(420px, 34vw); text-align: center; font-size: 17px; }
 .boss-track { height: 14px; margin-top: 5px; background: #0f0a16; border: 2px solid var(--rose); border-radius: 3px; overflow: hidden; }
@@ -80,7 +85,7 @@ canvas { display: block; width: 100vw; height: 100vh; }
 }
 
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
-.menu { width: min(480px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
+.menu { width: min(480px, 100%); max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
 .menu header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 0; }
 .menu h2 { margin: 0; font-size: 26px; font-weight: 600; }
@@ -144,5 +149,50 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .cash { font-size: 20px; }
   .slot { width: 46px; height: 46px; padding: 8px; }
   .tabs { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* Touchscreens. The joypad is bottom left, and the button for doors and outposts bottom right. */
+.touch .gauges, .touch #hud .jobs { width: 220px; left: 12px; padding: 9px; font-size: 13px; }
+.touch .gauge { grid-template-columns: 42px 1fr 54px; gap: 6px; font-size: 13px; }
+.touch .gauges { top: 12px; gap: 6px; }
+.touch .purse { top: 12px; right: 12px; min-width: 116px; padding: 7px 9px; }
+.touch .cash { font-size: 20px; }
+.touch .depth { font-size: 15px; margin-top: 0; }
+.touch .echoes { font-size: 14px; margin-top: 0; }
+.touch .stick {
+  display: grid; place-items: center; position: absolute; left: 0; bottom: 0; width: 164px; height: 164px;
+  pointer-events: auto; touch-action: none;
+}
+.stick-base { display: grid; place-items: center; width: 124px; height: 124px; border-radius: 50%; background: rgba(27, 20, 36, 0.55); border: 2px solid var(--line); }
+.knob { width: 54px; height: 54px; border-radius: 50%; background: var(--cream); opacity: 0.8; }
+.touch .tools { display: flex; gap: 8px; position: absolute; right: 12px; top: 118px; }
+.tool {
+  min-width: 54px; min-height: 44px; padding: 0 9px; font: inherit; font-size: 14px; pointer-events: auto; touch-action: manipulation;
+  color: var(--cream); background: var(--panel); border: 2px solid var(--line); border-radius: 6px;
+}
+.touch .hotbar { bottom: 12px; gap: 5px; }
+.touch .slot { width: min(46px, calc((100vw - 54px) / 7)); height: 46px; padding: 7px; touch-action: manipulation; }
+.touch .slot-key { display: none; }
+.touch .prompt {
+  left: auto; right: 12px; bottom: 12px; transform: none; width: 132px; min-height: 72px; padding: 8px;
+  font-size: 16px; line-height: 1.2; white-space: normal; touch-action: manipulation;
+}
+.touch #toast { bottom: 70px; }
+.touch #radio { top: 12px; bottom: auto; left: 244px; right: 160px; width: auto; max-width: 420px; padding: 8px 12px 10px; }
+.touch #radio p { font-size: 14px; line-height: 1.35; margin-top: 3px; }
+.touch #hud .jobs { top: 98px; gap: 4px; }
+.touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
+.touch #screen { padding: 10px; touch-action: pan-y; }
+.touch .menu { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+.touch #screen button { min-height: 44px; touch-action: manipulation; }
+/* Upright, there is no room between the thumbs. The items sit above them, and messages go below the gauges. */
+@media (orientation: portrait) {
+  .touch .hotbar { bottom: 170px; }
+  .touch #toast { bottom: 228px; }
+  .touch #radio { top: 170px; left: 12px; right: 12px; max-width: none; background: var(--ink); }
+  .touch #hud .jobs { width: calc(100vw - 160px); }
+  .touch:has(#radio:not([hidden])) .jobs { display: none; }
+  .touch .boss { top: 170px; width: calc(100vw - 24px); }
+  .touch:has(.boss:not([hidden])) #radio { top: 226px; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge-fill { animation: none !important; } }

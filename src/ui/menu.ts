@@ -1,4 +1,5 @@
 import { byId, h } from './dom';
+import { usesTouch } from './touch';
 
 export interface MenuView {
   readonly title: string;
@@ -49,7 +50,7 @@ export class MenuHost {
     const { onClose } = view;
     const heading = h('h2', {}, view.title);
     const menu = h('div', { class: `menu ${view.className ?? ''}` },
-      h('header', {}, heading, onClose ? h('button', { class: 'close', key: 'close', onClick: onClose }, 'Esc') : null),
+      h('header', {}, heading, onClose ? h('button', { class: 'close', key: 'close', onClick: onClose }, usesTouch() ? 'Close' : 'Esc') : null),
       h('div', { class: 'menu-body' }, ...view.body));
     menu.setAttribute('role', 'dialog');
     menu.setAttribute('aria-label', view.title);

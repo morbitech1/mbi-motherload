@@ -17,6 +17,7 @@ import { formatCash, formatInt } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
+import { usesTouch } from './touch';
 
 export interface ShopHooks {
   readonly game: Game;
@@ -190,7 +191,7 @@ function supply(k: ShopHooks): MenuView {
         const none = id === 'outpost' && g.items.outpost === 0 ? 'All built' : 'Full';
         return h('div', { class: 'tier' }, itemIcon(id),
           h('span', { class: 'grow' }, item.name, h('small', {}, item.blurb)),
-          h('span', { class: 'dim' }, `${g.items[id]} held, key ${i + 1}`),
+          h('span', { class: 'dim' }, usesTouch() ? `${g.items[id]} held` : `${g.items[id]} held, key ${i + 1}`),
           h('button', { key: `item-${id}`, disabled: price === null || g.cash < price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
             price === null ? none : formatCash(price)));
       })),

@@ -17,6 +17,8 @@ import { Hud, RadioPanel, Toast } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
+import { Stick } from './ui/stick';
+import { usesTouch, watchTouch } from './ui/touch';
 import { formatEchoes, formatInt, pick } from './util';
 
 const STEP = 1 / 120;
@@ -50,8 +52,16 @@ let endingTimer = 0;
 
 const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
-const hud = new Hud((id) => { if (phase === 'playing' && !menu.isOpen) useItem(game, id); });
-const input = new Input(() => phase === 'playing' && !menu.isOpen, onCommand);
+watchTouch();
+const isPlaying = (): boolean => phase === 'playing' && !menu.isOpen;
+const input = new Input(isPlaying, onCommand);
+const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
+const hud = new Hud({
+  onItem: (id) => send({ kind: 'item', id })(),
+  onDock: send({ kind: 'dock' }),
+  onCargo: send({ kind: 'cargo' }),
+  onPause: send({ kind: 'pause' }),
+}, new Stick((controls) => { input.stick = controls; }).root);
 
 function nearBuilding(g: Game): Building | null {
   if (!g.rig.grounded || g.rig.y > 0) return null;
@@ -130,15 +140,25 @@ function controlsView(onClose: () => void): MenuView {
     title: 'Controls', onClose,
     body: [
       h('dl', { class: 'keys' },
-        ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
-        ...row('Up or Space', 'Fly. You cannot dig upward'),
-        ...row('Down', 'Dig down'),
-        ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
-        ...row('1 to 7', 'Use an item'),
-        ...row('C', 'Open the cargo bay'),
-        ...row('Esc', 'Pause'),
-        ...row('M', 'Sound on or off')),
-      h('p', { class: 'dim' }, 'W, A, S and D also work. You can only dig while standing on the ground.'),
+        ...(usesTouch() ? [
+          ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
+          ...row('Joypad up', 'Fly. You cannot dig upward'),
+          ...row('Joypad down', 'Dig down'),
+          ...row('Yellow button', 'Enter a building, or travel to and from an outpost'),
+          ...row('Bottom row', 'Use an item'),
+          ...row('Cargo', 'Open the cargo bay'),
+          ...row('Pause', 'Pause, and turn the sound on or off'),
+        ] : [
+          ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
+          ...row('Up or Space', 'Fly. You cannot dig upward'),
+          ...row('Down', 'Dig down'),
+          ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
+          ...row('1 to 7', 'Use an item'),
+          ...row('C', 'Open the cargo bay'),
+          ...row('Esc', 'Pause'),
+          ...row('M', 'Sound on or off'),
+        ])),
+      h('p', { class: 'dim' }, usesTouch() ? 'You can only dig while standing on the ground.' : 'W, A, S and D also work. You can only dig while standing on the ground.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
     ],
   };
@@ -386,7 +406,8 @@ window.addEventListener('resize', () => scene.resize());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && phase === 'playing' && !menu.isOpen) showPause();
 });
-window.addEventListener('pointerdown', () => sound.start(), { once: true });
+// Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
+window.addEventListener('pointerup', () => sound.start());
 
 scene.snapTo(game);
 showTitle();

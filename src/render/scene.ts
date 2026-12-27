@@ -3,6 +3,7 @@ import type { BuildingId } from '../data/buildings';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
 import { getCell, isSolid } from '../sim/world';
+import { coveredBottom } from '../ui/touch';
 import { clamp, hash2, lerp, pick, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
@@ -13,6 +14,7 @@ import { drawOutposts } from './outpostArt';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
+import { tileSize, townLift } from './view';
 import { drawSky } from './sky';
 import { drawLichen, drawTown } from './town';
 
@@ -38,7 +40,7 @@ export class Scene {
     const h = Math.max(240, Math.round(window.innerHeight * ratio));
     this.canvas.width = w;
     this.canvas.height = h;
-    const tile = clamp(Math.round(Math.max(w / 23, h / 13)), 24, 200);
+    const tile = tileSize(w, h);
     if (tile !== this.tile) {
       this.tile = tile;
       this.sprites = buildGroundSprites(tile);
@@ -57,7 +59,8 @@ export class Scene {
     const halfH = this.canvas.height / this.tile / 2;
     const { rig } = g;
     // Show more sky when the rig is in town.
-    const lift = lerp(-halfH * 0.42, 0, smoothstep(0, 7, rig.y));
+    const rows = halfH * 2;
+    const lift = lerp(-townLift(rows, (coveredBottom() / window.innerHeight) * rows), 0, smoothstep(0, 7, rig.y));
     const x = halfW * 2 >= WORLD.width ? WORLD.width / 2 : clamp(rig.x, halfW, WORLD.width - halfW);
     const y = clamp(rig.y + lift, -WORLD.skyCeiling, WORLD.soilRows + WORLD.chamberRows + 1.5 - halfH);
     return [x, y];
