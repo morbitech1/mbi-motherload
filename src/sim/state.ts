@@ -11,7 +11,6 @@ import { refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
-import { look } from './sight';
 import { generateWorld, type World } from './world';
 
 export type DigDirection = 'left' | 'right' | 'down';
@@ -192,7 +191,6 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     playTime: 0,
   };
   refreshBoard(g);
-  look(g);
   return g;
 }
 

@@ -252,7 +252,7 @@ describe('the camera at every zoom', () => {
   const floor = WORLD.soilRows + WORLD.chamberRows - 0.36;
   // The last two numbers are what the controls cover, at the left and at the bottom.
   it.each([
-    [375, 553, true, 0, 216], [390, 844, true, 0, 216], [667, 331, true, 164, 58], [844, 390, true, 164, 58], [1280, 760, false, 0, 72], [1920, 1080, false, 0, 72],
+    [375, 553, true, 0, 216], [390, 844, true, 0, 216], [667, 331, true, 164, 58], [844, 390, true, 164, 58], [1280, 800, true, 164, 58], [1280, 760, false, 0, 72], [1920, 1080, false, 0, 72],
   ])('keeps the rig on the screen and clear of the controls at %i x %i (touch: %s)', (width, height, touches, left, bottom) => {
     document.body.classList.toggle('touch', touches);
     for (const zoom of [0.01, 0.6, 1, 1.5, 100]) {

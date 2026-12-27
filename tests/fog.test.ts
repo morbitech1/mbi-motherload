@@ -6,10 +6,11 @@ import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
+import { textScale } from '../src/render/view';
 import { sightAt } from '../src/sim/sight';
 import { createGame, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
-import { getCell, setCell } from '../src/sim/world';
+import { setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
 
 interface Call { readonly name: string; readonly args: readonly unknown[] }
@@ -313,8 +314,30 @@ describe('the scene', () => {
     expect(scene.corner().tile).toBe(41);
     Object.assign(window, { innerWidth: 1920, innerHeight: 1080 });
     scene.resize();
-    for (let i = 0; i < 60; i++) frame(scene, g);
+    frame(scene, g);
     expect(scene.corner().tile).toBe(58);
+  });
+
+  it('shows a new place at once after a trip, without fading', () => {
+    const scene = new Scene(document.createElement('canvas'));
+    const clear = vi.spyOn(Fog.prototype, 'clear');
+    scene.snapTo(plainGame());
+    expect(clear).toHaveBeenCalledOnce();
+  });
+
+  it('gives magma a glow, but only once it has been seen', () => {
+    const glows = (x: number): number => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(20, 60);
+      setCell(g.world, x, 60, CELL.magma);
+      scene.snapTo(g);
+      frame(scene, g);
+      const { tile } = scene.corner();
+      return contextOf(canvas).calls.filter((c) => c.name === 'drawImage' && c.args.at(-1) === tile * 2.8).length;
+    };
+    expect(glows(18)).toBe(1);
+    expect(glows(12)).toBe(0);
   });
 
   it('draws labels, arrows, and nothing else over the fog', () => {
@@ -332,6 +355,26 @@ describe('the scene', () => {
     const fogAt = calls.findLastIndex((c) => c.name === 'drawImage');
     const texts = calls.slice(fogAt).filter((c) => c.name === 'fillText').map((c) => c.args[0]);
     expect(texts).toEqual(['Outpost 125 m', 'Hello']);
-    expect(getCell(g.world, 10, 300)).toBe(CELL.empty);
+  });
+
+  it('draws arrows and labels larger than the tiles when the camera is far away', () => {
+    const scalesAt = (zoom: number): { readonly scales: unknown[]; readonly scale: number } => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas, zoom);
+      const g = plainGame();
+      g.outposts.push({ x: 35, row: 300 });
+      putInCell(g, 10, 300);
+      scene.snapTo(g);
+      const fx = new Effects();
+      fx.label(10, 300, 'Hello', '#fff');
+      scene.draw(g, fx, 1, 0.016, null, false);
+      const { calls } = contextOf(canvas);
+      const fogAt = calls.findLastIndex((c) => c.name === 'drawImage');
+      return { scales: calls.slice(fogAt).filter((c) => c.name === 'scale').map((c) => c.args[0]), scale: textScale(scene.corner().tile, 1) };
+    };
+    const far = scalesAt(0.01);
+    expect(far.scale).toBeGreaterThan(1.1);
+    expect(far.scales).toEqual([far.scale, 0.01, 0.01 * far.scale]);
+    expect(scalesAt(1).scales).toEqual([1, 0.01, 0.01]);
   });
 });
