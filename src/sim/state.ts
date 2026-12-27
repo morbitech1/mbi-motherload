@@ -3,6 +3,7 @@ import type { ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
+import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
 import { createKeeper, type Keeper } from './keeper';
@@ -46,6 +47,8 @@ export interface Charge {
   readonly y: number;
   readonly radius: 1 | 2;
   readonly keeperDamage: number;
+  /** Index of the hardest rock the charge breaks. */
+  readonly maxRock: number;
   fuse: number;
 }
 
@@ -65,7 +68,7 @@ export interface Stats {
 export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
-  | { readonly kind: 'blocked'; readonly x: number; readonly y: number }
+  | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
   | { readonly kind: 'relic'; readonly relic: Relic; readonly x: number; readonly y: number }

@@ -1,4 +1,5 @@
 import { ORES } from '../data/ores';
+import { PARTS } from '../data/parts';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import type { Game, GameEvent } from '../sim/state';
 import { formatInt, pick } from '../util';
@@ -21,6 +22,8 @@ export class Effects {
   private particles: Particle[] = [];
   private labels: Label[] = [];
   private shakePower = 0;
+  /** Seconds until another "too hard" label may appear. */
+  private hintWait = 0;
   flash = 0;
 
   clear(): void {
@@ -70,6 +73,11 @@ export class Effects {
         this.label(event.x, event.y - 0.5, `+1 ${ore.name}`, ore.light);
         return;
       }
+      case 'blocked':
+        if (!event.rock || this.hintWait > 0) return;
+        this.hintWait = 1.6;
+        this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
+        return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'relic':
         this.burst(event.x, event.y, 26, ['#ffe9a8', '#ffffff', '#f2a541'], 4, { gravity: 1 });
@@ -109,7 +117,6 @@ export class Effects {
       case 'landed':
       case 'wrecked':
       case 'digStart':
-      case 'blocked':
       case 'chargeSet':
       case 'itemUsed':
       case 'itemRefused':
@@ -156,6 +163,7 @@ export class Effects {
   step(dt: number): void {
     this.shakePower = Math.max(0, this.shakePower - dt * (0.35 + this.shakePower * 1.6));
     this.flash = Math.max(0, this.flash - dt * 3);
+    this.hintWait = Math.max(0, this.hintWait - dt);
     for (const p of this.particles) {
       p.age += dt;
       p.vy += p.gravity * dt;

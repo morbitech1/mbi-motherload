@@ -5,8 +5,8 @@ import { PARTS, type PartId } from '../data/parts';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import { blastKeeper, stepKeeper } from './keeper';
 import { placeRig, stepRig } from './rig';
-import { cargoUnits, maxFuel, maxHull, rigRow, type Controls, type Game } from './state';
-import { CELL } from './tiles';
+import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
+import { CELL, tileOf } from './tiles';
 import { getCell, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
@@ -24,12 +24,14 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 
 // ---- Charges and tremors ----------------------------------------------------
 
-function explode(g: Game, x: number, y: number, radius: number, keeperDamage: number): void {
+function explode(g: Game, { x, y, radius, keeperDamage, maxRock }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   for (let ty = cy - radius; ty <= cy + radius; ty++) {
     for (let tx = cx - radius; tx <= cx + radius; tx++) {
-      if (getCell(g.world, tx, ty) !== CELL.foundation) setCell(g.world, tx, ty, CELL.empty);
+      const tile = tileOf(getCell(g.world, tx, ty));
+      if (tile.kind === 'foundation' || (tile.kind === 'rock' && tile.index > maxRock)) continue;
+      setCell(g.world, tx, ty, CELL.empty);
     }
   }
   g.events.push({ kind: 'explosion', x, y, radius });
@@ -39,7 +41,7 @@ function explode(g: Game, x: number, y: number, radius: number, keeperDamage: nu
 function stepCharges(g: Game, dt: number): void {
   for (const charge of g.charges) {
     charge.fuse -= dt;
-    if (charge.fuse <= 0) explode(g, charge.x, charge.y, charge.radius, charge.keeperDamage);
+    if (charge.fuse <= 0) explode(g, charge);
   }
   for (let i = g.charges.length - 1; i >= 0; i--) {
     if ((g.charges[i]?.fuse ?? 0) <= 0) g.charges.splice(i, 1);
@@ -120,7 +122,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
-      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, keeperDamage: effect.keeperDamage, fuse: 0.7 });
+      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, keeperDamage: effect.keeperDamage, maxRock: effect.maxRock, fuse: 0.7 });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
     case 'fling':

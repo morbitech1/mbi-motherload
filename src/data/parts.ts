@@ -18,7 +18,7 @@ export interface Part {
 export const PARTS: Readonly<Record<PartId, Part>> = {
   drill: {
     label: 'Drill',
-    blurb: 'Cuts through ground in less time. Deeper ground is harder.',
+    blurb: 'Cuts through ground in less time. Better drills also cut rock.',
     describe: (v) => `${v.toFixed(1)}x cut`,
     tiers: [
       { name: 'Secondhand auger', price: 0, value: 1 },

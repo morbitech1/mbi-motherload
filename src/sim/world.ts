@@ -1,8 +1,9 @@
 import { WORLD } from '../config';
 import { BUILDINGS } from '../data/buildings';
 import { ORES, RELICS } from '../data/ores';
+import { ROCKS } from '../data/rocks';
 import { clamp, makeRng, type Rng } from '../util';
-import { CELL, oreCell, relicCell } from './tiles';
+import { CELL, oreCell, relicCell, rockCell, tileOf } from './tiles';
 
 export interface World {
   readonly width: number;
@@ -55,6 +56,22 @@ function rollOre(row: number, rng: Rng): number {
   return CELL.soil;
 }
 
+/** The hardest rock found at a row, or -1 above the first boulders. */
+function hardestRockAt(row: number): number {
+  let index = -1;
+  ROCKS.forEach((rock, i) => { if (row >= rock.firstRow) index = i; });
+  return index;
+}
+
+/** Each kind of rock starts rare at its first row and crowds out the softer ones further down. */
+function rollRock(row: number, rng: Rng): number {
+  for (let i = hardestRockAt(row); i > 0; i--) {
+    const first = ROCKS[i]?.firstRow ?? 0;
+    if (rng() < ramp(row, first, first + 80, 0.2, 0.65)) return rockCell(i);
+  }
+  return rockCell(0);
+}
+
 function rollCell(row: number, rng: Rng): number {
   if (row === 0) return CELL.soil;
   const roll = rng();
@@ -62,13 +79,62 @@ function rollCell(row: number, rng: Rng): number {
   if (roll < edge) return CELL.empty;
   edge += ramp(row, 1, 60, 0.17, 0.13);
   if (roll < edge) return rollOre(row, rng);
-  edge += ramp(row, 45, 420, 0.03, 0.09);
-  if (roll < edge) return CELL.boulder;
+  edge += ramp(row, 45, 420, 0.04, 0.12);
+  if (roll < edge) return rollRock(row, rng);
   edge += ramp(row, 205, 500, 0.02, 0.09);
   if (roll < edge) return CELL.magma;
   edge += ramp(row, 262, 500, 0.02, 0.07);
   if (roll < edge) return CELL.gas;
   return CELL.soil;
+}
+
+/**
+ * Lays shelves of rock across the whole map, each with a few gaps. A straight shaft meets one about
+ * every 150 m, so the driver has to find a gap, cut through, or blast.
+ */
+function layShelves(world: World, rng: Rng): void {
+  let row = 72;
+  while (row < world.soilRows - 12) {
+    const hardest = hardestRockAt(row);
+    // Usually the hardest rock for this depth. Otherwise one step softer, so an older drill still helps.
+    const kind = rng() < 0.6 ? hardest : Math.max(0, hardest - 1);
+    const gapCount = 2 + Math.floor(rng() * 2);
+    const slice = world.width / gapCount;
+    const gaps = Array.from({ length: gapCount }, (_, i) => Math.floor(slice * i + 1 + rng() * (slice - 5)));
+    const wave = rng() * 6;
+    for (let x = 0; x < world.width; x++) {
+      const y = row + Math.round(Math.sin(wave + x * 0.33) * 1.6);
+      const inGap = gaps.some((gap) => x >= gap && x < gap + 3);
+      for (let dy = inGap ? -1 : 0; dy <= (inGap ? 1 : 0); dy++) {
+        if (!inGap) setCell(world, x, y, rockCell(kind));
+        else if (tileOf(getCell(world, x, y + dy)).kind === 'rock') setCell(world, x, y + dy, CELL.soil);
+      }
+    }
+    row += 24 + Math.floor(rng() * 14);
+  }
+}
+
+/**
+ * Follows every path a stock drill could take from the surface down. Where rock closes the last one,
+ * it turns one cell back into soil, so no world needs a better drill or a charge to finish.
+ */
+export function openRoute(world: World): void {
+  const blocked = (x: number, y: number): boolean => {
+    const { kind } = tileOf(getCell(world, x, y));
+    return kind === 'rock' || kind === 'foundation' || kind === 'bedrock';
+  };
+  let reached = new Set<number>();
+  for (let x = 0; x < world.width; x++) if (!blocked(x, 0)) reached.add(x);
+  for (let y = 1; y < world.soilRows; y++) {
+    const [fallback] = reached;
+    if (fallback !== undefined && [...reached].every((x) => blocked(x, y))) setCell(world, fallback, y, CELL.soil);
+    const next = new Set<number>();
+    for (const start of reached) {
+      for (let x = start; !blocked(x, y); x++) next.add(x);
+      for (let x = start; !blocked(x, y); x--) next.add(x);
+    }
+    reached = next;
+  }
 }
 
 /** Short random walks that leave small natural caves. */
@@ -109,6 +175,7 @@ export function generateWorld(seed: number): World {
     for (let x = 0; x < world.width; x++) setCell(world, x, y, rollCell(y, rng));
   }
   carveCaves(world, rng);
+  layShelves(world, rng);
   placeRelics(world, rng);
   // The last two rows are plain ground, so the chamber always has a ceiling you can drill.
   for (let y = world.soilRows - 2; y < world.soilRows; y++) {
@@ -120,5 +187,6 @@ export function generateWorld(seed: number): World {
   // Without the pad, a return to town could drop the rig down a shaft dug at the start point.
   const padLeft = WORLD.spawnX - WORLD.padWidth / 2;
   for (let x = padLeft; x < padLeft + WORLD.padWidth; x++) setCell(world, x, 0, CELL.foundation);
+  openRoute(world);
   return world;
 }

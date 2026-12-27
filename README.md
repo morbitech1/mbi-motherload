@@ -29,7 +29,10 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 
 - The rig is lost if it runs out of fuel or hull. You then continue from the last save.
 - The game saves to the browser's local storage when you enter or leave a building.
-- The rig digs only while it stands on the ground. Boulders need a blast cap or a breaching charge.
+- The rig digs only while it stands on the ground.
+- Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders.
+- A blast cap breaks boulders and ironstone. A breaching charge breaks every kind of rock.
+- Shelves of rock cross the whole map about every 150 m. Every shelf has gaps.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes.
 - The Keeper waits in the chamber at 2,600 m.
@@ -40,7 +43,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 
 | Path | Contents |
 | --- | --- |
-| `src/data` | Ores, parts, items, ground layers, buildings, and radio messages |
+| `src/data` | Ores, rocks, parts, items, ground layers, buildings, and radio messages |
 | `src/config.ts` | Physics, fuel use, dig speed, and prices for fuel and repair |
 | `src/sim` | World generation, rig movement, trade, the Keeper, and saves |
 | `src/render` | Canvas drawing. All art is drawn in code. |

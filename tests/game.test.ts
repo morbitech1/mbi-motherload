@@ -3,11 +3,12 @@ import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
+import { ROCKS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
 import { hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { cargoUnits, createGame, maxFuel } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { plainGame, putInCell, run } from './helpers';
 
@@ -81,7 +82,7 @@ describe('items', () => {
   it('clears boulders with a blast cap and leaves the rig unharmed', () => {
     const g = plainGame();
     putInCell(g, 10, 60);
-    setCell(g.world, 11, 60, CELL.boulder);
+    setCell(g.world, 11, 60, rockCell(0));
     g.items.cap = 1;
     expect(useItem(g, 'cap')).toBe(true);
     run(g, 1);
@@ -89,6 +90,20 @@ describe('items', () => {
     expect(getCell(g.world, 12, 60)).toBe(CELL.soil);
     expect(g.rig.hull).toBe(20);
     expect(g.items.cap).toBe(0);
+  });
+
+  it('breaks hard rock with a breaching charge but not with a blast cap', () => {
+    const left = (item: 'cap' | 'breach'): number[] => {
+      const g = plainGame();
+      putInCell(g, 10, 60);
+      ROCKS.forEach((_, i) => setCell(g.world, 9 + (i % 3), i < 3 ? 59 : 61, rockCell(i)));
+      g.items[item] = 1;
+      useItem(g, item);
+      run(g, 1);
+      return ROCKS.map((_, i) => i).filter((i) => getCell(g.world, 9 + (i % 3), i < 3 ? 59 : 61) !== CELL.empty);
+    };
+    expect(left('cap')).toEqual([2, 3]);
+    expect(left('breach')).toEqual([]);
   });
 
   it('brings the rig home with either return item', () => {
