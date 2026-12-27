@@ -29,9 +29,20 @@ Never open `http://localhost:5178` in a browser. It holds the owner's save, and 
 ## 1. Build the feature
 
 1. Create a branch from `master`. If the feature builds on an open pull request, branch from that one instead.
-2. Build the feature, with tests for each rule it adds or changes. Break each rule once on purpose and check that a test fails.
+2. Build the feature, with the tests that the next section asks for.
 3. Run `npm run build` and `npm test`.
 4. If players can see the change, look at it in the browser, on your own port.
+
+### Tests
+
+These rules hold for the feature, for every fix in step 5, and for every follow-up pull request.
+
+- **New functionality** comes with tests. They check each thing the owner asked for and each rule the change adds or changes. Break each rule once on purpose and check that a test fails.
+- **A fix** comes with a test that reproduces the problem. Run it without the fix and see it fail for that reason. Then run it with the fix and see it pass.
+- If the test setup cannot reach the code, extend the setup or move the logic to where a test can reach it.
+- Two things can go without a test: how something looks, such as art or colors, and text that no program checks, such as documentation. Say so in the description, and check looks in the browser.
+
+In the description, name the tests and say which of them you saw fail.
 
 ## 2. Open a draft pull request
 
@@ -48,15 +59,16 @@ Put these in the brief:
 - The pull request link, the worktree path, and the head commit.
 - What the owner asked for, in the owner's words.
 - The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity.
-- The full text of the sections below: what to check, playtest, findings, problems outside the change, and score.
+- The full text of the Tests section above and of the sections below: what to check, playtest, findings, problems outside the change, and score.
 - The rule above about `http://localhost:5178`, word for word.
 
 Do not say which score you hope for. The reviewer must not edit tracked files, commit, push, or post.
 
 ### What the reviewer checks
 
-- **Bugs.** Wrong results, crashes, lost progress, saves that no longer load, and tests that would still pass without the change.
+- **Bugs.** Wrong results, crashes, lost progress, and saves that no longer load.
 - **The gameplay loop.** Whether the change does what the owner wanted, whether a player can get stuck or skip the game, whether the reward fits the effort at the start and at the end, and whether the player can tell what is going on.
+- **Tests.** Whether each new behavior has a test, and whether each fix has a test that reproduces the problem. In a copy of the checkout, take the fix out or break the rule, and check that the test fails for the right reason. A new behavior or a fix without such a test is a must-fix finding. So is a test that passes either way.
 - **Claims.** Every number and statement in the description and the in-game text.
 
 ### Playtest
@@ -125,7 +137,7 @@ Leave out the "Changed since" line in round 1, and the "Found" line if there is 
 If the round passed, go to step 6. List the should-fix findings that are left in your report. To fix them in this pull request, carry on here and review again.
 
 1. Reproduce each finding before you change anything.
-2. Fix every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one.
+2. Fix every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one. Each fix needs its own test, as described under Tests in step 1.
 3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix finding yourself.
 4. Run `npm run build` and `npm test`, then commit and push.
 5. Go back to step 3.
