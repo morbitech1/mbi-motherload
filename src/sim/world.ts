@@ -220,6 +220,42 @@ export function openWaysHome(world: World, fromX: number, fromY: number, isExit:
   return ways;
 }
 
+/** What one cell up or down, one cell sideways, and one bend cost on a way. */
+export interface WayPrices {
+  readonly row: number;
+  readonly across: number;
+  readonly bend: number;
+}
+
+/** What the shortest open way from a cell to the surface or to another exit costs, or null if there is none. */
+export function openWayCost(
+  world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean, { row, across, bend }: WayPrices,
+): number | null {
+  const { width, cells } = world;
+  const start = fromY * width + fromX;
+  const costs = new Float32Array(cells.length).fill(-1);
+  /** 1 where the way comes in from above or below, and 2 where it comes from the side. */
+  const cameBy = new Uint8Array(cells.length);
+  const queue = [start];
+  costs[start] = 0;
+  for (const cell of queue) {
+    const x = cell % width;
+    const y = Math.floor(cell / width);
+    const cost = costs[cell] ?? 0;
+    if (isExit(x, y)) return cost;
+    if (y === 0) return cost + row;
+    for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
+      const next = ny * width + nx;
+      if (getCell(world, nx, ny) !== CELL.empty || costs[next] !== -1) continue;
+      const by = nx === x ? 1 : 2;
+      costs[next] = cost + (by === 1 ? row : across) + (cell !== start && cameBy[cell] !== by ? bend : 0);
+      cameBy[next] = by;
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
 /** Short random walks that leave small natural caves. */
 function carveCaves(world: World, rng: Rng): void {
   for (let i = 0; i < 95; i++) {

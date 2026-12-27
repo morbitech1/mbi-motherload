@@ -79,6 +79,8 @@ export type GameEvent =
   /** A charge went off and was too weak for this rock. */
   | { readonly kind: 'rockHeld'; readonly x: number; readonly y: number; readonly rock: Rock }
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
+  /** Near town, the rig does not start a dig that would empty its tank. Comes at every step while the key is down. */
+  | { readonly kind: 'digRefused' }
   | { readonly kind: 'ore'; readonly index: number; readonly x: number; readonly y: number }
   | { readonly kind: 'bayFull'; readonly x: number; readonly y: number }
   | { readonly kind: 'echo'; readonly amount: number; readonly better: BetterEchoes | null; readonly x: number; readonly y: number }
@@ -140,6 +142,8 @@ export interface Game {
   jobsTrip: number;
   tremorIn: number;
   tremorLeft: number;
+  /** The Keeper has fallen, and the player has not seen the ending through yet. */
+  endingDue: boolean;
   playTime: number;
 }
 
@@ -199,6 +203,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobsTrip: 0,
     tremorIn: 300,
     tremorLeft: 0,
+    endingDue: false,
     playTime: 0,
   };
   refreshBoard(g);

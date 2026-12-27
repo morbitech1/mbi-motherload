@@ -150,12 +150,14 @@ describe('ending a run', () => {
 
   it('counts each run once, also after you buy an upgrade', () => {
     const store = makeStore();
-    const g = endRun(store, 5, 12);
+    const runs = [endRun(store, 5, 12), endRun(store, 6, 3)];
     expect(buyPerk(store, 'fuel')).toBe(true);
     const { echoes } = loadProfile(store);
-    saveGame(store, g);
-    cashIn(store, g);
-    expect(loadProfile(store)).toMatchObject({ echoes, runsEnded: 1 });
+    for (const g of runs) {
+      saveGame(store, g);
+      cashIn(store, g);
+    }
+    expect(loadProfile(store)).toMatchObject({ echoes, runsEnded: 2 });
   });
 
   it('counts each run once, also after thirty other runs have ended', () => {
@@ -291,6 +293,7 @@ describe('permanent upgrades', () => {
   it('save fuel by the promised amount, whatever the rig does', () => {
     const burned = (level: number, input: Partial<Controls>): number => {
       const g = withPerk('fuel', level);
+      putInCell(g, 10, 50); // Standing still in town burns nothing.
       const { fuel } = g.rig;
       run(g, 10, input);
       return fuel - g.rig.fuel;

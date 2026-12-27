@@ -6,8 +6,8 @@ import {
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
 import { formatCash, formatInt, lerp, pick } from '../util';
-import { climbSpeed, digSeconds } from './rig';
-import { baySize, cargoUnits, maxFuel, partValue, rigRow, type Game } from './state';
+import { climbSpeed, soilSeconds } from './rig';
+import { baySize, cargoUnits, maxFuel, rigRow, type Game } from './state';
 import { CELL, isDiggable, oreCell, tileOf } from './tiles';
 import { getCell, oreValueAt, reachableCells } from './world';
 
@@ -87,14 +87,14 @@ const galleryUnits = (tiles: number, width: number): number => {
 const burnShare = (g: Game): number => 1 - perkValue(g.perks, 'fuel');
 
 /** Liters to fly one row up. */
-const fuelPerRow = (g: Game): number => ((BURN.thrust + BURN.idle) / climbSpeed(g.upgrades.engine, JOB_FUEL.load)) * burnShare(g);
+const fuelPerRow = (g: Game): number => ((BURN.thrust + BURN.idle) / climbSpeed(g, JOB_FUEL.load)) * burnShare(g);
 
 /** The deepest row that leaves enough of a full tank for work. A single dive must not put jobs out of reach. */
 const rowInReach = (g: Game): number => Math.floor((JOB_FUEL.flight * maxFuel(g)) / fuelPerRow(g));
 
 /** Whether one tank is enough to dig some tiles at a row and to fly home. */
 function hasFuelFor(g: Game, row: number, tiles: number): boolean {
-  const perTile = digSeconds(row, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig'))) * (BURN.dig + BURN.idle) * burnShare(g);
+  const perTile = soilSeconds(g, row) * (BURN.dig + BURN.idle) * burnShare(g);
   return row * fuelPerRow(g) + tiles * perTile <= JOB_FUEL.trip * maxFuel(g);
 }
 

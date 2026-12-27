@@ -204,6 +204,8 @@ export class RadioPanel {
   }
 }
 
+export const TOAST_SECONDS = 2;
+
 export class Toast {
   private readonly root = byId('toast');
   private left = 0;
@@ -211,7 +213,7 @@ export class Toast {
   show(text: string): void {
     this.root.textContent = text;
     this.root.hidden = false;
-    this.left = 2;
+    this.left = TOAST_SECONDS;
   }
 
   update(dt: number): void {
