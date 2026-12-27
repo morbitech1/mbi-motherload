@@ -1,0 +1,90 @@
+import { WORLD } from '../config';
+import { GALLERY } from '../data/jobs';
+import { isJobReady } from '../sim/jobs';
+import type { Game } from '../sim/state';
+import { poly, type Ctx } from './canvas';
+
+const JOB_COLOR = '#4fd1b5';
+const OUTPOST_COLOR = '#f2b14a';
+const INK = '#1d1626';
+/** The rig sees anything closer than this, so it needs no arrow. */
+const NEAR = 5;
+
+interface Target {
+  readonly dx: number;
+  readonly dy: number;
+  readonly color: string;
+  readonly name?: string;
+}
+
+const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
+
+function pointer(ctx: Ctx, g: Game, target: Target, radius: number): void {
+  const { x, y } = g.rig;
+  const ux = target.dx / distance(target);
+  const uy = target.dy / distance(target);
+  ctx.save();
+  ctx.translate(x + ux * radius, y + uy * radius);
+  ctx.save();
+  ctx.rotate(Math.atan2(uy, ux));
+  poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
+  ctx.fillStyle = target.color;
+  ctx.fill();
+  ctx.lineWidth = 0.05;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.restore();
+  ctx.translate(ux * 0.75, uy * 0.6);
+  ctx.scale(0.01, 0.01);
+  ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(20,14,28,0.85)';
+  const text = `${target.name ?? ''}${Math.round(distance(target) * WORLD.metersPerRow)} m`;
+  ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = '#f4ecdc';
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+
+function jobTargets(g: Game): Target[] {
+  const { rig } = g;
+  const targets: Target[] = [];
+  for (const job of g.jobs) {
+    if (!job.accepted) continue;
+    if (job.kind === 'survey') {
+      for (const m of job.markers) if (!m.reached) targets.push({ dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, color: JOB_COLOR });
+    } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
+      if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+      else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+    }
+  }
+  return targets;
+}
+
+/** The nearest outpost, while the surface is further away than it is. */
+function outpostTarget(g: Game): Target[] {
+  const { rig } = g;
+  if (rig.y < NEAR) return [];
+  const nearest = g.outposts
+    .map((o) => ({ dx: o.x + 0.5 - rig.x, dy: o.row + 0.5 - rig.y, color: OUTPOST_COLOR, name: 'Outpost ' }))
+    .sort((a, b) => distance(a) - distance(b))[0];
+  return nearest && distance(nearest) < rig.y ? [nearest] : [];
+}
+
+/** What the arrows point at, nearest first. */
+export const pointerTargets = (g: Game): Target[] =>
+  [...jobTargets(g), ...outpostTarget(g)].filter((t) => distance(t) > NEAR).sort((a, b) => distance(a) - distance(b));
+
+/** Arrows around the rig that point at job sites and the way home. */
+export function drawPointers(ctx: Ctx, g: Game): void {
+  const far = pointerTargets(g);
+  far.forEach((target, i) => {
+    // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
+    const angle = Math.atan2(target.dy, target.dx);
+    const crowded = far.slice(0, i).filter((o) => Math.cos(Math.atan2(o.dy, o.dx) - angle) > 0.88).length;
+    pointer(ctx, g, target, 2.5 + crowded * 1.3);
+  });
+}

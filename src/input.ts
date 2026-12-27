@@ -25,7 +25,7 @@ function commandFor(code: string): Command | null {
     case 'KeyP': return { kind: 'pause' };
     case 'KeyM': return { kind: 'mute' };
     default: {
-      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(code)?.[1];
+      const digit = /^(?:Digit|Numpad)([1-7])$/.exec(code)?.[1];
       const id = digit ? ITEM_IDS[Number(digit) - 1] : undefined;
       return id ? { kind: 'item', id } : null;
     }

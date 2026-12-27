@@ -1,19 +1,11 @@
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { WORLD } from '../config';
 import { hash2 } from '../util';
-import { disc, poly, type Ctx } from './canvas';
+import { box, disc, poly, type Ctx } from './canvas';
 
 const INK = '#1d1626';
 const CREAM = '#f2e6cf';
 const LAMP = '#ffd98a';
-
-function box(ctx: Ctx, x: number, y: number, w: number, h: number, fill: string, r = 0.05): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.stroke();
-}
 
 function paneWindow(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   box(ctx, x, y, w, h, LAMP, 0.04);

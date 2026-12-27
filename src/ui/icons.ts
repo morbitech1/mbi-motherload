@@ -27,6 +27,7 @@ const ITEM_PATHS: Readonly<Record<ItemId, string>> = {
   cap: '<rect x="9" y="9" width="6" height="13" rx="1" fill="#ef6a5b"/><path d="M12 9c0-4 5-2 5-6" fill="none"/><circle cx="17" cy="3" r="1.5" fill="#ffd98a"/>',
   breach: '<rect x="3" y="10" width="5" height="12" rx="1" fill="#ef6a5b"/><rect x="9.5" y="10" width="5" height="12" rx="1" fill="#ef6a5b"/><rect x="16" y="10" width="5" height="12" rx="1" fill="#ef6a5b"/><path d="M3 16h18M12 10c0-4 5-2 5-6" fill="none"/><circle cx="17" cy="3.5" r="1.5" fill="#ffd98a"/>',
   slingshot: '<path d="M12 22v-8M12 14 6 5M12 14l6-9" fill="none" stroke="#a8784a" stroke-width="3"/><path d="M6 5c2 6 10 6 12 0" fill="none"/><circle cx="12" cy="9.5" r="2" fill="#9cc4ff"/>',
+  outpost: '<path d="M6 21V7M18 21V7" fill="none" stroke="#a8784a" stroke-width="3"/><path d="M4 6h16" fill="none" stroke="#4fd1b5" stroke-width="3"/><path d="M9 20v-9h6v9z" fill="#4fd1b5" stroke="none" opacity="0.55"/><path d="M3 22h18" fill="none"/>',
   recall: '<path d="M12 22V6M6 11l6-7 6 7" fill="none" stroke="#4fd1b5" stroke-width="3"/><path d="M4 22h16M4 2h16" fill="none"/>',
 };
 
