@@ -70,8 +70,8 @@ function tapMiddle({ after = 1000, lasts = 80, slip = 0 } = {}): void {
 }
 
 /** A second finger on the game. */
-function moveOther(clientX: number, kind: Kind = 'pointermove'): void {
-  find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 2, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
+function moveOther(clientX: number, kind: Kind = 'pointermove', { clientY = 80, pointerType = 'touch' } = {}): void {
+  find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 2, pointerType, bubbles: true, clientX, clientY }));
 }
 
 /** A second finger that goes down on the game and moves over it. */
@@ -299,6 +299,8 @@ describe('the middle of the joypad', () => {
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
     ['is one half of a pinch of a single move', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 300 + 13); letGo(); }],
     ['joins a finger that then makes a single move', () => { pinchWith(300); thumb('pointerdown', 0.1, 0); moveOther(313); letGo(0.1, 0); }],
+    ['is one half of a pinch up or down', () => { pinchWith(300); thumb('pointerdown'); moveOther(300, 'pointermove', { clientY: 93 }); letGo(); }],
+    ['is one half of a pinch that the browser reports only at its end', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300); moveOther(400, 'pointerup'); letGo(); }],
     ['is one half of a quick pinch', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 340, 380); letGo(); }],
     ['joins a finger that already moves over the game', () => {
       pinchWith(200, 260);
@@ -326,6 +328,23 @@ describe('the middle of the joypad', () => {
 
   it.each([
     ['slips by 12 pixels', () => { thumb('pointerdown'); pinchWith(300, 300 + 12); }],
+    ['slid a little while the thumb rested before', () => {
+      pinchWith(100);
+      thumb('pointerdown');
+      clock += 1000;
+      for (let x = 101; x <= 112; x++) moveOther(x);
+      letGo();
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(113);
+    }],
+    ['slid a long way while the thumb rested before', () => { pinchWith(100); thumb('pointerdown'); clock += 1000; moveOther(300); letGo(); thumb('pointerdown'); moveOther(301); }],
+    ['lands far from where the browser lost it', () => { pinchWith(100); clock += 5000; thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 301); }],
+    ['is a mouse', () => {
+      moveOther(500, 'pointermove', { pointerType: 'mouse' });
+      thumb('pointerdown');
+      moveOther(100, 'pointermove', { pointerType: 'mouse' });
+    }],
     ['rests after it moved a long way', () => { pinchWith(100, 200, 300); thumb('pointerdown'); moveOther(304); moveOther(296); }],
   ])('still enters while another finger %s', (_, touch) => {
     parkAt('depot');
@@ -333,6 +352,21 @@ describe('the middle of the joypad', () => {
     touch();
     letGo();
     expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it('enters with each tap while another finger slides a little during every one', () => {
+    parkAt('depot');
+    pinchWith(100);
+    for (const x of [105, 110, 115]) {
+      clock += 1000;
+      thumb('pointerdown');
+      moveOther(x);
+      letGo();
+      expect(menuTitle(), `at ${x}`).toBe('Fuel depot');
+      clock += 1000;
+      lift(button('close'));
+      play(0.1);
+    }
   });
 
   it('never zooms while one finger is on the joypad', () => {
