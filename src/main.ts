@@ -59,7 +59,6 @@ function nearBuilding(g: Game): Building | null {
 }
 
 function openMenu(render: () => MenuView): void {
-  input.release();
   menu.open(render);
 }
 

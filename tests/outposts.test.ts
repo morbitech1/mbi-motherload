@@ -68,7 +68,7 @@ describe('outpost kits', () => {
     for (const x of [19, 21]) setCell(g.world, x, 120, rockCell(3));
     expect(build(g, 20, 120)).toBe(false);
     expect(refusal(g)).toBe('No room to dig out from here');
-    for (const cell of [oreCell(0), relicCell(0)]) {
+    for (const cell of [oreCell(0), relicCell(0), CELL.echo]) {
       putInCell(g, 10, 160);
       setCell(g.world, 10, 161, cell);
       expect(useItem(g, 'outpost')).toBe(false);

@@ -1,10 +1,10 @@
 import { WORLD } from '../config';
 import { GALLERY, JOB_DEPTH, JOB_KINDS, JOB_PAY, SURVEY, type JobKind } from '../data/jobs';
 import { ORES } from '../data/ores';
-import { clamp, pick } from '../util';
+import { pick } from '../util';
 import { baySize, cargoUnits, type Game } from './state';
-import { isDiggable, tileOf } from './tiles';
-import { getCell, oreIndexAt, oreValueAt } from './world';
+import { CELL, isDiggable, oreCell, tileOf } from './tiles';
+import { getCell, oreIndexAt, oreValueAt, reachableCells } from './world';
 
 export interface Marker {
   readonly x: number;
@@ -30,6 +30,9 @@ function roundPay(value: number): number {
   return Math.round(value / step) * step;
 }
 
+/** Nothing on the board asks for work below this row. New games get the first rows for free. */
+const lowestRow = (g: Game): number => Math.max(JOB_DEPTH.minTo + SURVEY.rowsAround, Math.min(g.deepestRow, WORLD.soilRows - 10));
+
 function workRow(g: Game): number {
   const deepest = Math.min(g.deepestRow, WORLD.soilRows - 40);
   const from = Math.max(JOB_DEPTH.minFrom, deepest * JOB_DEPTH.from);
@@ -37,38 +40,53 @@ function workRow(g: Game): number {
   return Math.round(from + g.rng() * (to - from));
 }
 
-/** A spot near the wanted one that is not rock, magma or gas. */
-function markerNear(g: Game, x: number, row: number): Marker {
-  for (let tries = 0; tries < 30; tries++) {
-    const mx = clamp(Math.round(x + (g.rng() - 0.5) * 3), 1, WORLD.width - 2);
-    const my = clamp(Math.round(row + (g.rng() - 0.5) * 6), 3, WORLD.soilRows - 10);
-    const { kind } = tileOf(getCell(g.world, mx, my));
-    if (kind === 'soil' || kind === 'ore' || kind === 'empty') return { x: mx, row: my, reached: false };
+/** A spot near the wanted one that the driver can get to, away from magma and gas. */
+function markerNear(g: Game, x: number, row: number, reachable: ReadonlySet<number>): Marker {
+  const spots: Marker[] = [];
+  // It looks further out only where rock closes off everything nearby.
+  for (let wider = 0; spots.length === 0 && wider < WORLD.width; wider++) {
+    for (let my = Math.max(3, row - SURVEY.rowsAround - wider); my <= Math.min(lowestRow(g), row + SURVEY.rowsAround + wider); my++) {
+      for (let mx = Math.max(1, x - 1 - wider); mx <= Math.min(WORLD.width - 2, x + 1 + wider); mx++) {
+        const { kind } = tileOf(getCell(g.world, mx, my));
+        if ((kind === 'soil' || kind === 'ore' || kind === 'empty') && reachable.has(my * WORLD.width + mx)) spots.push({ x: mx, row: my, reached: false });
+      }
+    }
   }
-  return { x: clamp(Math.round(x), 1, WORLD.width - 2), row, reached: false };
+  return spots[Math.floor(g.rng() * spots.length)] ?? { x, row, reached: false };
 }
 
-function diggableInBand(g: Game, fromRow: number): number {
+/** Counts the cells between two rows that the driver can get to and that pass a test. */
+function countCells(g: Game, reachable: ReadonlySet<number>, from: number, to: number, wanted: (code: number) => boolean): number {
   let count = 0;
-  for (let y = fromRow; y < fromRow + GALLERY.rows; y++) {
-    for (let x = 0; x < WORLD.width; x++) if (isDiggable(tileOf(getCell(g.world, x, y)), g.upgrades.drill)) count += 1;
-  }
+  for (let i = from * WORLD.width; i < (to + 1) * WORLD.width; i++) if (reachable.has(i) && wanted(g.world.cells[i] ?? CELL.empty)) count += 1;
   return count;
 }
 
 /** A band with plenty left to dig, even where the driver has worked before. */
-function galleryRow(g: Game, tiles: number): number {
-  let row = workRow(g);
-  for (let tries = 0; tries < 20 && diggableInBand(g, row) < tiles * 2; tries++) row = workRow(g);
+function galleryRow(g: Game, tiles: number, reachable: ReadonlySet<number>): number {
+  const { drill } = g.upgrades;
+  const roll = (): number => Math.min(workRow(g), Math.max(JOB_DEPTH.minTo, lowestRow(g) - GALLERY.rows + 1));
+  const left = (row: number): number => countCells(g, reachable, row, row + GALLERY.rows - 1, (code) => isDiggable(tileOf(code), drill));
+  let row = roll();
+  for (let tries = 0; tries < 20 && left(row) < tiles * 2; tries++) row = roll();
   return row;
+}
+
+/** An ore from around a row, with twice the wanted units still in the ground above the lowest row. */
+function deliveryOre(g: Game, row: number, units: number, reachable: ReadonlySet<number>): number {
+  const left = (ore: number): number => countCells(g, reachable, 0, lowestRow(g), (code) => code === oreCell(ore));
+  let ore = oreIndexAt(row, g.rng);
+  for (let tries = 0; tries < 20 && left(ore) < units * 2; tries++) ore = oreIndexAt(workRow(g), g.rng);
+  return ore;
 }
 
 export function rollJob(g: Game, kind: JobKind): Job {
   const row = workRow(g);
+  const reachable = reachableCells(g.world, g.upgrades.drill, lowestRow(g) + GALLERY.rows);
   switch (kind) {
     case 'delivery': {
-      const ore = oreIndexAt(row, g.rng);
       const units = Math.min(baySize(g) - 2, 4 + Math.floor(g.rng() * 4));
+      const ore = deliveryOre(g, row, units, reachable);
       const { priceFactor, feeUnits, minFee } = JOB_PAY.delivery;
       const pay = pick(ORES, ore).value * units * priceFactor + Math.max(minFee, oreValueAt(row) * feeUnits);
       return { kind, ore, units, pay: roundPay(pay), accepted: false };
@@ -76,13 +94,13 @@ export function rollJob(g: Game, kind: JobKind): Job {
     case 'survey': {
       const spread = Math.min(SURVEY.maxSpread, SURVEY.spread + g.upgrades.tank * SURVEY.spreadPerTank);
       const middle = spread + 1 + g.rng() * (WORLD.width - 3 - spread * 2);
-      const markers = [-spread, 0, spread].map((dx) => markerNear(g, middle + dx, row));
+      const markers = [-spread, 0, spread].map((dx) => markerNear(g, Math.round(middle + dx), row, reachable));
       const pay = Math.max(JOB_PAY.survey.min, oreValueAt(row) * JOB_PAY.survey.units);
       return { kind, markers, pay: roundPay(pay), accepted: false };
     }
     case 'gallery': {
       const tiles = GALLERY.tiles + g.upgrades.drill * GALLERY.tilesPerDrill;
-      const fromRow = galleryRow(g, tiles);
+      const fromRow = galleryRow(g, tiles, reachable);
       const pay = Math.max(JOB_PAY.gallery.min, oreValueAt(fromRow) * JOB_PAY.gallery.units);
       return { kind, fromRow, tiles, dug: 0, pay: roundPay(pay), accepted: false };
     }

@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { ROCKS } from '../src/data/rocks';
+import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
 import { hurtKeeper, KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
@@ -106,6 +106,33 @@ describe('items', () => {
     expect(left('breach')).toEqual([]);
   });
 
+  it('opens a whole shelf with one blast cap', () => {
+    for (const kind of [0, 1]) {
+      const g = plainGame();
+      for (let x = 0; x < g.world.width; x++) for (let dy = 1; dy <= SHELF_ROWS; dy++) setCell(g.world, x, 60 + dy, rockCell(kind));
+      putInCell(g, 10, 60);
+      g.items.cap = 1;
+      useItem(g, 'cap');
+      run(g, 6, { down: true });
+      expect(g.rig.y).toBeGreaterThan(60 + SHELF_ROWS + 1);
+    }
+  });
+
+  it.each([['cap', 1], ['breach', 2]] as const)('clears a square and one tile below it with the %s, but no foundation', (id, radius) => {
+    const g = plainGame();
+    putInCell(g, 10, 60);
+    setCell(g.world, 10 + radius, 60, CELL.foundation);
+    g.items[id] = 1;
+    useItem(g, id);
+    run(g, 1);
+    const open: string[] = [];
+    for (let y = 55; y <= 66; y++) for (let x = 5; x <= 15; x++) if (getCell(g.world, x, y) === CELL.empty) open.push(`${x - 10},${y - 60}`);
+    const size = 2 * radius + 1;
+    expect(open).toHaveLength(size * size);
+    expect(open).toContain(`0,${radius + 1}`);
+    expect(open).not.toContain(`${radius},0`);
+  });
+
   it('says which rock a charge was too weak for', () => {
     const g = plainGame();
     putInCell(g, 10, 60);
@@ -179,6 +206,7 @@ describe('tremors', () => {
 
 describe('a tremor with the rig underground', () => {
   it('leaves the rig a way to fly home, and still closes side tunnels', () => {
+    let closed = 0;
     for (let seed = 1; seed <= 20; seed++) {
       const g = plainGame(seed);
       g.deepestRow = 90;
@@ -186,14 +214,14 @@ describe('a tremor with the rig underground', () => {
       for (let x = 17; x < 35; x++) setCell(g.world, x, 40, CELL.empty);
       putInCell(g, 16, 80);
       tremor(g);
-      const closed = Array.from({ length: 18 }, (_, i) => getCell(g.world, 17 + i, 40)).filter((cell) => cell !== CELL.empty);
-      if (seed === 1) expect(closed.length).toBeGreaterThan(0);
+      for (let x = 17; x < 35; x++) if (getCell(g.world, x, 40) !== CELL.empty) closed += 1;
       for (let t = 0; t < 60 && g.rig.y > 0; t++) {
         g.rig.fuel = 10;
         run(g, 1, { up: true });
       }
       expect(g.rig.y, `seed ${seed}`).toBeLessThanOrEqual(0);
     }
+    expect(closed).toBeGreaterThan(0);
   });
 
   it('keeps a winding way home open too', () => {

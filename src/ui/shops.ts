@@ -5,11 +5,11 @@ import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { RADIO } from '../data/radio';
 import { ROCKS } from '../data/rocks';
-import { JOB_KINDS } from '../data/jobs';
-import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard } from '../sim/jobs';
+import { JOB_KINDS, type JobKind } from '../data/jobs';
+import { acceptJob, collectJob, describeJob, dropJob, isJobReady, jobProgress, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
 import {
-  buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, dropOre,
+  buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
   itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
@@ -46,7 +46,9 @@ function depot(k: ShopHooks): MenuView {
       canTakeCharity(g)
         ? h('button', { class: 'wide', key: 'charity', onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
           h('span', {}, 'Ask for a free splash'), h('span', { class: 'price' }, `up to ${PRICES.charityLiters} L`))
-        : null,
+        : needsCharity(g)
+          ? h('p', { class: 'dim' }, 'Free fuel is only for a rig with an empty bay. Sell your ore first.', saleValue(g) < cargoValue(g) ? ' Drop the delivery job at the board to sell its ore.' : '')
+          : null,
     ],
   };
 }
@@ -95,9 +97,28 @@ function tierEffect(id: PartId, tier: number, value: number): string {
   return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '');
 }
 
+let dropping: JobKind | null = null;
+
+function confirmDrop(k: ShopHooks, job: Job): MenuView {
+  const { done, goal } = jobProgress(k.game, job);
+  const back = (): void => { dropping = null; k.sound.click(); k.refresh(); };
+  return {
+    title: 'Drop this job?', onClose: back,
+    body: [
+      h('p', {}, `${describeJob(job).title}: ${done} of ${goal} done. `, job.kind === 'delivery'
+        ? 'The ore stays in your bay, and you can sell it.'
+        : 'You lose this progress. The job stays on the board, and you can start it again.'),
+      h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
+      h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
+    ],
+  };
+}
+
 function jobBoard(k: ShopHooks): MenuView {
   const { game: g } = k;
   refreshBoard(g);
+  const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
+  if (leaving) return confirmDrop(k, leaving);
   const act = (run: () => void, sound: () => void) => (): void => { run(); sound(); k.refresh(); };
   return {
     title: 'Job board', className: 'large', onClose: k.close,
@@ -112,7 +133,7 @@ function jobBoard(k: ShopHooks): MenuView {
         const button = isJobReady(g, job)
           ? h('button', { class: 'primary', key: `job-${kind}`, onClick: act(() => collectJob(g, kind), k.sound.sell.bind(k.sound)) }, 'Collect')
           : job.accepted
-            ? h('button', { key: `job-${kind}`, onClick: act(() => dropJob(g, kind), click) }, 'Drop')
+            ? h('button', { key: `job-${kind}`, onClick: act(() => { dropping = kind; }, click) }, 'Drop')
             : h('button', { key: `job-${kind}`, onClick: act(() => acceptJob(g, kind), click) }, 'Take job');
         return h('div', { class: job.accepted ? 'tier fitted' : 'tier' },
           h('span', { class: 'grow' }, title, h('small', {}, job.accepted ? `${detail} ${done} of ${goal} done.` : detail)),

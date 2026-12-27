@@ -28,7 +28,7 @@ export function outpostProblem(g: Game): string | null {
   if (!rig.grounded || rig.onKeeper || rig.action.kind !== 'free') return 'Stand still on the ground first';
   if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
   // The floor gets sealed, which would bury these for good.
-  if (['ore', 'relic'].includes(tileOf(getCell(world, x, row + 1)).kind)) return 'Dig out what is right below first';
+  if (['ore', 'relic', 'echo'].includes(tileOf(getCell(world, x, row + 1)).kind)) return 'Dig out what is right below first';
   // For the same reason, without a side to dig into, the outpost would lead nowhere.
   const opensTo = (side: number): boolean => {
     const tile = tileOf(getCell(world, x + side, row));
