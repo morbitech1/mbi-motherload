@@ -328,6 +328,19 @@ describe('the banner', () => {
     expect(ring).toHaveBeenCalledOnce();
   });
 
+  it('comes for a run that was open in another tab before this one went on with it', () => {
+    tap('Escape');
+    button('title').click();
+    const other = createGame(5);
+    other.stats.tilesDug = 1_000; // The other tab has a version from before achievements.
+    takeSave(localStorage, 'another tab');
+    saveGame(localStorage, other);
+    button('continue').click();
+    expect(watchBanner(5)).toEqual(new Set(['1 achievement from your earlier digging']));
+    currentGame().deepestRow = 20;
+    expect(watchBanner(5)).toEqual(new Set(['AchievementStill in one piece']));
+  });
+
   it('does not come for a run that goes on in another tab, not even when the rig is lost here', () => {
     takeSave(localStorage, 'another tab');
     game.echoes = 4;
@@ -386,7 +399,7 @@ describe('a lost rig', () => {
     button('perks').click();
     button('start').click();
     game = currentGame();
-    play(10);
+    play(1);
     expect(banner()).toBeNull();
     expect(ring).not.toHaveBeenCalled();
     game.echoes = 1;

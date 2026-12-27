@@ -585,28 +585,31 @@ describe('a page that closes in the middle', () => {
     (d) => { if (d.g.keeper.mode === 'fighting') finish(d); },
   ];
 
-  it('changes nothing about what unlocks, whatever the driver does and whenever it happens', () => {
-    const seen = new Set<AchievementId>();
-    for (let seed = 1; seed <= 12; seed++) {
-      const dice = makeRng(seed);
-      const straight = new Driver();
-      let closed = new Driver();
-      const got: AchievementId[] = [];
-      for (let i = 0; i < 40 && straight.g.status.kind === 'active'; i++) {
-        const move = MOVES[Math.floor(dice() * MOVES.length)];
-        for (const d of [straight, closed]) move?.(d);
-        if (dice() < 0.6 || closed.g.status.kind !== 'active') continue;
-        got.push(...closed.got);
-        closed = reopen(closed);
-        expect(closed.earlier).toEqual([]);
-      }
-      got.push(...closed.got);
-      expect(got, `seed ${seed}`).toEqual(straight.got);
-      expect(closed.g.feats, `seed ${seed}`).toEqual(straight.g.feats);
-      if (straight.has('beat') && !straight.has('quiet')) seen.add('beat');
-      for (const id of got) if (id !== 'beat') seen.add(id);
+  /** Makes the same moves for the same seed, and closes the page now and then if a test wants that. */
+  function playAtRandom(seed: number, closes: boolean): Pick<Driver, 'got'> & Pick<Game, 'feats'> {
+    const [dice, closing] = [makeRng(seed), makeRng(seed + 1_000)];
+    const got: AchievementId[] = [];
+    let d = new Driver();
+    for (let i = 0; i < 40 && d.g.status.kind === 'active'; i++) {
+      MOVES[Math.floor(dice() * MOVES.length)]?.(d);
+      if (!closes || closing() < 0.6 || d.g.status.kind !== 'active') continue;
+      got.push(...d.got);
+      d = reopen(d);
+      expect(d.earlier).toEqual([]);
     }
-    expect([...seen], 'the play was varied enough').toEqual(expect.arrayContaining(['edges', 'fumes', 'scraps', 'landing', 'quiet', 'beat', 'lost']));
+    return { got: [...got, ...d.got], feats: d.g.feats };
+  }
+  /** Chosen so that together they unlock everything that the test below names. */
+  const SEEDS = [3, 9, 15, 19, 31, 37, 39, 73];
+
+  it.each(SEEDS)('changes nothing about what unlocks, whatever the driver does and whenever it happens (%i)', (seed) => {
+    expect(playAtRandom(seed, true)).toEqual(playAtRandom(seed, false));
+  });
+
+  it('is tried with everything that a reload could spoil', () => {
+    const runs = SEEDS.map((seed) => playAtRandom(seed, false).got);
+    expect(new Set(runs.flat())).toEqual(new Set([...runs.flat(), 'edges', 'fumes', 'scraps', 'landing', 'quiet', 'lost']));
+    expect(runs.some((got) => got.includes('beat') && !got.includes('quiet')), 'a charge in the fight').toBe(true);
   });
 });
 
