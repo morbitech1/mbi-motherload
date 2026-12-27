@@ -22,26 +22,25 @@ Set this up once:
 2. In the dashboard, open **Workers & Pages**. Find **Your subdomain** and select **Change** to pick a name. The game's address will be `https://gravelheart.<your subdomain>.workers.dev`.
 3. On the same page, under **Account Details**, copy the **Account ID**. It is also the long code in the dashboard's address, right after `dash.cloudflare.com/`.
 4. Open your profile icon, then **Settings**, **Account settings**, **Access management**, **Account API tokens**, and select **Create token**. Choose **Edit Cloudflare Workers**. Limit it to your account. If it asks for a zone and you have no domain at Cloudflare, leave the default. Copy the token right away, because Cloudflare shows it only once.
-
-   This choice is enough to publish the game, but not for the [previews](#preview-a-pull-request). They also need the right to create and delete Workers. Cloudflare calls it the role **Admin** for the **Workers product**, which means all Workers in the account. The choice above gives the older right **Workers Scripts Edit**, which equals the role **Editor**, and an Editor cannot create or delete Workers. Read more in [Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/). This has a price: a token with the role **Admin** can delete the published game too.
 5. In the GitHub repository, open **Settings**, **Secrets and variables**, **Actions**. Add two secrets: `CLOUDFLARE_API_TOKEN` with the token, and `CLOUDFLARE_ACCOUNT_ID` with the account ID.
 6. Open the last CI run on `master` and select **Re-run all jobs**.
 
 Until the secrets exist, the publishing job shows a warning and does nothing else.
 
+GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
+
 ## Preview a pull request
 
-Every pull request, drafts included, gets a preview at `https://gravelheart.<your subdomain>.workers.dev/<number>/`. For example, pull request 16 is at `/16/`. A comment on the pull request has the link.
+Every pull request, drafts included, gets a preview that you can play. A comment on the pull request has the link: `https://pr-<number>-gravelheart.<your subdomain>.workers.dev`. The short address `https://gravelheart.<your subdomain>.workers.dev/<number>` leads to it too.
 
 - The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
 - Anyone with the address can open it. The repository stays private.
-- Each preview has its own save. But it shares its address with the published game, so code in a pull request could still read or change your real save.
+- It has its own address, so it has its own save. It cannot reach the save of the published game.
 - When you merge or close the pull request, GitHub deletes the preview.
-- The Cloudflare token needs the role **Admin**. Step 4 of [Publish the game](#publish-the-game) explains it. Without it, the preview job fails and says so. The game itself is still published. Once the token has the role, open the failed run and select **Re-run failed jobs**. That works for 7 days.
 
-GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete one that is left over, open **Workers & Pages** in the Cloudflare dashboard, select `gravelheart-pr-<number>`, then **Settings**, and select **Delete** at the bottom. The free plan holds 100 Workers, and each open preview is one.
+GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
 
-Each preview is a Worker of its own, so it cannot change the published game. The script in `worker` leads `/<number>/` to it. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+If the preview job cannot publish, its error says why and what to do. Then open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
 ## Controls
 
@@ -85,8 +84,7 @@ Each preview is a Worker of its own, so it cannot change the published game. The
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
-| `src/store.ts` | Keeps the save of a preview apart from the real one. Everything that stores something goes through it. |
-| `worker` | The script that leads to the previews of pull requests |
+| `worker` | The script that leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
