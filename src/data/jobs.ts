@@ -1,10 +1,10 @@
 import { clamp, lerp } from '../util';
 
-/** The board always offers one job of each kind. */
+/** The board offers one job of each kind, until the driver has finished every level of it. */
 export const JOB_KINDS = ['delivery', 'survey', 'gallery'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
-/** Each kind of job starts at level 1 and goes up one level when the driver collects its pay. */
+/** Each kind of job has these levels. The driver does each one once, and the next comes when its pay is collected. */
 export const JOB_LEVEL = {
   max: 10,
   /** From this level a delivery asks for two kinds of ore. */

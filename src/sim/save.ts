@@ -7,7 +7,7 @@ import { PART_IDS, PARTS } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp } from '../util';
-import { lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad } from './jobs';
+import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad } from './jobs';
 import type { Outpost } from './outposts';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { isKnownCell } from './tiles';
@@ -87,7 +87,7 @@ function parseMarker(value: unknown): Marker {
 }
 
 function parseLoad(source: Record<string, unknown>): OreLoad {
-  return { ore: Math.floor(num(source, 'ore', 0, ORES.length - 1)), units: Math.floor(num(source, 'units', 1)) };
+  return { ore: Math.floor(num(source, 'ore', 0, ORES.length - 1)), units: Math.floor(num(source, 'units')) };
 }
 
 function parseShape(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'survey' }>, 'shape'> {
@@ -114,7 +114,7 @@ function parseJob(value: unknown): Job {
       return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), ...parseShape(value) };
     case 'gallery':
       return {
-        ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles', 1)), dug: Math.floor(num(value, 'dug')),
+        ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles')), dug: Math.floor(num(value, 'dug')),
         ...parseColumns(value),
       };
     default:
@@ -122,16 +122,15 @@ function parseJob(value: unknown): Job {
   }
 }
 
-/** A save from before job levels shares the jobs it has done over the three kinds. */
+/** A save from before job levels starts at level 1 of each kind and keeps the jobs on its board. */
 function parseJobLevels(g: Game, data: Record<string, unknown>): void {
-  JOB_KINDS.forEach((kind, i) => {
-    g.jobLevels[kind] = data['jobLevels'] === undefined
-      ? Math.min(JOB_LEVEL.max, 1 + Math.floor((g.stats.jobsDone + i) / JOB_KINDS.length))
-      : Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max));
+  for (const kind of JOB_KINDS) {
+    if (data['jobLevels'] !== undefined) g.jobLevels[kind] = Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max + 1));
     const job = g.jobs.find((j) => j.kind === kind);
+    if (job && isLineDone(g, kind)) throw new SaveError(`the ${kind} jobs are finished`);
     if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
     else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
-  });
+  }
 }
 
 function parseOutpost(value: unknown): Outpost {

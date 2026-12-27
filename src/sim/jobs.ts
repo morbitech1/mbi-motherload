@@ -256,14 +256,17 @@ function offerDelivery(g: Game, level: number, reachable: ReadonlySet<number>): 
   return deep === null ? null : deliveryJob(g, { ore, units: units - deepUnits }, { ore: deep, units: deepUnits }, to);
 }
 
-/** For ground where nothing else fits: the best that is left close to the surface or to what the driver knows. */
-function lastResort(g: Game, kind: JobKind, reachable: ReadonlySet<number>): Job {
-  const { to, lowest } = placeAt(g, 1);
+/**
+ * For ground where nothing else fits: the best that is left close to the surface or to what the driver knows.
+ * It never asks for more than there is, so a line of jobs cannot get stuck.
+ */
+function lastResort(g: Game, kind: JobKind, reachable: ReadonlySet<number>, lowest: number): Job {
+  const { to } = placeAt(g, 1);
   switch (kind) {
     case 'delivery': {
       const left = oresLeft(g, lowest, reachable);
       const ore = left.indexOf(Math.max(...left));
-      return deliveryJob(g, { ore, units: Math.min(baySize(g) - 2, DELIVERY.units[0]) }, undefined, to);
+      return deliveryJob(g, { ore, units: Math.min(baySize(g) - 2, DELIVERY.units[0], left[ore] ?? 0) }, undefined, to);
     }
     case 'survey': {
       const [count] = SURVEY.markers;
@@ -279,12 +282,18 @@ function lastResort(g: Game, kind: JobKind, reachable: ReadonlySet<number>): Job
       return surveyJob(g, markers, 'line');
     }
     case 'gallery': {
-      let best = { row: JOB_DEPTH.minFrom, left: -1 };
+      let best = { row: JOB_DEPTH.minFrom, tiles: 0, columns: 0 };
+      let bestScore = 0;
       for (let row = JOB_DEPTH.minFrom; row <= lowest - GALLERY.rows + 1; row++) {
-        const left = new Set(groundLeft(g, row, reachable)).size;
-        if (left > best.left) best = { row, left };
+        const left = groundLeft(g, row, reachable);
+        const columns = new Set(left).size;
+        // The place of the last gallery is only second choice.
+        const score = columns - (Math.abs(row - g.jobLooks.gallery) < GALLERY.shift ? 0.5 : 0);
+        if (score <= bestScore) continue;
+        bestScore = score;
+        best = { row, tiles: left.length, columns };
       }
-      return galleryJob(g, best.row, GALLERY.tiles[0], Math.min(GALLERY.columns[0], Math.max(1, best.left)));
+      return galleryJob(g, best.row, Math.min(GALLERY.tiles[0], best.tiles), Math.min(GALLERY.columns[0], best.columns));
     }
     default: {
       const _exhaustive: never = kind;
@@ -315,7 +324,11 @@ export function rollJob(g: Game, kind: JobKind): Job {
     const job = offerAt(g, kind, level, reachable);
     if (job) return job;
   }
-  return lastResort(g, kind, reachable);
+  const near = lastResort(g, kind, reachable, placeAt(g, 1).lowest);
+  if (jobProgress(g, near).goal > 0) return near;
+  // Everything close by is gone, so look through the whole map.
+  const last = WORLD.soilRows - 1;
+  return lastResort(g, kind, reachableCells(g.world, g.upgrades.drill, last), last);
 }
 
 /** The look of nothing, for a kind that has had no offer yet. */
@@ -336,15 +349,18 @@ export function lookOf(job: Job): number {
 
 const findJob = (g: Game, kind: JobKind): Job | undefined => g.jobs.find((job) => job.kind === kind);
 
+/** Whether the driver has done every level of this kind. */
+export const isLineDone = (g: Pick<Game, 'jobLevels'>, kind: JobKind): boolean => g.jobLevels[kind] > JOB_LEVEL.max;
+
 /**
- * Posts missing jobs. After each sale it also replaces offers nobody took. A new delivery waits for
- * an empty bay, so one load of ore never pays for two of them.
+ * Posts missing jobs. After each sale it also moves offers nobody took, so they follow the driver down. A
+ * new delivery waits for an empty bay, so one load of ore never pays for two of them.
  */
 export function refreshBoard(g: Game): void {
   const stale = g.jobsTrip !== g.stats.trips;
   g.jobsTrip = g.stats.trips;
   for (const kind of JOB_KINDS) {
-    if (kind === 'delivery' && cargoUnits(g) > 0) continue;
+    if (isLineDone(g, kind) || (kind === 'delivery' && cargoUnits(g) > 0)) continue;
     const at = g.jobs.findIndex((job) => job.kind === kind);
     if (at >= 0 && (!stale || g.jobs[at]?.accepted)) continue;
     const job = rollJob(g, kind);
@@ -358,16 +374,12 @@ export function acceptJob(g: Game, kind: JobKind): void {
   if (job) job.accepted = true;
 }
 
-/** Puts a job back on the board with its progress cleared. The offer stays the same, so dropping never buys a better one. */
+/** Takes a job off the board. The same level comes back in another place, so a job that got impossible never ends a line. */
 export function dropJob(g: Game, kind: JobKind): void {
   const job = findJob(g, kind);
   if (!job) return;
-  job.accepted = false;
-  if (job.kind === 'survey') for (const marker of job.markers) marker.reached = false;
-  if (job.kind === 'gallery') {
-    job.dug = 0;
-    job.columns.length = 0;
-  }
+  g.jobs.splice(g.jobs.indexOf(job), 1);
+  refreshBoard(g);
 }
 
 /** The ores of a delivery. */
@@ -410,7 +422,7 @@ export function describeProgress(g: Pick<Game, 'cargo'>, job: Job): string {
   }
 }
 
-/** Pays for a finished job, takes the ore of a delivery, and posts a harder offer. Returns the pay. */
+/** Pays for a finished job, takes the ore of a delivery, and posts the next level. Returns the pay. */
 export function collectJob(g: Game, kind: JobKind): number {
   const job = findJob(g, kind);
   if (!job || !isJobReady(g, job)) return 0;
@@ -418,7 +430,7 @@ export function collectJob(g: Game, kind: JobKind): number {
   g.cash += job.pay;
   g.stats.jobsDone += 1;
   g.stats.jobPay += job.pay;
-  g.jobLevels[kind] = Math.min(JOB_LEVEL.max, g.jobLevels[kind] + 1);
+  g.jobLevels[kind] += 1;
   g.jobs.splice(g.jobs.indexOf(job), 1);
   refreshBoard(g);
   return job.pay;
@@ -463,7 +475,8 @@ export function noteDrilled(g: Game, x: number, row: number): void {
 }
 
 const KIND_NAMES: Readonly<Record<JobKind, string>> = { delivery: 'Delivery', survey: 'Survey', gallery: 'Gallery' };
-export const jobLabel = (g: Game, kind: JobKind): string => `${KIND_NAMES[kind]}, level ${g.jobLevels[kind]}`;
+export const jobLabel = (g: Game, kind: JobKind): string =>
+  `${KIND_NAMES[kind]}, ${isLineDone(g, kind) ? 'finished' : `${g.jobLevels[kind]} of ${JOB_LEVEL.max}`}`;
 
 const SHAPE_TEXTS: Readonly<Record<SurveyShape, (top: string, bottom: string) => string>> = {
   line: (_, bottom) => `In a line, about ${bottom} m down.`,

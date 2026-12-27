@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { JOB_KINDS } from '../src/data/jobs';
 import { acceptJob, jobProgress, type Job } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
+import { finishJob } from './helpers';
 import { begin, button, menuTitle, mouseClick, play, tap } from './page';
 
 let game: Game;
@@ -62,9 +64,11 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
     expect(jobProgress(game, job).done).toBe(2);
     button('job-survey').click();
+    expect(text('.menu-body')).toContain('The board then offers the same level in another place.');
     button('drop').click();
-    expect(job.accepted).toBe(false);
-    expect(jobProgress(game, job).done).toBe(0);
+    expect(find('survey')).not.toBe(job);
+    expect(find('survey').accepted).toBe(false);
+    expect(jobProgress(game, find('survey')).done).toBe(0);
     expect(menuTitle()).toBe('Job board');
   });
 
@@ -92,7 +96,7 @@ describe('the job board', () => {
     clock.mockReturnValue(12_600);
     mouseClick('drop');
     expect(menuTitle()).toBe('Job board');
-    expect(job.accepted).toBe(false);
+    expect(find('survey').accepted).toBe(false);
     clock.mockRestore();
   });
 
@@ -142,7 +146,7 @@ describe('the place of things on the board', () => {
     open('jobs');
     expect(shown(1, 'offer-progress')).toBe('Done. Collect your pay.');
     button('job-survey').click();
-    expect(rows()[1]?.textContent).toContain('Survey, level 2');
+    expect(rows()[1]?.textContent).toContain('Survey, 2 of 10');
     expect(shown(1, 'offer-progress')).toBe('Not taken');
     expect(held()).toEqual(places);
   });
@@ -207,9 +211,27 @@ describe('the place of things on the board', () => {
     expect(body().scrollTop).toBe(0);
   });
 
-  it('says that jobs grow', () => {
+  it('says that jobs grow, and how many there are', () => {
     open('jobs');
-    expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish.');
+    expect(text('.menu-body')).toContain('Jobs grow with your depth and with every job you finish. Each kind has 10 levels, and each level pays once.');
+  });
+
+  it('shows a finished line in the place of its last job', () => {
+    for (const [at, kind] of JOB_KINDS.entries()) {
+      game = begin(createGame(1));
+      game.jobLevels[kind] = 10;
+      open('jobs');
+      const places = held()[at]?.filter((text) => text !== 'Take job');
+      expect(rows()[at]?.textContent).toContain('10 of 10');
+      finishJob(game, find(kind));
+      open('jobs');
+      button(`job-${kind}`).click();
+      expect(rows()[at]?.textContent).toContain('finished');
+      expect(shown(at, 'offer-title')).toBe('All 10 levels done');
+      expect(held()[at]).toEqual(expect.arrayContaining(['All 10 levels done', shown(at, 'offer-detail')]));
+      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
+      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
+    }
   });
 });
 

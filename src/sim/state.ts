@@ -113,7 +113,7 @@ export interface Game {
   readonly charges: Charge[];
   /** At most one job of each kind. */
   readonly jobs: Job[];
-  /** From 1 up to `JOB_LEVEL.max`. */
+  /** The level on the board, from 1. It is one more than `JOB_LEVEL.max` once every level is done. */
   readonly jobLevels: Record<JobKind, number>;
   /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
   readonly jobLooks: Record<JobKind, number>;

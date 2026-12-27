@@ -206,15 +206,36 @@ describe('job offers', () => {
     expect(jobOf(g, 'gallery')).not.toBe(gallery);
   });
 
-  it('puts a dropped job back unchanged, so dropping never buys a better offer', () => {
-    const g = createGame(5);
-    const survey = jobOf(g, 'survey');
-    acceptJob(g, 'survey');
-    for (const m of survey.markers) m.reached = true;
-    dropJob(g, 'survey');
-    expect(jobOf(g, 'survey')).toBe(survey);
-    expect(survey.accepted).toBe(false);
-    expect(jobProgress(g, survey).done).toBe(0);
+  it('offers a dropped job again in another place, with nothing done', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = createGame(seed);
+      for (const kind of ['survey', 'gallery'] as const) {
+        const old = jobOf(g, kind);
+        acceptJob(g, kind);
+        if (old.kind === 'survey') for (const m of old.markers) m.reached = true;
+        else old.dug = 7;
+        dropJob(g, kind);
+        const next = jobOf(g, kind);
+        expect(next.accepted).toBe(false);
+        expect(jobProgress(g, next).done).toBe(0);
+        const place = (job: Job): unknown => (job.kind === 'survey' ? job.markers.map((m) => [m.x, m.row]) : job.kind === 'gallery' ? job.fromRow : job);
+        expect(place(next), `${kind} ${seed}`).not.toEqual(place(old));
+      }
+    }
+  });
+
+  it('asks for another delivery after you drop one, once the bay is empty', () => {
+    const g = createGame(3);
+    const job = jobOf(g, 'delivery');
+    acceptJob(g, 'delivery');
+    g.cargo[job.ore] = 2;
+    dropJob(g, 'delivery');
+    refreshBoard(g);
+    expect(g.jobs.map((j) => j.kind).sort()).toEqual(['gallery', 'survey']);
+    expect(heldForDelivery(g, job.ore)).toBe(0);
+    sellAll(g);
+    refreshBoard(g);
+    expect(jobOf(g, 'delivery').accepted).toBe(false);
   });
 });
 
@@ -290,7 +311,7 @@ describe('doing jobs', () => {
     job.dug = 7;
     dropJob(g, 'gallery');
     acceptJob(g, 'gallery');
-    expect(jobProgress(g, job).done).toBe(0);
+    expect(jobProgress(g, jobOf(g, 'gallery')).done).toBe(0);
   });
 
   it('finishes a gallery dug sideways, which a straight shaft cannot do', () => {
