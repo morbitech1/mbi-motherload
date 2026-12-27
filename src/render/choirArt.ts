@@ -90,14 +90,27 @@ function drawBell(ctx: Ctx, bell: Bell, c: Choir, i: number, health: number, tim
   ctx.restore();
 }
 
-/** Where the next bell will land. It starts faint while the bell still slides over the rig. */
+/** Where the next bell will land. Dashed lines show it while the bell still slides over the rig. */
 function drawTarget(ctx: Ctx, bell: Bell, time: number): void {
   const { place } = bell;
   if (place.kind !== 'aim' && place.kind !== 'shake' && place.kind !== 'fall') return;
   const locked = place.kind !== 'aim';
-  ctx.fillStyle = `rgba(255,170,90,${locked ? 0.2 + 0.08 * Math.sin(time * 24) : 0.08})`;
+  ctx.fillStyle = `rgba(255,170,90,${locked ? 0.2 + 0.08 * Math.sin(time * 24) : 0.13})`;
   ctx.fillRect(bell.x - HW, bell.y, HW * 2, FLOOR - bell.y);
-  if (!locked) return;
+  if (!locked) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,196,110,0.55)';
+    ctx.lineWidth = 0.06;
+    ctx.setLineDash([0.3, 0.3]);
+    for (const x of [bell.x - HW, bell.x + HW]) {
+      ctx.beginPath();
+      ctx.moveTo(x, bell.y);
+      ctx.lineTo(x, FLOOR);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
   ctx.fillStyle = 'rgba(255,196,110,0.9)';
   ctx.fillRect(bell.x - HW, FLOOR - 0.1, HW * 2, 0.1);
   for (const side of [-1, 1]) {
