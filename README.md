@@ -31,7 +31,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 - The game saves to the browser's local storage when you enter or leave a building.
 - The rig digs only while it stands on the ground. Boulders need a blast cap or a breaching charge.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
-- After you pass 300 m, tremors fill in parts of old tunnels every few minutes.
+- After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way up.
 - The Keeper waits in the chamber at 2,600 m.
 
 ## Find your way around the code
@@ -50,3 +50,7 @@ To check a change, run `npm test` and `npm run build`. The build also checks typ
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
+
+## Add a feature
+
+In Claude Code, run `/review-pr-loop <feature>`. It builds the feature, opens a draft pull request, and reviews and playtests it in rounds. Each round is a comment on the pull request. The pull request leaves draft when a round scores 8 or higher with no must-fix findings. New functionality needs tests, and every fix needs a test that fails without it. Significant problems outside the change are reported to you and fixed in the pull request that caused them, or in a new one. To review a pull request that is already open, give its number instead.
