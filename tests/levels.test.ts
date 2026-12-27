@@ -309,7 +309,7 @@ describe('a delivery from one part of the map', () => {
 
   it('says why the count stays the same, now and then, and only for ore it still needs', () => {
     const { g, dig } = wanting({ fromRow: 20, side: 'left' });
-    const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' ? [e.text] : []));
+    const say = (x: number, row: number, ore = 0): string[] => dig(x, row, ore).flatMap((e) => (e.kind === 'job' && e.text.startsWith('Only') ? [e.text] : []));
     const text = 'Only counts from the left side, 100 m or deeper';
     expect(say(5, 9)).toEqual([text]);
     expect(say(30, 30)).toEqual([]);

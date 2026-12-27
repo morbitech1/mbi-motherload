@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { GEAR, type GearGoal } from '../src/data/gear';
+import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { RADIO } from '../src/data/radio';
@@ -167,6 +168,8 @@ describe('a trip', () => {
   it('survives a reload in town, and is lost in one that puts the rig back in town', () => {
     const g = plainGame();
     visit(g, 16);
+    g.cargo[0] = 3;
+    damageRig(g, 2.5, 'fall');
     digRight(g, CELL.soil);
     expect(g.gear.tank.count).toBeGreaterThanOrEqual(15);
     const lost = reload(g);
@@ -179,6 +182,8 @@ describe('a trip', () => {
     expect(lost.gear.lamp.count).toBeGreaterThan(50);
     comeHome(g);
     const kept = reload(g);
+    expect(kept.trip.damage[1]).toBe(2.5);
+    expect(kept.trip.carried[1]).toBe(3);
     expect(kept.trip).toEqual(g.trip);
     expect(kept.gear).toEqual(g.gear);
     expect(kept.gear.tank.ready).toBe(true);
@@ -489,6 +494,19 @@ describe('equipment jobs', () => {
       expect(sent()).toEqual([last?.id]);
       expect(sent()).toEqual([]);
       expect(collectGear(g, id)).toBe(0);
+    }
+  });
+
+  it('are not the only ones with a message at the end', () => {
+    const g = plainGame();
+    const sent = (): string[] => run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
+    run(g, 0.1);
+    for (const [kind, id] of [['delivery', 'doneDelivery'], ['survey', 'doneSurvey'], ['gallery', 'doneGallery']] as const) {
+      g.jobLevels[kind] = JOB_LEVEL.max;
+      expect(sent()).toEqual([]);
+      g.jobLevels[kind] = JOB_LEVEL.max + 1;
+      expect(sent()).toEqual([id]);
+      expect(sent()).toEqual([]);
     }
   });
 

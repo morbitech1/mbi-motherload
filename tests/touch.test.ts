@@ -1030,14 +1030,14 @@ describe('the places of the controls', () => {
       finishGear(game, id);
     }
     play(0.1);
-    expect(lines()).toEqual(['0/10 Cobalt thread, 0/6 Dusk quartz ', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
+    expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
     for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
     putInCell(game, 20, 30);
     play(0.1);
-    expect(lines()).toEqual(['0/10 Cobalt thread, 0/6 Dusk quartz ', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
+    expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns']);
     game.jobs.pop();
     play(0.1);
-    expect(lines()).toEqual(['0/10 Cobalt thread, 0/6 Dusk quartz ', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
+    expect(lines()).toEqual(['Delivery right side, from 2,590 m', 'Survey 0/1 markers', '7 equipment jobs Collect $880,000']);
   });
 
   const PASSING = new Set(['#radio', '#toast']);

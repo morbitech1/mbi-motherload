@@ -378,6 +378,7 @@ describe('the equipment jobs on the board', () => {
     game.gear.hull.step = 1;
     open('jobs');
     expect(says(row('drill'), 'offer-progress')).toBe('Last trip: 12 of 25 tiles');
+    expect(row('drill')?.querySelector('button')?.disabled).toBe(true);
     expect(says(row('hull'), 'offer-progress')).toBe('Needs the Riveted steel');
     expect(row('hull')?.classList.contains('taken')).toBe(false);
     game.upgrades.hull = 1;
@@ -412,6 +413,7 @@ describe('the equipment jobs on the board', () => {
       game = begin(createGame(1));
       open('jobs');
       const held = heldBy(row(id) ?? document.body);
+      expect(held).toEqual(expect.arrayContaining(['All 6 jobs done', 'There is no more work of this kind in this run.']));
       for (const [step, { name }] of PARTS[id].tiers.entries()) {
         game = begin(createGame(1));
         game.gear[id].step = step;
@@ -429,6 +431,7 @@ describe('the equipment jobs on the board', () => {
 
   it('show on the game screen that there is something to collect', () => {
     const sign = (): string => { tap('Escape'); play(0.1); return text('.jobs'); };
+    game.gear.drill.count = 12;
     expect(sign()).toBe('');
     finishGear(game, 'drill');
     expect(sign()).toContain('Drill job doneCollect $80 at the job board');
