@@ -41,7 +41,7 @@ export const JOB_FUEL = { flight: 0.35, trip: 0.75, load: 0.5 } as const;
  */
 export const JOB_PAY = {
   survey: { base: 11, perMarker: 0.75, perColumn: 0.18 },
-  gallery: { base: 6.6, perTile: 0.25, perColumn: 0.3 },
+  gallery: { base: 7.8, perTile: 0.2, perColumn: 0.25 },
   delivery: { priceFactor: 2, feeUnits: 5, minFee: 150 },
 } as const;
 
