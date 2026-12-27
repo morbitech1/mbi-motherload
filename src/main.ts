@@ -243,7 +243,7 @@ function showPause(): void {
         : null,
       h('div', { class: 'pair' },
         h('button', { key: 'zoom-out', onClick: () => { zoomBy(1 / ZOOM_STEP); menu.refresh(); } }, 'Zoom out'),
-        h('span', { class: 'dim' }, `${Math.round(scene.zoom * 100)}%`),
+        h('span', { class: 'dim' }, `${Math.round(scene.zoomInUse(game) * 100)}%`),
         h('button', { key: 'zoom-in', onClick: () => { zoomBy(ZOOM_STEP); menu.refresh(); } }, 'Zoom in')),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, game.echoes > 0 ? 'Lets you end the run' : 'You have no echoes yet')),
@@ -382,6 +382,12 @@ function dock(): void {
     refresh: () => menu.refresh(),
     close: () => { save(); closeMenu(); },
     save,
+    hiddenLight: () => scene.hiddenLight(game),
+    showAllLight: () => {
+      scene.showAllLight(game);
+      saveZoom(store, scene.zoom);
+      menu.ignoreSecondClick(); // The button goes away, and another one can take its place.
+    },
   };
   openMenu(() => shopView(building.id, hooks));
 }
@@ -463,7 +469,10 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-window.addEventListener('resize', () => scene.resize());
+window.addEventListener('resize', () => {
+  scene.resize();
+  menu.refresh(); // The menus tell how much the screen shows.
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && phase === 'playing' && !menu.isOpen) showPause();
 });

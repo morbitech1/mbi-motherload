@@ -96,7 +96,7 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   },
   lamp: {
     label: 'Lamp',
-    blurb: 'Lights more of the ground around you, mostly to the sides.',
+    blurb: 'Lights more ground, mostly to the sides, so you find more echoes and relics.',
     describe: (v) => `${v} tiles to each side`,
     tiers: [
       { name: 'Candle jar', price: 0, value: 6 },

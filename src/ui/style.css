@@ -118,6 +118,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 #screen .tab { padding: 8px 2px; font-size: 15px; text-align: center; }
 #screen .tab.on { background: var(--cream); color: var(--ink); border-color: var(--cream); }
 .tab.on small { color: #5b4d68; }
+.hint { display: flex; align-items: center; gap: 12px; margin: 8px 0; line-height: 1.3; }
+.hint button { flex: none; }
 .tiers, .cargo { display: grid; gap: 4px; margin-top: 8px; }
 .tier, .cargo-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; background: var(--panel-raised); border-radius: 5px; min-height: 52px; }
 .tier.fitted { box-shadow: inset 4px 0 0 var(--teal); }

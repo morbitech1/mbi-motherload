@@ -12,6 +12,7 @@ import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
   itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
+import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt } from '../util';
 import { h } from './dom';
@@ -25,6 +26,9 @@ export interface ShopHooks {
   readonly close: () => void;
   readonly save: () => boolean;
   readonly sound: { click(): void; buy(): void; sell(): void };
+  /** The columns the lamp lights and the screen shows, or null if the screen shows them all. */
+  readonly hiddenLight: () => HiddenLight | null;
+  readonly showAllLight: () => void;
 }
 
 const purse = (g: Game): HTMLElement => h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatCash(g.cash)));
@@ -153,6 +157,14 @@ function jobBoard(k: ShopHooks): MenuView {
 
 let openPart: PartId = 'drill';
 
+/** Without this, a better lamp seems to do nothing on a screen that shows fewer columns than it lights. */
+function zoomHint(k: ShopHooks): HTMLElement | null {
+  const light = k.hiddenLight();
+  return light && h('div', { class: 'hint' },
+    h('span', { class: 'grow' }, `It lights ${light.lit} tiles across. Your screen shows ${light.shown}.`),
+    h('button', { key: 'show-light', onClick: () => { k.showAllLight(); k.sound.click(); k.refresh(); } }, 'Zoom out'));
+}
+
 function works(k: ShopHooks): MenuView {
   const { game: g } = k;
   const part = PARTS[openPart];
@@ -180,6 +192,7 @@ function works(k: ShopHooks): MenuView {
         h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost))),
       tabs,
       h('p', { class: 'dim' }, part.blurb),
+      openPart === 'lamp' ? zoomHint(k) : null,
       tiers,
     ],
   };

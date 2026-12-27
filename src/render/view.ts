@@ -19,9 +19,14 @@ const FEWEST_ROWS = 6;
  */
 export function zoomRange(width: number, height: number, ratio: number, lampColumns: number): { readonly min: number; readonly max: number } {
   const standard = tileSize(width, height);
-  const smallest = Math.max(width / WORLD.width, Math.min(SMALLEST_TILE * ratio, width / lampColumns));
+  const smallest = Math.max(width / WORLD.width, Math.min(SMALLEST_TILE * ratio, Math.floor(width / lampColumns)));
   const largest = Math.min(width / FEWEST_COLUMNS, height / FEWEST_ROWS);
   return { min: Math.min(standard, Math.ceil(smallest)), max: Math.max(standard, Math.floor(largest)) };
+}
+
+/** The largest tile that shows every column the lamp lights, or the smallest one if the whole map does not fit. */
+export function lampTile(width: number, height: number, ratio: number, lampColumns: number): number {
+  return Math.max(zoomRange(width, height, ratio, lampColumns).min, Math.floor(width / Math.min(lampColumns, WORLD.width)));
 }
 
 /** Text and arrows over the ground get smaller with the tiles until a tile has this many CSS pixels. */

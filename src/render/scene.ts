@@ -16,7 +16,7 @@ import { drawOutposts } from './outpostArt';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
-import { lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
+import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawSky } from './sky';
 import { Terrain } from './terrain';
 import { drawLichen, drawTown } from './town';
@@ -26,6 +26,13 @@ const MAX_SPRITE = 200;
 /** Seconds the zoom has to rest before new sprites get painted, and how many milliseconds of each frame that takes. */
 const REST = 0.2;
 const PAINT_TIME = 4;
+
+export interface HiddenLight {
+  readonly lit: number;
+  readonly shown: number;
+}
+
+const lampColumns = (g: Game): number => lampReach(g).across * 2;
 
 export class Scene {
   private readonly ctx: Ctx;
@@ -70,7 +77,11 @@ export class Scene {
   }
 
   private range(g: Game): { readonly min: number; readonly max: number } {
-    return zoomRange(this.canvas.width, this.canvas.height, this.ratio, lampReach(g).across * 2);
+    return zoomRange(this.canvas.width, this.canvas.height, this.ratio, lampColumns(g));
+  }
+
+  private lampTile(g: Game): number {
+    return lampTile(this.canvas.width, this.canvas.height, this.ratio, lampColumns(g));
   }
 
   /** The tile size the player asks for, as far as this screen and the lamp allow it. */
@@ -83,6 +94,21 @@ export class Scene {
   zoomBy(factor: number, g: Game): void {
     const { min, max } = this.range(g);
     this.zoom = clamp(this.wanted(g) * factor, min, max) / this.standard;
+  }
+
+  /** The zoom on the screen. The one the player asked for can be out of range, for example with a weaker lamp. */
+  zoomInUse(g: Game): number { return this.wanted(g) / this.standard; }
+
+  /** How many columns the lamp lights and how many the screen shows, or null if it shows them all. */
+  hiddenLight(g: Game): HiddenLight | null {
+    const tile = Math.round(this.wanted(g));
+    if (tile <= this.lampTile(g)) return null;
+    return { lit: Math.min(lampColumns(g), WORLD.width), shown: Math.floor(this.canvas.width / tile) };
+  }
+
+  /** Moves the camera just far enough away to show all columns the lamp lights. */
+  showAllLight(g: Game): void {
+    this.zoom = this.lampTile(g) / this.standard;
   }
 
   /** Moves the tile size toward the player's zoom, and paints new sprites once it rests there. */
@@ -153,13 +179,14 @@ export class Scene {
     const shakeX = (Math.sin(time * 61) + Math.sin(time * 97)) * 0.5 * fx.shake * 0.5;
     const shakeY = (Math.sin(time * 73) + Math.sin(time * 89)) * 0.5 * fx.shake * 0.5;
     // Whole pixels keep seams from showing between tiles.
-    const { left, top } = this.corner(shakeX, shakeY);
+    const corner = this.corner(shakeX, shakeY);
+    const { left, top } = corner;
 
     const text = textScale(tile, this.ratio);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     if (top < 0) drawSky(ctx, canvas.width, canvas.height, -top, this.camX, tile, time);
-    this.terrain.draw(ctx, g, { left, top, tile }, this.sprites, time);
+    this.terrain.draw(ctx, g, corner, this.sprites, time);
 
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
@@ -183,7 +210,7 @@ export class Scene {
     fx.draw(ctx);
 
     this.drawGlow(g, left, top, time);
-    this.fog.draw(ctx, g, this.corner(shakeX, shakeY), dt);
+    this.fog.draw(ctx, g, corner, dt);
     toWorld();
     if (!hideRig) drawPointers(ctx, g, text);
     fx.drawLabels(ctx, text);

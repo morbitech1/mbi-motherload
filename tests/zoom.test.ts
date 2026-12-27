@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { PARTS } from '../src/data/parts';
 import { Scene } from '../src/render/scene';
-import { textScale, tileSize, zoomRange } from '../src/render/view';
+import { lampTile, textScale, tileSize, zoomRange } from '../src/render/view';
 import { serialize, type SaveStore } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { coveredByControls } from '../src/ui/touch';
 import { loadZoom, saveZoom, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
-import { begin, button, down, menuTitle, play, tap } from './page';
+import { begin, button, down, menuTitle, mouseClick, play, tap } from './page';
 
 const KEY = 'gravelheart.zoom';
 const stored = (): number => Number(localStorage.getItem(KEY));
@@ -40,6 +41,22 @@ describe('how far the player can zoom', () => {
     const { min } = zoomRange(750, 1334, 2, 41);
     expect(750 / min).toBeGreaterThan(38);
     expect(750 / zoomRange(750, 1334, 2, 27).min).toBeGreaterThanOrEqual(26);
+  });
+
+  it('has a zoom that shows all that a lamp lights and no more, on every screen', () => {
+    for (const [width, height, ratio] of SCREENS) {
+      for (const { value } of PARTS.lamp.tiers) {
+        const columns = value * 2 + 1;
+        const w = width * ratio;
+        const tile = lampTile(w, height * ratio, ratio, columns);
+        const where = `${width} x ${height}, ${columns} columns`;
+        // The best lamp reaches past both edges of the map, and the screen never shows more than the map.
+        if (columns < WORLD.width) expect(w / tile, where).toBeGreaterThanOrEqual(columns);
+        else expect(w / tile, where).toBeGreaterThan(WORLD.width - 2.5);
+        expect(w / (tile + 1), where).toBeLessThan(columns);
+        expect(tile, where).toBeGreaterThanOrEqual(zoomRange(w, height * ratio, ratio, columns).min);
+      }
+    }
   });
 
   it('keeps text readable when tiles get small', () => {
@@ -243,6 +260,96 @@ describe('zooming on the page', () => {
   });
 });
 
+describe('a lamp that lights more than the screen shows', () => {
+  const size = { innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
+  let game: Game;
+  const hint = (): string | null => document.querySelector('.hint span')?.textContent ?? null;
+  const turn = (innerWidth: number, innerHeight: number, devicePixelRatio = 2): void => {
+    Object.assign(window, { innerWidth, innerHeight, devicePixelRatio });
+    window.dispatchEvent(new Event('resize'));
+  };
+  const enterWorks = (): void => {
+    game.rig.x = 25;
+    play(0.1);
+    tap('KeyE');
+    expect(menuTitle()).toBe('The Works');
+    button('tab-lamp').click();
+  };
+  const zoomTo = (step: '+' | '-', times: number): void => {
+    for (let i = 0; i < times; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: step, code: 'Slash' }));
+  };
+  beforeEach(() => {
+    turn(390, 844);
+    game = begin(createGame(1));
+    game.cash = 1e7;
+    play(0.1);
+    zoomTo('+', 30); // About 9 columns.
+  });
+  afterEach(() => {
+    tap('Escape');
+    turn(size.innerWidth, size.innerHeight, size.devicePixelRatio);
+  });
+
+  it('says so in the Works, with the real numbers, and again right after a better one is bought', () => {
+    enterWorks();
+    expect(hint()).toBe('It lights 13 tiles across. Your screen shows 9.');
+    button('buy-lamp-1').click();
+    expect(hint()).toBe('It lights 17 tiles across. Your screen shows 9.');
+    button('buy-lamp-5').click();
+    expect(hint()).toBe('It lights 40 tiles across. Your screen shows 9.');
+    button('tab-hull').click();
+    expect(hint()).toBeNull();
+  });
+
+  it('offers to zoom out just far enough, and remembers that zoom', () => {
+    enterWorks();
+    button('buy-lamp-2').click();
+    button('show-light').focus();
+    button('show-light').click();
+    expect(hint()).toBeNull();
+    expect(document.activeElement).toBe(button('tab-lamp'));
+    expect(stored() * tileSize(780, 1688)).toBeCloseTo(Math.floor(780 / 21));
+    button('buy-lamp-3').click();
+    expect(hint()).toBe('It lights 27 tiles across. Your screen shows 21.');
+    button('buy-lamp-5').click();
+    button('show-light').click();
+    expect(hint()).toBeNull();
+  });
+
+  it('does not let a double tap on that button buy a lamp', () => {
+    enterWorks();
+    mouseClick('show-light');
+    expect(hint()).toBeNull();
+    mouseClick('buy-lamp-1');
+    expect(game.upgrades.lamp).toBe(0);
+  });
+
+  it('follows a phone that turns while the menu is open', () => {
+    enterWorks();
+    button('buy-lamp-5').click();
+    turn(844, 390);
+    const shown = Math.floor(1688 / Math.round(tileSize(1688, 780) * stored()));
+    expect(shown).toBeGreaterThan(15);
+    expect(hint()).toBe(`It lights 40 tiles across. Your screen shows ${shown}.`);
+    expect(menuTitle()).toBe('The Works');
+  });
+
+  it('lets the pause menu show the zoom in use, also for a new rig that cannot zoom out as far', () => {
+    game.upgrades.lamp = 5;
+    zoomTo('-', 30);
+    const percent = (): string | undefined => document.querySelector('.pair span')?.textContent ?? undefined;
+    const standard = tileSize(780, 1688);
+    tap('Escape');
+    expect(percent()).toBe(`${Math.round((20 / standard) * 100)}%`);
+    tap('Escape');
+    begin(createGame(2));
+    tap('Escape');
+    expect(percent()).toBe(`${Math.round((32 / standard) * 100)}%`);
+    button('zoom-in').click();
+    expect(percent()).toBe(`${Math.round((32 / standard) * 100 * ZOOM_STEP)}%`);
+  });
+});
+
 describe('the camera at every zoom', () => {
   const size = { width: window.innerWidth, height: window.innerHeight };
   const ratio = window.devicePixelRatio;
@@ -292,6 +399,13 @@ describe('the camera at every zoom', () => {
     for (const [width, height] of [[375, 667], [844, 390], [1280, 760]] as const) {
       expect(scene(width, height, 1).corner().tile).toBe(tileSize(width, height));
     }
+  });
+
+  it('knows the zoom in use when the stored one is damaged', () => {
+    const standard = tileSize(1280, 760);
+    expect(scene(1280, 760, 1e12).zoomInUse(game)).toBeCloseTo(126 / standard);
+    expect(scene(1280, 760, 1e-12).zoomInUse(game)).toBeCloseTo(32 / standard);
+    expect(scene(1280, 760, 1).zoomInUse(game)).toBe(1);
   });
 
   it('stops at both ends, and comes back from there at once', () => {
