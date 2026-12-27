@@ -1,0 +1,6 @@
+{
+  // Publishes the built game to https://gravelheart.<your subdomain>.workers.dev
+  "name": "gravelheart",
+  "compatibility_date": "2026-12-27",
+  "assets": { "directory": "./dist" }
+}

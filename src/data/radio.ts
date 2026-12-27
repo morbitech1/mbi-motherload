@@ -2,7 +2,7 @@ export type RadioTrigger =
   | { readonly kind: 'start' }
   /**
    * `drill` is the lowest drill tier that gets the message, counted from 0. A new rig with a few fuel cans can
-   * dive anywhere, so a big bonus waits for the drill that cuts the rock above it.
+   * dive anywhere, so a big bonus waits for a better drill.
    */
   | { readonly kind: 'depth'; readonly row: number; readonly drill?: number }
   | { readonly kind: 'tremor' }
@@ -30,7 +30,7 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'd255', from: 'Quill', trigger: { kind: 'depth', row: 255 }, text: 'Quill here. Gas pockets start at this depth. They look like plain ground until your drill lights them. Watch for thin bubbles in the rock.' },
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Take it and armor up.' },
-  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something guards the heart. I went down to look at it. I do not remember coming back up. Bring charges.' },
+  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470, drill: 4 }, text: 'Something guards the heart. I went down to look at it. I do not remember coming back up. Bring charges.' },
   { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once a rig is lost, or you scuttle it, you can end the run and trade your echoes for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is it. That is the Keeper. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
