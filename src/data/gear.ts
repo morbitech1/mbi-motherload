@@ -2,8 +2,8 @@ import type { ItemId } from './items';
 import type { PartId } from './parts';
 
 /**
- * What an equipment job asks for. Rock counts over the whole run. Everything else counts in one trip, and
- * only once the rig is back in town. A job with `fromRow` counts what happens in that row or deeper.
+ * What an equipment job asks for. Rock and light count over the whole run. Everything else counts in one
+ * trip, and only once the rig is back in town. A job with `fromRow` counts what happens in that row or deeper.
  */
 export type GearGoal =
   /** `oneTank` also rules out a jerrycan and every way home but flying. */
@@ -19,7 +19,9 @@ export type GearGoal =
   | { readonly kind: 'units'; readonly count: number }
   /** Kinds of ore, with at least this many units of each. */
   | { readonly kind: 'kinds'; readonly count: number; readonly units: number }
-  | { readonly kind: 'worth'; readonly cash: number };
+  | { readonly kind: 'worth'; readonly cash: number }
+  /** Cells the lamp has lit. */
+  | { readonly kind: 'light'; readonly count: number; readonly fromRow: number };
 
 export interface GearStep {
   readonly goal: GearGoal;
@@ -83,5 +85,13 @@ export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
     { goal: { kind: 'worth', cash: 9_000 }, cash: 13_000 },
     { goal: { kind: 'kinds', count: 4, units: 9 }, cash: 90_000 },
     { goal: { kind: 'worth', cash: 500_000 }, cash: 120_000 },
+  ],
+  lamp: [
+    { goal: { kind: 'light', count: 300, fromRow: 10 }, cash: 80, item: 'cap' },
+    { goal: { kind: 'light', count: 700, fromRow: 30 }, cash: 500 },
+    { goal: { kind: 'light', count: 1_200, fromRow: 80 }, cash: 2_500 },
+    { goal: { kind: 'light', count: 1_800, fromRow: 160 }, cash: 12_000 },
+    { goal: { kind: 'light', count: 2_600, fromRow: 260 }, cash: 80_000 },
+    { goal: { kind: 'light', count: 3_400, fromRow: 380 }, cash: 110_000 },
   ],
 };

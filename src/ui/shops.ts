@@ -14,11 +14,13 @@ import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
   itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
+import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt, pick } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
+import { usesTouch } from './touch';
 
 export interface ShopHooks {
   readonly game: Game;
@@ -26,6 +28,9 @@ export interface ShopHooks {
   readonly close: () => void;
   readonly save: () => boolean;
   readonly sound: { click(): void; buy(): void; sell(): void };
+  /** The columns the lamp lights and the screen shows, or null if the screen shows them all. */
+  readonly hiddenLight: () => HiddenLight | null;
+  readonly showAllLight: () => void;
 }
 
 const purse = (g: Game): HTMLElement => h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatCash(g.cash)));
@@ -113,8 +118,8 @@ function confirmDrop(k: ShopHooks, job: Job): MenuView {
     title: 'Drop this job?', onClose: back,
     body: [
       h('p', {}, `${describeJob(job).title}: ${describeProgress(k.game, job)} done. `, job.kind === 'delivery'
-        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board asks for something else.'
-        : 'You lose this progress. The board then offers the same level in another place.'),
+        ? 'The ore stays in your bay, and you can sell it. Once the bay is empty, the board offers the same level again. The next offer never pays more than this job.'
+        : 'You lose this progress. The board then offers the same level in another place. The next offer never pays more than this job.'),
       h('button', { class: 'wide primary', key: 'keep', onClick: back }, 'Keep the job'),
       h('button', { class: 'wide', key: 'drop', onClick: () => { dropJob(k.game, job.kind); back(); } }, 'Drop the job'),
     ],
@@ -142,7 +147,9 @@ const FINISHED = finishedTexts(JOB_LEVEL.max);
 const LONGEST_TEXTS: Readonly<Record<JobKind, readonly JobTexts[]>> = {
   delivery: [
     NO_DELIVERY,
+    jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20 }),
     ...ORES.map((_, ore) => jobTexts({ ...biggest, kind: 'delivery', ore: longestName, units: 20, second: { ore, units: 20 } })),
+    jobTexts({ ...biggest, kind: 'delivery', ore: 0, units: 20, place: { fromRow: lastRow, side: 'right', found: [99, 0] } }),
   ],
   survey: SURVEY_SHAPES.map((shape) => jobTexts({
     ...biggest, kind: 'survey', shape, markers: Array.from({ length: SURVEY.markers[1] }, (_, i) => ({ x: i, row: lastRow - i, reached: true })),
@@ -232,8 +239,12 @@ function gearRow(k: ShopHooks, id: PartId): HTMLElement {
   }, gearTexts(id));
 }
 
+const HOW_JOBS_WORK = `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`;
+const ALL_DONE = `You have done all ${JOB_KINDS.length * JOB_LEVEL.max} of these jobs. Nothing more goes up here in this run.`;
+
 function jobBoard(k: ShopHooks): MenuView {
   const { game: g } = k;
+  const isAllDone = JOB_KINDS.every((kind) => isLineDone(g, kind));
   refreshBoard(g);
   const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
   if (leaving) return confirmDrop(k, leaving);
@@ -242,7 +253,7 @@ function jobBoard(k: ShopHooks): MenuView {
     body: [
       purse(g),
       h('div', { class: 'offers' }, ...JOB_KINDS.map((kind) => jobRow(k, kind))),
-      h('p', { class: 'dim' }, `Jobs grow with your depth and with every job you finish. Each kind has ${JOB_LEVEL.max} levels, and each level pays once. You can take all three at once. Come back here for your pay. Offers you leave move after your next sale.`),
+      h('p', { class: 'dim' }, roomy('', isAllDone ? ALL_DONE : HOW_JOBS_WORK, [HOW_JOBS_WORK])),
       h('h3', {}, 'Jobs for your equipment'),
       h('p', { class: 'dim' }, 'You do not have to take these. What you do in one trip counts when you are back in town, and starts again when you leave.'),
       h('div', { class: 'offers gear' }, ...PART_IDS.map((id) => gearRow(k, id))),
@@ -251,6 +262,14 @@ function jobBoard(k: ShopHooks): MenuView {
 }
 
 let openPart: PartId = 'drill';
+
+/** Without this, a better lamp seems to do nothing on a screen that shows fewer columns than it lights. */
+function zoomHint(k: ShopHooks): HTMLElement | null {
+  const light = k.hiddenLight();
+  return light && h('div', { class: 'hint' },
+    h('span', { class: 'grow' }, `It lights ${light.lit} tiles across. Your screen shows ${light.shown}.`),
+    h('button', { key: 'show-light', onClick: () => { k.showAllLight(); k.sound.click(); k.refresh(); } }, 'Zoom out'));
+}
 
 function works(k: ShopHooks): MenuView {
   const { game: g } = k;
@@ -279,6 +298,7 @@ function works(k: ShopHooks): MenuView {
         h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost))),
       tabs,
       h('p', { class: 'dim' }, part.blurb),
+      openPart === 'lamp' ? zoomHint(k) : null,
       tiers,
     ],
   };
@@ -296,7 +316,7 @@ function supply(k: ShopHooks): MenuView {
         const none = id === 'outpost' && g.items.outpost === 0 ? 'All built' : 'Full';
         return h('div', { class: 'tier' }, itemIcon(id),
           h('span', { class: 'grow' }, item.name, h('small', {}, item.blurb)),
-          h('span', { class: 'dim' }, `${g.items[id]} held, key ${i + 1}`),
+          h('span', { class: 'dim' }, usesTouch() ? `${g.items[id]} held` : `${g.items[id]} held, key ${i + 1}`),
           h('button', { key: `item-${id}`, disabled: price === null || g.cash < price, onClick: () => { if (buyItem(g, id)) k.sound.buy(); k.refresh(); } },
             price === null ? none : formatCash(price)));
       })),

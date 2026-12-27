@@ -1,11 +1,12 @@
 import { ITEM_IDS, type ItemId } from './data/items';
-import type { Controls } from './sim/state';
+import { NO_INPUT, type Controls } from './sim/state';
 
 export type Command =
   | { readonly kind: 'dock' }
   | { readonly kind: 'cargo' }
   | { readonly kind: 'pause' }
   | { readonly kind: 'mute' }
+  | { readonly kind: 'zoom'; readonly closer: boolean }
   | { readonly kind: 'item'; readonly id: ItemId };
 
 const HELD: Readonly<Record<string, keyof Controls>> = {
@@ -15,7 +16,10 @@ const HELD: Readonly<Record<string, keyof Controls>> = {
   ArrowDown: 'down', KeyS: 'down',
 };
 
-function commandFor(code: string): Command | null {
+function commandFor(code: string, key: string): Command | null {
+  // The place of these two depends on the keyboard, so what they type counts. On some, + shares a key with =.
+  if (key === '+' || key === '=') return { kind: 'zoom', closer: true };
+  if (key === '-') return { kind: 'zoom', closer: false };
   switch (code) {
     case 'KeyE':
     case 'Enter': return { kind: 'dock' };
@@ -38,6 +42,8 @@ function commandFor(code: string): Command | null {
  */
 export class Input {
   private readonly held = new Set<string>();
+  /** What the joypad on a touchscreen asks for. It adds to the keys. */
+  stick: Controls = NO_INPUT;
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
@@ -49,17 +55,17 @@ export class Input {
         e.preventDefault();
         return;
       }
-      const command = commandFor(e.code);
+      const command = commandFor(e.code, e.key);
       if (!command) return;
       e.preventDefault();
-      if (!e.repeat) onCommand(command);
+      if (!e.repeat || command.kind === 'zoom') onCommand(command);
     });
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.held.clear());
   }
 
   get controls(): Controls {
-    const on = { left: false, right: false, up: false, down: false };
+    const on = { ...this.stick };
     for (const code of this.held) {
       const key = HELD[code];
       if (key) on[key] = true;

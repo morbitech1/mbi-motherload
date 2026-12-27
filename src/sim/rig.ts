@@ -3,7 +3,7 @@ import { betterEchoes, echoesAt } from '../data/echoes';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
-import { noteDrilled } from './jobs';
+import { noteDrilled, noteMined } from './jobs';
 import { keeperPlatform } from './keeper';
 import {
   baySize, cargoUnits, damageRig, loadRatio, partValue, wreck,
@@ -147,6 +147,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
         g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
+        noteMined(g, tile.index, tx, ty);
         g.events.push({ kind: 'ore', index: tile.index, ...at });
       }
       return;

@@ -42,6 +42,16 @@ export const DIG = {
   minSeconds: 0.12,
 } as const;
 
+export const SIGHT = {
+  /** The lamp reaches at least this far up and down, or a falling rig would meet the ground too late. */
+  minUpDown: 6.5,
+  /** The first rows under the sky are always lit. */
+  openRows: 2,
+  outpostRadius: 3,
+  /** A save from before the lamp has seen everything down to this many rows below its deepest one. */
+  oldSaveRows: 6,
+} as const;
+
 export const PRICES = {
   fuelPerLiter: 2,
   repairPerPoint: 8,

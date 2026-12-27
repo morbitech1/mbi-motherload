@@ -19,9 +19,9 @@ export const JOB_LEVEL = {
  * row, so there is something new more often.
  */
 export const JOB_OPENS: Readonly<Record<JobKind, readonly number[]>> = {
-  delivery: [0, 0, 0, 20, 45, 85, 140, 215, 300, 390],
-  survey: [0, 0, 0, 25, 60, 105, 165, 240, 325, 415],
-  gallery: [0, 0, 0, 35, 70, 125, 190, 265, 350, 440],
+  delivery: [0, 0, 0, 15, 35, 65, 120, 200, 295, 390],
+  survey: [0, 0, 0, 20, 45, 85, 145, 225, 320, 415],
+  gallery: [0, 0, 0, 28, 55, 100, 170, 250, 340, 440],
 };
 
 /** Values at level 1 and at the highest level. The levels between them get values between them. */
@@ -53,7 +53,8 @@ export const JOB_FUEL = { flight: 0.35, trip: 0.75, load: 0.5 } as const;
 export const JOB_PAY = {
   survey: { base: 11, perMarker: 0.75, perColumn: 0.18 },
   gallery: { base: 7.8, perTile: 0.2, perColumn: 0.25 },
-  delivery: { priceFactor: 2, feeUnits: 5, minFee: 150 },
+  /** The fee grows by `perLimit` for a depth the ore has to come from, and once more for a side. */
+  delivery: { priceFactor: 2, feeUnits: 5, perLimit: 0.5 },
 } as const;
 
 export const SURVEY_SHAPES = ['line', 'slope', 'zigzag', 'sides'] as const;
@@ -86,10 +87,27 @@ export const GALLERY = {
   spareColumns: 3,
 } as const satisfies { rows: number; tiles: Range; columns: Range; vary: number; shift: number; spareColumns: number };
 
+/**
+ * A small bay caps the load, and only one ore is common in the first rows. So a level also differs from the
+ * one before it by where the ore has to come from, and more ore from the same place is never the whole job.
+ */
 export const DELIVERY = {
-  /** The smallest load. An offer asks for up to `spare` units more. */
   units: [4, 16],
-  spare: 3,
   /** Share of a load of two ores that comes from the deeper one. */
   deepShare: 0.4,
-} as const satisfies { units: Range; spare: number; deepShare: number };
+  /**
+   * Levels that count ore only from some row on. After `JOB_LEVEL.lastAbove` that is the first row the
+   * driver has not seen yet, and before that it is this share of the way down.
+   */
+  deepLevels: [2, 5, 6, 7, 8, 9, 10],
+  deepFrom: 0.57,
+  /** Levels that count ore only from the left or right end of the map, and how many columns an end has. */
+  sideLevels: [3, 6, 8, 10],
+  sideColumns: 14,
+  /** The board looks for the ore this many rows past the deepest row, and further where only a side counts. */
+  searchRows: 40,
+  sideSearchRows: 60,
+} as const satisfies {
+  units: Range; deepShare: number; deepLevels: readonly number[]; deepFrom: number; sideLevels: readonly number[]; sideColumns: number;
+  searchRows: number; sideSearchRows: number;
+};

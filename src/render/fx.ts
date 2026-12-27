@@ -14,7 +14,8 @@ interface Particle {
   color: string;
 }
 
-interface Label { x: number; y: number; text: string; color: string; age: number; life: number }
+/** `line` counts the labels below this one that started at about the same place. */
+interface Label { x: number; y: number; line: number; text: string; color: string; age: number; life: number }
 
 const MAX_PARTICLES = 700;
 
@@ -39,8 +40,8 @@ export class Effects {
 
   label(x: number, y: number, text: string, color: string, life = 1.3): void {
     // Stack labels that would start on top of each other.
-    const crowd = this.labels.filter((l) => Math.abs(l.x - x) < 1.5 && l.age < 0.45).length;
-    this.labels.push({ x, y: y - crowd * 0.34, text, color, age: 0, life });
+    const line = this.labels.filter((l) => Math.abs(l.x - x) < 1.5 && l.age < 0.45).length;
+    this.labels.push({ x, y, line, text, color, age: 0, life });
   }
 
   burst(x: number, y: number, count: number, colors: readonly string[], speed: number, options: Partial<Particle> = {}): void {
@@ -199,15 +200,16 @@ export class Effects {
     ctx.globalAlpha = 1;
   }
 
-  drawLabels(ctx: Ctx): void {
+  /** `scale` is 1 at the usual size. */
+  drawLabels(ctx: Ctx, scale: number): void {
     for (const l of this.labels) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
       ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
       // The camera stops at the edges of the map, so a label there moves inward to stay whole.
-      const half = ctx.measureText(l.text).width / 200 + 0.1;
-      ctx.translate(clamp(l.x, half, WORLD.width - half), l.y);
-      ctx.scale(0.01, 0.01);
+      const half = (ctx.measureText(l.text).width / 200) * scale + 0.1;
+      ctx.translate(clamp(l.x, half, WORLD.width - half), l.y - l.line * 0.34 * scale);
+      ctx.scale(0.01 * scale, 0.01 * scale);
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
       ctx.lineWidth = 7;

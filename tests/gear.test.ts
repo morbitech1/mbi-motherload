@@ -15,6 +15,10 @@ import { getCell, setCell } from '../src/sim/world';
 import { comeHome, DT, finishGear, plainGame, putInCell, run } from './helpers';
 
 const STEPS = PART_IDS.flatMap((id) => GEAR[id].map((step, at) => ({ id, at, ...step })));
+/** Whether a goal starts over with every trip. */
+const isPerTrip = (goal: GearGoal): boolean => goal.kind !== 'rock' && goal.kind !== 'light';
+/** What the driver has seen from some row down. */
+const seenFrom = (g: Game, row: number): Uint8Array => g.seen.subarray(row * WORLD.width, WORLD.soilRows * WORLD.width);
 
 function stored(g: Game, change: (data: Record<string, unknown>) => void = () => undefined): ReturnType<typeof loadGame> {
   const data = JSON.parse(serialize(g)) as Record<string, unknown>;
@@ -87,6 +91,10 @@ function work(g: Game, goal: GearGoal): void {
         if (Math.floor(g.rig.x) === WORLD.width - 1) visit(g, Math.floor(g.rig.y) + 3, 0);
         digRight(g, goal.kind === 'rock' ? rockCell(goal.rock) : i % 2 ? CELL.gas : CELL.magma);
       }
+      return;
+    case 'light':
+      visit(g, 5);
+      seenFrom(g, goal.fromRow).fill(1, 0, goal.count);
       return;
     case 'units':
     case 'kinds':
@@ -165,7 +173,10 @@ describe('a trip', () => {
     expect(lost.rig.y).toBeLessThan(0);
     expect(lost.trip).toMatchObject({ away: false, deepest: 0, tiles: 0 });
     expect(run(lost, 1).filter((e) => e.kind === 'job')).toEqual([]);
-    expect(PART_IDS.map((id) => lost.gear[id])).toEqual(PART_IDS.map(() => ({ step: 0, count: 0, ready: false })));
+    // The driver remembers what the lamp has shown.
+    const perTrip = PART_IDS.filter((id) => id !== 'lamp');
+    expect(perTrip.map((id) => lost.gear[id])).toEqual(perTrip.map(() => ({ step: 0, count: 0, ready: false })));
+    expect(lost.gear.lamp.count).toBeGreaterThan(50);
     comeHome(g);
     const kept = reload(g);
     expect(kept.trip).toEqual(g.trip);
@@ -197,7 +208,7 @@ describe('equipment jobs', () => {
       const g = atStep(id, at);
       work(g, goal);
       const line = g.gear[id];
-      expect(line.count, `${id} ${at}`).toBeGreaterThanOrEqual(goalAmount(goal));
+      if (goal.kind !== 'light') expect(line.count, `${id} ${at}`).toBeGreaterThanOrEqual(goalAmount(goal));
       expect(line.ready, `${id} ${at}`).toBe(goal.kind === 'rock');
       expect(collectGear(g, id)).toBe(goal.kind === 'rock' ? gearPay(atStep(id, at), id) : 0);
       if (goal.kind === 'rock') continue;
@@ -219,6 +230,7 @@ describe('equipment jobs', () => {
         if (goal.kind === 'depth') g.trip.deepest -= 1;
         if (goal.kind === 'tiles') g.trip.tiles -= 1;
         if (goal.kind === 'heat') g.trip.heat -= 1;
+        if (goal.kind === 'light') seenFrom(g, goal.fromRow).fill(0, goal.count - 1);
         if (goal.kind === 'damage') g.trip.damage[Math.floor(goal.fromRow / 10)] = goal.amount - 0.5;
         if (goal.kind === 'lift') g.cargo[0] = goal.units - 1;
         if (goal.kind === 'units' || goal.kind === 'kinds') g.cargo[0] = (g.cargo[0] ?? 0) - 1;
@@ -246,7 +258,7 @@ describe('equipment jobs', () => {
   });
 
   it('count only what happened on this trip', () => {
-    for (const { id, at, goal } of STEPS.filter((s) => s.goal.kind !== 'rock')) {
+    for (const { id, at, goal } of STEPS.filter((s) => isPerTrip(s.goal))) {
       const g = atStep(id, at);
       work(g, goal);
       g.gear[id].step = GEAR[id].length;
@@ -295,6 +307,33 @@ describe('equipment jobs', () => {
     g.cargo[0] = 8;
     comeHome(g);
     expect(g.gear.engine).toEqual({ step: 0, count: 3, ready: false });
+    // Ore thrown out down there does not count either.
+    visit(g, 12);
+    g.cargo[0] = 8;
+    run(g, DT);
+    g.cargo[0] = 2;
+    run(g, DT);
+    visit(g, 6);
+    g.cargo[0] = 8;
+    comeHome(g);
+    expect(g.gear.engine).toEqual({ step: 0, count: 2, ready: false });
+  });
+
+  it('stay done until the driver collects, and leave the next job for the next trip', () => {
+    const g = atStep('drill', 0);
+    g.upgrades.drill = 1;
+    visit(g, 5);
+    g.trip.tiles = 90;
+    comeHome(g);
+    expect(g.gear.drill).toEqual({ step: 0, count: 90, ready: true });
+    visit(g, 5);
+    g.trip.tiles = 70;
+    expect(run(g, 1).filter((e) => e.kind === 'job')).toEqual([]);
+    expect(g.gear.drill).toEqual({ step: 0, count: 90, ready: true });
+    comeHome(g);
+    collectGear(g, 'drill');
+    expect(run(g, 1).filter((e) => e.kind === 'job')).toEqual([]);
+    expect(g.gear.drill).toEqual({ step: 1, count: 0, ready: false });
   });
 
   it('rule out help where they say so', () => {
@@ -354,6 +393,37 @@ describe('equipment jobs', () => {
     expect(g.gear.drill).toEqual({ step: 4, count: 0, ready: false });
   });
 
+  it('count light over the whole run, from its row down, and before the job opened', () => {
+    const g = atStep('lamp', 1);
+    const { goal } = GEAR.lamp[1] ?? {};
+    if (goal?.kind !== 'light') throw new Error('no light');
+    g.seen.fill(1, 0, goal.fromRow * WORLD.width);
+    g.seen.fill(1, WORLD.soilRows * WORLD.width);
+    comeHome(g);
+    expect(g.gear.lamp).toEqual({ step: 1, count: 0, ready: false });
+    visit(g, 60);
+    const once = seenFrom(g, goal.fromRow).reduce((a, b) => a + b, 0);
+    expect(once).toBeGreaterThan(100);
+    expect(g.gear.lamp.count).toBe(0);
+    comeHome(g);
+    expect(g.gear.lamp.count).toBe(once);
+    visit(g, 60);
+    comeHome(g);
+    expect(g.gear.lamp.count).toBe(once);
+    visit(g, 90);
+    comeHome(g);
+    expect(g.gear.lamp.count).toBeGreaterThan(once + 100);
+    const later = reload(g);
+    run(later, DT);
+    expect(later.gear.lamp).toEqual(g.gear.lamp);
+    seenFrom(later, 0).fill(1);
+    run(later, DT);
+    expect(later.gear.lamp.ready).toBe(true);
+    later.upgrades.lamp = 2;
+    collectGear(later, 'lamp');
+    expect(later.gear.lamp).toMatchObject({ step: 2, ready: true });
+  });
+
   it('do not count for a rig that never came home', () => {
     const g = atStep('hull', 0);
     visit(g, 20);
@@ -361,6 +431,17 @@ describe('equipment jobs', () => {
     expect(g.status.kind).toBe('wrecked');
     comeHome(g);
     expect(PART_IDS.some((id) => g.gear[id].ready)).toBe(false);
+  });
+
+  it('do not count for a rig that breaks on the ground of the town', () => {
+    const g = atStep('hull', 0);
+    work(g, { kind: 'damage', amount: 8, fromRow: 10 });
+    g.rig.hull = 0.1;
+    Object.assign(g.rig, { x: WORLD.spawnX, y: -4, vy: 40, grounded: false, action: { kind: 'free' } });
+    run(g, 1);
+    expect(g.status.kind).toBe('wrecked');
+    expect(g.rig.y).toBeLessThan(0);
+    expect(g.gear.hull.ready).toBe(false);
   });
 
   it('pay once, also through saving and loading', () => {
@@ -475,6 +556,8 @@ describe('the rewards and amounts', () => {
         expect(ROCKS[goal.rock]?.minDrill, name).toBe(at);
         expect(inGround((tile) => tile.kind === 'rock' && tile.index === goal.rock), name).toBeGreaterThan(5 * goal.count);
       }
+      // Less than the lamp shows in a few shafts, and less than two thirds of what is there.
+      if (goal.kind === 'light') expect(goal.count, name).toBeLessThan(((WORLD.soilRows - goal.fromRow) * WORLD.width * 2) / 3);
       if (goal.kind === 'heat') expect(inGround((tile) => tile.kind === 'magma' || tile.kind === 'gas'), name).toBeGreaterThan(5 * goal.count);
     }
   });

@@ -27,6 +27,21 @@ Set this up once:
 
 Until the secrets exist, the publishing job shows a warning and does nothing else.
 
+GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
+
+## Preview a pull request
+
+Every pull request, drafts included, gets a preview that you can play. A comment on the pull request has the link: `https://pr-<number>-gravelheart.<your subdomain>.workers.dev`. The short address `https://gravelheart.<your subdomain>.workers.dev/<number>` leads to it too.
+
+- The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
+- Anyone with the address can open it. The repository stays private.
+- It has its own address, so it has its own save. It cannot reach the save of the published game.
+- When you merge or close the pull request, GitHub deletes the preview.
+
+GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
+
+If the preview job cannot publish, its error says why and what to do. Then open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+
 ## Controls
 
 | Key | Action |
@@ -35,10 +50,13 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
-| 1 to 7 | Use an item. |
+| 1 to 7 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
+| +, -, mouse wheel | Zoom in or out. |
+
+On a phone or tablet, the game shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. Pinch with two fingers to zoom. It works upright and sideways. If you use a touchscreen and a keyboard, the controls follow the one you used last.
 
 ## Rules
 
@@ -48,13 +66,16 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage when you enter or leave a building, and when you travel to or from an outpost.
 - The rig digs only while it stands on the ground.
+- The rig's lamp decides how far you see, on every screen and at every zoom. A new rig sees 6 tiles to each side, and the best lamp 20. Ground you have seen stays on the screen, but darker. Everything else is dark.
 - Four kinds of rock block the way. Boulders start at about 225 m, ironstone at 750 m, obsidian at 1,350 m, and crownrock at 1,950 m. Each kind needs the next drill tier, starting with the Carbide helix for boulders. With the minimum drill, rock takes five times as long as soil.
 - The job board offers a delivery, a survey, and a gallery. You collect the pay at the board.
-- Each kind of job has ten levels, and each level pays once. The next level goes up when you have collected the pay and have been deep enough for it. The first three are open from the start, and the last one opens at about 2,000 m. After level 10 that kind is finished for the run.
-- If you drop a job, you lose its progress, and the same level comes back in another place. A job that got impossible never blocks the next one.
+- Each kind of job has ten levels, and each level pays once. The next level goes up when you have collected the pay and have been deep enough for it. The first three are open from the start, and the last ones open at 1,950 to 2,200 m. After level 10 that kind is finished for the run.
+- If you drop a job, you lose its progress, and the same level comes back in another place, for no more pay than before. A job that got impossible never blocks the next one.
 - In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
-- Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. A gallery counts how many different columns you drill in, so a shaft never finishes it.
+- Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. Many deliveries count only ore from below a depth, or from the left or right side of the map. A gallery counts how many different columns you drill in, so a shaft never finishes it.
 - One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
+- The board also has six jobs for each part of the rig, such as drilling magma or flying a heavy load home. They count by themselves, so you do not take them. Each one opens when you own the part it needs and have done the one before it. None of them comes back.
+- Most equipment jobs count what you do in one trip. A trip starts when you go below the ground, counts when you stand in town again, and is lost if you quit before that. Rock you cut and ground you light up count over the whole run.
 - An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
@@ -74,6 +95,7 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
+| `worker` | The script that leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 

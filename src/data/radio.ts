@@ -48,6 +48,7 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'doneTank', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'tank' }, text: 'The fuel tests are closed. Nobody has gone that far on one tank and come back to sign for it.' },
   { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The heat tests are done. Keep the thermometer. Nobody wants it back.' },
   { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
+  { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'keeperFalls' }, text: 'The crystal is letting go. I can see your lamp.' },

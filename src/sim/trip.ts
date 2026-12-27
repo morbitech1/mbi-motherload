@@ -27,7 +27,7 @@ export interface Trip {
   readonly mined: number[];
   /** Damage taken in each band. */
   readonly damage: number[];
-  /** Units in the bay when the rig was last in this band or deeper. */
+  /** Units in the bay when the rig was last in this band. It flies up through all of them. */
   readonly carried: number[];
 }
 
@@ -45,8 +45,7 @@ export function stepTrip(g: Game): boolean {
   if (!trip.away) return false;
   const row = rigRow(g);
   trip.deepest = Math.max(trip.deepest, row);
-  const units = cargoUnits(g);
-  for (let band = bandOf(row); band >= 0; band--) trip.carried[band] = units;
+  trip.carried[bandOf(row)] = cargoUnits(g);
   if (!standsInTown(g)) return false;
   trip.away = false;
   return true;

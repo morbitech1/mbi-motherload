@@ -1,7 +1,8 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
-import { isJobReady } from '../sim/jobs';
+import { columnsOf, isJobReady } from '../sim/jobs';
 import type { Game } from '../sim/state';
+import { clamp } from '../util';
 import { poly, type Ctx } from './canvas';
 
 const JOB_COLOR = '#4fd1b5';
@@ -21,12 +22,13 @@ interface Target {
 
 const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
 
-function pointer(ctx: Ctx, g: Game, target: Target, radius: number): void {
+function pointer(ctx: Ctx, g: Game, target: Target, radius: number, scale: number): void {
   const { x, y } = g.rig;
   const ux = target.dx / distance(target);
   const uy = target.dy / distance(target);
   ctx.save();
-  ctx.translate(x + ux * radius, y + uy * radius);
+  ctx.translate(x + ux * radius * scale, y + uy * radius * scale);
+  ctx.scale(scale, scale);
   ctx.save();
   ctx.rotate(Math.atan2(uy, ux));
   poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
@@ -62,6 +64,9 @@ function jobTargets(g: Game): Target[] {
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
       if (job.fromRow > rig.y) targets.push({ dx: 0, dy: job.fromRow - rig.y, color: JOB_COLOR, name: 'Gallery ' });
       else if (job.fromRow + GALLERY.rows < rig.y) targets.push({ dx: 0, dy: job.fromRow + GALLERY.rows - rig.y, color: JOB_COLOR, name: 'Gallery ' });
+    } else if (job.kind === 'delivery' && job.place && !isJobReady(g, job)) {
+      const [first, last] = columnsOf(job.place.side);
+      targets.push({ dx: clamp(rig.x, first, last + 1) - rig.x, dy: Math.max(rig.y, job.place.fromRow) - rig.y, color: JOB_COLOR, name: 'Ore ' });
     }
   }
   return targets;
@@ -81,13 +86,13 @@ function outpostTarget(g: Game): Target[] {
 export const pointerTargets = (g: Game): Target[] =>
   [...jobTargets(g), ...outpostTarget(g)].filter((t) => distance(t) > NEAR).sort((a, b) => distance(a) - distance(b));
 
-/** Arrows around the rig that point at job sites and the way home. */
-export function drawPointers(ctx: Ctx, g: Game): void {
+/** Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size. */
+export function drawPointers(ctx: Ctx, g: Game, scale: number): void {
   const far = pointerTargets(g);
   far.forEach((target, i) => {
     // An arrow in nearly the same direction as a closer one moves outward, so their labels stay readable.
     const angle = Math.atan2(target.dy, target.dx);
     const crowded = far.slice(0, i).filter((o) => Math.cos(Math.atan2(o.dy, o.dx) - angle) > 0.88).length;
-    pointer(ctx, g, target, 2.5 + crowded * 1.3);
+    pointer(ctx, g, target, 2.5 + crowded * 1.3, scale);
   });
 }

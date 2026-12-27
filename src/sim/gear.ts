@@ -31,7 +31,7 @@ export function tierNeeded(g: Pick<Game, 'gear' | 'upgrades'>, id: PartId): stri
   return gearStep(g, id) && g.upgrades[id] < step ? pick(PARTS[id].tiers, step).name : null;
 }
 
-const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock';
+const countsInRun = (goal: GearGoal): boolean => goal.kind === 'rock' || goal.kind === 'light';
 
 /** Units of an ore in the bay that this trip dug up. */
 const haul = (g: Game, ore: number): number => Math.min(g.cargo[ore] ?? 0, g.trip.mined[ore] ?? 0);
@@ -48,6 +48,7 @@ function progress(g: Game, goal: GearGoal): number {
     case 'units': return ORES.reduce((sum, _, ore) => sum + haul(g, ore), 0);
     case 'kinds': return ORES.filter((_, ore) => haul(g, ore) >= goal.units).length;
     case 'worth': return ORES.reduce((sum, _, ore) => sum + haul(g, ore) * orePrice(g, ore), 0);
+    case 'light': return g.seen.subarray(goal.fromRow * WORLD.width, WORLD.soilRows * WORLD.width).reduce((sum, seen) => sum + seen, 0);
     default: {
       const _exhaustive: never = goal;
       return _exhaustive;
@@ -61,6 +62,7 @@ export function goalAmount(goal: GearGoal): number {
     case 'rock':
     case 'heat':
     case 'units':
+    case 'light':
     case 'kinds': return goal.count;
     case 'depth': return goal.row;
     case 'damage': return goal.amount;
@@ -79,14 +81,15 @@ function countFor(g: Game, id: PartId, isHome: boolean): boolean {
   const step = gearStep(g, id);
   if (!step || line.ready || tierNeeded(g, id) !== null) return false;
   const inRun = countsInRun(step.goal);
-  if (!inRun && !g.trip.away && !isHome) return false;
+  // Adding up all the light takes long, so that waits until the rig is in town.
+  if (step.goal.kind === 'light' ? g.trip.away : !inRun && !g.trip.away && !isHome) return false;
   const before = line.count;
   line.count = progress(g, step.goal);
   const amount = goalAmount(step.goal);
   if (line.count >= amount) {
     line.ready = inRun || isHome;
     if (!line.ready && before < amount) g.events.push({ kind: 'job', ready: false, text: `${PARTS[id].label} job: now get home` });
-  } else if (inRun && line.count > before && line.count % 5 === 0) {
+  } else if (step.goal.kind === 'rock' && line.count > before && line.count % 5 === 0) {
     g.events.push({ kind: 'job', ready: false, text: describeCount(step.goal, line.count) });
   }
   return line.ready;
@@ -149,6 +152,7 @@ export function describeCount(goal: GearGoal, count: number): string {
     case 'units': return `${done} of ${goal.count} units`;
     case 'kinds': return `${done} of ${goal.count} kinds`;
     case 'worth': return `${formatCash(done)} of ${formatCash(goal.cash)}`;
+    case 'light': return `${formatInt(done)} of ${formatInt(goal.count)} tiles`;
     default: {
       const _exhaustive: never = goal;
       return _exhaustive;
@@ -173,6 +177,7 @@ function describeGoal(goal: GearGoal): { readonly title: string; readonly detail
     case 'units': return { title: `Bring home ${goal.count} units of ore`, detail: 'All dug up in one trip.' };
     case 'kinds': return { title: `Bring home ${goal.count} kinds of ore`, detail: `At least ${goal.units} units of each, from one trip.` };
     case 'worth': return { title: `Bring home ore worth ${formatCash(goal.cash)}`, detail: 'All dug up in one trip.' };
+    case 'light': return { title: `Light up ${formatInt(goal.count)} tiles from ${meters(goal.fromRow)} down`, detail: 'Everything you have seen there counts.' };
     default: {
       const _exhaustive: never = goal;
       return _exhaustive;

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { begin, button, down, hold, menuTitle, place, play, tap, up } from './page';
+import { begin, button, down, hold, menuTitle, mouseClick, place, play, tap, up } from './page';
 
 let game: Game;
 const owned = (): string => JSON.stringify([game.cash, game.items, game.cargo]);
@@ -71,6 +71,46 @@ describe('Enter in a menu', () => {
     button('item-foam').focus();
     tap('Enter', 3);
     expect(game.items.foam).toBe(3);
+  });
+});
+
+describe('quick clicks', () => {
+  let now = 10_000;
+  /** Sets how long after the last event the next one comes. */
+  const wait = (ms: number): void => { now += ms; };
+  beforeEach(() => { vi.spyOn(performance, 'now').mockImplementation(() => now); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('buy each time, because the menu stays the same', () => {
+    parkAt('supply');
+    tap('KeyE');
+    for (let i = 0; i < 4; i++) { mouseClick('item-foam'); wait(120); }
+    expect(game.items.foam).toBe(4);
+  });
+
+  it('count right after a key opened the menu', () => {
+    parkAt('supply');
+    wait(5_000);
+    tap('KeyE');
+    wait(100);
+    mouseClick('item-foam');
+    expect(game.items.foam).toBe(1);
+  });
+
+  it('do not skip a page of the ending', () => {
+    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    play(8);
+    const page = (): string => document.querySelector('.menu-body p')?.textContent ?? '';
+    const pages = [page()];
+    for (let i = 0; i < 2; i++) {
+      wait(5_000);
+      mouseClick(`next${i}`);
+      pages.push(page());
+      wait(300);
+      mouseClick(`next${i + 1}`);
+      expect(page()).toBe(pages.at(-1));
+    }
+    expect(new Set(pages).size).toBe(3);
   });
 });
 

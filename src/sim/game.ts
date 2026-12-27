@@ -6,10 +6,11 @@ import { perkValue } from '../data/perks';
 import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, stepGear } from './gear';
-import { heldForDelivery, isLineDone, stepJobs } from './jobs';
+import { heldForDelivery, isLineDone, noteDepth, stepJobs } from './jobs';
 import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, stepRig } from './rig';
+import { look } from './sight';
 import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
@@ -93,6 +94,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.status.kind !== 'active') return;
   g.playTime += dt;
   stepRig(g, input, dt);
+  look(g);
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);
@@ -111,7 +113,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.status.kind === 'active') stepGear(g);
   sendRadio(g, (t) => (t.kind === 'jobsDone' && isLineDone(g, t.job)) || (t.kind === 'gearDone' && isGearDone(g, t.part)));
   const row = rigRow(g);
-  g.deepestRow = Math.max(g.deepestRow, row);
+  noteDepth(g, row);
   sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
     && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.keeper.mode !== 'fallen')));
 }

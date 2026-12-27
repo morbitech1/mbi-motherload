@@ -13,6 +13,7 @@ import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
 import { createKeeper, type Keeper } from './keeper';
+import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
 
@@ -105,6 +106,8 @@ export type GameEvent =
 export interface Game {
   readonly seed: number;
   readonly world: World;
+  /** 1 for each cell the driver has seen, by the same index as the world's cells. */
+  readonly seen: Uint8Array;
   readonly rig: Rig;
   readonly upgrades: Record<PartId, number>;
   readonly items: Record<ItemId, number>;
@@ -119,6 +122,8 @@ export interface Game {
   readonly jobLevels: Record<JobKind, number>;
   /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
   readonly jobLooks: Record<JobKind, number>;
+  /** The pay of a job the driver dropped, which its next offer cannot top. 0 is no limit. */
+  readonly payLimits: Record<JobKind, number>;
   /** The jobs for each part of the rig. */
   readonly gear: Record<PartId, GearLine>;
   /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
@@ -169,15 +174,17 @@ export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
 export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
+  const world = generateWorld(seed);
   const g: Game = {
     seed,
-    world: generateWorld(seed),
+    world,
+    seen: new Uint8Array(world.cells.length),
     rig: {
       x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
       grounded: true, onKeeper: false, thrusting: false, driving: false,
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
     },
-    upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0 },
+    upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
     items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit') },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
@@ -185,8 +192,9 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     jobs: [],
     jobLevels: { delivery: 1, survey: 1, gallery: 1 },
     jobLooks: { delivery: NO_LOOK, survey: NO_LOOK, gallery: NO_LOOK },
+    payLimits: { delivery: 0, survey: 0, gallery: 0 },
     gear: {
-      drill: newGearLine(), hull: newGearLine(), engine: newGearLine(), tank: newGearLine(), cooling: newGearLine(), bay: newGearLine(),
+      drill: newGearLine(), hull: newGearLine(), engine: newGearLine(), tank: newGearLine(), cooling: newGearLine(), bay: newGearLine(), lamp: newGearLine(),
     },
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
@@ -207,6 +215,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     playTime: 0,
   };
   refreshBoard(g);
+  look(g); // The title screen shows the world before its first step.
   return g;
 }
 
