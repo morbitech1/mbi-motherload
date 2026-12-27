@@ -21,7 +21,7 @@ import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
-import { Steer } from './ui/steer';
+import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
@@ -106,7 +106,8 @@ const corner = new Corner(send({ kind: 'dock' }), () => useJoypad(true));
 const steer = new Steer(canvas, {
   isPlaying,
   isJoypadHeld: () => stick.isHeld,
-  isNearJoypad: (at) => !joypadIsAway() && stick.isNear(at),
+  isNearJoypad: (at) => stick.isNear(at),
+  isJoypadAway: joypadIsAway,
   isSecondClick: () => menu.isSecondClick(),
   onTapRig: () => corner.press(),
   onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
@@ -343,8 +344,9 @@ function moveJoypad(): void {
 function useJoypad(on: boolean): void {
   stick.release();
   steer.forgetHabit();
+  if (!on) steer.joypadLeft();
   const isFirst = setJoypadAway(store, !on);
-  if (isFirst && !on) toast.hint('Tap the small joypad to get it back', 4);
+  if (isFirst && !on) toast.hint('Tap the small joypad to get it back', STILL_REACHES);
 }
 
 function showPause(): void {

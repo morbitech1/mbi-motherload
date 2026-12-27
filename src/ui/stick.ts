@@ -123,10 +123,10 @@ export class Stick {
 
   get isHeld(): boolean { return this.finger !== null; }
 
-  /** Whether a press there just misses the joypad. */
+  /** Whether that is on the joypad or just misses it. While the joypad is away, its place stays the same. */
   isNear({ x, y }: { readonly x: number; readonly y: number }): boolean {
     const { left, top, width, height } = this.root.getBoundingClientRect();
-    // It is round. It has no size while it is hidden.
+    // It is round. It has no size while the player uses the keyboard.
     return width > 0 && Math.hypot(x - left - width / 2, y - top - height / 2) < width / 2 + MISSED;
   }
 

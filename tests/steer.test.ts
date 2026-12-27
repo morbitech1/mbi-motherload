@@ -1411,6 +1411,67 @@ describe('the joypad steps back', () => {
     expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
   });
 
+  /** Whether a finger that lands there and stays digs down, and whether it sees the ring for a press that does nothing. */
+  function holdAt(at: PointerEventInit): { digsDown: boolean; isIdle: boolean } {
+    press(0, 0, at);
+    pass(0.4);
+    const { action } = game.rig;
+    const isIdle = isShown('.steer-mark') && find('.steer-mark').classList.contains('idle');
+    lift(0, 0, at);
+    return { digsDown: action.kind === 'digging' && action.dir === 'down', isIdle };
+  }
+  /** Puts the joypad to the right of the rig and below it, as on an upright phone, and gives a place on it that is almost straight below. */
+  function belowOnJoypad(): PointerEventInit {
+    const { x, y } = rigOnScreen();
+    find('.stick').getBoundingClientRect = () => new DOMRect(x + 39, y + 240, 156, 156);
+    return { ...FINGER, clientX: x + 80, clientY: y + 318 };
+  }
+
+  it('and for four seconds a thumb that still reaches for it does not dig down', () => {
+    steer(2);
+    onTop();
+    press(3, 0);
+    pass(3);
+    expect(joypadIsAway()).toBe(true);
+    lift(3, 0);
+    onTop();
+    const thumb = belowOnJoypad();
+    expect(holdAt(thumb)).toEqual({ digsDown: false, isIdle: true });
+    // Also when it just misses the old place.
+    expect(holdAt({ ...thumb, clientY: (thumb.clientY ?? 0) - 95 })).toEqual({ digsDown: false, isIdle: true });
+    pass(1);
+    expect(holdAt(thumb)).toEqual({ digsDown: false, isIdle: true });
+    pass(2);
+    expect(holdAt(thumb)).toEqual({ digsDown: true, isIdle: false });
+  });
+
+  it('and presses elsewhere work as always right after that, and those that steer also work there', () => {
+    onTop();
+    const thumb = belowOnJoypad();
+    steer(3);
+    const [x, below] = [game.rig.x, resting(0, 2.5)];
+    // At the old place, but beside the rig.
+    find('.stick').getBoundingClientRect = () => new DOMRect((thumb.clientX ?? 0), rigOnScreen().y - 78, 156, 156);
+    press(3, 0);
+    pass(0.4);
+    expect(game.rig.x).toBeGreaterThan(x + 0.5);
+    lift(3, 0);
+    onTop();
+    expect(holdAt(below)).toEqual({ digsDown: true, isIdle: false });
+  });
+
+  it('and the four seconds do not run in a menu', () => {
+    steer(3);
+    onTop(); // Takes 1.5 seconds.
+    const thumb = belowOnJoypad();
+    tap('Escape');
+    pass(5);
+    clock += 1000;
+    button('resume').click();
+    clock += 1000;
+    expect(holdAt(thumb).digsDown).toBe(false);
+  });
+
   it('after three seconds of steering with one press', () => {
     press(4, 0);
     pass(2.5);

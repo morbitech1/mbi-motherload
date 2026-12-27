@@ -102,6 +102,11 @@ const MAX_PAIR = 0.4;
 /** After this many presses or seconds, the player steers this way on purpose. */
 const HABIT_PRESSES = 3;
 const HABIT_SECONDS = 3;
+/**
+ * Once the joypad has stepped back, a thumb can still reach for it. For so many seconds after the press that sent it
+ * away, a press at its old place does not dig down. The note on how to get it back shows as long.
+ */
+export const STILL_REACHES = 4;
 
 interface Press {
   readonly pointer: number;
@@ -146,8 +151,9 @@ interface Pair {
 interface Hooks {
   readonly isPlaying: () => boolean;
   readonly isJoypadHeld: () => boolean;
-  /** Whether a press there was meant for the joypad. */
+  /** Whether that is on the joypad or just misses it. While the joypad is away, its old place counts. */
   readonly isNearJoypad: (at: Point) => boolean;
+  readonly isJoypadAway: () => boolean;
   /** Whether a press now is the second click of a double-click that closed a menu. */
   readonly isSecondClick: () => boolean;
   readonly onTapRig: () => void;
@@ -170,6 +176,8 @@ export class Steer {
   private byFinger = false;
   private presses = 0;
   private seconds = 0;
+  /** The press that sent the joypad away, and for how many seconds after it a thumb can still reach for the joypad. */
+  private reach: { readonly after: Press | null; left: number } = { after: null, left: 0 };
 
   constructor(canvas: HTMLElement, private readonly hooks: Hooks) {
     this.release();
@@ -177,13 +185,15 @@ export class Steer {
       this.byFinger = e.pointerType !== 'mouse';
       const isSecond = this.byFinger && this.fingers.size > 0;
       if (this.byFinger) this.fingers.add(e.pointerId);
-      const isMissed = hooks.isNearJoypad({ x: e.clientX, y: e.clientY });
+      const isNearJoypad = hooks.isNearJoypad({ x: e.clientX, y: e.clientY });
+      const isMissed = isNearJoypad && !hooks.isJoypadAway();
+      const canDig = !isMissed && !(isNearJoypad && this.reach.left > 0);
       // Two fingers zoom, so nothing steers until all are up.
       if (isSecond) { this.joinedBy(newPress(e, true, OFF, isMissed, false)); return; }
       if (e.button !== 0 || !hooks.isPlaying()) return;
       if (!e.isPrimary && hooks.isJoypadHeld()) return;
       this.pair = null;
-      this.press = newPress(e, this.byFinger, isMissed ? OFF : { kind: 'new' }, isMissed, hooks.isSecondClick());
+      this.press = newPress(e, this.byFinger, canDig ? { kind: 'new' } : OFF, isMissed, hooks.isSecondClick());
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -241,11 +251,14 @@ export class Steer {
 
   forgetHabit(): void { this.presses = 0; this.seconds = 0; }
 
+  joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
+
   /** What the press asks for in the next `dt` seconds. */
   update(rig: RigOnScreen, { isDigging, isStanding, isFalling }: RigMotion, dt: number): Controls {
     this.rig = rig;
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
+    if (!press || press !== this.reach.after) this.reach.left -= dt;
     if (!press) return NO_INPUT;
     if (press.lifted !== null) {
       press.lifted += dt;
