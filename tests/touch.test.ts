@@ -69,11 +69,15 @@ function tapMiddle({ after = 1000, lasts = 80, slip = 0 } = {}): void {
   letGo(slip / 80);
 }
 
+/** A second finger on the game. */
+function moveOther(clientX: number, kind: Kind = 'pointermove'): void {
+  find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 2, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
+}
+
 /** A second finger that goes down on the game and moves over it. */
-function pinchWith(...places: readonly number[]): void {
-  for (const [i, clientX] of places.entries()) {
-    find('#game').dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : 'pointermove', { pointerId: 2, pointerType: 'touch', bubbles: true, clientX, clientY: 80 }));
-  }
+function pinchWith(first: number, ...places: readonly number[]): void {
+  moveOther(first, 'pointerdown');
+  for (const x of places) moveOther(x);
 }
 
 const label = (): string | null => (find('.stick-label').hidden ? null : find('.stick-label').textContent);
@@ -281,6 +285,8 @@ describe('the middle of the joypad', () => {
     ['pushes a little inside the middle and stops', () => tapMiddle({ slip: 14 })],
     ['pushes a little inside the middle and comes back', () => { thumb('pointerdown', -0.1); thumb('pointermove', 0.1); thumb('pointermove', -0.1); letGo(-0.1); }],
     ['is interrupted by the phone', () => { thumb('pointerdown'); thumb('pointercancel'); }],
+    ['is one half of a pinch of a single move', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 300 + 13); letGo(); }],
+    ['joins a finger that then makes a single move', () => { pinchWith(300); thumb('pointerdown', 0.1, 0); moveOther(313); letGo(0.1, 0); }],
     ['is one half of a quick pinch', () => { thumb('pointerdown', 0, 0, 1, true); pinchWith(300, 340, 380); letGo(); }],
     ['joins a finger that already moves over the game', () => {
       pinchWith(200, 260);
@@ -302,6 +308,17 @@ describe('the middle of the joypad', () => {
     clock += 1000;
     thumb('pointerdown');
     pinchWith(300, 303, 298);
+    letGo();
+    expect(menuTitle()).toBe('Fuel depot');
+  });
+
+  it.each([
+    ['slips by 12 pixels', () => { thumb('pointerdown'); pinchWith(300, 300 + 12); }],
+    ['rests after it moved a long way', () => { pinchWith(100, 200, 300); thumb('pointerdown'); moveOther(304); moveOther(296); }],
+  ])('still enters while another finger %s', (_, touch) => {
+    parkAt('depot');
+    clock += 1000;
+    touch();
     letGo();
     expect(menuTitle()).toBe('Fuel depot');
   });

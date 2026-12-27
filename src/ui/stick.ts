@@ -16,8 +16,6 @@ export interface Entry {
 const MIDDLE = 0.35;
 /** Most milliseconds of a tap. A thumb that stays longer only rests. */
 const MAX_TAP = 300;
-/** Another finger that moves this many pixels during a tap makes it one half of a pinch. */
-const PINCH = 12;
 /** Degrees from straight up or straight down. */
 const UP_ONLY = 25;
 const UP = 62;
@@ -43,7 +41,7 @@ export class Stick {
   private finger: number | null = null;
   /** When and where the thumb went down in the middle. Null once it has moved, because then it steers. */
   private tapFrom: { readonly at: number; readonly x: number; readonly y: number } | null = null;
-  /** Where the other fingers on the screen were during this tap. */
+  /** Where the other fingers on the screen went down, or where they were when this tap began. */
   private readonly others = new Map<number, { readonly x: number; readonly y: number }>();
 
   constructor(private readonly onMove: (controls: Controls) => void, onTap: () => void) {
@@ -57,7 +55,6 @@ export class Stick {
       if (this.finger !== null && !e.isPrimary) return;
       this.finger = e.pointerId;
       this.tapFrom = { at: performance.now(), x: e.clientX, y: e.clientY };
-      this.others.clear();
       this.root.setPointerCapture(e.pointerId);
       this.follow(e);
     });
@@ -69,12 +66,16 @@ export class Stick {
       this.release();
       if (tapped) this.knob.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     });
-    window.addEventListener('pointermove', (e) => {
-      if (this.tapFrom === null || e.pointerType !== 'touch' || e.pointerId === this.finger) return;
-      const from = this.others.get(e.pointerId) ?? { x: e.clientX, y: e.clientY };
-      this.others.set(e.pointerId, from);
-      if (Math.hypot(e.clientX - from.x, e.clientY - from.y) >= PINCH) this.tapFrom = null;
-    });
+    // A tap is one half of a pinch when another finger moves during it.
+    for (const kind of ['pointerdown', 'pointermove'] as const) {
+      window.addEventListener(kind, (e) => {
+        if (e.pointerType !== 'touch' || e.pointerId === this.finger) return;
+        const from = this.tapFrom && this.others.get(e.pointerId);
+        if (!from) this.others.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        else if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > MAX_SLIP) this.tapFrom = null;
+      });
+    }
+    for (const kind of ['pointerup', 'pointercancel'] as const) window.addEventListener(kind, (e) => this.others.delete(e.pointerId));
     // The browser's own click would come late, and land in the menu that just opened.
     this.root.addEventListener('touchend', (e) => e.preventDefault());
     for (const kind of ['pointercancel', 'lostpointercapture'] as const) {
