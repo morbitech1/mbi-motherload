@@ -8,7 +8,7 @@ import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { RADIO } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
-import { loseTrip, tierNeeded, type GearLine } from './gear';
+import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, type Attack, type Keeper } from './keeper';
 import type { Outpost } from './outposts';
@@ -195,18 +195,30 @@ function parseGearLine(source: Record<string, unknown>, id: PartId): GearLine {
   return { step, count: num(line, 'count'), ready: line['ready'] === true && step < GEAR[id].length };
 }
 
-/** A save from before equipment jobs starts at the first job of each line. */
-function parseGear(g: Game, data: Record<string, unknown>): void {
-  if (data['gear'] === undefined) return;
-  const gear = record(data, 'gear');
-  for (const id of PART_IDS) {
-    if (gear[id] === undefined) continue;
-    const line = parseGearLine(gear, id);
-    g.gear[id] = line;
-    if (line.ready && tierNeeded(g, id) !== null) throw new SaveError(`the ${id} job is done without its part`);
+/** Reads something that the run can go on without. Returns null if it is missing or damaged. */
+function readOrNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof SaveError) return null;
+    throw error;
   }
-  fillCounts(g.rocksCut, list(data, 'rocksCut'));
-  g.trip = parseTrip(record(data, 'trip'));
+}
+
+/**
+ * A save from before equipment jobs starts at the first job of each line. A line that is damaged does too,
+ * and the run goes on.
+ */
+function parseGear(g: Game, data: Record<string, unknown>): void {
+  for (const id of PART_IDS) {
+    g.gear[id] = readOrNull(() => parseGearLine(record(data, 'gear'), id)) ?? newGearLine();
+    if (g.gear[id].ready && tierNeeded(g, id) !== null) g.gear[id] = newGearLine();
+  }
+  fillCounts(g.rocksCut, readOrNull(() => list(data, 'rocksCut')) ?? []);
+  const trip = readOrNull(() => parseTrip(record(data, 'trip')));
+  if (!trip) loseTrip(g);
+  // Nobody knows if this trip had help, so what is left of it counts as one that had.
+  g.trip = trip ?? newTrip(!standsInTown(g), true);
 }
 
 function parseTrip(source: Record<string, unknown>): Trip {

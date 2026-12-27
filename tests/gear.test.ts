@@ -726,13 +726,47 @@ describe('a save with equipment jobs', () => {
     expect(result.game.gear.drill.step).toBe(2);
   });
 
-  it('keeps counters within what is possible, and refuses a job that is done without its part', () => {
-    const load = (line: unknown): ReturnType<typeof loadGame> => stored(createGame(1), (data) => { (data['gear'] as Record<string, unknown>)['drill'] = line; });
-    const far = load({ step: 99, count: 5, ready: true });
-    expect(far.kind === 'loaded' && far.game.gear.drill).toEqual({ step: 6, count: 5, ready: false });
-    expect(load({ step: 1, count: 60, ready: true }).kind).toBe('broken');
-    expect(load({ step: 1, count: 'many', ready: false }).kind).toBe('broken');
-    expect(load(7).kind).toBe('broken');
+  it('keeps counters within what is possible, and loses only the line that is damaged', () => {
+    const g = createGame(1);
+    g.cash = 777;
+    g.gear.hull = { step: 2, count: 3, ready: false };
+    const load = (line: unknown): Game => reload(g, (data) => { (data['gear'] as Record<string, unknown>)['drill'] = line; });
+    // A finished line stays finished, so it cannot pay again.
+    expect(load({ step: 99, count: 5, ready: true }).gear.drill).toEqual({ step: 6, count: 5, ready: false });
+    for (const line of [{ step: 1, count: 60, ready: true }, { step: 1, count: 'many', ready: false }, { count: 3 }, 7, null]) {
+      const later = load(line);
+      expect(later.gear.drill, JSON.stringify(line)).toEqual({ step: 0, count: 0, ready: false });
+      expect(later.gear.hull).toEqual(g.gear.hull);
+      expect(later.cash).toBe(777);
+    }
+  });
+
+  it('loses only the part of the save that is damaged, and counts nothing for it', () => {
+    const g = atStep('tank', 0);
+    g.cash = 777;
+    g.rocksCut[1] = 9;
+    visit(g, 16);
+    g.cargo[0] = 3;
+    run(g, DT);
+    expect(g.gear.tank.count).toBeGreaterThanOrEqual(15);
+    const fresh = PART_IDS.map(() => ({ step: 0, count: 0, ready: false }));
+    for (const bad of [undefined, null, 'x', 7, []]) {
+      const noGear = reload(g, (data) => { data['gear'] = bad; });
+      expect(noGear).toMatchObject({ cash: 777, rocksCut: [0, 9, 0, 0] });
+      expect(PART_IDS.map((id) => noGear.gear[id])).toEqual(fresh);
+      if (Array.isArray(bad)) continue;
+      expect(reload(g, (data) => { data['rocksCut'] = bad; })).toMatchObject({ cash: 777, rocksCut: [0, 0, 0, 0], trip: g.trip });
+    }
+    for (const change of [{ deepest: null }, { mined: 'x' }, { away: true, damage: undefined }]) {
+      const later = reload(g, (data) => { Object.assign(data['trip'] as object, change); });
+      expect(later).toMatchObject({ cash: 777, rocksCut: [0, 9, 0, 0] });
+      expect(later.rig.y).toBeCloseTo(g.rig.y);
+      expect(run(later, DT).filter((e) => e.kind === 'job')).toEqual([]);
+      // Nobody knows what help the trip had, so the rest of it does not count as a flight on one tank.
+      comeHome(later);
+      expect(later.gear.tank, JSON.stringify(change)).toEqual({ step: 0, count: 0, ready: false });
+      expect(later.gear.engine.ready).toBe(false);
+    }
   });
 
   it('keeps what a line has when the driver buys the next part', () => {
