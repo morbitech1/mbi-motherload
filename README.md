@@ -4,7 +4,7 @@ Gravelheart is a browser game about mining a moon. You dig up ore, haul it to th
 
 ## Run the game
 
-You need Node.js 22 or later.
+You need Node.js 24.15 or later, or 22.22.2 or later in the 22 line.
 
 1. Install the dependencies: `npm install`
 2. Start the development server: `npm run dev`

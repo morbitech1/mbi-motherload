@@ -8,11 +8,16 @@ export interface MenuView {
   readonly onClose?: () => void;
 }
 
+/** Keys that press the focused button again and again while they stay down. */
+const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
+
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
   private readonly root = byId('screen');
   private render: (() => MenuView) | null = null;
   private view: MenuView | null = null;
+  /** Keys that went down since the menu opened. */
+  private readonly fresh = new Set<string>();
 
   constructor() {
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -22,6 +27,7 @@ export class MenuHost {
 
   open(render: () => MenuView): void {
     this.render = render;
+    this.fresh.clear();
     this.refresh(true);
   }
 
@@ -53,8 +59,9 @@ export class MenuHost {
     if (body && !fresh) body.scrollTop = scroll;
     const buttons = this.buttons();
     const same = key ? buttons.find((b) => b.dataset['key'] === key) : undefined;
-    // Without a main button, start on Esc, so a second tap of Enter never buys or drops anything.
-    (same ?? buttons.find((b) => b.classList.contains('primary')) ?? buttons[0])?.focus({ preventScroll: !fresh });
+    // Without a main button, start on the open tab or on Esc, so a second tap of Enter never buys or drops anything.
+    const start = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
+    (same ?? start ?? buttons[0])?.focus({ preventScroll: !fresh });
   }
 
   private buttons(): HTMLButtonElement[] {
@@ -69,8 +76,9 @@ export class MenuHost {
       if (!e.repeat) onClose();
       return;
     }
-    // Enter opens shops. While it stays down it must not also press the button that gets the focus.
-    if (e.code === 'Enter' && e.repeat) { e.preventDefault(); return; }
+    // A held key presses a button once at most, and a key held since before the menu opened does nothing.
+    if (e.repeat && (PRESS.has(e.code) || !this.fresh.has(e.code))) { e.preventDefault(); return; }
+    this.fresh.add(e.code);
     const direction = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[e.code];
     if (!direction) return;
     e.preventDefault();
@@ -91,7 +99,9 @@ export class MenuHost {
       const gapY = r.top + r.height / 2 - (from.top + from.height / 2);
       const along = gapX * dx + gapY * dy;
       if (along < 4) continue;
-      const score = along + Math.abs(dx ? gapY : gapX) * 2;
+      // A wide button counts as straight ahead wherever it overlaps, not only at its center.
+      const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
+      const score = along + aside * 2;
       if (score < bestScore) { bestScore = score; best = b; }
     }
     best?.focus();
