@@ -79,7 +79,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   d195: bellwether('There is magma below you. It glows, so steer around it, or bring good cooling and a thick hull. Bonus sent. Head office asks whether the rock hums. I wrote back that rock does not hum.'),
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And Odds & Ends has tuning forks now. Take a few along if you mean to go to the bottom. Crystal answers them.'),
   d320: bellwether('1,600 meters. Bonus sent. Quill has stopped typing and is listening to your microphone. I have never seen them sit this still.'),
-  d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Head office paid in advance this time, because I told them what was down there the last time. Armor up.'),
+  d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Here is an advance from head office. Put it into the hull first. One falling bell takes a third of a thin one.'),
   d470: quill('They hang too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it. Break all three and this run ends. It pays more echoes this time, so spend your cash first.'),
   echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
@@ -93,8 +93,8 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   doneCooling: bellwether('The heat tests are done. One side of your thermometer has melted. We hung it on the wall.'),
   doneBay: bellwether('The cargo jobs are done. The assay office fixed its scale and weighed my desk to test it.'),
   doneLamp: bellwether('The lamp jobs are done. The map office bought more paper, and then a cupboard for the paper.'),
-  wake: quill('That is the Choir. Keep moving, let a bell drop beside you, then land on it and drill. When the hum stops and the floor glows, be in the air. A bell in the floor is no safer than the floor.'),
-  half: quill('One down. The others close the gap, and they are faster now.'),
+  wake: quill('That is the Choir. A bell that turns white sings, and its notes leave one gap. Let a bell drop beside you, then land on it and drill. When the hum stops and the floor glows, be in the air.'),
+  half: quill('One down. The others are faster now. And a bell in the floor is no safer than the floor, so get off it when the hum stops.'),
   fall: quill('It is quiet. I have been on this band for ten years, and I have never heard it quiet.'),
 };
 
@@ -137,7 +137,7 @@ const RETURNS = {
     d80: unknown('...three of us again. When we stop, get off the floor.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take a few tuning forks along if you mean to go to the bottom.'),
     d470: quill('The Choir is below you again, and it sings faster. Let a bell drop beside you, or bring one down with a tuning fork. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Choir, all three of them. Let a bell drop beside you and drill it. When the hum stops and the floor glows, be in the air.'),
+    wake: quill('That is the Choir, all three of them. A white bell sings, so look for the gap in its notes. Let a bell drop beside you and drill it. When the hum stops and the floor glows, be in the air.'),
     half: quill('One bell is gone. The others get faster from here.'),
     fall: quill('Quiet again. I give it a week.'),
   },

@@ -29,8 +29,10 @@ describe('the radio in every run', () => {
       expect(say(number, 'd255')).toMatch(/bubbles/);
       expect(say(number, 'tremor')).toMatch(/tunnels/i);
       expect(say(number, 'wake')).toContain(`the ${bossName(number)}`);
-      expect(say(number, 'wake')).toMatch(bossKind(number) === 'keeper' ? /back.*spines.*slams/s : /drop.*hum stops.*in the air/s);
+      expect(say(number, 'wake')).toMatch(bossKind(number) === 'keeper' ? /back.*spines.*slams/s : /white.*sings.*gap.*drop.*hum stops.*in the air/s);
     }
+    expect(say(1, 'd400')).toMatch(/hull first.*bell takes a third/s);
+    expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     for (const number of [1, 3, 5]) for (const id of ['d255', 'd470']) expect(say(number, id), `${number} ${id}`).toMatch(/tuning fork/i);
   });
 
