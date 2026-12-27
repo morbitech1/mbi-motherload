@@ -40,7 +40,7 @@ Every pull request, drafts included, gets a preview that you can play. A comment
 
 GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
 
-If the preview job cannot publish, its error says why and what to do. Then open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
+If Cloudflare does not publish or delete a preview, the job fails, and its error says what to do. After that, open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
 ## Controls
 

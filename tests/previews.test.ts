@@ -1,16 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import readme from '../README.md?raw';
-import { evaluate, jobsFor, merged, pull, push, runJob, source, workflow, type Run } from './workflow';
+import config from '../wrangler.jsonc?raw';
+import { evaluate, jobsFor, merged, pull, push, runJob, source, workflow, type Run, type Step } from './workflow';
 
 const group = (github: Run): string => evaluate(workflow.concurrency['group'] ?? '', { github });
 const stopsOthers = (github: Run): string => evaluate(workflow.concurrency['cancel-in-progress'] ?? '', { github });
 const allSteps = Object.values(workflow.jobs).flatMap((job) => job.steps);
 
-/** Every text in the workflow that names a secret, with the way to it. A step that calls wrangler is named "wrangler". */
+/** A short name for a step with a known task. Any other script is its own name. */
+function nameOf({ uses, run = '' }: Step): string {
+  if (uses !== undefined) return uses.replace(/@.*/, '');
+  if (/^echo "::warning::[^"$`]+"$/.test(run)) return 'warning';
+  if (/^(said=\$\()?gh pr comment /.test(run)) return 'comment';
+  return run.includes('"$WRANGLER"') ? 'wrangler' : run;
+}
+
+/** Every text in the workflow that can hold a secret or the token of GitHub, with the way to it. */
 function secretsIn(value: unknown, way: string): string[] {
-  if (typeof value === 'string') return /\$\{\{[^}]*secrets/i.test(value) ? [`${way}: ${value}`] : [];
-  return Object.entries(value ?? {}).flatMap(([key, inner]) =>
-    secretsIn(inner, `${way}.${typeof inner === 'object' && String(inner?.run).includes('"$WRANGLER"') ? 'wrangler' : key}`));
+  if (typeof value === 'string') return /\$\{\{[^}]*(secrets|token|tojson)/i.test(value) ? [`${way}: ${value}`] : [];
+  if (Array.isArray(value)) return value.flatMap((step: Step) => secretsIn(step, `${way}.${nameOf(step)}`));
+  return Object.entries(value ?? {}).flatMap(([key, inner]) => secretsIn(inner, `${way}.${key}`));
 }
 
 describe('the workflow', () => {
@@ -47,12 +56,22 @@ describe('the workflow', () => {
 });
 
 describe('the rights in the workflow', () => {
-  it('gives the Cloudflare token only to the steps that call it, and to no code from a pull request', () => {
+  it('gives each token only to the steps that need it, and to no code from a pull request', () => {
     expect(secretsIn(workflow, 'workflow')).toEqual(['publish', 'preview', 'clean-up'].flatMap((job) => [
       `workflow.jobs.${job}.env.CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}`,
       `workflow.jobs.${job}.env.READY: \${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}`,
+      `workflow.jobs.${job}.steps.wrangler.env.GH_TOKEN: \${{ github.token }}`,
       `workflow.jobs.${job}.steps.wrangler.env.CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}`,
+      ...(job === 'publish' ? [] : [`workflow.jobs.${job}.steps.comment.env.GH_TOKEN: \${{ github.token }}`]),
     ]));
+    // Without this setting, the checkout leaves the token of GitHub in a file.
+    for (const step of allSteps) if (nameOf(step) === 'actions/checkout') expect(step.with?.['persist-credentials']).toBe('false');
+  });
+
+  it('runs nothing else in the jobs for previews, such as a file from the build', () => {
+    const node = ['warning', 'actions/checkout', 'actions/setup-node'];
+    expect(workflow.jobs['preview']?.steps.map(nameOf)).toEqual([...node, 'actions/download-artifact', 'wrangler', 'comment']);
+    expect(workflow.jobs['clean-up']?.steps.map(nameOf)).toEqual([...node, 'wrangler', 'comment']);
   });
 
   it('lets only the two jobs with a comment write, and only to pull requests', () => {
@@ -78,12 +97,24 @@ describe('the rights in the workflow', () => {
 
 const says = (line: object): string => `echo '${JSON.stringify(line)}' >> "$WRANGLER_OUTPUT_FILE_PATH"`;
 const fails = (code?: number): string => `${says({ type: 'command-failed', version: 1, code, message: 'A request to the Cloudflare API failed.' })}; return 1`;
-/** What wrangler prints when Cloudflare refuses. The first comes from a real run, and its file had no code. */
-const refusals: [reason: string, npx: string][] = [
-  ['No access to the specified resource', `echo "  No access to the specified resource." >&2; ${fails()}`],
-  ['Authentication error [code: 10000]', `echo "  Authentication error [code: 10000]" >&2; ${fails(10000)}`],
+/** What wrangler prints when Cloudflare refuses the token, and the part that the error repeats. The first comes from a real run. */
+const refusals = [
+  ['  No access to the specified resource.', 'No access to the specified resource'],
+  ['  Unable to authenticate request [code: 10001]', 'Unable to authenticate request'],
+  ...['Invalid request headers [code: 6003]', 'Authentication failed (status: 400) [code: 9106]', 'Invalid access token [code: 9109]',
+    'Authentication error [code: 10000]', 'Method not allowed for this authentication scheme [code: 10405]'].map((reason) => [`  ${reason}`, reason]),
 ];
-const advice = "Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README.";
+const advice = "Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. If in doubt, make a new one with steps 4 and 5 of 'Publish the game' in the README.";
+/** Other ways to fail. The last one is a wrangler that does not even start. */
+const failures = [
+  ['  Some other problem [code: 10013]', fails(10013)],
+  ['  This Worker does not exist on your account. [code: 10007]', fails(10007)],
+  ['fetch failed', fails()],
+  ['npm error network request failed', 'return 1'],
+];
+const later = "because wrangler or Cloudflare failed. The reason is in the log of this job, just above this message. It can pass by itself, so select 'Re-run failed jobs' later. If it fails again, check the two secrets with steps 3 to 5 of 'Publish the game' in the README.";
+/** The end of a log, where the owner looks first: what wrangler printed, then the error. */
+const end = (log: string): string[] => log.trimEnd().split('\n').slice(-2);
 const errors = (log: string): string[] => log.split('\n').filter((line) => line.startsWith('::error::'));
 
 const onlyNodeVersion = [
@@ -124,13 +155,16 @@ function preview(answer: string, npx = published, token?: string): ReturnType<ty
 }
 
 describe('publishing a preview', () => {
+  // The published game and its previews run on the same version of Cloudflare.
+  const date = /"compatibility_date": "(.+)"/.exec(config)?.[1];
   const upload = 'npx --yes wrangler@4.177.0 preview --name pr-16 --tag b --message Pull request 16 with '
-    + '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }';
+    + `{ "name": "gravelheart", "compatibility_date": "${date}", "assets": { "directory": "site" }, "previews": {} }`;
 
   it('publishes the newest commit inside the Worker of the game, and keeps one comment with the address and the commit', () => {
     const { ok, uploads, comments, log } = preview('echo open b');
     expect({ ok, uploads, comments }).toEqual({ ok: true, uploads: [upload], comments: [`comment: Play this pull request: ${address}`] });
     expect(log).toContain('\nThis is commit b. ');
+    expect(log).not.toMatch(/not found|No such file/);
   });
 
   it.each([['an older commit', 'echo open c'], ['a closed pull request', 'echo closed b']])('does not publish %s', (_, answer) => {
@@ -143,20 +177,30 @@ describe('publishing a preview', () => {
 
   it('fails without a comment when wrangler fails', () => {
     expect(preview('echo open b', `${published}; return 1`)).toMatchObject({ ok: false, uploads: [upload], comments: [] });
-    expect(errors(preview('echo open b', fails(10013)).log)).toEqual([]);
   });
 
   it.each([['an empty list', []], ['no list', undefined]])('says how to turn addresses on when the preview has none: %s', (_, urls) => {
-    const { ok, comments, log } = preview('echo open b', says({ type: 'preview', preview_urls: urls, deployment_urls: urls }));
+    const { ok, comments, log } = preview('echo open b', `echo "Note: This Preview deployment has no active URLs."; ${says({ type: 'preview', preview_urls: urls, deployment_urls: urls })}`);
     expect({ ok, comments }).toEqual({ ok: false, comments: [] });
     expect(errors(log)).toEqual([expect.stringContaining('open the Worker gravelheart, then Domains, and turn on Preview under Worker URL')]);
   });
 
-  it.each(refusals)('ends with what Cloudflare said and what to do: %s', (reason, npx) => {
-    const { ok, log, comments } = preview('echo open b', npx);
+  it.each([['writes nothing', ':'], ['writes the address in another way', says({ type: 'preview', urls: [address] })]])('does not blame Cloudflare when wrangler %s', (_, npx) => {
+    const { ok, comments, log } = preview('echo open b', npx);
     expect({ ok, comments }).toEqual({ ok: false, comments: [] });
-    expect(errors(log)).toEqual([log.trimEnd().split('\n').at(-1)]);
-    expect(errors(log)).toEqual([`::error::Cloudflare refused the preview: ${reason}. ${advice}`]);
+    expect(errors(log)).toEqual([expect.stringMatching(/cannot read the address\. You do not need to change anything in Cloudflare\. .+ new wrangler version/)]);
+  });
+
+  it.each(refusals)('repeats what Cloudflare said and tells how to repair the token: %s', (said, reason) => {
+    const { ok, log, comments } = preview('echo open b', `echo '${said}' >&2; ${fails()}`);
+    expect({ ok, comments }).toEqual({ ok: false, comments: [] });
+    expect(end(log)).toEqual([said, `::error::Cloudflare refused the preview: ${reason}. ${advice}`]);
+  });
+
+  it.each(failures)('says where the reason is and what to do after any other failure: %s', (said, npx) => {
+    const { ok, log, comments } = preview('echo open b', `echo '${said}' >&2; ${npx}`);
+    expect({ ok, comments }).toEqual({ ok: false, comments: [] });
+    expect(end(log)).toEqual([said, `::error::No preview, ${later}`]);
   });
 
   it('only warns without the secrets', () => {
@@ -212,16 +256,16 @@ describe('cleaning up', () => {
     expect(clean({ npx: fails(10025) })).toMatchObject({ ok: true, comments: [comment] });
   });
 
-  it.each([['Cloudflare has another problem', fails(10007)], ['wrangler does not start', 'return 1']])('fails when %s', (_, npx) => {
-    const { ok, comments, log } = clean({ npx });
-    expect({ ok, comments, errors: errors(log) }).toEqual({ ok: false, comments: [], errors: [] });
+  it.each(refusals)('repeats what Cloudflare said and tells how to repair the token: %s', (said, reason) => {
+    const { ok, log, comments } = clean({ npx: `echo '${said}' >&2; ${fails()}` });
+    expect({ ok, comments }).toEqual({ ok: false, comments: [] });
+    expect(end(log)).toEqual([said, `::error::Cloudflare refused to delete the preview: ${reason}. ${advice}`]);
   });
 
-  it.each(refusals)('ends with what Cloudflare said and what to do: %s', (reason, npx) => {
-    const { ok, log, comments } = clean({ npx });
+  it.each(failures)('says where the reason is and what to do after any other failure: %s', (said, npx) => {
+    const { ok, log, comments } = clean({ npx: `echo '${said}' >&2; ${npx}` });
     expect({ ok, comments }).toEqual({ ok: false, comments: [] });
-    expect(errors(log)).toEqual([log.trimEnd().split('\n').at(-1)]);
-    expect(errors(log)).toEqual([`::error::Cloudflare refused to delete the preview: ${reason}. ${advice}`]);
+    expect(end(log)).toEqual([said, `::error::The preview is not deleted, ${later}`]);
   });
 
   it('adds no comment to a pull request without one, but fails when the comment still promises a preview', () => {
@@ -236,7 +280,9 @@ describe('cleaning up', () => {
   });
 });
 
-it('has the template in the README where the errors point to', () => {
-  const section = readme.split(/^## /m).find((part) => part.startsWith('Publish the game')) ?? '';
-  expect(section.slice(section.indexOf('\n4. '), section.indexOf('\n5. '))).toContain('**Edit Cloudflare Workers**');
+it('has the steps in the README that the errors point to', () => {
+  const steps = readme.split(/^## /m).find((part) => part.startsWith('Publish the game'))?.split(/^\d\. /m) ?? [];
+  expect(steps[3]).toContain('**Account ID**');
+  expect(steps[4]).toContain('**Edit Cloudflare Workers**');
+  expect(steps[5]).toMatch(/`CLOUDFLARE_API_TOKEN`.+`CLOUDFLARE_ACCOUNT_ID`/);
 });

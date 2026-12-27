@@ -143,16 +143,24 @@ jobs:
           fi
           # Not the file from the pull request, because it could make wrangler run a command.
           echo '{ "name": "gravelheart", "compatibility_date": "2026-12-27", "assets": { "directory": "site" }, "previews": {} }' > wrangler.json
+          # Wrangler adds to this file, but it can also fail before that.
+          : > "$WRANGLER_OUTPUT_FILE_PATH"
           if ! said=$(npx --yes "$WRANGLER" preview --name "$PREVIEW" --tag "${COMMIT::7}" --message "Pull request $NUMBER" 2>&1); then
             echo "$said"
-            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
-              echo "::error::Cloudflare refused the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
+            if [[ $said =~ "No access to the specified resource"|"Unable to authenticate request"|[A-Z][^$'\n']*"[code: "(6003|9106|9109|10000|10405)"]" ]]; then
+              echo "::error::Cloudflare refused the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. If in doubt, make a new one with steps 4 and 5 of 'Publish the game' in the README."
+            else
+              echo "::error::No preview, because wrangler or Cloudflare failed. The reason is in the log of this job, just above this message. It can pass by itself, so select 'Re-run failed jobs' later. If it fails again, check the two secrets with steps 3 to 5 of 'Publish the game' in the README."
             fi
             exit 1
           fi
           echo "$said"
-          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[\"(https://[^\"]+)\" ]]; then
+          if [[ $said == *"has no active URLs"* ]]; then
             echo "::error::The preview is published, but has no address. In the Cloudflare dashboard, open the Worker gravelheart, then Domains, and turn on Preview under Worker URL. Then run this job again."
+            exit 1
+          fi
+          if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"preview_urls\":\[\"(https://[^\"]+)\" ]]; then
+            echo "::error::Wrangler says that it published the preview, but this job cannot read the address. You do not need to change anything in Cloudflare. The likely cause is a new wrangler version in .github/workflows/ci.yml, because its output can change."
             exit 1
           fi
           echo "address=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
@@ -209,16 +217,21 @@ jobs:
             echo "::notice::Nothing deleted, because the pull request is not closed. It is now: $now"
             exit 0
           fi
+          # Wrangler adds to this file, but it can also fail before that.
+          : > "$WRANGLER_OUTPUT_FILE_PATH"
           if said=$(npx --yes "$WRANGLER" preview delete --worker-name gravelheart --name "$PREVIEW" --skip-confirmation 2>&1); then
             echo "$said"
           else
             echo "$said"
-            if [[ $said =~ "No access to the specified resource"|[A-Z][^$'\n']*"[code: 10000]" ]]; then
-              echo "::error::Cloudflare refused to delete the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. See step 4 of 'Publish the game' in the README."
+            if [[ $said =~ "No access to the specified resource"|"Unable to authenticate request"|[A-Z][^$'\n']*"[code: "(6003|9106|9109|10000|10405)"]" ]]; then
+              echo "::error::Cloudflare refused to delete the preview: ${BASH_REMATCH[0]}. Check that the token comes from the template 'Edit Cloudflare Workers', covers this account, and has not expired. If in doubt, make a new one with steps 4 and 5 of 'Publish the game' in the README."
               exit 1
             fi
             # Cloudflare answers with this code when there is no such preview. Then there is nothing to delete.
-            [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":10025, ]]
+            if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":10025, ]]; then
+              echo "::error::The preview is not deleted, because wrangler or Cloudflare failed. The reason is in the log of this job, just above this message. It can pass by itself, so select 'Re-run failed jobs' later. If it fails again, check the two secrets with steps 3 to 5 of 'Publish the game' in the README."
+              exit 1
+            fi
           fi
           echo "done=true" >> "$GITHUB_OUTPUT"
         env:
