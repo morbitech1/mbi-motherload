@@ -11,6 +11,9 @@ export interface MenuView {
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
 
+/** Milliseconds after a menu opens in which a click still belongs to the double-click that opened it. */
+const DOUBLE_CLICK = 350;
+
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
   private readonly root = byId('screen');
@@ -18,8 +21,13 @@ export class MenuHost {
   private view: MenuView | null = null;
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
+  private shownAt = 0;
 
   constructor() {
+    // Without this, a double-click could press a button of the menu that its first click opened. Keys have no detail.
+    this.root.addEventListener('click', (e) => {
+      if (e.detail > 0 && performance.now() - this.shownAt < DOUBLE_CLICK) e.stopPropagation();
+    }, { capture: true });
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
@@ -45,6 +53,7 @@ export class MenuHost {
     const key = !fresh && active instanceof HTMLElement ? active.dataset['key'] : undefined;
     const scroll = this.root.querySelector('.menu-body')?.scrollTop ?? 0;
     const view = this.render();
+    if (view.title !== this.view?.title) this.shownAt = performance.now();
     this.view = view;
     const { onClose } = view;
     const heading = h('h2', {}, view.title);

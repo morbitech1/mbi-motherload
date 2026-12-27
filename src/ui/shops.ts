@@ -28,6 +28,12 @@ export interface ShopHooks {
 
 const purse = (g: Game): HTMLElement => h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatCash(g.cash)));
 
+function emptyBayHint(g: Game): string {
+  const delivery = g.jobs.find((job) => job.kind === 'delivery');
+  if (delivery && isJobReady(g, delivery)) return 'Collect the pay for your delivery at the job board first.';
+  return `Sell your ore first.${saleValue(g) < cargoValue(g) ? ' Drop the delivery job at the board to sell its ore.' : ''}`;
+}
+
 function depot(k: ShopHooks): MenuView {
   const { game: g } = k;
   const buy = (liters: number) => (): void => { buyFuel(g, liters); k.sound.buy(); k.refresh(); };
@@ -47,7 +53,7 @@ function depot(k: ShopHooks): MenuView {
         ? h('button', { class: 'wide', key: 'charity', onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
           h('span', {}, 'Ask for a free splash'), h('span', { class: 'price' }, `up to ${PRICES.charityLiters} L`))
         : needsCharity(g)
-          ? h('p', { class: 'dim' }, 'Free fuel is only for a rig with an empty bay. Sell your ore first.', saleValue(g) < cargoValue(g) ? ' Drop the delivery job at the board to sell its ore.' : '')
+          ? h('p', { class: 'dim' }, `Free fuel is only for a rig with an empty bay. ${emptyBayHint(g)}`)
           : null,
     ],
   };
