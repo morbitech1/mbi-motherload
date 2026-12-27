@@ -5,7 +5,7 @@ import { ORES } from '../src/data/ores';
 import { PARTS } from '../src/data/parts';
 import { pointerTargets } from '../src/render/pointers';
 import { dropOre, sellAll } from '../src/sim/game';
-import { acceptJob, collectJob, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
+import { acceptJob, collectJob, columnsOf as sideColumns, describeJob, describeProgress, dropJob, heldForDelivery, isJobReady, jobLabel, lookOf, opensAtMeters, refreshBoard, rollJob, type Job } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
 import { baySize, createGame, depthMeters, maxFuel, type Game, type GameEvent } from '../src/sim/state';
@@ -737,6 +737,22 @@ describe('a job in the fog', () => {
       if (pointerTargets(g).length === 0 && !isInside) expect(sightAt(g, 20, row > y ? row : row + GALLERY.rows - 1), `band ${row}`).toBe('lit');
     }
     expect(without).toBeGreaterThan(least);
+  });
+
+  it('keeps its arrow to the ore until the first lamp shows ground where it counts', () => {
+    const g = rigged(plainGame(), 0, 100);
+    let without = 0;
+    for (const side of ['left', 'right', null] as const) for (let column = 1; column < WORLD.width - 1; column++) {
+      putInCell(g, column, 300);
+      for (let fromRow = 296; fromRow <= 306; fromRow++) {
+        g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow, side, found: [0, 0] }, pay: 1, accepted: true });
+        const [first, last] = sideColumns(side);
+        const counts = sightAt(g, Math.min(last, Math.max(first, column)), Math.max(300, fromRow)) === 'lit';
+        expect(pointerTargets(g).length, `${side} ${column}, ${fromRow}`).toBe(counts ? 0 : 1);
+        if (counts) without += 1;
+      }
+    }
+    expect(without).toBeGreaterThan(300);
   });
 });
 

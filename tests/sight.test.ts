@@ -101,11 +101,11 @@ describe('the ground in the dark', () => {
 
   it('remembers exactly what was lit', () => {
     const g = plainGame();
-    for (const [x, y, tier] of [[20, 60, 0], [3, 100, 3], [37, 200, 5], [20, 300, 4], [20, 250, 0], [0, 250, 1], [39, 400, 2]] as const) {
+    for (const [x, y, tier] of [[20, 60, 0], [3, 100, 3], [37, 200, 5], [20, 300, 4], [20, 250, 0], [0, 250, 1], [39, 400, 2], [20, 383, 3]] as const) {
       g.upgrades.lamp = tier;
       // A shaft under the rig, and magma around it.
       for (let row = y + 1; row < y + 5; row++) setCell(g.world, x, row, CELL.empty);
-      for (const [dx, dy] of [[-4, 1], [3, -3], [5, 0], [2, 7]] as const) setCell(g.world, x + dx, y + dy, CELL.magma);
+      for (const [dx, dy] of [[-4, 1], [3, -3], [5, 0], [2, 7], [-1, -5]] as const) setCell(g.world, x + dx, y + dy, CELL.magma);
       Object.assign(g.rig, { x: x + 0.5, y: y + 0.5, vy: 0 });
       g.seen.fill(0);
       run(g, 0.001);
