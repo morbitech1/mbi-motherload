@@ -1,6 +1,10 @@
 export type RadioTrigger =
   | { readonly kind: 'start' }
-  | { readonly kind: 'depth'; readonly row: number }
+  /**
+   * `drill` is the lowest drill tier that gets the message, counted from 0. A cheap rig with a few fuel cans
+   * can dive far, so a big bonus waits for a better drill. After the ending it does not come anymore.
+   */
+  | { readonly kind: 'depth'; readonly row: number; readonly drill?: number }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'keeperWakes' }
   | { readonly kind: 'keeperHalf' }
@@ -23,9 +27,9 @@ export const RADIO: readonly RadioMessage[] = [
   { id: 'd100', from: 'Bellwether', trigger: { kind: 'depth', row: 100 }, bonus: 1_500, text: '500 meters. Bonus sent. You picked up a voice down there? The last driller on this claim was called Quill. We lost that rig nine years ago. Old signals bounce around.' },
   { id: 'd195', from: 'Bellwether', trigger: { kind: 'depth', row: 195 }, bonus: 6_000, text: 'Heads up, there is magma below you. It glows, so you can steer around it. If you cannot, you want good cooling and a thick hull. Bonus sent.' },
   { id: 'd255', from: 'Quill', trigger: { kind: 'depth', row: 255 }, text: 'Quill here. Gas pockets start at this depth. They look like plain ground until your drill lights them. Watch for thin bubbles in the rock.' },
-  { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
-  { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Take it and armor up.' },
-  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something guards the heart. I went down to look at it. I do not remember coming back up. Bring charges.' },
+  { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
+  { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Take it and armor up.' },
+  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'keeperWakes' }, text: 'That is it. That is the Keeper. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'keeperHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },

@@ -3,6 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
+import { RADIO } from '../src/data/radio';
 import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, takeCharity, tremor, useItem } from '../src/sim/game';
 import { hurtKeeper, KEEPER } from '../src/sim/keeper';
@@ -239,6 +240,53 @@ describe('a tremor with the rig underground', () => {
 });
 
 describe('radio', () => {
+  it.each([
+    [320, 3, 30_000],
+    [400, 4, 120_000],
+  ])('pays the bonus at row %i only while a rig with the right drill is down there', (row, drill, bonus) => {
+    const g = plainGame();
+    const id = `d${row}`;
+    const visit = (y: number): number => {
+      putInCell(g, 10, y);
+      const before = g.cash;
+      run(g, 0.1);
+      return g.cash - before;
+    };
+    g.upgrades.drill = drill - 1;
+    visit(row + 5);
+    expect(g.radioLog).toContain('d255');
+    expect(g.radioLog).not.toContain(id);
+    expect(g.deepestRow).toBe(row + 6);
+    g.upgrades.drill = drill;
+    expect(visit(20)).toBe(0);
+    expect(g.deepestRow).toBe(row + 6);
+    expect(visit(row + 5)).toBe(bonus);
+    expect(g.radioLog).toContain(id);
+    expect(visit(row + 5)).toBe(0);
+  });
+
+  it('warns every rig about magma, gas, and the Keeper, and pays the small bonuses', () => {
+    const g = plainGame();
+    g.cash = 0;
+    putInCell(g, 10, 470);
+    run(g, 0.1);
+    expect(g.radioLog).toEqual(expect.arrayContaining(['d195', 'd255', 'd470']));
+    expect(RADIO.filter((m) => m.trigger.kind === 'depth' && !g.radioLog.includes(m.id)).map((m) => m.id)).toEqual(['d320', 'd400']);
+    expect(g.cash).toBe(250 + 1_500 + 6_000);
+  });
+
+  it('does not send Quill down again after the ending', () => {
+    const g = plainGame();
+    g.keeper.mode = 'fallen';
+    g.radioLog.push('fall');
+    g.upgrades.drill = 4;
+    putInCell(g, 10, 450);
+    run(g, 0.1);
+    expect(g.radioLog).toContain('d255');
+    expect(g.radioLog).not.toContain('d320');
+    expect(g.radioLog).not.toContain('d400');
+  });
+
   it('sends each message once and pays its bonus once', () => {
     const g = plainGame();
     g.cash = 0;
