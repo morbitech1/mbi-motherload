@@ -52,6 +52,29 @@ describe('job offers', () => {
     }
   });
 
+  it('keeps jobs in the lower part of what the driver has seen', () => {
+    const g = plainGame();
+    g.deepestRow = 300;
+    for (let i = 0; i < 60; i++) {
+      const survey = rollJob(g, 'survey');
+      const gallery = rollJob(g, 'gallery');
+      if (survey.kind !== 'survey' || gallery.kind !== 'gallery') throw new Error('wrong kind');
+      for (const m of survey.markers) expect(m.row).toBeGreaterThanOrEqual(300 * 0.4 - 3);
+      expect(gallery.fromRow).toBeGreaterThanOrEqual(300 * 0.4);
+    }
+  });
+
+  it('keeps survey markers out of magma and gas', () => {
+    const g = plainGame();
+    g.deepestRow = 80;
+    for (let y = 20; y <= 90; y++) for (let x = 0; x < WORLD.width; x++) if ((x + y) % 3) setCell(g.world, x, y, (x + y) % 3 === 1 ? CELL.magma : CELL.gas);
+    for (let i = 0; i < 40; i++) {
+      const job = rollJob(g, 'survey');
+      if (job.kind !== 'survey') throw new Error('wrong kind');
+      for (const m of job.markers) expect(tileOf(getCell(g.world, m.x, m.row)).kind).toBe('soil');
+    }
+  });
+
   it('spreads survey markers across the map', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const xs = jobOf(createGame(seed), 'survey').markers.map((m) => m.x);
@@ -105,6 +128,21 @@ describe('job offers', () => {
     }
   });
 
+  it('pays twice what the ore of a delivery sells for, plus about five ores', () => {
+    for (const deepest of [14, 100, 250, 450]) {
+      const g = createGame(deepest);
+      g.deepestRow = deepest;
+      const values = Array.from({ length: 451 }, (_, row) => oreValueAt(row)).slice(6, Math.max(15, deepest * 0.9 + 1));
+      for (let i = 0; i < 20; i++) {
+        const job = rollJob(g, 'delivery');
+        if (job.kind !== 'delivery') throw new Error('wrong kind');
+        const ore = 2 * job.units * (ORES[job.ore]?.value ?? 0);
+        expect(job.pay * 1.05).toBeGreaterThan(ore + 150);
+        expect(job.pay * 0.95).toBeLessThan(ore + Math.max(150, 5 * Math.max(...values)));
+      }
+    }
+  });
+
   it('puts a gallery in the one band that is not dug out yet', () => {
     const g = plainGame();
     g.deepestRow = 60;
@@ -114,6 +152,17 @@ describe('job offers', () => {
       if (job.kind !== 'gallery') throw new Error('wrong kind');
       expect(job.fromRow).toBeGreaterThan(40 - GALLERY.rows);
       expect(job.fromRow).toBeLessThanOrEqual(46);
+    }
+  });
+
+  it('puts a gallery above rock that the driver cannot get through', () => {
+    const g = plainGame();
+    g.deepestRow = 80;
+    for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, 60, rockCell(0));
+    for (let i = 0; i < 40; i++) {
+      const job = rollJob(g, 'gallery');
+      if (job.kind !== 'gallery') throw new Error('wrong kind');
+      expect(job.fromRow).toBeLessThan(60);
     }
   });
 
