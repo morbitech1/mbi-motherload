@@ -16,8 +16,9 @@ concurrency:
   # After a merge, github.ref is master, so only the number tells which pull request a run belongs to.
   group: ci-${{ github.event.pull_request.number || github.sha }}
   # A new push replaces the running check of a pull request, and closing it stops a preview that is still on
-  # its way before the clean-up starts. On master every commit gets its own result.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # its way before the clean-up starts. An old job that somebody runs again waits instead of stopping the
+  # newest one. On master every commit gets its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.run_attempt > 1) }}
 
 jobs:
   # A merge rule can require this check by its name.
@@ -50,7 +51,8 @@ jobs:
           name: game
           path: dist
           if-no-files-found: error
-          retention-days: 1
+          # Long enough to repair the token and run only the failed preview again.
+          retention-days: 7
           overwrite: true
 
   publish:
@@ -139,7 +141,14 @@ jobs:
             echo "::notice::No preview, because the pull request is closed or has a newer commit. It is now: $now"
             exit 0
           fi
-          npx --yes "$WRANGLER" deploy --name "$WORKER" --assets site --compatibility-date 2026-12-27
+          if ! said=$(npx --yes "$WRANGLER" deploy --name "$WORKER" --assets site --compatibility-date 2026-12-27 2>&1); then
+            echo "$said"
+            if [[ $said == *"No access to the specified resource"* || $said == *"[code: 10000]"* ]]; then
+              echo "::error::Cloudflare did not let this token create a preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README."
+            fi
+            exit 1
+          fi
+          echo "$said"
           # The published game has the same address, except for the name of the Worker.
           if [[ ! $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ "$WORKER."([a-z0-9-]+\.workers\.dev) ]]; then
             echo "::error::The preview is published, but wrangler did not say where."
@@ -186,16 +195,38 @@ jobs:
         if: ${{ env.READY == 'true' }}
         with:
           node-version-file: .nvmrc
-      - if: ${{ env.READY == 'true' }}
+      # Somebody can run an old job again, so this deletes nothing while the pull request is open.
+      - id: delete
+        if: ${{ env.READY == 'true' }}
         run: |
-          npx --yes "$WRANGLER" delete --name "$WORKER" --force && exit 0
-          # Cloudflare answers with one of these codes when there is no such Worker. Then there is nothing to delete.
-          [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":(10007|10090), ]]
+          # The token can delete every Worker of the account, the published game too.
+          if [[ ! $WORKER =~ ^gravelheart-pr-[0-9]+$ ]]; then
+            echo "::error::Nothing deleted, because this is not the name of a preview: $WORKER"
+            exit 1
+          fi
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .state)
+          if [ "$now" != closed ]; then
+            echo "::notice::Nothing deleted, because the pull request is not closed. It is now: $now"
+            exit 0
+          fi
+          if said=$(npx --yes "$WRANGLER" delete --name "$WORKER" --force 2>&1); then
+            echo "$said"
+          else
+            echo "$said"
+            if [[ $said == *"No access to the specified resource"* || $said == *"[code: 10000]"* ]]; then
+              echo "::error::Cloudflare did not let this token delete the preview. It needs the role Admin for the Workers product. See step 4 of 'Publish the game' in the README."
+              exit 1
+            fi
+            # Cloudflare answers with one of these codes when there is no such Worker. Then there is nothing to delete.
+            [[ $(<"$WRANGLER_OUTPUT_FILE_PATH") =~ \"code\":(10007|10090), ]]
+          fi
+          echo "done=true" >> "$GITHUB_OUTPUT"
         env:
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.json
       # A pull request that never had a preview has no comment either, and gets none now.
-      - if: ${{ env.READY == 'true' }}
+      - if: ${{ steps.delete.outputs.done }}
         run: |
           said=$(gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --body "The preview of this pull request is deleted, because the pull request is closed." 2>&1) && exit 0
           echo "$said"

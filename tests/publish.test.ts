@@ -1,12 +1,13 @@
 import { expect, it } from 'vitest';
-import { run, scriptWith } from './workflow';
+import { push, runJob } from './workflow';
 
-/** Runs the publishing step for a commit. The stand-in for `gh` answers only the right question. */
+/** Runs the publishing job for a commit. The stand-in for `gh` answers only the right question. */
 function publish(commit: string, answer: string): { ok: boolean; published: boolean } {
-  const { ok, log } = run(scriptWith('newest=$(gh api'), `
+  const { ok, log } = runJob('publish', push(commit), `
     gh() { [ "$*" = "api repos/owner/game/commits/master --jq .sha" ] || return 9; ${answer}; }
-    npx() { echo "uploaded with $*"; }`, { GITHUB_SHA: commit });
-  return { ok, published: log.split('\n').includes('uploaded with --yes wrangler deploy') };
+    npm() { :; }
+    npx() { echo "uploaded with $*"; }`);
+  return { ok, published: log.split('\n').includes('uploaded with --yes wrangler@4.177.0 deploy') };
 }
 
 it('publishes the newest commit on master', () => {
