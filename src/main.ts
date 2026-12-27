@@ -323,7 +323,7 @@ function gateView(): MenuView {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
       h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
-        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))} m`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
+        h('span', {}, `Outpost at ${formatInt(outpostMeters(o))}\u00a0m`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
   };
 }
 

@@ -87,9 +87,9 @@ describe('traveling with E', () => {
     tap('KeyE');
     const labels = [...document.querySelectorAll('#screen button[data-key^="outpost-"]')].map((b) => b.textContent);
     expect(labels).toEqual([
-      expect.stringMatching(/^Outpost at 455 m.+, straight down$/),
-      expect.stringMatching(/^Outpost at 305 m.+, 45 m left$/),
-      expect.stringMatching(/^Outpost at 305 m.+, 55 m right$/),
+      expect.stringMatching(/^Outpost at 455\u00a0m.+, straight down$/),
+      expect.stringMatching(/^Outpost at 305\u00a0m.+, 45\u00a0m left$/),
+      expect.stringMatching(/^Outpost at 305\u00a0m.+, 55\u00a0m right$/),
     ]);
   });
 

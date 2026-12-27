@@ -111,7 +111,7 @@ describe('outpost kits', () => {
       for (const gap of [null, 20]) {
         wall(gap);
         expect(build(g, 20, 120)).toBe(false);
-        expect(refusal(g)).toBe('Your drill cannot get down from here. Try higher up');
+        expect(refusal(g)).toBe('An outpost here would block the way down. Try higher up');
       }
       wall(22);
       expect(build(g, 20, 120)).toBe(true);
