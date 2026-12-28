@@ -40,6 +40,27 @@ describe('the page with ?practice=choir', () => {
     expect(screen()).toContain('Nothing counts here. Your save, your echoes, and your achievements stay as they are.');
   });
 
+  it('tells about the moves for the boss that it is about, also before the start', () => {
+    const tells = (): boolean => {
+      const title = menuTitle();
+      button('controls').click();
+      const has = screen().includes('Dead weight');
+      button('ok').click();
+      expect(menuTitle()).toBe(title);
+      return has;
+    };
+    expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
+    button('boss').click();
+    expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
+    // The Keeper only comes back after the Choir.
+    button('round').click();
+    expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', true]);
+    for (let i = 1; i < ROUNDS; i++) button('round').click();
+    expect(tells()).toBe(false);
+    button('boss').click();
+    expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
+  });
+
   describe('after the start', () => {
     beforeEach(() => {
       if (!menuTitle()?.startsWith('Practice')) begin(createGame(1));

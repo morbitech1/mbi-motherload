@@ -216,12 +216,12 @@ function startNew(): void {
 
 function startPractice(number: number): void {
   sound.start();
-  practice = number;
   begin(practiceGame(newSeed(), number));
 }
 
 /** Takes the place of the title in practice. */
 function showPractice(number: number, note?: string): void {
+  practice = number;
   phase = 'title';
   hud.show(false);
   radio.clear();
