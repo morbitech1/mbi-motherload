@@ -152,6 +152,9 @@ export function listenerDanger({ act }: Listener): Danger | null {
   }
 }
 
+/** How many rows over its floor count for a hollow. */
+const HOLLOW_ROWS = 3;
+
 /** The first solid row at or under a point, for something as wide as the rig. */
 function floorUnder(world: World, x: number, feet: number): number {
   const columns = [Math.floor(x - RIG.halfWidth), Math.floor(x + RIG.halfWidth)];
@@ -161,10 +164,13 @@ function floorUnder(world: World, x: number, feet: number): number {
   return row;
 }
 
-/** The place around a noise. It never opens the ground above the chamber. */
+/**
+ * The place around a noise. It never opens the ground above the chamber. After a noise in the first rows it comes
+ * from deeper ground, so that its hole is a hollow there too.
+ */
 function spotAt(x: number, floor: number): Spot {
   const column = clamp(Math.floor(x), LISTENER.side, WORLD.width - 1 - LISTENER.side);
-  const row = clamp(floor, CEILING + 1, FLOOR);
+  const row = clamp(floor, CEILING + HOLLOW_ROWS, FLOOR);
   return { column, floor: row, top: Math.max(CEILING, row - LISTENER.rows) };
 }
 
@@ -176,7 +182,7 @@ function spotUnder({ rig, world }: Game): Spot {
 
 function isHollow(world: World, { column, floor }: Spot): boolean {
   let open = 0;
-  for (let y = floor - 3; y < floor; y++) {
+  for (let y = floor - HOLLOW_ROWS; y < floor; y++) {
     for (let x = column - 1; x <= column + 1; x++) if (y >= CEILING && getCell(world, x, y) === CELL.empty) open++;
   }
   return open >= LISTENER.hollowCells;
@@ -284,7 +290,7 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const { left, right } = spotSides(spot);
   for (let y = spot.top; y < spot.floor; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
   l.x = middleOf(spot);
-  g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow });
+  g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow && isHollow(g.world, spot) });
   swallow(g, l, spot);
   return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, again: !blind && isFrantic(g, l) };
 }

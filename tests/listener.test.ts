@@ -408,6 +408,49 @@ describe('its throat', () => {
     expect(hurt(hang(8.5), 1, { down: true })).toBe(0);
   });
 
+  it.each([1, 2, 3, 4])('opens for a driver who goes by the first words over the radio in the first row, in world %d', (seed) => {
+    const g = enterChamber(seed, 4);
+    until(g, () => kindOf(g) === 'roam');
+    // Makes a noise, moves away, comes back once it is gone, and makes the next noise in the hole.
+    startDig(g, { right: true });
+    until(g, () => kindOf(g) === 'come');
+    until(g, () => kindOf(g) === 'rise', { right: true });
+    const { column } = spotOf(g);
+    expect(dangerAt(g)).toMatchObject({ x: column + 0.5 });
+    const first: GameEvent[] = [];
+    for (let t = 0; t < 3 && kindOf(g) !== 'sink'; t += DT) { step(g, { ...NO_INPUT, right: g.rig.x < column + 3 }, DT); first.push(...g.events.splice(0)); }
+    expect(first).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: true, stuck: false }));
+    expect(hits(first)).toBe(0);
+    until(g, () => kindOf(g) === 'roam');
+    listenerOf(g).act.left = 1e6;
+    until(g, () => g.rig.action.kind === 'digging', { left: true });
+    const second: GameEvent[] = [];
+    for (let t = 0; t < 4 && kindOf(g) !== 'gape'; t += DT) { step(g, NO_INPUT, DT); second.push(...g.events.splice(0)); }
+    expect(second).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: true }));
+    expect(kindOf(g)).toBe('gape');
+  });
+
+  it('makes a hole that is a hollow wherever it comes up, and says "new" for no other place', () => {
+    for (let floor = CEILING; floor <= FLOOR; floor++) {
+      const g = inFight(8.5);
+      pack(g);
+      Object.assign(listenerOf(g), { act: { kind: 'come', left: DT }, heard: { x: 32.5, floor, what: 'drill' }, x: 32.5 });
+      const events = run(g, 2 * DT);
+      until(g, () => kindOf(g) === 'rise');
+      const place = spotOf(g);
+      for (let t = 0; t < 2 && kindOf(g) !== 'sink'; t += DT) { step(g, NO_INPUT, DT); events.push(...g.events.splice(0)); }
+      expect(events, `floor ${floor}`).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: true, stuck: false }));
+      // The same place again: now it hangs there.
+      act(g, { kind: 'rise', left: DT, spot: place, blind: false });
+      expect(run(g, 0.1), `floor ${floor}`).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: true }));
+    }
+    // A hole that is too low is no hollow, like one in a save from before this rule.
+    const g = inFight(8.5);
+    pack(g);
+    act(g, { kind: 'rise', left: DT, spot: { column: 32, floor: CEILING + 1, top: CEILING }, blind: false });
+    expect(run(g, 0.1)).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: false }));
+  });
+
   it('snaps shut on a rig that stays, warns before that, and lets go of one that leaves in time', () => {
     const stays = hang();
     until(stays, () => dangerAt(stays) !== null);
