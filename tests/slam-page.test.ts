@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RIG } from '../src/config';
+import { CEILING } from '../src/sim/arena';
+import { CHOIR } from '../src/sim/choir';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
-import { plainGame } from './helpers';
+import { pick } from '../src/util';
+import { choirOf, plainGame } from './helpers';
 import { begin, button, down, play, reload, rigOnScreen, up } from './page';
 
 const COLUMN = 20;
@@ -28,7 +31,8 @@ function start(tiles = 14, bossNumber = 1): void {
   Object.assign(game.rig, { hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
   for (let y = GROUND - 30; y < GROUND; y++) setCell(game.world, COLUMN, y, CELL.empty);
-  placeRig(game, COLUMN + 0.5, GROUND - tiles - RIG.halfHeight);
+  // The camera glides to the rig, so the rig waits there until it has arrived.
+  for (let i = 0; i < 90; i++) { placeRig(game, COLUMN + 0.5, GROUND - tiles - RIG.halfHeight); play(1 / 60); }
 }
 
 const isOpen = (row: number): boolean => getCell(game.world, COLUMN, row) === CELL.empty;
@@ -36,10 +40,13 @@ const rows = (): number => { let n = 0; while (isOpen(GROUND + n)) n += 1; retur
 function land(): void { for (let i = 0; i < 300 && !game.rig.grounded; i++) play(1 / 60); expect(game.rig.grounded).toBe(true); }
 
 const FINGER = { pointerId: 11, pointerType: 'touch', isPrimary: true };
+/** Where the finger is, in pixels. */
+let glass = { x: 0, y: 0 };
 /** Tiles from the rig on the screen, for a finger that stays there on the glass. */
 function point(kind: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number): void {
   const rig = rigOnScreen();
-  find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: rig.x + x * rig.tile, clientY: rig.y + y * rig.tile, ...FINGER }));
+  glass = { x: rig.x + x * rig.tile, y: rig.y + y * rig.tile };
+  find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: glass.x, clientY: glass.y, ...FINGER }));
 }
 const fill = (): number => Number(find('.steer-mark').style.getPropertyValue('--fill'));
 
@@ -107,6 +114,38 @@ describe('a slam with a finger', () => {
     expect(game.rig.action.kind).toBe('digging');
   });
 
+  /** Seconds that the finger was above the rig on the screen while it stood. A long fall leaves the camera behind. */
+  function holdStill(seconds: number): number {
+    let above = 0;
+    for (let t = 0; t < seconds; t += 1 / 60) {
+      play(1 / 60);
+      const rig = rigOnScreen();
+      if (game.rig.grounded && glass.y < rig.y - rig.tile / 2) above += 1 / 60;
+      expect(game.rig.thrusting).toBe(false);
+    }
+    return above;
+  }
+
+  it('leaves the rig where it landed while the finger stays on the glass, also when the rig is below it on the screen', () => {
+    setCell(game.world, COLUMN, GROUND, rockCell(3));
+    point('pointerdown', 0.1, 0.6);
+    expect(holdStill(3)).toBeGreaterThan(0);
+    expect([rows(), game.rig.grounded, game.rig.action.kind]).toEqual([0, true, 'free']);
+    expect(find('.steer-mark').classList.contains('idle')).toBe(true);
+  });
+
+  it('goes on with the drill on a bell that it landed on, also when the rig is below the finger on the screen', () => {
+    start(14);
+    const bell = pick(choirOf(game).bells, 1);
+    Object.assign(choirOf(game), { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
+    for (let i = 0; i < 90; i++) { placeRig(game, bell.x, CEILING + 1); play(1 / 60); }
+    Object.assign(bell, { x: game.rig.x, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false, slammed: false } });
+    point('pointerdown', 0.1, 0.6);
+    expect(holdStill(2.5)).toBeGreaterThan(0.03);
+    expect(game.rig.onBoss).toBe(true);
+    expect(bell.hp).toBeLessThan(CHOIR.bellHp * (1 - CHOIR.slamShare) - 5);
+  });
+
   it('needs a full ring, and then the finger can lift', () => {
     for (const [seconds, broken] of [[0.1, 0], [0.3, 3]] as const) {
       start();
@@ -156,17 +195,26 @@ describe('a slam with a finger', () => {
 
   it('is off once the finger clearly leaves, and drills the boss that it landed on', () => {
     const at = (degrees: number): [number, number] => [Math.sin(degrees * Math.PI / 180) * 3, -Math.cos(degrees * Math.PI / 180) * 3];
-    const SLAM: Dig = { kind: 'slam', isOver: false };
+    const SLAM: Dig = { kind: 'slam', phase: 'press' };
     const AIR = { isStanding: false, isOnBoss: false, canSlam: true, moved: 100 };
     expect(steerControls(...at(180), SLAM)).toMatchObject({ down: true, left: false, right: false, up: false });
     expect(nextDig(SLAM, ...at(150), 0.02, AIR)).toEqual(SLAM);
     expect(nextDig(SLAM, ...at(130), 0.02, AIR)).toEqual({ kind: 'off' });
     // The rig has the press now, also when it could take another one after a hit.
     const over = nextDig(SLAM, ...at(180), 0.02, { ...AIR, canSlam: false });
-    expect(over).toEqual({ kind: 'slam', isOver: true });
+    expect(over).toEqual({ kind: 'slam', phase: 'fall' });
     expect(steerControls(...at(180), nextDig(over, ...at(180), 0.02, AIR)).down).toBe(false);
-    expect(nextDig(SLAM, ...at(180), 0.02, { ...AIR, isStanding: true })).toEqual({ kind: 'off' });
-    expect(nextDig(SLAM, ...at(180), 0.02, { ...AIR, isStanding: true, isOnBoss: true })).toEqual({ kind: 'boss' });
+    const ground = { ...AIR, isStanding: true };
+    const boss = { ...ground, isOnBoss: true };
+    const resting = nextDig(over, ...at(180), 0.02, ground);
+    expect(resting).toEqual({ kind: 'slam', phase: 'rest' });
+    // The rig can fall past a finger that never moved. It stays without a job then, also when the ground gives way.
+    for (const place of [ground, { ...AIR, canSlam: false }, AIR]) expect(steerControls(0, -2, nextDig(resting, ...at(180), 0.02, { ...place, moved: 5 }))).toMatchObject({ up: false, down: false });
+    expect(nextDig(resting, ...at(20), 0.02, ground)).toEqual({ kind: 'off' });
+    // On a boss, the place of the finger only counts once the finger itself has moved.
+    expect(steerControls(0, -2, nextDig(over, 0, -2, 0.02, { ...boss, moved: 5 }))).toMatchObject({ up: false, down: true });
+    expect(nextDig(over, ...at(180), 0.02, boss)).toEqual({ kind: 'boss' });
+    expect(nextDig(over, 0, -2, 0.02, boss)).toEqual({ kind: 'off' });
   });
 });
 

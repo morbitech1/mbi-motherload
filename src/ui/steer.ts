@@ -53,8 +53,12 @@ export type Dig =
   | { readonly kind: 'off' }
   | { readonly kind: 'waiting'; readonly left: number; readonly inAir: number }
   | { readonly kind: 'down' }
-  /** Slams the ground below. Once the rig has the press it needs no more of it, or it would dig on from there. */
-  | { readonly kind: 'slam'; readonly isOver: boolean }
+  /**
+   * Slams the ground below. It presses until the rig has it, and a boss that it landed on gets the drill. Then it waits
+   * for the ground, and rests there. The camera is behind after a long fall, so a finger that never moved can be above
+   * the rig by then, and must not make it fly up.
+   */
+  | { readonly kind: 'slam'; readonly phase: 'press' | 'fall' | 'rest' }
   /** Drills the boss below the rig. A boss moves on, so this never turns into a dig. */
   | { readonly kind: 'boss' };
 
@@ -74,6 +78,8 @@ export function nextDig(
 ): Dig {
   const fromDown = 180 - degreesFromUp(x, y);
   const isAway = Math.hypot(x, y) >= NEAR;
+  const isLeaving = moved > DIG_REST && fromDown > DIG_OUT;
+  if (isOnBoss && dig.kind === 'slam' && moved <= DIG_REST) return { kind: 'slam', phase: 'press' };
   if (isOnBoss) return !isAway || fromDown <= (dig.kind === 'boss' ? DIG_OUT : BESIDE) ? { kind: 'boss' } : OFF;
   switch (dig.kind) {
     case 'new': return isAway && fromDown <= DIG_IN ? { kind: 'waiting', left: DIG_WAIT, inAir: 0 } : OFF;
@@ -82,13 +88,16 @@ export function nextDig(
       if (moved > MAX_SLIP && fromDown > DIG_IN + DIG_WOBBLE) return OFF;
       if (!isStanding) {
         const inAir = dig.inAir + dt;
-        if (canSlam) return inAir > DIG_WAIT ? { kind: 'slam', isOver: false } : { ...dig, inAir };
+        if (canSlam) return inAir > DIG_WAIT ? { kind: 'slam', phase: 'press' } : { ...dig, inAir };
         return inAir > MAX_AIR ? OFF : { ...dig, inAir };
       }
       if (dig.inAir > MAX_AIR) return OFF;
       return dig.left > dt ? { ...dig, left: dig.left - dt } : { kind: 'down' };
-    case 'down': return moved > DIG_REST && fromDown > DIG_OUT ? OFF : dig;
-    case 'slam': return isStanding || (moved > DIG_REST && fromDown > DIG_OUT) ? OFF : { kind: 'slam', isOver: dig.isOver || !canSlam };
+    case 'down': return isLeaving ? OFF : dig;
+    case 'slam':
+      if (isLeaving) return OFF;
+      if (isStanding) return { kind: 'slam', phase: 'rest' };
+      return canSlam ? dig : { kind: 'slam', phase: 'fall' };
     case 'boss': return OFF;
     default: {
       const _exhaustive: never = dig;
@@ -99,12 +108,12 @@ export function nextDig(
 
 /** How much of its wait a dig or a slam has behind it, from 0 to 1. The ring at the finger shows this. */
 const waited = (dig: Dig): number =>
-  dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(dig.kind === 'down' || dig.kind === 'slam' || dig.kind === 'boss');
+  dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(dig.kind === 'down' || dig.kind === 'boss' || (dig.kind === 'slam' && dig.phase !== 'rest'));
 
 /** Turns the finger's place into the same controls as the arrow keys. `before` is what it asked for in the last frame. */
 export function steerControls(x: number, y: number, dig: Dig, before: Controls = NO_INPUT): Controls {
   if (dig.kind === 'down' || dig.kind === 'boss') return { ...NO_INPUT, down: true };
-  if (dig.kind === 'slam') return { ...NO_INPUT, down: !dig.isOver };
+  if (dig.kind === 'slam') return { ...NO_INPUT, down: dig.phase === 'press' };
   if (dig.kind === 'waiting' || Math.hypot(x, y) < (isMoving(before) ? ARRIVED : NEAR)) return NO_INPUT;
   const fromUp = degreesFromUp(x, y);
   const wasSideways = before.left || before.right;
@@ -378,7 +387,7 @@ export class Steer {
     const willEnter = !press.isMissed && this.isTapOnRig(press) && this.hooks.canEnter();
     this.mark.hidden = lifted !== null;
     this.mark.classList.toggle('by-finger', byFinger);
-    this.mark.classList.toggle('idle', dig.kind === 'off' && !isMoving(controls) && !willEnter);
+    this.mark.classList.toggle('idle', (dig.kind === 'off' || (dig.kind === 'slam' && dig.phase === 'rest')) && !isMoving(controls) && !willEnter);
     this.mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
     this.mark.style.setProperty('--fill', String(Math.round(waited(dig) * 100) / 100));
     const [dx, dy] = [Number(right) - Number(left), Number(down) - Number(up)];
