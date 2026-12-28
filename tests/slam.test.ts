@@ -1,0 +1,410 @@
+import { describe, expect, it } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { ECHO } from '../src/data/echoes';
+import { CAP_DAMAGE } from '../src/data/items';
+import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
+import { ROCKS } from '../src/data/rocks';
+import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
+import { step, tremor } from '../src/sim/game';
+import { KEEPER, keeperHealth } from '../src/sim/keeper';
+import { buildOutpost } from '../src/sim/outposts';
+import { practiceGame } from '../src/sim/practice';
+import { fallDamage, placeRig } from '../src/sim/rig';
+import { loadGame, serialize } from '../src/sim/save';
+import { createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { DT, keeperOf, plainGame, putInCell, run } from './helpers';
+
+/** The shaft that the rig falls down, and the row of its floor. */
+const COLUMN = 10;
+const GROUND = 300;
+const TERMINAL = RIG.terminalFall;
+
+/** A rig high up in a shaft with open air below it, `tiles` above the ground. */
+function above(tiles: number, bossNumber = 1, drill = 1): Game {
+  const g = plainGame(1, bossNumber);
+  Object.assign(g.upgrades, { drill, hull: 5, tank: 5 });
+  Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
+  g.tremorIn = 1e9;
+  g.radioLog.push('d20', 'd45', 'd60', 'd80', 'd100', 'd195', 'd255', 'dark');
+  g.deepestRow = GROUND;
+  for (let y = GROUND - 40; y < GROUND; y++) setCell(g.world, COLUMN, y, CELL.empty);
+  placeRig(g, COLUMN + 0.5, GROUND - tiles - RIG.halfHeight);
+  g.events.length = 0;
+  return g;
+}
+
+/** Steps until the rig stands. `input` can change with the seconds since the start. */
+function fall(g: Game, input: Partial<Controls> | ((t: number) => Partial<Controls>) = { down: true }): GameEvent[] {
+  const events: GameEvent[] = [];
+  for (let t = 0; t < 8; t += DT) {
+    step(g, { ...NO_INPUT, ...(typeof input === 'function' ? input(t) : input) }, DT);
+    events.push(...g.events.splice(0));
+    if (g.rig.grounded) return events;
+  }
+  throw new Error('the rig never landed');
+}
+
+const tap = (at: number) => (t: number): Partial<Controls> => ({ down: t >= at && t < at + DT });
+const layer = (g: Game, row: number, cell: number): void => setCell(g.world, COLUMN, row, cell);
+/** How many rows below the shaft are open now. */
+function depth(g: Game): number {
+  let rows = 0;
+  while (getCell(g.world, COLUMN, GROUND + rows) === CELL.empty) rows += 1;
+  return rows;
+}
+const kinds = (events: readonly GameEvent[]): readonly string[] => events.map((e) => e.kind);
+const lostHull = (g: Game): number => maxHull(g) - g.rig.hull;
+
+describe('a slam', () => {
+  it.each([[3, 1], [4, 1], [7.9, 1], [8, 2], [11.9, 2], [12, 3], [30, 3]])('breaks the ground after a fall of %d tiles: rows %d', (tiles, rows) => {
+    const g = above(tiles);
+    const events = fall(g, tap(0));
+    expect(depth(g)).toBe(rows);
+    expect(events.filter((e) => e.kind === 'slam')).toEqual([{ kind: 'slam', x: COLUMN + 0.5, y: GROUND, rows, smashed: false }]);
+    // The rig comes to rest at the bottom of the hole, and none of this hurts.
+    expect(g.rig.y).toBeCloseTo(GROUND + rows - RIG.halfHeight, 5);
+    expect(lostHull(g)).toBe(0);
+    expect(g.rig.slamming).toBe(false);
+  });
+
+  it('takes a fall of 3 tiles', () => {
+    const g = above(2.9);
+    expect(kinds(fall(g))).not.toContain('slamReady');
+    expect(depth(g)).toBe(0);
+  });
+
+  it('is ready before the rig hits, as soon as it has fallen 3 tiles with a press', () => {
+    const early = above(20);
+    const from = early.rig.y;
+    run(early, DT, { down: true });
+    while (!early.rig.slamming) run(early, DT);
+    expect(early.rig.y - from).toBeGreaterThan(2.98);
+    expect(early.rig.y - from).toBeLessThan(3.2);
+    // A press later in the fall is ready at once.
+    const late = above(20);
+    run(late, 1.2);
+    expect(late.rig.slamming).toBe(false);
+    expect(kinds(run(late, DT, { down: true }))).toContain('slamReady');
+  });
+
+  it('hurts nobody who does not press, and the landing is as hard as before', () => {
+    const g = above(20);
+    const events = fall(g, {});
+    expect(depth(g)).toBe(0);
+    expect(kinds(events)).not.toContain('slam');
+    expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
+  });
+
+  it('does not come from a key that was down before the rig fell', () => {
+    /** Digs through the roof of the shaft with Down held. */
+    const through = (after: (t: number) => Partial<Controls>): Game => {
+      const g = above(12);
+      const roof = GROUND - 13;
+      layer(g, roof, CELL.soil);
+      putInCell(g, COLUMN, roof - 1);
+      while (g.rig.grounded || g.rig.action.kind === 'digging') run(g, DT, { down: true });
+      expect(g.rig.y).toBeLessThan(roof + 1);
+      fall(g, after);
+      return g;
+    };
+    const held = through(() => ({ down: true }));
+    expect(depth(held)).toBe(0);
+    expect(lostHull(held)).toBeGreaterThan(1);
+    // Another press does it.
+    const again = through((t) => ({ down: t > 0.3 }));
+    expect(depth(again)).toBeGreaterThan(1);
+    expect(lostHull(again)).toBe(0);
+  });
+
+  it('is off once the thrusters burn, and then needs a fall and a press of its own', () => {
+    const g = above(20);
+    run(g, 0.9, { down: true });
+    expect(g.rig.slamming).toBe(true);
+    run(g, DT, { down: true, up: true });
+    expect(g.rig.slamming).toBe(false);
+    // Down is still held. That is no new press.
+    run(g, 0.75, { down: true });
+    expect(g.rig.slamming).toBe(false);
+    run(g, DT);
+    run(g, DT, { down: true });
+    expect(g.rig.slamming).toBe(true);
+  });
+
+  it('is off once something hits the rig', () => {
+    const g = above(20);
+    run(g, 0.9, { down: true });
+    expect(hitRig(g, 'keeper', 1, 0, 2)).toBe(true);
+    expect(g.rig.slamming).toBe(false);
+    run(g, 0.3, { down: true });
+    expect(g.rig.slamming).toBe(false);
+  });
+
+  it('takes the fuel that the drill would take', () => {
+    const slams = above(12);
+    fall(slams);
+    const falls = above(12);
+    fall(falls, {});
+    const digs = above(12);
+    putInCell(digs, COLUMN, GROUND - 1);
+    const before = digs.rig.fuel;
+    while (depth(digs) < 3) run(digs, DT, { down: true });
+    expect(falls.rig.fuel - slams.rig.fuel).toBeCloseTo(before - digs.rig.fuel, 1);
+    expect(before - digs.rig.fuel).toBeGreaterThan(0.5);
+  });
+
+  it('breaks only what the tank can pay for, and never empties it', () => {
+    const spent = (fuel: number): Game => {
+      const g = above(12);
+      while (!g.rig.slamming || g.rig.y < GROUND - 1.5) run(g, DT, { down: true });
+      g.rig.fuel = fuel;
+      fall(g);
+      return g;
+    };
+    const oneTile = above(12);
+    putInCell(oneTile, COLUMN, GROUND - 1);
+    const before = oneTile.rig.fuel;
+    while (depth(oneTile) < 1) run(oneTile, DT, { down: true });
+    const liters = before - oneTile.rig.fuel;
+    const some = spent(liters * 1.5);
+    expect(depth(some)).toBe(1);
+    const none = spent(liters * 0.6);
+    expect(depth(none)).toBe(0);
+    for (const g of [some, none]) { expect(g.status.kind).toBe('active'); expect(g.rig.fuel).toBeGreaterThan(0); }
+    expect(lostHull(none)).toBeGreaterThan(1);
+  });
+
+  it('loses what is in the ground, like a blast', () => {
+    const g = above(12);
+    layer(g, GROUND, oreCell(2));
+    layer(g, GROUND + 1, relicCell(0));
+    layer(g, GROUND + 2, CELL.echo);
+    const events = fall(g);
+    expect(depth(g)).toBe(3);
+    expect(kinds(events).filter((kind) => ['ore', 'relic', 'echo', 'dug'].includes(kind))).toEqual([]);
+    expect(g.cargo.every((units) => units === 0)).toBe(true);
+    expect(g.echoes).toBe(0);
+    expect(g.stats.tilesDug).toBe(0);
+  });
+
+  it.each([['magma', CELL.magma], ['gas', CELL.gas]] as const)('hurts at %s like the drill, and stops there', (kind, cell) => {
+    const slams = above(12);
+    layer(slams, GROUND, cell);
+    const events = run(slams, 1.4, { down: true });
+    expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1 }]);
+    expect(kinds(events)).toContain(kind);
+    const digs = above(12);
+    layer(digs, GROUND, cell);
+    putInCell(digs, COLUMN, GROUND - 1);
+    while (lostHull(digs) === 0) run(digs, DT, { down: true });
+    expect(lostHull(slams)).toBeCloseTo(lostHull(digs), 1);
+    expect(getCell(slams.world, COLUMN, GROUND + 2)).toBe(CELL.soil);
+  });
+
+  it('leaves the pad, the buildings, and the outposts whole', () => {
+    const g = above(14);
+    putInCell(g, COLUMN, GROUND - 1);
+    buildOutpost(g);
+    placeRig(g, COLUMN + 0.5, GROUND - 14 - RIG.halfHeight);
+    expect(kinds(fall(g))).toContain('slamReady');
+    expect(getCell(g.world, COLUMN, GROUND)).toBe(CELL.foundation);
+    expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
+    for (let x = 0; x < WORLD.width; x++) {
+      if (getCell(g.world, x, 0) !== CELL.foundation) continue;
+      placeRig(g, x + 0.5, -10);
+      g.rig.hull = maxHull(g);
+      fall(g);
+      expect(getCell(g.world, x, 0)).toBe(CELL.foundation);
+    }
+  });
+
+  it('lets a wide rig through where its side stood on the edge of a shaft', () => {
+    const g = above(12);
+    layer(g, GROUND, CELL.empty);
+    g.rig.x = COLUMN + 0.9;
+    for (let y = GROUND - 40; y < GROUND; y++) setCell(g.world, COLUMN + 1, y, CELL.empty);
+    fall(g);
+    expect(getCell(g.world, COLUMN + 1, GROUND)).toBe(CELL.empty);
+  });
+});
+
+describe('a slam on rock', () => {
+  /** The first rock that a drill of this tier does not cut. */
+  const next = (drill: number): number => ROCKS.findIndex(({ minDrill }) => minDrill > drill);
+  const shelf = (g: Game, rock: number, row = GROUND, rows = 2): void => { for (let i = 0; i < rows; i++) layer(g, row + i, rockCell(rock)); };
+
+  it.each([0, 1, 2, 3])('from 12 tiles smashes a whole shelf that is one kind too hard for drill tier %d, and hurts like a landing', (drill) => {
+    const g = above(12, 1, drill);
+    shelf(g, next(drill));
+    const events = fall(g);
+    expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 2, smashed: true }]);
+    expect(depth(g)).toBe(2);
+    expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
+    expect(kinds(events)).not.toContain('blocked');
+  });
+
+  it('also breaks the soil on top of the shelf', () => {
+    for (const soil of [1, 2]) {
+      const g = above(12);
+      shelf(g, next(1), GROUND + soil);
+      fall(g);
+      expect(depth(g), `${soil} rows of soil`).toBe(soil + 2);
+      expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
+    }
+  });
+
+  it.each([['from lower than 12 tiles', 11.9, 0], ['when it is two kinds too hard', 30, 1]] as const)('stops at the shelf %s, hurts, and says what it needs', (_, tiles, harder) => {
+    const g = above(tiles);
+    const rock = ROCKS[next(1) + harder];
+    shelf(g, next(1) + harder);
+    const events = fall(g);
+    expect(depth(g)).toBe(0);
+    expect(lostHull(g)).toBeGreaterThan(1);
+    expect(events.find((e) => e.kind === 'blocked')).toEqual({ kind: 'blocked', x: COLUMN + 0.5, y: GROUND, rock });
+  });
+
+  it('goes through rock that the drill cuts, without a scratch', () => {
+    const g = above(12, 1, 2);
+    shelf(g, next(1), GROUND, 3);
+    fall(g);
+    expect(depth(g)).toBe(3);
+    expect(lostHull(g)).toBe(0);
+  });
+});
+
+describe('Dead weight', () => {
+  it('comes with every run after the Keeper has fallen, and with practice against the bosses after it', () => {
+    for (const bossNumber of [0, 1, 2, 3, 7]) {
+      const g = above(12, bossNumber);
+      fall(g);
+      expect(depth(g), `boss ${bossNumber}`).toBe(bossNumber === 0 ? 0 : 3);
+      const p = practiceGame(1, bossNumber);
+      Object.assign(p.rig, { hull: maxHull(p) });
+      for (let y = WORLD.soilRows - 24; y < WORLD.soilRows; y++) setCell(p.world, 30, y, CELL.empty);
+      placeRig(p, 30.5, WORLD.soilRows - 23);
+      expect(kinds(run(p, 1, { down: true })).includes('slamReady'), `practice ${bossNumber}`).toBe(bossNumber > 0);
+    }
+  });
+
+  it('is there at once in a run that was saved before the game had it', () => {
+    const g = above(12);
+    const data = JSON.parse(serialize(g));
+    for (const key of ['fallFrom', 'press', 'slamming']) { expect(data.rig).toHaveProperty(key); delete data.rig[key]; }
+    const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
+    if (loaded.kind !== 'loaded') throw new Error('save did not load');
+    expect(loaded.game.rig).toMatchObject({ fallFrom: g.rig.y, press: 'none', slamming: false });
+    fall(loaded.game);
+    expect(depth(loaded.game)).toBe(3);
+  });
+
+  it('goes on in a save from any moment of a slam', () => {
+    for (const shelf of [false, true]) {
+      const g = above(14);
+      if (shelf) for (const row of [GROUND, GROUND + 1]) layer(g, row, rockCell(ROCKS.findIndex(({ minDrill }) => minDrill > 1)));
+      for (let i = 0; !g.rig.grounded; i++) {
+        step(g, { ...NO_INPUT, down: i < 5 }, DT);
+        g.events.length = 0;
+        if (i % 9 > 0) continue;
+        const loaded = loadGame({ getItem: () => serialize(g), setItem: () => {}, removeItem: () => {} });
+        if (loaded.kind !== 'loaded') throw new Error('save did not load');
+        const one = structuredClone({ y: g.rig.y, press: g.rig.press, slamming: g.rig.slamming, fallFrom: g.rig.fallFrom });
+        expect(loaded.game.rig).toMatchObject(one);
+        if (!loaded.game.rig.grounded) fall(loaded.game, {});
+        expect(depth(loaded.game), `after ${i} steps`).toBe(shelf ? 2 : 3);
+      }
+    }
+  });
+});
+
+describe('a driver who slams the whole way', () => {
+  /** Flies up the shaft for so many rows and comes down with the weight, again and again. */
+  function slamDown(g: Game, x: number, rows: number, seconds: number, each: () => void = () => {}): void {
+    for (let t = 0; t < seconds && g.status.kind === 'active';) {
+      const { y } = g.rig;
+      while (g.status.kind === 'active' && g.rig.y > Math.max(-1, y - rows) && t < seconds) { run(g, DT, { up: true, left: g.rig.x > x + 0.05, right: g.rig.x < x - 0.05 }); t += DT; }
+      let isUp = false;
+      do {
+        isUp = g.rig.vy <= 0;
+        run(g, DT, { down: !isUp });
+        t += DT;
+      } while (g.status.kind === 'active' && !g.rig.grounded && t < seconds);
+      each();
+    }
+  }
+
+  it('gets no deeper with a new rig than one who digs, so echoes stay out of reach', () => {
+    const levels = Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.length]));
+    const deepest = (play: (g: Game) => void): number => {
+      const g = createGame(1, { ...NO_PERKS, ...levels }, 1);
+      g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
+      play(g);
+      expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+      return g.deepestRow;
+    };
+    const digs = deepest((g) => { run(g, 200, { down: true }); });
+    expect(digs).toBeLessThan(ECHO.firstRow);
+    for (const [first, rows] of [[0, 5], [20, 5], [40, 9], [60, 13], [digs - 6, 5], [digs - 4, 13]] as const) {
+      const slams = deepest((g) => {
+        while (g.deepestRow < first) run(g, DT, { down: true });
+        slamDown(g, WORLD.spawnX, rows, 400);
+      });
+      expect(slams, `after ${first} rows, from ${rows} above`).toBeLessThanOrEqual(digs);
+    }
+  });
+
+  it('always has a way home, also when a tremor follows every slam', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = createGame(seed, undefined, 1);
+      Object.assign(g.upgrades, { drill: 1 });
+      const x = 6.5 + seed * 4;
+      for (let y = 0; y < 16; y++) setCell(g.world, Math.floor(x), y, CELL.empty);
+      placeRig(g, x, 15);
+      run(g, 1);
+      const refill = (): void => { Object.assign(g.rig, { fuel: 1e9, hull: 1e9 }); };
+      refill();
+      slamDown(g, x, 14, 90, () => { refill(); tremor(g); });
+      expect(g.deepestRow, `seed ${seed}`).toBeGreaterThan(40);
+      for (let t = 0; t < 60 && g.rig.y > 0; t++) { refill(); run(g, 1, { up: true }); }
+      expect(g.rig.y, `seed ${seed}`).toBeLessThanOrEqual(0);
+    }
+  });
+});
+
+describe('a slam on the Keeper', () => {
+  /** The rig in the air over the back of the Keeper, which stands still and does nothing. */
+  function over(tiles: number): Game {
+    const g = plainGame(1, 2);
+    Object.assign(g.upgrades, { hull: 5, tank: 5 });
+    Object.assign(g.rig, { hull: maxHull(g), fuel: 1e9 });
+    placeRig(g, 20, FLOOR - 4);
+    run(g, 0.1);
+    const k = keeperOf(g);
+    expect(k.mode).toBe('fighting');
+    Object.assign(k, { attack: { kind: 'idle', left: 1e6 }, shards: [], waves: [], rocks: [] });
+    g.rig.mercy = 1e9;
+    placeRig(g, k.x, k.y - KEEPER.halfHeight - RIG.halfHeight - tiles);
+    g.events.length = 0;
+    return g;
+  }
+
+  it('hurts like a blast cap, and then it braces', () => {
+    const g = over(5);
+    const k = keeperOf(g);
+    const events = fall(g);
+    expect(kinds(events)).toContain('bossSlammed');
+    expect(keeperHealth(2) - k.hp).toBeCloseTo(CAP_DAMAGE, 0);
+    expect(k.braced).toBeCloseTo(BRACE_SECONDS, 1);
+    expect(lostHull(g)).toBe(0);
+    // One more while it is braced does nothing, and says why.
+    placeRig(g, k.x, k.y - KEEPER.halfHeight - RIG.halfHeight - 5);
+    const hp = k.hp;
+    expect(fall(g, tap(0.1)).filter((e) => e.kind === 'hitWasted')).toEqual([{ kind: 'hitWasted', why: 'The Keeper is braced' }]);
+    expect(k.hp).toBe(hp);
+  });
+
+  it('does nothing without the fall', () => {
+    const g = over(2.5);
+    expect(kinds(fall(g))).not.toContain('bossSlammed');
+  });
+});

@@ -6,6 +6,7 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { blastBoss, bossHealth } from '../src/sim/boss';
 import { bellHealth, CHOIR, hurtBell, wholeBells, type Bell, type BellPlace, type Choir, type Turn } from '../src/sim/choir';
 import { buyItem, isOffered, step, useItem } from '../src/sim/game';
+import { placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
@@ -727,13 +728,263 @@ describe('the tuning fork', () => {
   });
 });
 
-describe('a save in the fight with the Choir', () => {
-  const load = (text: string): Game => {
-    const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
-    if (loaded.kind !== 'loaded') throw new Error(`save did not load: ${JSON.stringify(loaded)}`);
-    return loaded.game;
-  };
+describe('a slam on the Choir', () => {
+  const CROWN = CHOIR.hangY - CHOIR.height - RIG.halfHeight;
+  /** The rig in the air over a column, this many rows above where it would touch. */
+  function over(g: Game, x: number, touch: number, rows = 4): void {
+    placeRig(g, x, touch - rows);
+    g.events.length = 0;
+  }
+  /** Falls with a tap on Down, until the rig hits a bell. */
+  function slam(g: Game): GameEvent[] {
+    const events: GameEvent[] = [];
+    for (let t = 0; t < 3; t += DT) {
+      // The first step lets go of a press from before.
+      step(g, { ...NO_INPUT, down: t > 0 && t < 2 * DT }, DT);
+      events.push(...g.events.splice(0));
+      if (events.some((e) => e.kind === 'bossSlammed')) return events;
+    }
+    throw new Error('it hit no bell');
+  }
+  const sung = (g: Game, i: number, left = 5): Turn => ({ kind: 'sing', bell: i, left });
+  const wasted = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hitWasted' ? [e.why] : []));
 
+  it('breaks the song of a white bell, which drops with the rig on it and stays down for longer than a forked one', () => {
+    const g = endure(inFight());
+    hold(g, sung(g, 1));
+    over(g, bellAt(g, 1).x + 0.3, CROWN);
+    const hull = g.rig.hull;
+    expect(slam(g).map((e) => e.kind)).toContain('songBroken');
+    const bell = bellAt(g, 1);
+    let rode = 0;
+    while (bell.place.kind === 'fall') {
+      run(g, DT);
+      hold(g);
+      expect(g.rig.onBoss).toBe(true);
+      expect(g.rig.y).toBeCloseTo(bell.y - CHOIR.height - RIG.halfHeight, 5);
+      rode += DT;
+    }
+    expect(rode).toBeGreaterThan(0.2);
+    expect([bell.place.kind, bell.hp, choirOf(g).notes.length]).toEqual(['stuck', CHOIR.bellHp, 0]);
+    expect(g.rig.hull).toBe(hull);
+    expect(until(g, () => { hold(g); return bell.place.kind === 'rise'; }, {}, 9)).toBeCloseTo(CHOIR.riddenSeconds, 1);
+    expect(CHOIR.riddenSeconds).toBeGreaterThan(CHOIR.forkedSeconds);
+  });
+
+  // Or a rig could come down the shaft, break a song, drill for a moment, and be back up before anything can hit it.
+  it('makes another bell sing at once', () => {
+    const g = endure(inFight());
+    hold(g, sung(g, 1));
+    over(g, bellAt(g, 1).x, CROWN);
+    slam(g);
+    run(g, 2 * DT);
+    const { turn } = choirOf(g);
+    expect(turn.kind).toBe('sing');
+    expect(turn.kind === 'sing' && turn.bell).not.toBe(1);
+    expect(until(g, () => choirOf(g).notes.length > 0)).toBeLessThan(CHOIR.singSeconds + 0.05);
+  });
+
+  it('is no safe way to win from the shaft: every stay that is worth anything gets hit', () => {
+    for (const seconds of [0.7, 0.9, 1.2]) {
+      const g = inFight();
+      for (let y = CEILING - 6; y < CEILING; y++) for (const x of [18, 19, 20, 21]) setCell(g.world, x, y, CELL.empty);
+      hold(g, { kind: 'rest', left: 1 });
+      placeRig(g, 20, CEILING - 1);
+      const events: GameEvent[] = [];
+      const fly = (y: number): Partial<Controls> => ({ up: g.rig.y + g.rig.vy * 0.12 > y, left: g.rig.x > 20.2, right: g.rig.x < 19.8 });
+      let onFor = 0;
+      let isDone = false;
+      for (let t = 0; t < 60 && g.status.kind === 'active'; t += DT) {
+        const c = choirOf(g);
+        g.rig.fuel = maxFuel(g);
+        const isDown = c.bells.some((bell) => !['hang', 'rise'].includes(bell.place.kind));
+        if (!isDown) isDone = false;
+        onFor = g.rig.onBoss ? onFor + DT : 0;
+        const white = c.turn.kind === 'sing' ? bellAt(g, c.turn.bell) : null;
+        let input: Partial<Controls> = fly(isDown || c.notes.length > 0 || c.bells.some((bell) => bell.place.kind === 'rise') ? CEILING - 1.5 : CEILING + 0.6);
+        if (g.rig.onBoss && onFor < seconds + 0.45 && !isDone) input = { down: true };
+        else if (g.rig.onBoss) isDone = true;
+        else if (!isDown && white && (g.rig.press === 'new' || g.rig.y < CROWN - 5)) input = { down: true, left: g.rig.x > white.x + 0.2, right: g.rig.x < white.x - 0.2 };
+        step(g, { ...NO_INPUT, ...input }, DT);
+        events.push(...g.events.splice(0));
+      }
+      expect(events.filter((e) => e.kind === 'songBroken').length, `${seconds} s`).toBeGreaterThan(1);
+      expect(hurtBy(events).length, `${seconds} s`).toBeGreaterThan(0);
+    }
+  });
+
+  it('only shakes a bell loose that hangs, and throws the rig back up', () => {
+    const g = endure(inFight());
+    hold(g);
+    over(g, bellAt(g, 1).x, CROWN);
+    const events = slam(g);
+    expect(events.map((e) => e.kind)).not.toContain('songBroken');
+    expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'shake', 'hang']);
+    expect(bossHealth(g)).toEqual([1, 1, 1]);
+    expect(g.rig.vy).toBeLessThan(-5);
+    expect(g.rig.onBoss).toBe(false);
+    // While the bells ring, neither a slam nor a fork calls down another one.
+    hold(g);
+    for (const bell of choirOf(g).bells) Object.assign(bell, { y: CHOIR.hangY, place: { kind: 'hang' } });
+    over(g, bellAt(g, 2).x, CROWN);
+    expect(wasted(slam(g))).toEqual(['The bells still ring from the last hit']);
+    expect(choirOf(g).bells.every((bell) => bell.place.kind === 'hang')).toBe(true);
+    until(g, () => { hold(g); return choirOf(g).ringing === 0; }, {}, CHOIR.ringSeconds);
+    over(g, bellAt(g, 2).x, CROWN);
+    expect(wasted(slam(g))).toEqual([]);
+    expect(bellAt(g, 2).place.kind).toBe('shake');
+  });
+
+  it('does nothing to a bell that hangs while another one is loose, and a charge says so too', () => {
+    const g = endure(inFight());
+    stick(g, 20);
+    over(g, bellAt(g, 0).x, CROWN);
+    expect(wasted(slam(g))).toEqual(['One bell is loose already']);
+    expect(bellAt(g, 0).place.kind).toBe('hang');
+    g.events.length = 0;
+    blastBoss(g, bellAt(g, 0).x, CROWN, 1, 50);
+    expect(wasted(g.events)).toEqual(['One bell is loose already']);
+    expect(g.boss.braced).toBe(0);
+  });
+
+  it('on a white bell sends the one that is down back up', () => {
+    const g = endure(inFight());
+    const stuck = stick(g, 20);
+    hold(g, sung(g, 0));
+    over(g, bellAt(g, 0).x, CROWN);
+    slam(g);
+    expect([stuck.place.kind, bellAt(g, 0).place.kind]).toEqual(['rise', 'fall']);
+  });
+
+  it('takes a third of the full health of a bell in the floor, once each time it is down', () => {
+    for (const bossNumber of [1, 3]) {
+      const g = endure(inFight(bossNumber));
+      const bell = stick(g, 20);
+      const [full, touch] = [bellHealth(bossNumber), bell.y - CHOIR.height - RIG.halfHeight];
+      over(g, 20, touch);
+      slam(g);
+      expect(bell.hp).toBeCloseTo(full * 2 / 3, 5);
+      over(g, 20, touch);
+      expect(wasted(slam(g))).toEqual(['It takes one slam while it is down']);
+      expect(bell.hp).toBeCloseTo(full * 2 / 3, 5);
+      stick(g, 20);
+      over(g, 20, touch);
+      slam(g);
+      expect(bell.hp).toBeCloseTo(full / 3, 5);
+      stick(g, 20);
+      over(g, 20, touch);
+      slam(g);
+      expect(bossHealth(g)[1]).toBeCloseTo(0, 5);
+    }
+  });
+
+  it('counts for the bell that it brings down, so no second one hurts it there', () => {
+    const g = endure(inFight());
+    hold(g, sung(g, 1));
+    over(g, bellAt(g, 1).x, CROWN);
+    slam(g);
+    const bell = bellAt(g, 1);
+    until(g, () => { hold(g); return bell.place.kind === 'stuck'; });
+    over(g, bell.x, bell.y - CHOIR.height - RIG.halfHeight);
+    slam(g);
+    expect(bell.hp).toBe(CHOIR.bellHp);
+  });
+
+  it('puts the rig on the floor for the shock when it comes down during the silence', () => {
+    const g = inFight();
+    stick(g, 20);
+    hold(g, { kind: 'hush', left: 0.9 });
+    over(g, 20, CHOIR.stuckY - CHOIR.height - RIG.halfHeight);
+    slam(g);
+    expect(run(g, 0.6).map((e) => e.kind)).toContain('shocked');
+  });
+
+  it('does not miss a bell that follows the rig, because the bells wait', () => {
+    const g = endure(inFight());
+    hold(g);
+    // Its place is far to the side, so without the slam it would slide away.
+    choirOf(g).center = 10;
+    bellAt(g, 1).x = 20;
+    over(g, 20, CROWN, 6);
+    slam(g);
+    expect(bellAt(g, 1).x).toBeGreaterThan(18.5);
+    expect(bellAt(g, 1).place.kind).toBe('shake');
+  });
+
+  it('has time to break a song from right under the ceiling, in every round and with any bells left', () => {
+    for (const bossNumber of [1, 3, 5, 7]) for (const broken of [0, 1, 2]) {
+      const g = endure(inFight(bossNumber));
+      breakBells(g, broken);
+      hold(g, { kind: 'rest', left: 0.5 });
+      g.rig.mercy = 1e9;
+      // The rig waits under the ceiling. A person needs a quarter of a second to see the white bell.
+      placeRig(g, bellAt(g, 2).x, CEILING + 1);
+      let white = 0;
+      const events: GameEvent[] = [];
+      for (let t = 0; t < 5 && !events.some((e) => e.kind === 'bossSlammed'); t += DT) {
+        const c = choirOf(g);
+        if (c.turn.kind === 'sing') white += DT;
+        const drops = white > 0.25;
+        const bell = c.turn.kind === 'sing' ? bellAt(g, c.turn.bell) : bellAt(g, 2);
+        step(g, { ...NO_INPUT, down: drops, up: !drops && g.rig.y + g.rig.vy * 0.12 > CEILING + 1, left: g.rig.x + g.rig.vx * 0.2 > bell.x + 0.3, right: g.rig.x + g.rig.vx * 0.2 < bell.x - 0.3 }, DT);
+        events.push(...g.events.splice(0));
+      }
+      expect(events.map((e) => e.kind), `boss ${bossNumber}, ${broken} broken`).toContain('songBroken');
+    }
+  });
+
+  it('is what a rig above the bells is for: the bell below it always sings, and none drops', () => {
+    for (const roll of [0.1, 0.5, 0.9]) {
+      const g = endure(inFight());
+      choirOf(g).attacksMade = 1;
+      fixDice(g, roll);
+      hold(g, { kind: 'rest', left: DT });
+      placeRig(g, bellAt(g, 2).x, CEILING + 1);
+      run(g, 3 * DT);
+      expect(choirOf(g).turn, `dice ${roll}`).toMatchObject({ kind: 'sing', bell: 2 });
+      expect(choirOf(g).bells.every((bell) => bell.place.kind === 'hang')).toBe(true);
+    }
+  });
+
+  it('is not needed: Down that was held all the way falls past the bells that hang', () => {
+    const g = endure(inFight());
+    hold(g, sung(g, 1));
+    over(g, bellAt(g, 1).x, CROWN);
+    g.rig.press = 'old';
+    const events = run(g, 1.5, { down: true });
+    expect(events.map((e) => e.kind)).not.toContain('bossSlammed');
+    expect(choirOf(g).bells.every((bell) => bell.place.kind === 'hang')).toBe(true);
+  });
+
+  it('goes on in a save, also while the rig rides the bell', () => {
+    const g = endure(inFight());
+    hold(g, sung(g, 1));
+    over(g, bellAt(g, 1).x, CROWN);
+    let saved = 0;
+    for (let i = 0; i < 300; i++) {
+      step(g, { ...NO_INPUT, down: i === 0 }, DT);
+      g.events.length = 0;
+      const { kind } = bellAt(g, 1).place;
+      if (i % 12 > 0 && !(kind === 'fall' && i % 3 === 0)) continue;
+      const copy = load(serialize(g));
+      copy.rig.mercy = 1e9;
+      expect(copy.boss).toEqual(g.boss);
+      const twin = structuredClone(g.boss);
+      run(copy, 0.3);
+      if (kind === 'fall') { saved += 1; expect(copy.rig.onBoss).toBe(true); }
+      expect(g.boss).toEqual(twin);
+    }
+    expect(saved).toBeGreaterThan(3);
+  });
+});
+
+const load = (text: string): Game => {
+  const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`save did not load: ${JSON.stringify(loaded)}`);
+  return loaded.game;
+};
+
+describe('a save in the fight with the Choir', () => {
   it('goes on exactly as it was, from every phase', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed <= 4; seed++) {
