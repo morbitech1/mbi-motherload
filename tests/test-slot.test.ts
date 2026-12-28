@@ -23,6 +23,8 @@ window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
 const { button, currentGame, down, menuTitle, play, playUntil, reload, tap, up } = await import('./page');
 const slot = slotFor(true);
+const copied = vi.fn(async (_: string): Promise<void> => {});
+Object.assign(navigator, { clipboard: { writeText: copied } });
 
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
 const until = (title: string): Promise<void> => vi.waitFor(() => { expect(menuTitle()).toBe(title); });
@@ -46,7 +48,7 @@ async function open(code: string): Promise<void> {
   expect(menuTitle()).toBe('Gravelheart');
 }
 
-beforeEach(() => { vi.mocked(openPage).mockClear(); });
+beforeEach(() => { vi.mocked(openPage).mockClear(); copied.mockClear(); });
 afterEach(() => {
   window.dispatchEvent(new Event('pagehide'));
   expect(real()).toEqual(OWNED);
@@ -131,8 +133,6 @@ describe('a test save on its own page', () => {
 
   it('is still a test save after an export', async () => {
     await open(await testCode(43, 'Try the fork.'));
-    const copied = vi.fn(async (_: string): Promise<void> => {});
-    Object.assign(navigator, { clipboard: { writeText: copied } });
     button('move').click();
     await until('Move a save');
     // A test save does open again after its run has ended.
@@ -169,8 +169,16 @@ describe('a test save on its own page', () => {
     saveGame(store, createGame(44));
     follow(await sealSave(collectSave(store, false)));
     await until('Open this save?');
-    expect(text()).toContain('You lose 34 echoes to spend');
-    expect(text()).toContain('12 echoes of the run here.');
+    expect(text()).toContain('You lose your run (0 s, 0\u00a0m deep), 12 echoes in it, and 34 echoes to spend.');
+    // The question is about the player's own game, so that is what it exports.
+    button('export').click();
+    await until('Move a save');
+    button('copy').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    const mine = await readSave(copied.mock.lastCall?.[0] ?? '');
+    if (mine.kind !== 'read') throw new Error(mine.reason);
+    expect(mine.save).toMatchObject({ isTest: false, run: OWNED.get('gravelheart.save'), profile: OWNED.get('gravelheart.profile') });
+    button('back').click();
     button('place').click();
     expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
     expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 44 } });
