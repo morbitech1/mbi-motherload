@@ -6,6 +6,7 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
+import { BRACE_SECONDS, CEILING } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargePlatforms, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
@@ -71,9 +72,15 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
 
 function stepCharges(g: Game, dt: number): void {
   for (const charge of [...g.charges]) {
+    const speed = charge.vy;
     charge.fuse = Math.max(0, charge.fuse - dt);
     if (!dropCharge(g, charge, dt) || charge.fuse > 0) continue;
     g.charges.splice(g.charges.indexOf(charge), 1);
+    // A boss braces for a charge that falls for longer than its fuse. So nobody can bomb it from where it cannot hit back.
+    if (g.boss.mode === 'fighting' && charge.y > CEILING && speed > RIG.gravity * FUSE_SECONDS) {
+      g.boss.braced = BRACE_SECONDS;
+      g.events.push({ kind: 'blastSeen', x: charge.x, y: charge.y });
+    }
     explode(g, charge);
   }
 }

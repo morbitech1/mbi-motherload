@@ -113,6 +113,8 @@ export type GameEvent =
   | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
   | { readonly kind: 'landed'; readonly speed: number }
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
+  /** A charge fell for so long that the boss braced for it. */
+  | { readonly kind: 'blastSeen'; readonly x: number; readonly y: number }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }

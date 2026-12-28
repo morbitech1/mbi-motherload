@@ -80,6 +80,7 @@ export class Effects {
         this.hintWait = 1.6;
         this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
         return;
+      case 'blastSeen': this.label(event.x, event.y - 0.9, 'Too high. It saw that coming', '#ffd27a', 1.8); return;
       case 'rockHeld': this.label(event.x, event.y - 0.9, `${event.rock.name} needs a breaching charge`, '#ffd27a', 1.8); return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'echo':

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { SHELF_ROWS } from '../src/data/rocks';
-import { FLOOR } from '../src/sim/arena';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { step, useItem } from '../src/sim/game';
 import { KEEPER } from '../src/sim/keeper';
 import { NO_INPUT, type Charge, type Game, type GameEvent } from '../src/sim/state';
@@ -237,6 +237,36 @@ describe('a charge in the fight with the Keeper', () => {
     Object.assign(k, { x: 34, y: FLOOR - KEEPER.halfHeight, attack: { kind: 'spines', left: 1e6 } });
     const { events } = watch(g, 3);
     expect(blasts(events).map(({ y }) => y)).toEqual([on(FLOOR)]);
+  });
+
+  it.each([
+    ['close above it', 3.2, true], ['so far above it that the fall takes longer than the fuse', 3.7, false],
+    ['right under the ceiling', 10, false], ['the shaft, where the Keeper cannot hit back', 13, false],
+  ])('counts from %s: %d rows, %s', (_, rows, counts) => {
+    const g = withKeeper();
+    const k = keeperOf(g);
+    k.attack = { kind: 'spines', left: 1e6 };
+    digShaft(g, 19, CEILING - 8, CEILING - 1, 2);
+    drop(g, k.x, on(backOf(g)) - rows, 'breach');
+    const { events } = watch(g, 3);
+    expect(blasts(events)).toEqual([{ x: k.x, y: on(backOf(g)) }]);
+    expect(k.hp).toBe(KEEPER.maxHp - (counts ? 140 : 0));
+    expect(events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
+    // It braces for as long as after a blast that hurt it.
+    expect(k.braced).toBeGreaterThan(2.9);
+  });
+
+  it('gives it no time to brace when it falls for longer in the shaft above, or before the fight', () => {
+    const g = withKeeper();
+    digShaft(g, 10, CEILING - 10, CEILING - 4);
+    drop(g, 10.5, CEILING - 9.5);
+    expect(blasts(watch(g, 3).events)).toEqual([{ x: 10.5, y: on(CEILING - 3) }]);
+    expect(g.boss.braced).toBe(0);
+    const early = plainGame();
+    digShaft(early, 10, 50, 70);
+    drop(early, 10.5, 50.5);
+    expect(watch(early, 5).events.map((e) => e.kind)).not.toContain('blastSeen');
+    expect(early.boss.braced).toBe(0);
   });
 
   it('falls and goes off after a win too, and nothing happens to the rig', () => {

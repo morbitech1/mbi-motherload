@@ -8,6 +8,8 @@ import { bellHealth, CHOIR, hurtBell, wholeBells, type Bell, type BellPlace, typ
 import { buyItem, isOffered, step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
 import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
 import { choirOf, DT, plainGame, run } from './helpers';
 
 const STANDING = FLOOR - RIG.halfHeight;
@@ -543,6 +545,19 @@ describe('charges against the Choir', () => {
       expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'hang', 'hang']);
       run(g, 3);
     }
+  });
+
+  it('do nothing to a bell when they fall from too high, so nobody can win from where the bells cannot reach', () => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    for (let y = CEILING - 5; y < CEILING; y++) for (const x of [19, 20]) setCell(g.world, x, y, CELL.empty);
+    for (const [x, y] of [[20, CEILING - 2], [20, CEILING + 1], [bellAt(g, 0).x, CEILING + 1]] as const) {
+      setFrom(g, x, y);
+      expect(g.boss.braced).toBeGreaterThan(2.9);
+      run(g, 3);
+    }
+    expect(bell.hp).toBe(CHOIR.bellHp);
+    expect(choirOf(g).bells.map((q) => q.place.kind)).toEqual(['hang', 'stuck', 'hang']);
   });
 
   it('are refused by name while it is braced', () => {
