@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { LAMP_ROWS, PARTS, PART_IDS } from '../src/data/parts';
-import { RADIO } from '../src/data/radio';
+import { radioFor } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { travel } from '../src/sim/outposts';
 import { loadGame, serialize } from '../src/sim/save';
@@ -296,8 +296,8 @@ describe('the message about the dark', () => {
   const heard = (g: Game): number => run(g, 0.02).filter((e) => e.kind === 'radio' && e.message.id === 'dark').length;
   const goTo = (g: Game, row: number): number => { putInCell(g, 20, row); return heard(g); };
 
-  it('comes once in a run, soon after the lamp starts to fade', () => {
-    const g = plainGame();
+  it.each([0, 1, 2, 3])('comes once in a run with boss %i, soon after the lamp starts to fade', (bossNumber) => {
+    const g = plainGame(1, bossNumber);
     expect(goTo(g, 40)).toBe(0);
     expect(goTo(g, 60)).toBe(1);
     expect(goTo(g, 100)).toBe(0);
@@ -319,7 +319,7 @@ describe('the message about the dark', () => {
     const g = plainGame();
     for (let y = 1; y <= 300; y++) { setCell(g.world, 20, y, CELL.empty); g.seen.fill(1, y * 40 + 14, y * 40 + 27); }
     putInCell(g, 20, 300);
-    g.radioLog.push(...RADIO.map((m) => m.id).filter((id) => id !== 'dark'));
+    g.radioLog.push(...radioFor(0).map((m) => m.id).filter((id) => id !== 'dark'));
     const copy = reloaded(g);
     expect(heard(copy)).toBe(1);
     for (let y = 1; y <= 300; y++) expect(sightAt(copy, 20, y), `row ${y}`).not.toBe('unseen');
@@ -345,19 +345,19 @@ describe('the chamber', () => {
     expect(corner(g)).toEqual(['remembered', 'remembered', 'remembered', 'remembered']);
   });
 
-  it('stays lit while the rig hides in the shaft above it, until the Keeper goes back to sleep', () => {
-    const g = plainGame();
+  it.each([0, 1])('stays lit while the rig hides in the shaft above it, until boss %i goes back to sleep', (bossNumber) => {
+    const g = plainGame(1, bossNumber);
     g.rig.hull = 1_000;
     for (let y = 500; y < 520; y++) setCell(g.world, 20, y, CELL.empty);
     Object.assign(g.rig, { x: 20.5, y: 520.5 });
     run(g, 0.02);
-    expect(g.keeper.mode).toBe('fighting');
+    expect(g.boss.mode).toBe('fighting');
     Object.assign(g.rig, { y: 515, vy: 0 });
     run(g, 0.02);
     expect(corner(g)).toEqual(['lit', 'lit', 'lit', 'lit']);
     Object.assign(g.rig, { y: 505, vy: 0 });
     run(g, 0.02);
-    expect(g.keeper.mode).toBe('asleep');
+    expect(g.boss.mode).toBe('asleep');
     expect(corner(g)).toEqual(['remembered', 'remembered', 'remembered', 'remembered']);
   });
 });

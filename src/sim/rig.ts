@@ -6,7 +6,7 @@ import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
-import { keeperPlatform } from './keeper';
+import { bossPlatforms } from './boss';
 import {
   baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
@@ -62,14 +62,14 @@ function moveY(g: Game, dy: number): void {
   const feetBefore = rig.y + HH;
   rig.y += dy;
   rig.grounded = false;
-  rig.onKeeper = false;
+  rig.onBoss = false;
   if (dy >= 0) {
-    const back = keeperPlatform(g.keeper);
-    if (back && rig.x > back.left && rig.x < back.right && feetBefore <= back.top + 0.3 && rig.y + HH >= back.top) {
+    const back = bossPlatforms(g.boss).find(({ left, right, top }) => rig.x > left && rig.x < right && feetBefore <= top + 0.3 && rig.y + HH >= top);
+    if (back) {
       rig.y = back.top - HH;
       rig.vy = 0;
       rig.grounded = true;
-      rig.onKeeper = true;
+      rig.onBoss = true;
       return;
     }
     const cell = Math.floor(rig.y + HH);
@@ -113,7 +113,7 @@ const rockOf = (tile: Tile): Rock | null => (tile.kind === 'rock' ? tile.rock : 
 /** Starts a dig if the controls ask for one and the ground allows it. */
 function tryDig(g: Game, input: Controls, dt: number): void {
   const { rig, world } = g;
-  if (!rig.grounded || rig.onKeeper || input.up) return;
+  if (!rig.grounded || rig.onBoss || input.up || g.status.kind !== 'active') return;
   const cx = Math.floor(rig.x);
   const cy = Math.floor(rig.y);
 
@@ -260,6 +260,7 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
 
 function burnFuel(g: Game, dt: number): void {
   const { rig } = g;
+  if (g.status.kind !== 'active') return;
   // A rig that made it home always gets to the depot, so in town only flying costs anything.
   if (rig.y <= 0 && rig.grounded && !rig.thrusting && rig.action.kind === 'free') return;
   const digging = rig.action.kind === 'digging';
@@ -283,7 +284,7 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
 
 /** Puts the rig somewhere new and stops whatever it was doing. */
 export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
-  Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onKeeper: false });
+  Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onBoss: false });
 }
 
 /** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */

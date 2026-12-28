@@ -17,7 +17,7 @@ const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
 /**
  * Permanent upgrades. A run uses the levels the driver owned when it started. The first levels are cheap,
- * so the first run you end already helps. The last two cost far more, because a very good run brings about 1,500.
+ * so the first run you end already helps. The last two cost far more, because a long run that ends with a win brings about 1,200 to 1,900.
  */
 export const PERKS: Readonly<Record<PerkId, Perk>> = {
   jobs: {

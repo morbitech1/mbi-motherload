@@ -2,15 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { betterEchoes, echoesAt } from '../src/data/echoes';
+import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { PERKS } from '../src/data/perks';
 import { ORES } from '../src/data/ores';
+import { radioFor } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
 import { buildOutpost } from '../src/sim/outposts';
 import { cashIn, loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame } from '../src/sim/save';
 import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { formatCash } from '../src/util';
-import { putInCell } from './helpers';
+import { oldWin, putInCell } from './helpers';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
 
 let game: Game;
@@ -46,7 +48,7 @@ const SAVES: readonly [name: string, before: () => void, step: () => void][] = [
   ['leaving a building', () => enter('depot'), () => tap('Escape')],
   ['traveling up', standInNewOutpost, () => tap('KeyE')],
   ['traveling down', () => { standInNewOutpost(); tap('KeyE'); play(0.2); }, () => tap('KeyE')],
-  ['heading home after the ending', () => { game.events.push({ kind: 'keeperFell', x: 20, y: 515 }); play(8); },
+  ['heading home after the ending of an old run', () => { begin(oldWin(game)); play(8); },
     () => { while (menuTitle() !== null) tap('Enter'); }],
 ];
 
@@ -246,7 +248,7 @@ describe('a run that has ended', () => {
   });
 
   it('does not show its ending in the next game', () => {
-    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    begin(oldWin(game));
     play(1);
     begin(createGame(2));
     play(8);
@@ -255,6 +257,22 @@ describe('a run that has ended', () => {
 });
 
 describe('the run after one that has ended', () => {
+  it('finds the key of every item in the shop', () => {
+    game = begin(createGame(2, undefined, 1));
+    enter('supply');
+    for (const [i, id] of ITEM_IDS.entries()) {
+      expect(button(`item-${id}`).parentElement?.textContent).toContain(`${ITEMS[id].name}${ITEMS[id].blurb}0 held, key ${i + 1}`);
+    }
+  });
+
+  it.each([0, 1, 2])('lists its own radio messages in the bunkhouse, with boss %i', (bossNumber) => {
+    game = begin(createGame(2, undefined, bossNumber));
+    game.radioLog.push('start', 'd80');
+    enter('bunk');
+    const messages = radioFor(bossNumber).filter(({ id }) => id === 'start' || id === 'd80');
+    expect([...document.querySelectorAll('.log p')].map((line) => line.textContent)).toEqual(messages.map((m) => `${m.from} ${m.text}`));
+  });
+
   beforeEach(() => {
     game.echoes = 1;
     lose();

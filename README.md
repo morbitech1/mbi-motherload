@@ -52,14 +52,14 @@ If Cloudflare does not publish or delete a preview, the job fails, and its error
 | Up, W, Space | Fly. The rig cannot dig upward. |
 | Down, S | Dig down. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
-| 1 to 7 | Use an item. Each item keeps its number, and its icon shows while you have one. |
+| 1 to 8 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
 | Esc, P | Pause. |
 | M | Turn the sound on or off. |
 | +, -, mouse wheel | Zoom in or out. |
 | Left mouse button | Steer. Hold it where the rig should go. |
 
-You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. A dashed ring means that the press does nothing. Below and to the side means sideways only.
+You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. A dashed ring means that the press does nothing. Below and to the side means sideways only. A boss is no ground to dig in, so there a finger on the rig or below it drills at once, also one that was there when you landed. When the boss is gone from below you, press again to dig.
 
 On a phone or tablet, the game also shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. Pinch with two fingers to zoom. It works upright and sideways.
 
@@ -73,6 +73,9 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - When the fuel is just enough for the way to the surface, or to an outpost the rig can fly to, the game tells you to turn back. While you dig, that leaves you about 3 seconds to react. In a free fall down an old shaft it is only about 1 second, so fill up before you go back down.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
+- Beating the boss at the bottom also ends the run, at the moment it falls. That is a win: you keep the echoes you found and get 500 more. The second boss pays 750, and every one after that 1,000. There is no way back into the run. If the page closes before you have seen the ending, it comes at the next start. If you lose a run, the next one has the same boss.
+- The first boss is the Keeper and the second is the Choir. After that both come again in turn. Each time around they have more health and attack faster, until you meet them for the fourth time.
+- A run from before this rule goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground.
@@ -92,8 +95,15 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. If that way leads through ground you have not seen, the shortest one that you have seen stays open too. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
-- The Keeper waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray.
+- The boss waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray. Once you are 60 m above the chamber, it heals.
+- The Keeper is one large rig of stone. Land on its back and drill, and get off when the spines glow.
+- The Choir is three crystal bells that hang too high for the drill. A bell drops where the rig is and sticks in the floor for a few seconds. Step aside, land on it, and drill. A bell that turns white sings. Its notes fly at the rig in a fan with one gap, and you get through there. Each broken bell makes the others faster. When the hum stops, the bells go dark and the floor glows. A shock follows, and only a rig in the air is safe from it. A bell in the floor carries the shock too.
+- In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
+
+## Practice a boss
+
+Add `?practice=keeper` or `?practice=choir` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start right above the chamber with a rig of tier 5 parts and a few items. The menu also lets you pick the other boss and how strong it is. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
 
 ## Find your way around the code
 
@@ -101,15 +111,17 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 
 | Path | Contents |
 | --- | --- |
-| `src/data` | Ores, rocks, parts, items, ground layers, buildings, and radio messages |
+| `src/data` | Ores, rocks, parts, items, ground layers, buildings, bosses, and all texts of the story |
 | `src/config.ts` | Physics, fuel use, dig speed, and prices for fuel and repair |
-| `src/sim` | World generation, rig movement, trade, the Keeper, and saves |
+| `src/sim` | World generation, rig movement, trade, the bosses, and saves |
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
 | `worker` | The script that leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
+
+To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 

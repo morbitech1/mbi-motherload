@@ -4,10 +4,12 @@ import { WORLD } from '../src/config';
 import { PARTS } from '../src/data/parts';
 import { Scene } from '../src/render/scene';
 import { lampTile, textScale, tileSize, zoomRange } from '../src/render/view';
+import { CHOIR } from '../src/sim/choir';
 import { serialize, type SaveStore } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { coveredByControls } from '../src/ui/touch';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
+import { choirOf, run } from './helpers';
 import { begin, button, down, menuTitle, mouseClick, play, tap } from './page';
 
 const KEY = 'gravelheart.zoom';
@@ -455,6 +457,31 @@ describe('the camera at every zoom', () => {
             expect((y + 0.36) * at.tile - at.top, where).toBeLessThanOrEqual(height - bottom + 1);
           }
         }
+      }
+    }
+  });
+
+  // Where the health bar of the boss ends, held sideways and upright.
+  it.each([[844, 390, 58], [390, 844, 150]])('shows all three bells of the Choir to a rig on the floor at %i x %i, with room between them', (width, height, bar) => {
+    document.body.classList.add('touch');
+    game = createGame(1, undefined, 1);
+    const c = choirOf(game);
+    for (const x of [8, 20, 32]) {
+      Object.assign(game.rig, { x, y: floor, vx: 0, vy: 0, fuel: 1e9, mercy: 1e9 });
+      c.turn = { kind: 'rest', left: 1e6 };
+      run(game, 12);
+      const made = scene(width, height, 1);
+      const { tile, left, top } = made.corner();
+      const bells = c.bells.map((bell) => ({
+        left: (bell.x - CHOIR.halfWidth) * tile - left, right: (bell.x + CHOIR.halfWidth) * tile - left,
+        middle: (bell.y - CHOIR.height / 2) * tile - top, mouth: bell.y * tile - top,
+      }));
+      for (const [i, bell] of bells.entries()) {
+        expect(bell.left, `${x}`).toBeGreaterThanOrEqual(0);
+        expect(bell.right, `${x}`).toBeLessThanOrEqual(width);
+        expect(bell.middle, `${x}`).toBeGreaterThan(bar);
+        expect(bell.mouth, `${x}`).toBeLessThan(height);
+        if (i > 0) expect(bell.left - bells[i - 1]!.right, `${x}`).toBeGreaterThan(0.9 * tile);
       }
     }
   });

@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { bossKind } from '../data/bosses';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../data/achievements';
 import { JOB_KINDS } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
@@ -8,7 +9,7 @@ import { isJobReady } from './jobs';
 import { kitPrice } from './outposts';
 import { loadProfile, saveProfile, withUnlocks } from './profile';
 import { holdsSave, type SaveStore } from './save';
-import { maxHull, rigRow, type Game } from './state';
+import { keptEchoes, maxHull, rigRow, type Game } from './state';
 
 /** Copies from the profile, so a frame without news never reads the browser's storage. What a run has to remember is in `Game.feats`. */
 export interface Watch {
@@ -16,6 +17,8 @@ export interface Watch {
   readonly oresSold: Set<number>;
   readonly relicsFound: Set<number>;
   readonly runsEnded: number;
+  /** An earlier run ended with a win. */
+  readonly hasWon: boolean;
   /** An earlier run ended with echoes. */
   readonly keptEchoes: boolean;
   /** Tells this page from the same game in another tab. */
@@ -29,17 +32,17 @@ interface News {
   /** Deepest row of the trip that just ended in town, or 0. */
   readonly backFrom: number;
   readonly softLanding: boolean;
-  readonly keeperFell: boolean;
+  readonly bossFell: boolean;
   /** Most echoes from one crystal. */
   readonly bestEcho: number;
 }
-const NO_NEWS: News = { backFrom: 0, softLanding: false, keeperFell: false, bestEcho: 0 };
+const NO_NEWS: News = { backFrom: 0, softLanding: false, bossFell: false, bestEcho: 0 };
 
 function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
   switch (goal.kind) {
     case 'depth': return g.deepestRow >= goal.row;
-    case 'keeperAwake': return g.keeper.mode !== 'asleep' || g.radioLog.includes('wake');
-    case 'keeperBeaten': return goal.quiet ? news.keeperFell && !g.feats.blasted : g.keeper.mode === 'fallen';
+    case 'bossAwake': return bossKind(g.bossNumber) === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
+    case 'bossBeaten': return bossKind(g.bossNumber) === goal.boss && (goal.without ? news.bossFell && !g.feats[goal.without === 'charge' ? 'blasted' : 'shocked'] : g.boss.mode === 'fallen');
     case 'edges': return Math.min(g.feats.leftEdge, g.feats.rightEdge) >= goal.row;
     case 'sale': return g.stats.oreSold > 0;
     case 'tiles': return g.stats.tilesDug >= goal.count;
@@ -48,10 +51,10 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
     case 'jobs': return g.stats.jobsDone >= goal.count;
     case 'everyJobReady': return JOB_KINDS.every((kind) => g.jobs.some((job) => job.kind === kind && isJobReady(g, job)));
     case 'outposts': return g.outposts.length > 0 && (!goal.all || (g.items.outpost === 0 && kitPrice(g) === null));
-    // A run ends only with a lost rig, and echoes get into the profile only when a run ends.
-    case 'echo': return g.echoes > 0 || w.keptEchoes;
-    case 'rigLost': return g.status.kind === 'wrecked' || w.runsEnded > 0;
-    case 'runEnded': return (g.status.kind === 'wrecked' && g.echoes > 0) || w.keptEchoes;
+    // Echoes get into the profile only when a run ends. Before the first win, each run ended with a lost rig, and each echo came from the ground.
+    case 'echo': return g.echoes > 0 || (w.keptEchoes && !w.hasWon);
+    case 'rigLost': return g.status.kind === 'wrecked' || (w.runsEnded > 0 && !w.hasWon);
+    case 'runEnded': return (g.status.kind !== 'active' && keptEchoes(g) > 0) || w.keptEchoes;
     case 'bigEcho': return news.bestEcho >= goal.amount;
     case 'topPart': return PART_IDS.some((id) => g.upgrades[id] === PARTS[id].tiers.length - 1);
     case 'everyPart': return PART_IDS.every((id) => g.upgrades[id] >= goal.tier);
@@ -97,6 +100,7 @@ export function watchGame(store: SaveStore, g: Game, page: string): { readonly w
     oresSold: new Set(profile.oresSold),
     relicsFound: new Set(profile.relicsFound),
     runsEnded: profile.runsEnded,
+    hasWon: profile.bossesBeaten > 0,
     // Every echo in the profile is either still there or spent on an upgrade.
     keptEchoes: profile.echoes > 0 || PERK_IDS.some((id) => profile.perks[id] > 0),
     page, over: false,
@@ -109,15 +113,16 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
   if (w.over) return [];
   const { rig, feats } = g;
   let bestEcho = 0;
-  let keeperFell = false;
+  let bossFell = false;
   for (const event of g.events) {
     if (event.kind === 'itemUsed' && event.id === 'slingshot') feats.flung = true;
     if (event.kind === 'hurt') feats.flung = false;
     if (event.kind === 'explosion') feats.blasted = true;
+    if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
-    if (event.kind === 'keeperFell') keeperFell = true;
+    if (event.kind === 'bossFell') bossFell = true;
   }
-  if (g.keeper.mode === 'asleep') feats.blasted = false;
+  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false });
 
   const row = rigRow(g);
   const column = Math.floor(rig.x);
@@ -127,7 +132,7 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
 
   const inTown = rig.grounded && rig.y < 0;
   const backFrom = inTown && g.status.kind === 'active' ? feats.deepest : 0;
-  const unlocked = unlock(store, g, w, { backFrom, softLanding: feats.flung && rig.grounded, keeperFell, bestEcho }, true);
+  const unlocked = unlock(store, g, w, { backFrom, softLanding: feats.flung && rig.grounded, bossFell, bestEcho }, true);
   if (inTown) Object.assign(feats, { deepest: 0, leftEdge: 0, rightEdge: 0 });
   return unlocked;
 }

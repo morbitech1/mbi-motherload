@@ -1,7 +1,9 @@
 import { RIG, WORLD } from '../src/config';
 import type { PartId } from '../src/data/parts';
+import type { Choir } from '../src/sim/choir';
 import { step } from '../src/sim/game';
 import type { Job } from '../src/sim/jobs';
+import { hurtKeeper as hurt, type Keeper } from '../src/sim/keeper';
 import type { SaveStore } from '../src/sim/save';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
@@ -21,8 +23,8 @@ export function run(g: Game, seconds: number, input: Partial<Controls> = {}): Ga
 }
 
 /** A game whose ground is plain soil, so tests control every special cell. */
-export function plainGame(seed = 1): Game {
-  const g = createGame(seed);
+export function plainGame(seed = 1, bossNumber = 0): Game {
+  const g = createGame(seed, undefined, bossNumber);
   for (let y = 0; y < g.world.soilRows; y++) {
     for (let x = 0; x < g.world.width; x++) setCell(g.world, x, y, CELL.soil);
   }
@@ -69,6 +71,14 @@ export function finishJob(g: Game, job: Job): void {
   }
 }
 
+/** Turns a run into one from when a win did not end it: the Keeper has fallen, and the ending is still to come. */
+export function oldWin(g: Game): Game {
+  g.boss.mode = 'fallen';
+  g.radioLog.push('wake', 'half', 'fall');
+  g.endingDue = true;
+  return g;
+}
+
 /** Puts the rig on the ground in town, and lets the game notice it. */
 export function comeHome(g: Game): GameEvent[] {
   Object.assign(g.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
@@ -79,3 +89,15 @@ export function comeHome(g: Game): GameEvent[] {
 export function finishGear(g: Game, id: PartId): void {
   Object.assign(g.gear[id], { count: 1e9, ready: true });
 }
+
+export function keeperOf({ boss }: Game): Keeper {
+  if (boss.kind !== 'keeper') throw new Error('this run has another boss');
+  return boss;
+}
+
+export function choirOf({ boss }: Game): Choir {
+  if (boss.kind !== 'choir') throw new Error('this run has another boss');
+  return boss;
+}
+
+export const hurtKeeper = (g: Game, amount: number): void => hurt(g, keeperOf(g), amount);

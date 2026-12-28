@@ -10,7 +10,7 @@ import { createGame, damageRig, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { layFoundations, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
-import { plainGame, putInCell } from './helpers';
+import { oldWin, plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, reload, tap, up } from './page';
 
 // Random play takes long on a busy machine.
@@ -296,7 +296,7 @@ describe('a browser that refuses to store the run', () => {
   });
 });
 
-describe('the ending', () => {
+describe('the ending of a run from when a win did not end it', () => {
   it('is no flight home for the jobs of the engine and the tank', () => {
     for (const id of PART_IDS) Object.assign(game.upgrades, { [id]: 5 });
     for (const id of ['engine', 'tank'] as const) game.gear[id].step = 5;
@@ -305,7 +305,7 @@ describe('the ending', () => {
     for (const row of [385, 430]) { putInCell(game, 10, row); play(0.1); }
     expect(game.gear.engine.count).toBe(70);
     expect(game.gear.tank.count).toBeGreaterThanOrEqual(420);
-    game.events.push({ kind: 'keeperFell', x: 20, y: 515 });
+    begin(oldWin(game));
     play(8);
     while (menuTitle() !== null) tap('Enter');
     play(1);
@@ -314,11 +314,10 @@ describe('the ending', () => {
     for (const id of ['engine', 'tank'] as const) expect(game.gear[id]).toMatchObject({ step: 5, ready: false });
   });
 
-  it('still comes when the page closes right after the Keeper falls', () => {
+  it('still comes when the page closed right after the Keeper fell', () => {
     Object.assign(game.rig, { x: 14, y: WORLD.soilRows + 5 });
     play(0.1);
-    game.keeper.hp = 0;
-    game.keeper.mode = 'fallen';
+    oldWin(game);
     play(0.1);
     reload();
     button('continue').click();

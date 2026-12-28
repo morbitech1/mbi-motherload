@@ -98,7 +98,7 @@ describe('the board', () => {
   it('shows the name, how you got it, and when, for the mouse', () => {
     setProfile({ payday: { at: NOON, run: { number: 3, seconds: 4_000 } }, sale: { at: NOON, run: null } });
     openBoard();
-    expect(find('.menu-body').textContent).toContain('2 of 27');
+    expect(find('.menu-body').textContent).toContain('2 of 30');
     hover('payday');
     expect(detail()).toBe(`${ACHIEVEMENTS.payday.name}${ACHIEVEMENTS.payday.how}Run 3, 1 h 6 min in, on May 3, 2026`);
     hover('sale');
@@ -139,7 +139,7 @@ describe('the board', () => {
     setProfile({ sale: { at: NOON, run: null } });
     open();
     expect(menuTitle()).toBe(title);
-    expect(button('achievements').textContent).toBe('Achievements1 of 27');
+    expect(button('achievements').textContent).toBe('Achievements1 of 30');
     for (const close of [() => tap('Escape'), () => button('close').click()]) {
       button('achievements').click();
       expect(menuTitle()).toBe('Achievements');

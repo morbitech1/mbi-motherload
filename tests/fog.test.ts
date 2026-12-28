@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
+import { PARTS } from '../src/data/parts';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
@@ -13,7 +15,7 @@ import { sightAt } from '../src/sim/sight';
 import { createGame, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { plainGame, putInCell, run } from './helpers';
+import { plainGame, putInCell, run, keeperOf } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call, type Recorded } from './recorder';
 
 recordDrawing();
@@ -91,10 +93,11 @@ describe('how dark the ground is', () => {
     expect(shadeAt(g, 23, 300)).toBe(1);
   });
 
-  it('is never dark in the chamber during the fight, whatever the lamp is and wherever the rig hides', () => {
-    const g = plainGame();
+  it.each(BOSS_KINDS.flatMap((kind, number) => PARTS.lamp.tiers.map((_, lamp) => [kind, number, lamp] as const)))('is never dark in the chamber during the fight with the %s, wherever the rig hides, boss %i, lamp %i', (_, number, lamp) => {
+    const g = plainGame(1, number);
+    g.upgrades.lamp = lamp;
     g.seen.fill(1, WORLD.soilRows * WORLD.width);
-    g.keeper.mode = 'fighting';
+    g.boss.mode = 'fighting';
     for (const y of [WORLD.soilRows - 8, WORLD.soilRows + 1, WORLD.soilRows + 12]) {
       Object.assign(g.rig, { x: 5, y });
       for (const x of [0, 20, 39]) for (const row of [520, 527, 533]) expect(shadeAt(g, x, row), `${x}, ${row} from ${y}`).toBeLessThan(0.3);
@@ -322,12 +325,12 @@ describe('the scene', () => {
 
   function frame(scene: Scene, g: Game, fx = new Effects()): void { scene.draw(g, fx, 1, 0.016, null, false); }
 
-  it('hides the Keeper outside the light, and shows all of it once the rig is in the chamber', () => {
+  it.each(BOSS_KINDS.map((kind, number) => [kind, number] as const))('hides the %s outside the light, and shows all of it once the rig is in the chamber', (_, number) => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
     const clips = (y: number, mode: 'asleep' | 'fighting' = 'asleep'): number => {
-      const g = plainGame();
-      g.keeper.mode = mode;
+      const g = plainGame(1, number);
+      g.boss.mode = mode;
       Object.assign(g.rig, { x: 20, y });
       scene.snapTo(g);
       const { calls } = contextOf(canvas);
@@ -335,10 +338,10 @@ describe('the scene', () => {
       frame(scene, g);
       return calls.filter((c) => c.name === 'clip').length;
     };
-    // The Keeper may have some of its own.
+    // The boss may have some of its own.
     const usual = clips(WORLD.soilRows + 5);
     expect(clips(WORLD.soilRows - 1)).toBe(usual + 2);
-    // In a fight the rig can hide in the shaft, and the Keeper stays in sight.
+    // In a fight the rig can hide in the shaft, and the boss stays in sight.
     expect(clips(WORLD.soilRows - 1, 'fighting')).toBe(clips(WORLD.soilRows + 5, 'fighting'));
   });
 
@@ -412,10 +415,10 @@ describe('the scene', () => {
     const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
       ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
       ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
-      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, keeperDamage: 0, maxRock: 1, fuse: 1 }); }],
+      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1 }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
       ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
-      ['shards of the Keeper', (g) => { g.keeper.shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
+      ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
     ];
 
     it.each([

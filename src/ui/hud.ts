@@ -1,11 +1,12 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
+import { bossName } from '../data/bosses';
 import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
-import { KEEPER, wouldWasteCharge } from '../sim/keeper';
+import { bossHealth, wouldWasteCharge } from '../sim/boss';
 import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h, onPress } from './dom';
@@ -74,13 +75,15 @@ export class Hud {
   private readonly stratum = h('div', { class: 'stratum' });
   private readonly echoes = h('div', { class: 'echoes' });
   private readonly prompt = h('button', { class: 'prompt' });
-  private readonly bossFill = h('div', { class: 'boss-fill' });
-  private readonly boss = h('div', { class: 'boss' }, h('span', {}, 'The Keeper'), h('div', { class: 'boss-track' }, this.bossFill));
+  private readonly bossName = h('span', {});
+  private readonly bossTracks = h('div', { class: 'boss-tracks' });
+  private readonly boss = h('div', { class: 'boss' }, this.bossName, this.bossTracks);
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
   private readonly slots = new Map<ItemId, Slot>();
   private sinceMove = 0;
   private shownCash = 0;
+  private isPractice = false;
 
   constructor(actions: HudActions, private readonly stick: Stick) {
     const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
@@ -113,7 +116,8 @@ export class Hud {
   show(on: boolean): void { this.root.hidden = !on; }
 
   /** For a game that just began. Nothing in it changed yet, so the cash does not count and no item leaves a gap. */
-  start(g: Game): void {
+  start(g: Game, isPractice = false): void {
+    this.isPractice = isPractice;
     this.shownCash = g.cash;
     for (const slot of this.slots.values()) slot.emptyFor = Infinity;
   }
@@ -131,10 +135,11 @@ export class Hud {
     // The number counts up or down to the real balance.
     const gap = g.cash - this.shownCash;
     this.shownCash = Math.abs(gap) < 1 ? g.cash : this.shownCash + gap * Math.min(1, dt * 9);
-    setText(this.cash, formatCash(this.shownCash));
+    // Money is of no use in practice, so its place says what this is.
+    setText(this.cash, this.isPractice ? 'Practice' : formatCash(this.shownCash));
     const altitude = -rig.y - 0.4;
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
-    setText(this.stratum, rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
+    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
 
     this.echoes.hidden = g.echoes === 0;
     setText(this.echoes, formatEchoes(g.echoes));
@@ -145,7 +150,7 @@ export class Hud {
       slot.emptyFor = none ? slot.emptyFor + dt : 0;
       setText(slot.count, String(g.items[id]));
       slot.root.classList.toggle('none', none);
-      const hidden = slot.emptyFor > KEEP_PLACE;
+      const hidden = slot.emptyFor > KEEP_PLACE || this.isAway(id, g);
       if (slot.root.hidden === hidden) continue;
       slot.root.hidden = hidden;
       this.sinceMove = 0;
@@ -156,12 +161,26 @@ export class Hud {
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
     this.updateJobs(g);
-    this.boss.hidden = g.keeper.mode !== 'fighting';
+    this.boss.hidden = g.boss.mode !== 'fighting';
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
-    this.bossFill.style.transform = `scaleX(${g.keeper.hp / KEEPER.maxHp})`;
+    setText(this.bossName, `The ${bossName(g.bossNumber)}`);
+    const health = bossHealth(g);
+    while (this.bossTracks.childElementCount > health.length) this.bossTracks.lastElementChild?.remove();
+    while (this.bossTracks.childElementCount < health.length) this.bossTracks.append(h('div', { class: 'boss-track' }, h('div', { class: 'boss-fill' })));
+    for (const [i, fill] of this.bossTracks.querySelectorAll<HTMLElement>('.boss-fill').entries()) fill.style.transform = `scaleX(${health[i] ?? 0})`;
+  }
+
+  /**
+   * A phone has room for all items but one. No outpost fits in the chamber, and a tuning fork only works there,
+   * so these two share a place.
+   */
+  private isAway(id: ItemId, g: Game): boolean {
+    const isFight = g.boss.mode === 'fighting';
+    return id === 'outpost' ? isFight : id === 'fork' && !isFight && this.slots.get('outpost')?.root.hidden === false;
   }
 
   private updateJobs(g: Game): void {
+    if (this.isPractice || g.status.kind === 'won') { this.jobs.hidden = true; this.jobsShown = ''; return; }
     const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };
@@ -203,9 +222,9 @@ export class RadioPanel {
   private queue: RadioMessage[] = [];
   private current: { message: RadioMessage; age: number; typed: HTMLElement; rest: HTMLElement } | null = null;
 
-  /** Messages during the Keeper fight replace whatever is showing, because the advice is needed at once. */
+  /** Messages during the fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
-    if (message.trigger.kind.startsWith('keeper')) this.clear();
+    if (message.trigger.kind.startsWith('boss')) this.clear();
     this.queue.push(message);
   }
 

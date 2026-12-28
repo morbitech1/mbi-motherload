@@ -310,9 +310,9 @@ describe('the arrows around the rig', () => {
     survey(g, [20, 330]);
     g.outposts.push({ x: 20, row: 280 });
     expect(drawnPointers(g, 1)).toHaveLength(2);
-    g.keeper.mode = 'fighting';
+    g.boss.mode = 'fighting';
     expect(drawnPointers(g, 1)).toHaveLength(0);
-    g.keeper.mode = 'fallen';
+    g.boss.mode = 'fallen';
     expect(drawnPointers(g, 1)).toHaveLength(2);
   });
 
