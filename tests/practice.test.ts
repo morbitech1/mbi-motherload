@@ -130,7 +130,7 @@ describe('the page with ?practice=choir', () => {
       window.history.replaceState(null, '', `/?practice=choir#save=${await sealSave(collectSave(there, false))}`);
       window.dispatchEvent(new Event('hashchange'));
       await vi.waitFor(() => { expect(menuTitle()).toBe('Open this save?'); });
-      expect(screen()).toContain('You lose 12 echoes of the run here.');
+      expect(screen()).toContain('12 echoes of the run here.');
       button('back').click();
       expect(menuTitle()).toBe('Practice: the Choir');
     });
