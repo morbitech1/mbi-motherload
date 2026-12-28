@@ -849,8 +849,8 @@ window.addEventListener('blur', leavePage);
 // A link that opens in a tab with the game changes the end of its address and nothing else.
 window.addEventListener('hashchange', () => {
   if (!hasLinkedSave()) return;
-  // Practice has nothing to lose, and a run that another tab has taken is stored there.
-  if (practice !== null || phase === 'title' || (phase === 'playing' && save()) || isTaken()) showStart();
+  // A run that has ended is in the profile, and one that another tab has taken is stored by that one.
+  if (phase === 'title' || (phase === 'playing' && save()) || isTaken()) showStart();
   else confirmLink(takeLinkedSave() ?? '');
 });
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.

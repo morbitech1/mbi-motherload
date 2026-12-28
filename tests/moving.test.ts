@@ -601,10 +601,12 @@ describe('a link with a save', () => {
     expect(menuTitle()).toBe('Drop your run?');
     button('keep').click();
     expect(menuTitle()).toBe('Echoes not stored');
+    // It would have come by itself about now, and must not come twice.
+    const menu = document.querySelector('#screen .menu');
+    play(5);
+    expect(document.querySelector('#screen .menu')).toBe(menu);
     vi.restoreAllMocks();
     button('retry').click();
-    expect(menuTitle()).toBe('Rig lost');
-    play(5);
     expect(menuTitle()).toBe('Rig lost');
     expect(loadProfile(localStorage).echoes).toBe(34 + 7);
     follow(code);

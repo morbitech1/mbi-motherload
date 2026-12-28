@@ -129,8 +129,13 @@ describe('the page with ?practice=choir', () => {
       begin(createGame(1));
     });
 
-    it('does not ask about the practice run when a link comes', async () => {
+    it.each([
+      ['in a fight', () => { play(0.5); }],
+      ['right after a loss', () => { wreck(currentGame(), 'choir'); play(0.1); }],
+      ['on its menu', () => { tap('Escape'); button('title').click(); }],
+    ])('does not ask about the practice run when a link comes %s, also if the browser stores nothing', async (_, go) => {
       vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      go();
       window.history.replaceState(null, '', '/?practice=choir#save=GH1.broken');
       window.dispatchEvent(new Event('hashchange'));
       await vi.waitFor(() => { expect(menuTitle()).toBe('Save not opened'); });
