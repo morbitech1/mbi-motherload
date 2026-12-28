@@ -58,7 +58,7 @@ function parseUnlocks(v: unknown): Unlocks {
 }
 
 /** Everything in the profile, also what only another version of the game knows. Null if there is nothing to read. */
-function readStored(store: SaveStore): Record<string, unknown> | null {
+export function readStored(store: SaveStore): Record<string, unknown> | null {
   try {
     const data: unknown = JSON.parse(store.getItem(KEY) ?? 'null');
     return isRecord(data) ? data : null;
@@ -171,3 +171,5 @@ export function cashIn(store: SaveStore, g: Game): boolean {
   if (kept && !isPaid && hasWon(g)) keepWin(store, g);
   return kept;
 }
+
+export { KEY as PROFILE_KEY, UNREADABLE_KEY };
