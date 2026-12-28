@@ -561,6 +561,18 @@ describe('a charge as bait', () => {
     until(g, () => g.charges.length === 0, {}, 5);
   });
 
+  it('does not wait if it lies somewhere else than the one that the Listener heard', () => {
+    const g = inFight();
+    listenerOf(g).x = 39;
+    use(g, 'cap');
+    // Several can lie there from before the fight. In a fight there is only one at a time.
+    g.charges.push(...g.charges.map((charge) => ({ ...charge, x: 25.5 })));
+    run(g, 0.2);
+    const [heard, other] = g.charges.map(({ fuse }) => fuse);
+    expect(heard).toBeCloseTo(FUSE_SECONDS, 5);
+    expect(other).toBeLessThan(FUSE_SECONDS - 0.15);
+  });
+
   it('does nothing if the Listener has just swallowed one', () => {
     const [damage, events] = swallowed('cap', (g) => { listenerOf(g).braced = 0; });
     expect(damage).toBe(2 * CAP_DAMAGE);

@@ -150,7 +150,8 @@ describe('the time of Perfect pitch', () => {
     for (const [wins, isThere] of [[0, false], [1, false], [2, true], [7, true]] as const) {
       const g = inMine(wins);
       put(g, 28, ROW, 'relic');
-      run(g, 5);
+      // No sound either for a driver who does not know what it means.
+      expect(run(g, 5).some(({ kind }) => kind === 'pitch'), `${wins} wins`).toBe(isThere);
       expect(isShowing(g), `${wins} wins`).toBe(isThere);
     }
   });
@@ -169,7 +170,7 @@ describe('the time of Perfect pitch', () => {
     run(g, 6);
     expect(isShowing(g)).toBe(false);
     put(g, 28, ROW, 'relic');
-    expect(until(g, () => isShowing(g))).toBeLessThanOrEqual(PITCH.retry + DT);
+    expect(until(g, () => isShowing(g))).toBeLessThanOrEqual(1 + DT);
   });
 
   it('ends at once when the lamp shows the find, or the find is gone', () => {
@@ -251,6 +252,9 @@ describe('the red arrow in a fight', () => {
     const k = keeperOf(keeper);
     Object.assign(k, { x: 30, attack: { kind: 'windup', next: 'slam', left: 0.5 } });
     expect(dangerAt(keeper)).toEqual({ x: 30, y: k.y });
+    // Once it is in the air, the ground below it counts.
+    Object.assign(k, { attack: { kind: 'slam' } });
+    expect(dangerAt(keeper)).toEqual({ x: 30, y: FLOOR });
     Object.assign(k, { attack: { kind: 'windup', next: 'rockfall', left: 0.5 } });
     expect(dangerAt(keeper)).toEqual({ x: keeper.rig.x, y: CEILING });
     Object.assign(k, { attack: { kind: 'windup', next: 'spines', left: 0.5 } });
@@ -356,6 +360,20 @@ describe('the arrow of Perfect pitch', () => {
     const job = inMine();
     job.jobs.splice(0, job.jobs.length, { kind: 'survey', markers: [{ x: 20, row: 330, reached: false }], pay: 1, accepted: true });
     expect(shapeOf(job)).toMatchObject({ arcs: 0, corners: 4 });
+  });
+
+  it('is drawn after the arrows to jobs, so it takes only the room that they leave', () => {
+    const g = inMine();
+    g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: 27, row: ROW - 1, reached: false }], pay: 1, accepted: true });
+    const placeOfJob = (): readonly unknown[] => {
+      const ctx = makeContext(100, 100);
+      drawPointers(ctx, g, 1);
+      return ctx.calls.find(({ name }) => name === 'translate')?.args ?? [];
+    };
+    const alone = placeOfJob();
+    put(g, 32, ROW - 1, 'relic');
+    show(g, { what: 'relic', x: 32, y: ROW - 1 });
+    expect(placeOfJob()).toEqual(alone);
   });
 
   it('never moves the arrows to jobs, and covers neither them, nor their labels, nor the rig', () => {
