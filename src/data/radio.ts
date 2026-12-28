@@ -72,7 +72,7 @@ const unknown = (text: string): Line => ({ from: 'Unknown signal', text });
 
 /** The run after Quill came home, with the Choir at the bottom. */
 const CHOIR: Readonly<Record<MessageId, Line>> = {
-  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall, and to let their ballast do the rest.'),
+  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall in a deep shaft. Their ballast does the rest.'),
   d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
   d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Everything else goes around.'),
   dark: quill('You are below the depth of your lamp now, so it lights less and less from here. The Works sells lamps that reach deeper. I have had enough of the dark for both of us.'),
@@ -103,7 +103,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 
 /** Every run after that is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
-  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. The ballast is still under your rig, so press down while you fall.'),
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix or blast caps, or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),

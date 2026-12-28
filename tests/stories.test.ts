@@ -38,8 +38,8 @@ describe('the radio in every run', () => {
 
   it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
     expect(bossStory(0).join('\n')).toMatch(/Quill unbolts the old ballast.*under yours/s);
-    expect(say(1, 'start')).toMatch(/press down while you fall.*ballast/);
-    for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*press down while you fall/);
+    expect(say(1, 'start')).toMatch(/press down while you fall in a deep shaft.*ballast/);
+    for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*Press down while you fall in a deep shaft/);
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(3, 'd470')).toMatch(/fall on a white one/);

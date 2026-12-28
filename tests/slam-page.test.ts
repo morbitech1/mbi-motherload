@@ -447,7 +447,8 @@ describe('the words about Dead weight', () => {
       beaten(count);
       reload('kill');
       // A second message would come once the first one is gone.
-      expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*press down while you fall/)]);
+      expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*[Pp]ress down while you fall in a deep shaft/)]);
+      expect(currentGame().radioLog).toEqual(['start', 'ballast']);
       reload();
       expect(heard('continue', 2)).toEqual([]);
     }
