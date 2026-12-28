@@ -78,9 +78,10 @@ export function slamBoss(g: Game, row: number): void {
   const { boss, rig } = g;
   if (boss.mode !== 'fighting') return;
   g.events.push({ kind: 'bossSlammed', x: rig.x, y: row });
+  if (boss.kind === 'choir') { slamBell(g, boss, row); return; }
   // To the Keeper, this is one more blast. It braces, so nobody can hammer it.
-  if (boss.kind === 'keeper') blastBoss(g, rig.x, row, 1, CAP_DAMAGE);
-  else slamBell(g, boss, row);
+  if (boss.braced > 0) g.events.push({ kind: 'hitWasted', why: 'The Keeper is braced' });
+  else blastBoss(g, rig.x, row, 1, CAP_DAMAGE);
 }
 
 export function stepBoss(g: Game, drilling: boolean, dt: number): void {

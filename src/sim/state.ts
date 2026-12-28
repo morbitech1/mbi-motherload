@@ -131,6 +131,8 @@ export type GameEvent =
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
   /** The boss saw a charge coming from high up, and braced for it. */
   | { readonly kind: 'blastSeen' }
+  /** A blast or a slam hit a boss and did nothing, and this is why. */
+  | { readonly kind: 'hitWasted'; readonly why: string }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }

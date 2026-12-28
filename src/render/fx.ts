@@ -152,6 +152,7 @@ export class Effects {
       case 'digRefused':
       case 'chargeSet':
       case 'blastSeen':
+      case 'hitWasted':
       case 'rockHeld':
       case 'itemUsed':
       case 'itemRefused':
@@ -175,9 +176,10 @@ export class Effects {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
     } else if (event.kind === 'explosion') {
       this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
-    } else if (event.kind === 'blastSeen' || event.kind === 'rockHeld') {
+    } else if (event.kind === 'blastSeen' || event.kind === 'hitWasted' || event.kind === 'rockHeld') {
+      const why = event.kind === 'blastSeen' ? 'Too high. It saw that coming' : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
       // The charge itself can be far below, off the screen.
-      this.label(x, y - 0.7, event.kind === 'blastSeen' ? 'Too high. It saw that coming' : `${event.rock.name} needs a breaching charge`, '#ffd27a', 1.8);
+      this.label(x, y - 0.7, why, '#ffd27a', 1.8);
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);

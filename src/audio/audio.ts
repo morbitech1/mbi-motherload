@@ -201,6 +201,7 @@ export class Sound {
       case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
       case 'rockHeld':
+      case 'hitWasted':
       case 'blastSeen':
       case 'itemRefused': this.tone(200, 170, 0.12, 0.14, 'square'); return;
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
