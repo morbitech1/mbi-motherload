@@ -92,8 +92,8 @@ function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
 }
 
 /**
- * Offers everything in a slot as a file and as a code. With `canOpen` it also leads to the menu that opens a
- * save, and goes there at once if there is nothing to export.
+ * Offers everything in a slot as a file and as a code, or goes to the menu that opens a save if there is
+ * nothing. With `canOpen` it also has a button for that menu.
  */
 export async function showExport(k: TransferHooks, { isTest, back }: Leaving, canOpen = false): Promise<void> {
   if (!canSeal()) { showProblem(k, 'insecure', back); return; }
@@ -101,7 +101,7 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
   const here = deviceOf(k, isTest);
   const save = collectSave(here, isTest);
   const unreadable = unreadableIn(here);
-  if (canOpen && isEmpty(save)) { showImport(k, back); return; }
+  if (isEmpty(save)) { showImport(k, back); return; }
   // Before the menu opens, because a browser copies and downloads only right after a click.
   const code = await sealSave(save);
   if (!isStillThere()) return;
@@ -242,8 +242,8 @@ function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss,
   const some = (count: number, one: string): string => (count === 0 ? '' : `${count} ${one}${count === 1 ? '' : 's'}`);
   const lost = [
     run ? `your run (${formatTime(run.playTime)}, ${depthOf(run)} deep)` : '',
-    runEchoes > 0 ? `${formatEchoes(runEchoes)} ${run ? 'in it' : 'of your run'}` : '',
-    echoes > 0 ? `${formatEchoes(echoes)} to spend` : '',
+    runEchoes ? `${formatEchoes(runEchoes)} ${run ? 'in it' : 'of your run'}` : '',
+    echoes ? `${formatEchoes(echoes)} to spend` : '',
     some(levels, 'upgrade level'), some(achievements, 'achievement'), some(wins, 'boss win'),
   ].filter(Boolean);
   const said = [

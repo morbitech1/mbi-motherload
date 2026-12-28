@@ -76,7 +76,7 @@ if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a can
 /** The number of the boss to practice against, or null in the real game. Practice keeps everything in memory. */
 let practice = practiceBoss(window.location.search);
 /** Whether this page runs on the slot for test saves. */
-const isTest = practice === null && isTestPage(window.location.search);
+const isTest = isTestPage(window.location.search);
 const store = practice === null ? slotFor(isTest) : practiceStore(window.localStorage);
 const zooms = loadZooms(store);
 let way = screenWay();

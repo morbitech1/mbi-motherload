@@ -4,7 +4,7 @@ import { cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE
 import { isRecord, loadGame, SAVE_KEY, saveGame, takeSave, type SaveStore } from './save';
 import { seal, unseal, type SealFault } from './seal';
 import { keptEchoes, type Game } from './state';
-import { loadWin, WIN_KEY } from './win';
+import { WIN_KEY } from './win';
 import { generateWorld } from './world';
 
 /** What a tester should know about a test save. */
@@ -86,7 +86,7 @@ export function collectSave(store: SaveStore, isTest: boolean): Save {
     note: (isTest && store.getItem(NOTE_KEY)) || '',
     run: runIn(store) && store.getItem(SAVE_KEY),
     profile: readStored(store) && store.getItem(PROFILE_KEY),
-    win: loadWin(store) && store.getItem(WIN_KEY),
+    win: store.getItem(WIN_KEY),
   };
 }
 
@@ -165,7 +165,7 @@ export function refusalFor(store: SaveStore, save: Save): Refusal | null {
       if (save.isTest) return null;
       const { seed, playTime } = result.game;
       if (loadProfile(store).endedSeeds.includes(seed)) return 'ended';
-      return Number(farthest(store)[seed] ?? 0) > playTime ? 'older' : null;
+      return Number(farthest(store)[seed]) > playTime ? 'older' : null;
     }
     default: {
       const _exhaustive: never = result;
@@ -265,7 +265,7 @@ export function placeSave(store: SaveStore, save: Save, page: string): Refusal |
     [PROFILE_KEY, save.isTest ? save.profile : withEndedSeeds(store, save)],
     [WIN_KEY, save.win],
     [NOTE_KEY, save.note || null],
-    [LEFT_KEY, save.isTest ? null : JSON.stringify(farthest(store))],
+    [LEFT_KEY, JSON.stringify(farthest(store))],
   ]);
   if (!problem) takeSave(store, page);
   return problem;
