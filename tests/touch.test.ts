@@ -13,7 +13,7 @@ import { createGame, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
-import { coveredByControls, loadSide, usesTouch } from '../src/ui/touch';
+import { coveredByControls, loadSide, panelsOnScreen, usesTouch } from '../src/ui/touch';
 import { finishGear, finishJob, plainGame, putInCell } from './helpers';
 import { begin, button, css, down, holdPhone, menuTitle, play, tap, up } from './page';
 
@@ -1043,6 +1043,18 @@ describe('the places of the controls', () => {
     return boxes;
   }
 
+  it('keep the place of the prompt free in town, so arrows do not move at every building', () => {
+    tap('ArrowLeft');
+    const promptAt = (x: number, y: number): string => {
+      Object.assign(game.rig, { x, y, vx: 0, vy: 0, grounded: true });
+      play(0.05);
+      const { display, visibility } = getComputedStyle(find('.prompt'));
+      return display === 'none' ? 'gone' : visibility;
+    };
+    // At a building, between two, and in the ground.
+    expect([promptAt(10, -RIG.halfHeight), promptAt(WORLD.spawnX, -RIG.halfHeight), promptAt(20.5, 40.64)]).toEqual(['visible', 'hidden', 'gone']);
+  });
+
   it('give each job one short line', () => {
     const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
     takeJobs();
@@ -1182,6 +1194,13 @@ describe('the places of the controls', () => {
             ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
           ]).filter((problem) => problem && !allowed.includes(problem));
           expect(wrong, seen).toEqual([]);
+
+          // Arrows stay off everything but the red note. The two small buttons count as one panel.
+          const parts = [...new Set(boxes.filter(([name]) => name !== '#toast').map(([name]) => find(name).closest('.corner') ?? find(name)))];
+          const places = parts.map((part, i) => vi.spyOn(part, 'getBoundingClientRect').mockReturnValue(new DOMRect(i + 1, 0, 1, 1)));
+          // One that is hidden is at 0 here.
+          expect(panelsOnScreen().map((panel) => panel.x).filter((x) => x > 0).sort((a, b) => a - b), seen).toEqual(parts.map((_, i) => i + 1));
+          for (const place of places) place.mockRestore();
         }
       }
       document.body.classList.remove('joypad-away');

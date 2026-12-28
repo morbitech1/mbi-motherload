@@ -4,7 +4,7 @@ import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
-import { coveredByControls } from '../ui/touch';
+import { coveredByControls, panelsOnScreen } from '../ui/touch';
 import { clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
@@ -13,6 +13,7 @@ import type { Effects } from './fx';
 import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
+import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
@@ -36,8 +37,8 @@ export class Scene {
   private readonly ctx: Ctx;
   private readonly fog = new Fog();
   private readonly terrain = new Terrain();
-  /** Where the label of each arrow is, by its target. */
-  private readonly labelPlaces = new Map<string, number>();
+  /** Where the arrows and their labels are. */
+  private readonly arrowPlaces: Places = new Map();
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
@@ -136,6 +137,7 @@ export class Scene {
     this.gliding = this.wanted(g);
     this.tile = Math.round(this.gliding);
     this.fog.clear();
+    this.arrowPlaces.clear();
     const [x, y] = this.target(g);
     this.camX = x;
     this.camY = y;
@@ -155,6 +157,16 @@ export class Scene {
   rigOnScreen({ rig }: Game): { readonly x: number; readonly y: number; readonly tile: number } {
     const { left, top, tile } = this.corner();
     return { x: (rig.x * tile - left) / this.ratio, y: (rig.y * tile - top) / this.ratio, tile: tile / this.ratio };
+  }
+
+  /** What covers arrows: the panels, and everything outside the screen. */
+  private coversOfArrows(g: Game): Area[] {
+    const { innerWidth, innerHeight } = window;
+    const { x, y, tile } = this.rigOnScreen(g);
+    const unit = tile * textScale(this.tile, this.ratio);
+    const all = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+    return [{ ...all, right: 0 }, { ...all, left: innerWidth }, { ...all, bottom: 0 }, { ...all, top: innerHeight }, ...panelsOnScreen()]
+      .map(({ left, right, top, bottom }) => ({ left: (left - x) / unit, right: (right - x) / unit, top: (top - y) / unit, bottom: (bottom - y) / unit }));
   }
 
   private target(g: Game): [number, number] {
@@ -218,7 +230,7 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
-    if (!hideRig) drawPointers(ctx, g, text, this.labelPlaces);
+    if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
     if (fx.flash > 0) {
