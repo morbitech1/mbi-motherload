@@ -552,6 +552,15 @@ describe('charges against the Choir', () => {
     }
   });
 
+  it('fall through the place of a bell that is broken', () => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    hurtBell(g, choirOf(g), bell, 1e6);
+    hold(g);
+    setFrom(g, 20, bell.y - CHOIR.height - 1);
+    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ y: STANDING });
+  });
+
   it('follow a bell that drops, and break into it', () => {
     const g = endure(inFight());
     hold(g);
