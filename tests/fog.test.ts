@@ -394,6 +394,13 @@ describe('the scene', () => {
       expect(drawn(WORLD.soilRows + 12, 0, 16.5, inFight).isShown).toBe(true);
     });
 
+    it('not in the dark, also where the driver has been before', () => {
+      const g = gameAt(10, 60);
+      g.seen.fill(1);
+      expect(sightAt(g, 30, 60)).toBe('remembered');
+      expect(drawn(61 - RIG.halfHeight, 0, 30.5, g).isShown).toBe(false);
+    });
+
     const play = (g: Game, events: readonly GameEvent[]): Effects => {
       const fx = new Effects();
       for (const event of events) { fx.onEvent(event); fx.onRigEvent(g, event); }
