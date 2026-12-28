@@ -761,7 +761,10 @@ function frame(now: number): void {
   }
   if ((running || phase === 'wrecked') && endTimer > 0) {
     endTimer -= dt;
-    if (endTimer <= 0) afterEnd();
+    if (endTimer <= 0) {
+      if (game.status.kind !== 'active') radio.clear(); // The last message would stick out from behind the menus.
+      afterEnd();
+    }
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);
