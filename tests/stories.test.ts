@@ -36,6 +36,15 @@ describe('the radio in every run', () => {
     for (const number of [1, 3, 5]) for (const id of ['d255', 'd470']) expect(say(number, id), `${number} ${id}`).toMatch(/tuning fork/i);
   });
 
+  it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
+    expect(bossStory(0).join('\n')).toMatch(/Quill unbolts the old ballast.*under yours/s);
+    expect(say(1, 'start')).toMatch(/press down while you fall.*ballast/);
+    expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
+    expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
+    expect(say(3, 'd470')).toMatch(/fall on a white one/);
+    expect(radioFor(0).map((message) => message.text).join('\n')).not.toMatch(/ballast/);
+  });
+
   it('says before the fight what a win costs and what it pays', () => {
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);

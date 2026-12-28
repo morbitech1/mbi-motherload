@@ -96,6 +96,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(text('.stats')).toBe('Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500');
     expect(text('.menu-body')).toContain('Something else waits at the bottom');
+    expect(text('.menu-body')).toMatch(/You got Dead weight\..*Press down while you fall.*3 tiles.*in every run/);
     expect(document.activeElement).toBe(button('perks'));
     expect(has('resume')).toBe(false);
     tap('Escape');
@@ -356,6 +357,7 @@ describe('an ending that the page closed on', () => {
     expect(menuTitle()).toBe('You beat the Choir');
     click('summary');
     expect(text('.stats')).toMatch(/^Deepest point(0|2,670) m.*Echoes for the Choir750$/);
+    expect(text('.menu-body')).not.toContain('You got');
     expect(text('.stats')).not.toMatch(/NaN|undefined|null|Infinity/);
     expect(profile().echoes).toBe(9);
   });

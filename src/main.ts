@@ -751,8 +751,8 @@ function frame(now: number): void {
   const running = isPlaying();
 
   if (running) {
-    const { action, grounded, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: !grounded && hasMove(game.bossNumber, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    const { action, grounded, press, vy } = game.rig;
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: !grounded && press !== 'new' && hasMove(game.bossNumber, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);

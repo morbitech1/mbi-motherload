@@ -746,12 +746,12 @@ describe('a slam on the Choir', () => {
     }
     throw new Error('it hit no bell');
   }
-  const sung = (g: Game, i: number, left = 5): Turn => ({ kind: 'sing', bell: i, left });
+  const sung = (i: number, left = 5): Turn => ({ kind: 'sing', bell: i, left });
   const wasted = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hitWasted' ? [e.why] : []));
 
   it('breaks the song of a white bell, which drops with the rig on it and stays down for longer than a forked one', () => {
     const g = endure(inFight());
-    hold(g, sung(g, 1));
+    hold(g, sung(1));
     over(g, bellAt(g, 1).x + 0.3, CROWN);
     const hull = g.rig.hull;
     expect(slam(g).map((e) => e.kind)).toContain('songBroken');
@@ -774,7 +774,7 @@ describe('a slam on the Choir', () => {
   // Or a rig could come down the shaft, break a song, drill for a moment, and be back up before anything can hit it.
   it('makes another bell sing at once', () => {
     const g = endure(inFight());
-    hold(g, sung(g, 1));
+    hold(g, sung(1));
     over(g, bellAt(g, 1).x, CROWN);
     slam(g);
     run(g, 2 * DT);
@@ -850,7 +850,7 @@ describe('a slam on the Choir', () => {
   it('on a white bell sends the one that is down back up', () => {
     const g = endure(inFight());
     const stuck = stick(g, 20);
-    hold(g, sung(g, 0));
+    hold(g, sung(0));
     over(g, bellAt(g, 0).x, CROWN);
     slam(g);
     expect([stuck.place.kind, bellAt(g, 0).place.kind]).toEqual(['rise', 'fall']);
@@ -880,7 +880,7 @@ describe('a slam on the Choir', () => {
 
   it('counts for the bell that it brings down, so no second one hurts it there', () => {
     const g = endure(inFight());
-    hold(g, sung(g, 1));
+    hold(g, sung(1));
     over(g, bellAt(g, 1).x, CROWN);
     slam(g);
     const bell = bellAt(g, 1);
@@ -948,7 +948,7 @@ describe('a slam on the Choir', () => {
 
   it('is not needed: Down that was held all the way falls past the bells that hang', () => {
     const g = endure(inFight());
-    hold(g, sung(g, 1));
+    hold(g, sung(1));
     over(g, bellAt(g, 1).x, CROWN);
     g.rig.press = 'old';
     const events = run(g, 1.5, { down: true });
@@ -958,7 +958,7 @@ describe('a slam on the Choir', () => {
 
   it('goes on in a save, also while the rig rides the bell', () => {
     const g = endure(inFight());
-    hold(g, sung(g, 1));
+    hold(g, sung(1));
     over(g, bellAt(g, 1).x, CROWN);
     let saved = 0;
     for (let i = 0; i < 300; i++) {

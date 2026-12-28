@@ -19,7 +19,7 @@ export interface RigMotion {
   readonly isStanding: boolean;
   /** Whether it stands on a boss that the drill hurts now. */
   readonly isOnBoss: boolean;
-  /** Whether it is in the air and can turn its fall into a slam. */
+  /** Whether it is in the air, and a press would turn its fall into a slam. */
   readonly canSlam: boolean;
   /** Tiles per second downward, or 0. */
   readonly fallSpeed: number;
@@ -53,8 +53,8 @@ export type Dig =
   | { readonly kind: 'off' }
   | { readonly kind: 'waiting'; readonly left: number; readonly inAir: number }
   | { readonly kind: 'down' }
-  /** Slams the ground below. The rig stops there, and only a new press digs. */
-  | { readonly kind: 'slam' }
+  /** Slams the ground below. Once the rig has the press it needs no more of it, or it would dig on from there. */
+  | { readonly kind: 'slam'; readonly isOver: boolean }
   /** Drills the boss below the rig. A boss moves on, so this never turns into a dig. */
   | { readonly kind: 'boss' };
 
@@ -82,13 +82,13 @@ export function nextDig(
       if (moved > MAX_SLIP && fromDown > DIG_IN + DIG_WOBBLE) return OFF;
       if (!isStanding) {
         const inAir = dig.inAir + dt;
-        if (canSlam) return inAir > DIG_WAIT ? { kind: 'slam' } : { ...dig, inAir };
+        if (canSlam) return inAir > DIG_WAIT ? { kind: 'slam', isOver: false } : { ...dig, inAir };
         return inAir > MAX_AIR ? OFF : { ...dig, inAir };
       }
       if (dig.inAir > MAX_AIR) return OFF;
       return dig.left > dt ? { ...dig, left: dig.left - dt } : { kind: 'down' };
     case 'down': return moved > DIG_REST && fromDown > DIG_OUT ? OFF : dig;
-    case 'slam': return isStanding || (moved > DIG_REST && fromDown > DIG_OUT) ? OFF : dig;
+    case 'slam': return isStanding || (moved > DIG_REST && fromDown > DIG_OUT) ? OFF : { kind: 'slam', isOver: dig.isOver || !canSlam };
     case 'boss': return OFF;
     default: {
       const _exhaustive: never = dig;
@@ -97,13 +97,14 @@ export function nextDig(
   }
 }
 
-const isDrilling = ({ kind }: Dig): boolean => kind === 'down' || kind === 'slam' || kind === 'boss';
 /** How much of its wait a dig or a slam has behind it, from 0 to 1. The ring at the finger shows this. */
-const waited = (dig: Dig): number => dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(isDrilling(dig));
+const waited = (dig: Dig): number =>
+  dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(dig.kind === 'down' || dig.kind === 'slam' || dig.kind === 'boss');
 
 /** Turns the finger's place into the same controls as the arrow keys. `before` is what it asked for in the last frame. */
 export function steerControls(x: number, y: number, dig: Dig, before: Controls = NO_INPUT): Controls {
-  if (isDrilling(dig)) return { ...NO_INPUT, down: true };
+  if (dig.kind === 'down' || dig.kind === 'boss') return { ...NO_INPUT, down: true };
+  if (dig.kind === 'slam') return { ...NO_INPUT, down: !dig.isOver };
   if (dig.kind === 'waiting' || Math.hypot(x, y) < (isMoving(before) ? ARRIVED : NEAR)) return NO_INPUT;
   const fromUp = degreesFromUp(x, y);
   const wasSideways = before.left || before.right;
