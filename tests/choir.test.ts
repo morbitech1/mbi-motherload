@@ -774,6 +774,20 @@ describe('a slam on the Choir', () => {
     expect(CHOIR.forkedSeconds).toBe(6.5);
   });
 
+  it('leaves the drill without a hold until the bell is in the floor', () => {
+    const g = endure(inFight());
+    hold(g, sung(1));
+    over(g, bellAt(g, 1).x, CROWN);
+    slam(g);
+    const bell = bellAt(g, 1);
+    until(g, () => {
+      if (bell.place.kind === 'fall') expect(bell.hp).toBe(CHOIR.bellHp);
+      return bell.place.kind === 'stuck';
+    }, { down: true });
+    run(g, 0.2, { down: true });
+    expect(bell.hp).toBeLessThan(CHOIR.bellHp - 1);
+  });
+
   it('leaves a rig alone that flies off the bell while it drops', () => {
     const g = endure(inFight());
     hold(g, sung(1));
