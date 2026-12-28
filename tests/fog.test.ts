@@ -410,6 +410,7 @@ describe('the scene', () => {
     it.each<[string, GameEvent]>([
       ['Too high. It saw that coming', { kind: 'blastSeen' }],
       ['Obsidian needs a breaching charge', { kind: 'rockHeld', rock: pick(ROCKS, 2) }],
+      ['One bell is loose already', { kind: 'hitWasted', why: 'One bell is loose already' }],
     ])('and says at the rig what is wrong, because the charge can be off the screen: %s', (text, event) => {
       const g = gameAt(10, 60);
       const ctx = makeContext(100, 100);
@@ -429,6 +430,37 @@ describe('the scene', () => {
       expect(far).toBeLessThan(0.3);
       expect(gone).toBe(0);
     });
+  });
+
+  it('hangs the ballast under a rig that slams, with an arrow for each row, and all white once it can smash a shelf', () => {
+    const drawn = (tiles: number, slamming = true): { readonly arrows: number; readonly white: boolean } => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(10, 60);
+      Object.assign(g.rig, { grounded: false, fallFrom: g.rig.y - tiles, slamming });
+      scene.snapTo(g);
+      const colors: unknown[] = [];
+      const ctx = contextOf(canvas);
+      // An arrow is the only line from 0.2 left of the rig to its middle to 0.2 right of it.
+      let points: unknown[] = [];
+      let arrows = 0;
+      const watched = new Proxy(ctx, {
+        get: (target, key) => {
+          if (key === 'beginPath') points = [];
+          if (key === 'moveTo' || key === 'lineTo') return (x: number) => { points.push(x); };
+          if (key === 'stroke' && points.join() === '-0.2,0,0.2') return () => { arrows += 0.5; colors.push(Reflect.get(target, 'strokeStyle')); };
+          return Reflect.get(target, key);
+        },
+      });
+      Object.assign(scene, { ctx: watched });
+      frame(scene, g);
+      return { arrows, white: colors.includes('#ffffff') };
+    };
+    expect(drawn(20, false).arrows).toBe(0);
+    expect(drawn(3)).toEqual({ arrows: 1, white: false });
+    expect(drawn(8)).toEqual({ arrows: 2, white: false });
+    expect(drawn(11.9)).toEqual({ arrows: 2, white: false });
+    expect(drawn(12)).toEqual({ arrows: 3, white: true });
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
