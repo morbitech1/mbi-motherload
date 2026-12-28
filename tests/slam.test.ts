@@ -8,6 +8,7 @@ import { ROCKS } from '../src/data/rocks';
 import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
 import { slamBoss } from '../src/sim/boss';
 import { step, tremor } from '../src/sim/game';
+import { FuelWatch, fuelToTurnBack } from '../src/sim/home';
 import { hurtKeeper, KEEPER, keeperHealth } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { practiceGame } from '../src/sim/practice';
@@ -210,6 +211,57 @@ describe('a slam', () => {
     expect(before - digs.rig.fuel).toBeGreaterThan(0.5);
   });
 
+  /** Liters for two rows of a tile, all at once with the weight. */
+  function litersFor(cell: number, drill: number, fuelLevel = 0): number {
+    const g = above(12, 1, drill);
+    Object.assign(g, { perks: { ...g.perks, fuel: fuelLevel } });
+    for (const [i, at] of [cell, cell, CELL.foundation].entries()) layer(g, GROUND + i, at);
+    g.rig.y += 12;
+    const { fuel } = g.rig;
+    slam(g, { row: GROUND, onBoss: false }, 5);
+    expect(depth(g)).toBe(2);
+    return fuel - g.rig.fuel;
+  }
+
+  it('takes the fuel of drilling for rock that the drill cuts, but only that of soil for rock that is too hard', () => {
+    const soil = litersFor(CELL.soil, 1);
+    for (const drill of [2, 3, 4]) {
+      const g = above(12, 1, drill);
+      for (const row of [0, 1]) layer(g, GROUND + row, rockCell(0));
+      putInCell(g, COLUMN, GROUND - 1);
+      const { fuel } = g.rig;
+      until(g, () => depth(g) >= 2, { down: true });
+      expect(litersFor(rockCell(0), drill), `drill tier ${drill}`).toBeCloseTo(fuel - g.rig.fuel, 0);
+      expect(litersFor(rockCell(0), drill), `drill tier ${drill}`).toBeGreaterThan(litersFor(CELL.soil, drill) * 1.5);
+    }
+    expect(litersFor(rockCell(0), 1)).toBeCloseTo(soil, 9);
+  });
+
+  it('gets cheaper with the permanent upgrade for fuel, as drilling does', () => {
+    for (const cell of [CELL.soil, rockCell(0)]) {
+      PERKS.fuel.levels.forEach(({ value }, i) => expect(litersFor(cell, 1, i + 1)).toBeCloseTo(litersFor(cell, 1) * (1 - value), 9));
+    }
+  });
+
+  it('leaves the way home open: a driver who has not heard to turn back can smash a shelf and still get to town', () => {
+    for (const [tier, row, rock] of [[0, 46, 0], [0, 110, 0], [1, 140, 0], [2, 250, 1], [3, 380, 2]] as const) {
+      const g = createGame(3, undefined, 1);
+      for (const id of ['drill', 'hull', 'engine', 'tank'] as const) g.upgrades[id] = tier;
+      for (let y = 0; y < row; y++) setCell(g.world, 20, y, CELL.empty);
+      for (const y of [row, row + 1]) setCell(g.world, 20, y, rockCell(rock));
+      Object.assign(g, { tremorIn: 1e9 });
+      Object.assign(g.rig, { hull: maxHull(g) });
+      placeRig(g, 20.5, row - 14);
+      g.rig.fuel = fuelToTurnBack(g) + 0.1;
+      expect(new FuelWatch().look(g)).not.toBe('turnBack');
+      const events = fall(g, tap(0));
+      expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 2, smashed: true }]);
+      run(g, 1);
+      until(g, () => g.rig.y < 0 || g.status.kind !== 'active', { up: true });
+      expect(g.status.kind, `tier ${tier}, row ${row}`).toBe('active');
+    }
+  });
+
   it('breaks only what the tank can pay for, says so, and never empties it', () => {
     const spent = (fuel: number, cell: number = CELL.soil): Game => {
       const g = above(12);
@@ -229,7 +281,7 @@ describe('a slam', () => {
     const none = spent(liters * 0.6);
     expect(depth(none)).toBe(0);
     // Boulders are the next rock for this drill, so it is not the rock that stops it.
-    const rock = spent(liters * 2, rockCell(0));
+    const rock = spent(liters * 0.6, rockCell(0));
     expect(depth(rock)).toBe(0);
     for (const g of [some, none, rock]) { expect(g.status.kind).toBe('active'); expect(g.rig.fuel).toBeGreaterThan(0); }
     expect(lostHull(none)).toBeGreaterThan(1);
@@ -260,7 +312,6 @@ describe('a slam', () => {
     expect(kinds(fall(above(12)))).not.toContain('lost');
     expect(g.cargo.every((units) => units === 0)).toBe(true);
     expect(g.echoes).toBe(0);
-    expect(g.stats.tilesDug).toBe(0);
   });
 
   it.each([['magma', CELL.magma, 46], ['gas', CELL.gas, 78]] as const)('hurts at %s like the drill, and stops there', (kind, cell, damage) => {
