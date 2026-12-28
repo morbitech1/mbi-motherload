@@ -126,7 +126,7 @@ To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves st
 
 To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list.
 
-To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes once, when that run goes on. New runs only put it into the radio log, because their first message mentions the move.
+To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 

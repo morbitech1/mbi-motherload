@@ -433,6 +433,21 @@ describe('the words about Dead weight', () => {
     expect(heard('continue', 2)).toEqual([]);
   });
 
+  it('come over the radio again if a message about a boss took their place', () => {
+    start();
+    placeRig(game, 20, -RIG.halfHeight);
+    reload();
+    expect(heard('continue', 3)).toEqual([expect.stringMatching(TOLD)]);
+    game = currentGame();
+    game.radioLog.push('d470', 'dark');
+    placeRig(game, 20, CEILING + 1);
+    play(0.5);
+    expect(game.radioLog).toContain('wake');
+    expect(find('#radio p').textContent).not.toMatch(TOLD);
+    reload();
+    expect(heard('continue', 1)).toEqual([expect.stringMatching(TOLD)]);
+  });
+
   it('do not come over the radio when the rig of that run is lost', () => {
     start();
     placeRig(game, 20, -RIG.halfHeight);
