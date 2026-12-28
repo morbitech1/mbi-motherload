@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buyPerk, loadProfile, saveProfile } from '../src/sim/profile';
+import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
+import { createGame, damageRig, type Game } from '../src/sim/state';
+import { hurtKeeper } from '../src/sim/keeper';
+import { collectSave, readSave, sealSave } from '../src/sim/transfer';
+import { isTestPage, openPage, slotFor, testStore } from '../src/ui/slot';
+import { WORLD } from '../src/config';
+import { keeperOf, makeStore } from './helpers';
+
+vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
+
+/** What the player owns. Nothing in this file may change any of it. */
+saveGame(localStorage, Object.assign(createGame(5), { cash: 777, echoes: 12 }));
+saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 34 });
+for (const [key, value] of Object.entries({ joypad: 'left', zoom: '1.1', page: 'another tab', win: JSON.stringify({ seed: 3, bossNumber: 0 }), left: '{"9":4}' })) localStorage.setItem(`gravelheart.${key}`, value);
+const real = (): ReadonlyMap<string, string> => new Map(Object.keys(localStorage).filter((key) => !key.startsWith('test.')).map((key) => [key, localStorage.getItem(key) ?? '']));
+const OWNED = real();
+
+window.history.replaceState(null, '', '/?test');
+// The page reads the address while it loads.
+const { button, currentGame, menuTitle, play, reload, tap } = await import('./page');
+const slot = slotFor(true);
+
+const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
+const until = (title: string): Promise<void> => vi.waitFor(() => { expect(menuTitle()).toBe(title); });
+
+function testCode(seed: number, note = '', change: Partial<Game> = {}): Promise<string> {
+  const store = makeStore();
+  saveProfile(store, { ...loadProfile(store), echoes: 50, bossesBeaten: 0 });
+  saveGame(store, Object.assign(createGame(seed), change));
+  return sealSave({ ...collectSave(store, true), note });
+}
+
+function follow(code: string): void {
+  window.history.replaceState(null, '', `/?test#save=${code}`);
+  window.dispatchEvent(new Event('hashchange'));
+}
+
+async function open(code: string): Promise<void> {
+  follow(code);
+  await until('Open this test save?');
+  button('place').click();
+  expect(menuTitle()).toBe('Gravelheart');
+}
+
+beforeEach(() => { vi.mocked(openPage).mockClear(); });
+afterEach(() => {
+  window.dispatchEvent(new Event('pagehide'));
+  expect(real()).toEqual(OWNED);
+});
+
+it('opens with an empty game that says what it is, and has a way back', () => {
+  expect(menuTitle()).toBe('Gravelheart');
+  expect(text()).toContain('This is a test save, and your own game is untouched.');
+  expect(text()).not.toContain('Continue');
+  button('leave').click();
+  expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+describe('a test save on its own page', () => {
+  it('runs like the real game, with its note, and saves next to it', async () => {
+    await open(await testCode(41, 'Look at the lamp.', { cash: 500 }));
+    // It is on the right page already.
+    expect(openPage).not.toHaveBeenCalled();
+    expect(text()).toContain('Look at the lamp. This is a test save, and your own game is untouched.');
+    expect(window.location.search).toBe('?test');
+    button('continue').click();
+    expect(currentGame()).toMatchObject({ seed: 41, cash: 500 });
+    play(1.5);
+    currentGame().cash = 650;
+    tap('Escape');
+    expect(text()).toContain('Saved just now. This is a test save, and your own game is untouched.');
+    expect(loadGame(slot)).toMatchObject({ kind: 'loaded', game: { cash: 650 } });
+    reload();
+    button('continue').click();
+    expect(currentGame().cash).toBe(650);
+  });
+
+  it('counts echoes, upgrades, and a win, and starts over when you open it again', async () => {
+    const code = await testCode(42, '', { echoes: 6 });
+    await open(code);
+    button('perks').click();
+    button('perk-jobs').click();
+    expect(loadProfile(slot)).toMatchObject({ echoes: 45, perks: { jobs: 1 } });
+    button('close').click();
+    button('continue').click();
+    const g = currentGame();
+    Object.assign(g.rig, { y: WORLD.soilRows + 3, hull: 1e6 });
+    play(1);
+    hurtKeeper(g, keeperOf(g), 1e6);
+    play(1);
+    expect(loadProfile(slot)).toMatchObject({ echoes: 45 + 6 + 500, bossesBeaten: 1, endedSeeds: [42] });
+    play(8);
+    expect(menuTitle()).toBe('Under the crystal');
+    await open(code);
+    expect(loadProfile(slot)).toMatchObject({ echoes: 50, bossesBeaten: 0, endedSeeds: [], perks: { jobs: 0 } });
+    expect(slot.getItem('gravelheart.win')).toBeNull();
+    button('continue').click();
+    expect(currentGame().seed).toBe(42);
+    damageRig(currentGame(), 1e9, 'gas');
+    play(3);
+    expect(menuTitle()).toBe('Rig lost');
+    await open(code);
+    button('continue').click();
+    expect(currentGame()).toMatchObject({ seed: 42, status: { kind: 'active' } });
+  });
+
+  it('is still a test save after an export', async () => {
+    await open(await testCode(43, 'Try the fork.'));
+    const copied = vi.fn(async (_: string): Promise<void> => {});
+    Object.assign(navigator, { clipboard: { writeText: copied } });
+    button('move').click();
+    await until('Move a save');
+    button('copy').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    expect(await readSave(copied.mock.calls[0]?.[0] ?? '')).toMatchObject({ kind: 'read', save: { isTest: true, note: 'Try the fork.' } });
+  });
+
+  it('sends a save of the real game to the real game, with what is there', async () => {
+    const store = makeStore();
+    saveGame(store, createGame(44));
+    follow(await sealSave(collectSave(store, false)));
+    await until('Open this save?');
+    expect(text()).toContain('$777');
+    expect(text()).toContain('34');
+    button('place').click();
+    expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 44 } });
+    expect(loadGame(slot)).toMatchObject({ kind: 'loaded', game: { seed: 43 } });
+    for (const key of real().keys()) localStorage.removeItem(key);
+    for (const [key, value] of OWNED) localStorage.setItem(key, value);
+  });
+});
+
+describe('the slot for test saves', () => {
+  it('starts with the settings of the device, and writes only to keys of its own', () => {
+    const device = makeStore();
+    for (const key of ['zoom', 'joypad', 'steering', 'save', 'profile', 'page', 'win', 'left']) device.setItem(`gravelheart.${key}`, key);
+    const before = new Map(device.data);
+    const store: SaveStore = testStore(device);
+    for (const key of ['zoom', 'joypad', 'steering']) expect(store.getItem(`gravelheart.${key}`)).toBe(key);
+    for (const key of ['save', 'profile', 'page', 'win', 'left']) expect(store.getItem(`gravelheart.${key}`)).toBeNull();
+    saveProfile(store, { ...loadProfile(store), echoes: 5 });
+    expect(buyPerk(store, 'jobs')).toBe(true);
+    store.setItem('gravelheart.joypad', 'right');
+    expect(store.getItem('gravelheart.joypad')).toBe('right');
+    store.removeItem('gravelheart.save');
+    for (const [key, value] of before) expect(device.data.get(key)).toBe(value);
+    store.removeItem('gravelheart.joypad');
+    store.removeItem('gravelheart.profile');
+    expect(device.data).toEqual(before);
+  });
+
+  it('is only for an address that asks for it', () => {
+    for (const search of ['?test', '?a=1&test', '?test=1']) expect(isTestPage(search), search).toBe(true);
+    for (const search of ['', '?', '?tests', '?a=test', '?practice=choir']) expect(isTestPage(search), search).toBe(false);
+  });
+});
