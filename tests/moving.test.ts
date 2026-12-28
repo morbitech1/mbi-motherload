@@ -686,33 +686,51 @@ describe('a link with a save', () => {
 
   const rowOf = (label: string): string => [...document.querySelectorAll('#screen tr')].map((row) => row.textContent ?? '').find((row) => row.startsWith(label)) ?? '';
 
-  it('does not drop a run that the browser refused to store, unless you say so', async () => {
+  it('keeps a run that the browser refused to store until a save takes its place', async () => {
     button('continue').click();
     play(0.1);
     refuse();
     currentGame().cash = 50_000;
     const code = await sealSave(elsewhere(21));
+    const isKept = (): void => {
+      expect(menuTitle()).toBe('Paused');
+      expect(currentGame().cash).toBe(50_000);
+    };
     for (const key of ['keep', 'close']) {
       follow(code);
-      expect(menuTitle()).toBe('Drop your run?');
-      expect(text('.bad')).toContain('you lose everything since your run was last stored');
+      expect(menuTitle()).toBe('Your run is not stored');
+      expect(text('.bad')).toContain('you lose everything since your run was last stored. The pause menu can still export it.');
       expect(window.location.href).not.toContain('save');
       expect(document.activeElement).toBe(button('keep'));
       button(key).click();
-      expect(menuTitle()).toBe('Paused');
-      expect(currentGame().cash).toBe(50_000);
+      isKept();
     }
-    button('resume').click();
-    play(0.1);
-    expect(currentGame().cash).toBe(50_000);
+    follow('GH1.broken');
+    button('look').click();
+    await until('Save not opened');
+    button('back').click();
+    isKept();
     follow(code);
-    button('drop').click();
+    button('look').click();
+    await until('Open this save?');
+    button('back').click();
+    isKept();
+    follow(code);
+    button('look').click();
+    await until('Open this save?');
+    button('place').click();
+    expect(menuTitle()).toBe('Save not opened');
+    button('back').click();
+    isKept();
+    follow(code);
+    button('look').click();
     await until('Open this save?');
     vi.restoreAllMocks();
-    button('back').click();
+    button('place').click();
     expect(menuTitle()).toBe('Gravelheart');
+    window.dispatchEvent(new Event('pagehide')); // The old run must not come back over the save.
     button('continue').click();
-    expect(currentGame().cash).toBe(60);
+    expect(currentGame()).toMatchObject({ seed: 21, cash: 5_000 });
   });
 
   it('does not drop the end of a run either, but one that is stored needs no question', async () => {
@@ -727,10 +745,15 @@ describe('a link with a save', () => {
     refuse();
     play(0.1);
     follow(code);
-    expect(menuTitle()).toBe('Drop your run?');
-    button('keep').click();
+    expect(menuTitle()).toBe('Your run is not stored');
+    expect(text()).not.toContain('pause menu');
+    play(5); // The end of the run waits for the answer.
+    expect(menuTitle()).toBe('Your run is not stored');
+    button('look').click();
+    await until('Open this save?');
+    button('back').click();
     expect(menuTitle()).toBe('Echoes not stored');
-    // It would have come by itself about now, and must not come twice.
+    // It must not come twice.
     const menu = document.querySelector('#screen .menu');
     play(5);
     expect(document.querySelector('#screen .menu')).toBe(menu);

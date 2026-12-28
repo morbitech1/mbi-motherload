@@ -398,21 +398,17 @@ function showTitle(): void {
   }));
 }
 
-const openLink = (linked: string): void => void openSave(transfer, linked, showStart);
-
-/** For a link that comes while the page has a run that is not stored. Without the question, that run would be gone. */
+/** For a link that comes while the page has a run that is not stored. That run stays until the save takes its place. */
 function confirmLink(linked: string): void {
-  const keep = (): void => {
-    if (phase === 'playing') { showPause(); return; }
-    endTimer = 0;
-    afterEnd();
-  };
+  const isGoingOn = phase === 'playing';
+  const keep = isGoingOn ? showPause : afterEnd;
+  if (!isGoingOn) endTimer = 0; // Or the end of the run would come over this menu.
   openMenu(() => ({
-    title: 'Drop your run?', onClose: keep,
+    title: 'Your run is not stored', onClose: keep,
     body: [
-      h('p', { class: 'bad' }, 'The browser refused to store your run. If you open the save from this link now, you lose everything since your run was last stored.'),
+      h('p', { class: 'bad' }, `The browser refused to store your run. If you open the save from this link, you lose everything since your run was last stored.${isGoingOn ? ' The pause menu can still export it.' : ''}`),
       h('button', { class: 'wide primary', key: 'keep', onClick: keep }, 'Keep my run'),
-      h('button', { class: 'wide', key: 'drop', onClick: () => { showTitle(); openLink(linked); } }, 'Quit without saving, and open the link'),
+      h('button', { class: 'wide', key: 'look', onClick: () => void openSave(transfer, linked, keep) }, 'See what is in the save'),
     ],
   }));
 }
@@ -424,7 +420,7 @@ function confirmLink(linked: string): void {
 function showStart(): void {
   showTitle();
   const linked = takeLinkedSave();
-  if (linked !== null) { openLink(linked); return; }
+  if (linked !== null) { void openSave(transfer, linked, showStart); return; }
   const win = practice === null ? loadWin(store) : null;
   if (!win) return;
   openMenu(() => ({
