@@ -560,13 +560,11 @@ describe('the places of the arrows', () => {
   });
 
   it('come back to the best place there is', () => {
-    // At the right end of the town, the first place in the list is on the other side of the rig.
-    const mirrored = ({ left = 0, right = 0, ...more }: Partial<Area>): Area => ({ ...OPEN, ...more, left: -right, right: -left });
     const beside: Places = new Map();
-    const targets = [below('a', 40), below('b', 50)];
-    rest(2, targets, mirrored(town()), beside, 0, [mirrored(message())]);
+    // This leaves only the left side. The first place in the list is on the right.
+    rest(2, [below('a', 40), below('b', 50)], {}, beside, 0, [{ left: -2.5, right: 12, top: -3.5, bottom: 3.5 }]);
     expect(beside.get('b')?.spot.arrow.x).toBeLessThan(-4);
-    rest(1.5, targets, mirrored(town()), beside);
+    rest(1.5, [below('a', 40), below('b', 50)], {}, beside);
     expect(beside.get('b')?.spot.arrow.x).toBeCloseTo(-1.9, 9);
     for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0], [30, 30]] as const) {
       const [fresh, line]: [Places, Places] = [new Map(), new Map()];
