@@ -124,6 +124,8 @@ export type GameEvent =
   | { readonly kind: 'slamReady' }
   /** So many rows broke under the rig, from this row down. `smashed` says that the last ones were too hard for the drill. */
   | { readonly kind: 'slam'; readonly x: number; readonly y: number; readonly rows: number; readonly smashed: boolean }
+  /** The weight broke a tile with something of value in it. */
+  | { readonly kind: 'lost'; readonly what: string; readonly x: number; readonly y: number }
   /** The rig hit a boss with its weight. */
   | { readonly kind: 'bossSlammed'; readonly x: number; readonly y: number }
   /** It hit a bell that was about to sing. */
@@ -131,7 +133,7 @@ export type GameEvent =
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
   /** The boss saw a charge coming from high up, and braced for it. */
   | { readonly kind: 'blastSeen' }
-  /** A blast or a slam hit a boss and did nothing, and this is why. */
+  /** A blast or a slam did less than it could, and this is why. */
   | { readonly kind: 'hitWasted'; readonly why: string }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }

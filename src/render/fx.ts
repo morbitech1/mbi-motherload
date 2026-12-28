@@ -81,6 +81,7 @@ export class Effects {
         this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
         return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
+      case 'lost': this.label(event.x, event.y - 0.5, `${event.what} lost`, '#ef6a5b'); return;
       case 'echo':
         this.burst(event.x, event.y, 22, ['#d8c4ff', '#ffffff', '#8f7bff'], 3.4, { gravity: -1 });
         this.label(event.x, event.y - 0.6, `${formatEchoes(event.amount)}${event.better ? `, ${event.better.amount} with ${pick(PARTS.drill.tiers, event.better.drill).name}` : ''}`, '#d8c4ff', 2);
@@ -180,6 +181,8 @@ export class Effects {
       const why = event.kind === 'blastSeen' ? 'Too high. It saw that coming' : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
       // The charge itself can be far below, off the screen.
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
+      // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
+      this.hintWait = 1.6;
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);

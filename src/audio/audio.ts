@@ -217,6 +217,7 @@ export class Sound {
       case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
       case 'sold': // The button plays it.
+      case 'lost': // Comes with a slam.
       case 'digStart': return;
       default: {
         const _exhaustive: never = event;

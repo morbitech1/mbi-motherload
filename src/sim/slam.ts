@@ -44,12 +44,24 @@ function columnUnder({ rig: { x }, world }: Game, row: number): number {
   return isSolid(world, middle, row) ? middle : Math.floor(x - middle < 0.5 ? x - RIG.halfWidth : x + RIG.halfWidth);
 }
 
+/** What a driver would miss from this tile, or null. */
+function treasure(tile: Tile): string | null {
+  switch (tile.kind) {
+    case 'ore': return tile.ore.name;
+    case 'relic': return tile.relic.name;
+    case 'echo': return 'Echo';
+    default: return null;
+  }
+}
+
 /** Breaks one tile, if the tank has the fuel that drilling it would take. What it held is lost, as in a blast. */
 function breakTile(g: Game, x: number, row: number, tile: Tile): boolean {
   const liters = digFuel(g, row, tile);
   if (g.rig.fuel <= liters) return false;
   g.rig.fuel -= liters;
   setCell(g.world, x, row, CELL.empty);
+  const what = treasure(tile);
+  if (what) g.events.push({ kind: 'lost', what, x: x + 0.5, y: row + 0.5 });
   return true;
 }
 
@@ -67,8 +79,10 @@ function slamGround(g: Game, row: number, speed: number): void {
 
   let y = row;
   let tile = tileOf(getCell(world, x, y));
+  /** Why the weight broke less than the arrows showed. */
+  let why = '';
   const breakNext = (): boolean => {
-    if (!breakTile(g, x, y, tile)) return false;
+    if (!breakTile(g, x, y, tile)) { why = 'Not enough fuel to break it'; return false; }
     y += 1;
     tile = tileOf(getCell(world, x, y));
     return true;
@@ -83,14 +97,18 @@ function slamGround(g: Game, row: number, speed: number): void {
   }
   const top = y;
   const isTooHard = y < end && tile.kind !== 'empty' && !isDiggable(tile, drill);
-  if (isTooHard && tile.kind === 'rock') {
-    const { rock } = tile;
-    if (canSmash(tiles)) while (y < top + SHELF_ROWS && tile.kind === 'rock' && tile.index === nextRock && breakNext());
-    if (y === top) g.events.push({ kind: 'blocked', x: x + 0.5, y, rock });
+  if (isTooHard) {
+    if (tile.kind !== 'rock') why = 'This ground does not break';
+    else if (tile.index !== nextRock) g.events.push({ kind: 'blocked', x: x + 0.5, y, rock: tile.rock });
+    else if (!canSmash(tiles)) why = `Fall ${SLAM.smashFall} tiles to smash it`;
+    else while (y < top + SHELF_ROWS && tile.kind === 'rock' && tile.index === nextRock && breakNext());
   }
-  if (y === row) { land(g, speed); return; }
-  sink(y - row, y > top);
-  if (isTooHard) damageRig(g, fallDamage(speed), 'fall');
+  if (y === row) land(g, speed);
+  else {
+    sink(y - row, y > top);
+    if (isTooHard) damageRig(g, fallDamage(speed), 'fall');
+  }
+  if (why) g.events.push({ kind: 'hitWasted', why });
 }
 
 /** Hits the ground or a boss with the weight down. */

@@ -728,8 +728,8 @@ function drainEvents(): boolean {
         if (refusedAgo > NEW_TRY) toast.show('Not enough fuel to dig. Fill up first.');
         refusedAgo = 0;
         break;
-      // A slam that smashes a shelf hurts on purpose, so there is nothing to learn from it.
-      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
+      // A slam that smashes a shelf hurts on purpose, and one that breaks nothing has just said why.
+      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
         if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));

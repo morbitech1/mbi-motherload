@@ -73,6 +73,35 @@ describe('a slam with the keys', () => {
   });
 });
 
+describe('the hint after a hard landing', () => {
+  const told = (): string => (find('#toast').hidden ? '' : find('#toast').textContent);
+  /** Falls with or without a tap on Down, and says how much hull that took. */
+  function drop(tiles: number, isSlam: boolean, rock?: number): number {
+    start(tiles);
+    if (rock !== undefined) for (const row of [GROUND, GROUND + 1]) setCell(game.world, COLUMN, row, rockCell(rock));
+    play(3);
+    placeRig(game, COLUMN + 0.5, GROUND - tiles - RIG.halfHeight);
+    game.rig.hull = maxHull(game);
+    if (isSlam) down('ArrowDown');
+    play(0.05);
+    up('ArrowDown');
+    for (let i = 0; i < 300 && game.rig.hull === maxHull(game); i++) play(1 / 60);
+    return maxHull(game) - game.rig.hull;
+  }
+
+  it('comes after a plain fall', () => {
+    expect(drop(14, false)).toBeGreaterThan(1);
+    expect(told()).toMatch(/^Hard landing/);
+  });
+
+  it('does not come when a slam smashes a shelf, or has just said why it does not', () => {
+    for (const [tiles, broken] of [[14, 2], [10, 0]] as const) {
+      expect(drop(tiles, true, 0), `${tiles} tiles`).toBeGreaterThan(1);
+      expect([rows(), told()]).toEqual([broken, '']);
+    }
+  });
+});
+
 describe('a slam with the joypad', () => {
   it('comes from a push down in the air, and not from one to the side', () => {
     for (const [x, y, broken] of [[50, 96, 3], [96, 60, 0]] as const) {

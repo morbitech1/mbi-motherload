@@ -95,6 +95,8 @@ describe('the Choir', () => {
     fixDice(h, 0.9);
     until(h, () => choirOf(h).turn.kind !== 'rest' || choirOf(h).bells.some((bell) => bell.place.kind !== 'hang'));
     expect(choirOf(h).turn.kind).toBe('sing');
+    // A rig above the bell needs most of this time to fall onto its crown.
+    expect(until(h, () => choirOf(h).notes.length > 0)).toBeCloseTo(1.4, 1);
   });
 
   it('hangs too high for a rig that drills, wherever it stands or flies', () => {
@@ -848,6 +850,16 @@ describe('a slam on the Choir', () => {
     over(g, bellAt(g, 2).x, CROWN);
     expect(wasted(slam(g))).toEqual([]);
     expect(bellAt(g, 2).place.kind).toBe('shake');
+  });
+
+  it('does nothing to a bell on its way back up, and says so', () => {
+    const g = endure(inFight());
+    // It leaves the floor while the rig falls onto it.
+    const bell = stick(g, 20, 0.7);
+    over(g, bell.x, CROWN);
+    expect(wasted(slam(g))).toEqual(['Wait until the bell is back up']);
+    expect(bell.place.kind).toBe('rise');
+    expect(g.rig.vy).toBeLessThan(-5);
   });
 
   it('does nothing to a bell that hangs while another one is loose, and a charge says so too', () => {

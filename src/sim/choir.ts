@@ -168,6 +168,7 @@ function shakeLoose(g: Game, bell: Bell, forked: boolean): void {
 }
 
 const ONE_LOOSE = 'One bell is loose already';
+const ON_ITS_WAY_UP = 'Wait until the bell is back up';
 /** Why neither a fork nor a slam calls down a bell now, or null. */
 const whyFast = (c: Choir): string | null => looseBell(c) ? ONE_LOOSE : c.ringing > 0 ? 'The bells still ring from the last hit' : null;
 
@@ -223,7 +224,7 @@ export function slamBell(g: Game, c: Choir, crown: number): void {
   else if (place.kind === 'hang') {
     c.ringing = CHOIR.ringSeconds;
     shakeLoose(g, bell, false);
-  }
+  } else g.events.push({ kind: 'hitWasted', why: ON_ITS_WAY_UP });
   // The rig comes back up, so it is not under the bell when it falls.
   Object.assign(rig, { vy: -SLAM.bounce, grounded: false, onBoss: false });
 }
@@ -232,7 +233,7 @@ export function slamBell(g: Game, c: Choir, crown: number): void {
 export function forkProblem(g: Game): string | null {
   const c = g.boss;
   if (c.kind !== 'choir' || c.mode !== 'fighting' || !isInArena(g)) return 'Nothing here answers a tuning fork';
-  return whyFast(c) ?? (hangingBells(c, g.rig.x).length > 0 ? null : 'Wait until the bell is back up');
+  return whyFast(c) ?? (hangingBells(c, g.rig.x).length > 0 ? null : ON_ITS_WAY_UP);
 }
 
 /** Strikes the tuning fork, and the nearest bell cracks loose. */

@@ -421,6 +421,28 @@ describe('the scene', () => {
       expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
     });
 
+    const texts = (fx: Effects): readonly unknown[] => {
+      const ctx = makeContext(100, 100);
+      fx.drawLabels(ctx, 1);
+      return ctx.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0]);
+    };
+
+    // A driver who still holds Down tries to dig in the same moment. Two reasons at once would cover each other.
+    it('and lets the drill say what it needs only after that', () => {
+      const g = gameAt(10, 60);
+      const blocked: GameEvent = { kind: 'blocked', x: 10.5, y: 61, rock: pick(ROCKS, 1) };
+      expect(texts(play(g, [blocked]))).toEqual(['Ironstone needs Twin-cone bore']);
+      const fx = play(g, [{ kind: 'hitWasted', why: 'Fall 12 tiles to smash it' }, blocked]);
+      expect(texts(fx)).toEqual(['Fall 12 tiles to smash it']);
+      for (let t = 0; t < 1.7; t += 0.1) fx.step(0.1);
+      fx.onEvent(blocked);
+      expect(texts(fx)).toContain('Ironstone needs Twin-cone bore');
+    });
+
+    it('and names what a slam has lost', () => {
+      expect(texts(play(gameAt(10, 60), [{ kind: 'lost', what: 'Cobalt', x: 10.5, y: 61.5 }, { kind: 'lost', what: 'Echo', x: 10.5, y: 62.5 }]))).toEqual(['Cobalt lost', 'Echo lost']);
+    });
+
     it('and shakes the screen less from further away', () => {
       const g = gameAt(10, 60);
       const [near, close, far, gone] = [0, 8, 25, 60].map((rows) => play(g, [{ kind: 'explosion', x: 10.5, y: 60.5 + rows, radius: 1 }]).shake);
