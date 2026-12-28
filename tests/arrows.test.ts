@@ -493,6 +493,25 @@ describe('the places of the arrows', () => {
     expect(places.get('b')?.spot.arrow).toEqual(start);
   });
 
+  it('do not follow the edge of the screen in and out beside the rig', () => {
+    const places: Places = new Map();
+    const seen = new Set<number>();
+    for (let frame = 0; frame < 900; frame++) {
+      const edge = frame === 0 ? 4 : 2.8 + 0.1 * Math.sin(frame / 20);
+      lay([below('a', 40), below('b', 50)], { left: -edge, right: edge }, places, 1 / 60);
+      if (frame > 200) seen.add(places.get('b')?.spot.arrow.x ?? NaN);
+    }
+    expect([...seen]).toEqual([expect.closeTo(1.65, 2)]);
+  });
+
+  it('go out as far as they can at once when a close target goes away', () => {
+    const places: Places = new Map();
+    for (let dy = 2; dy < 6; dy += 0.02) {
+      lay([below('a', dy)], {}, places, 1 / 60);
+      expect(places.get('a')?.spot.arrow.y, `target ${dy} below`).toBeCloseTo(Math.min(2.5, dy - 0.8), 9);
+    }
+  });
+
   it('look at the panels a few times only while nothing changes', () => {
     let reads = 0;
     const panel = { right: 9, top: 5, bottom: 6, get left(): number { reads++; return 8; } };
