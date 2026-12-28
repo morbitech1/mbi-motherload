@@ -124,8 +124,9 @@ describe('a run that goes from one device to another', () => {
   it('is not all that makes an export worth it', () => {
     expect(isEmpty(collectSave(makeStore(), false))).toBe(true);
     const store = makeStore();
+    // Its echoes are in the profile. Without one that somebody can read, it says little.
     store.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 0 }));
-    expect(isEmpty(collectSave(store, false))).toBe(false);
+    expect(isEmpty(collectSave(store, false))).toBe(true);
     expect(isEmpty(collectSave(device(null, 3), false))).toBe(false);
     expect(isEmpty(collectSave(device(game(5)), false))).toBe(false);
   });

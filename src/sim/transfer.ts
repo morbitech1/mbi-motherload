@@ -1,8 +1,9 @@
+import { PERK_IDS, PERKS } from '../data/perks';
 import { base64ToBytes, bytesToBase64 } from '../util';
 import { dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
 import { isRecord, loadGame, SAVE_KEY, serialize, takeSave, type SaveStore } from './save';
 import { seal, unseal, type SealFault } from './seal';
-import type { Game } from './state';
+import { keptEchoes, type Game } from './state';
 import { loadWin, WIN_KEY } from './win';
 import { generateWorld } from './world';
 
@@ -56,8 +57,8 @@ export function storedIn(store: SaveStore): string | null {
   return texts.every((text) => text === null) ? null : JSON.stringify(texts);
 }
 
-/** Whether a save has nothing in it. A store can still hold something then, which nobody can read. */
-export const isEmpty = ({ run, profile, win }: Save): boolean => run === null && profile === null && win === null;
+/** Whether a save has nothing worth taking along. A store can still hold something then, which nobody can read. */
+export const isEmpty = ({ run, profile }: Save): boolean => run === null && profile === null;
 
 /** Lets everything that reads the browser's storage read a save instead. */
 export function storeOf({ run, profile, win }: Save): SaveStore {
@@ -166,6 +167,29 @@ export function refusalFor(store: SaveStore, save: Save): Refusal | null {
 function withEndedSeeds(store: SaveStore, save: Save): string | null {
   const seeds = new Set([storeOf(save), store].flatMap((from) => loadProfile(from).endedSeeds));
   return seeds.size === 0 ? save.profile : JSON.stringify({ ...readStored(storeOf(save)), endedSeeds: [...seeds] });
+}
+
+export interface Loss {
+  /** Echoes to spend. */
+  readonly echoes: number;
+  readonly levels: number;
+  readonly achievements: number;
+  readonly runEchoes: number;
+}
+
+/** What a driver has here and would not have with a save. Echoes that bought an upgrade there are not lost, nor are those that a run paid out. */
+export function lossFrom(store: SaveStore, save: Save): Loss {
+  const [here, there] = [loadProfile(store), loadProfile(storeOf(save))];
+  const [run, other] = [runIn(store), runIn(storeOf(save))];
+  const spent = PERK_IDS.flatMap((id) => PERKS[id].levels.slice(here.perks[id], there.perks[id])).reduce((sum, { price }) => sum + price, 0);
+  const gain = there.echoes + spent - here.echoes;
+  const kept = run && other?.seed === run.seed ? keptEchoes(other) : run && there.endedSeeds.includes(run.seed) ? Math.max(0, gain) : 0;
+  return {
+    echoes: Math.max(0, -gain),
+    levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
+    achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,
+    runEchoes: run ? Math.max(0, keptEchoes(run) - kept) : 0,
+  };
 }
 
 type Texts = readonly (readonly [key: string, text: string | null])[];
