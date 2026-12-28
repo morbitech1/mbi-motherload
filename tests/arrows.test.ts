@@ -582,8 +582,8 @@ describe('the places of the arrows', () => {
     const places: Places = new Map();
     lay([below('a', 40), below('b', 50)], {}, places);
     const start = places.get('b')?.spot.arrow;
-    // The place above it would be better now, and the one on the other side would be better still.
-    for (let dx = 0; dx > -50; dx -= 1) rest(1.2, [below('a', 40, { dx }), below('b', 50, { dx })], {}, places);
+    // The place above it would be better now, and the one on the other side would be better still. A panel far away comes and goes, so it looks.
+    for (let dx = 0; dx > -50; dx -= 1) rest(1.2, [below('a', 40, { dx }), below('b', 50, { dx })], {}, places, 0, dx % 2 === 0 ? [] : [message(20)]);
     expect(places.get('b')?.spot.arrow).toEqual(start);
   });
 
