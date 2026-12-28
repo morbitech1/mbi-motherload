@@ -144,7 +144,10 @@ describe('the sign of the Listener', () => {
         return { colors, lines: ctx.calls.filter(({ name }) => name === 'lineTo').length };
       };
       const [heard, blind] = [looks(false), looks(true)];
-      expect([...blind.colors]).not.toEqual([...heard.colors]);
+      // Every line of the sign that is not the dark outline.
+      const bright = ({ colors }: typeof heard): readonly unknown[] => [...colors].filter((color) => /^#[d-f]/.test(String(color)));
+      expect(bright(heard).length).toBeGreaterThan(0);
+      expect(bright(blind).filter((color) => heard.colors.has(color))).toEqual([]);
       expect(blind.lines).toBeGreaterThan(heard.lines);
     });
 

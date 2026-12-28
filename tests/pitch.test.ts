@@ -143,6 +143,15 @@ describe('what Perfect pitch finds', () => {
     expect(nextFind(g)).toMatchObject({ what: 'relic', x: 20, y: ROW + 14 });
   });
 
+  it('goes past an echo nearby for a place that is worth much more, three times as far away', () => {
+    const g = inMine();
+    put(g, 24, ROW, 'echo');
+    expect(nextFind(g)).toMatchObject({ what: 'echo', x: 24 });
+    // Together they are worth about as much as 24 ores of the usual kind, and the echo counts as 10.
+    for (const [x, index] of [[8, 8], [7, 8], [6, 7]] as const) put(g, x, ROW, 'ore', index);
+    expect(nextFind(g)).toMatchObject({ what: 'ore', x: 8 });
+  });
+
   it('takes the way down for half as long as the way to the side', () => {
     const g = inMine();
     put(g, 29, ROW, 'echo');
