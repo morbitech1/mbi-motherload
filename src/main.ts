@@ -320,7 +320,7 @@ function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
   const canSlam = hasMove(wins(), 'slam');
   const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
-  const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer turns to a relic, an echo, or one of the best ores within 15 tiles, for 3 seconds out of every 20. In a fight, it turns red and points to where the next hit comes from') : [];
+  const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
   return {
     title: 'Controls', onClose,
     body: [

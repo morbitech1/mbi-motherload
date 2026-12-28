@@ -69,7 +69,7 @@ describe('the radio in every run', () => {
     expect(bossStory(1).join('\n')).toMatch(/splinter of the bell.*points at the good things.*not warn you of the bad ones/s);
     for (const number of NUMBERS.slice(2)) expect(say(number, 'start'), `boss ${number}`).toMatch(/splinter/);
     expect(say(2, 'start')).toMatch(/not away from magma or gas/);
-    for (const number of NUMBERS) expect(say(number, 'splinter')).toMatch(/within 15 tiles, for 3 seconds out of every 20.*nothing about gas or magma.*red.*next hit/s);
+    for (const number of NUMBERS) expect(say(number, 'splinter')).toMatch(/within 15 tiles.*nothing good nearby.*3 seconds, at most every 20.*nothing about gas or magma.*red.*next hit/s);
     // The first two runs only have it in the message for a driver who has the move, but is in an old run.
     for (const number of [0, 1]) expect(radioFor(number).filter(({ text }) => /splinter/.test(text)).map(({ id }) => id)).toEqual(['splinter']);
   });

@@ -192,7 +192,7 @@ const BALLAST: RadioMessage = {
 
 const SPLINTER: RadioMessage = {
   id: 'splinter', trigger: { kind: 'move', move: 'pitch' },
-  ...quill('There is a splinter of the last bell on your dashboard. Below ground, it turns to a relic, an echo, or one of the best ores within 15 tiles, for 3 seconds out of every 20. It says nothing about gas or magma. In a fight it turns red, and points to where the next hit comes from.'),
+  ...quill('There is a splinter of the last bell on your dashboard. Below ground, it turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. It shows for 3 seconds, at most every 20. It says nothing about gas or magma. In a fight it turns red, and points to where the next hit comes from.'),
 };
 
 const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER];

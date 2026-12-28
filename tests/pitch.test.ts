@@ -10,13 +10,13 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { CHOIR } from '../src/sim/choir';
 import { step } from '../src/sim/game';
-import { KEEPER } from '../src/sim/keeper';
-import { newPitch, nextFind, PITCH, type Find } from '../src/sim/pitch';
+import { KEEPER, type Attack, type Keeper, type Shard } from '../src/sim/keeper';
+import { isRich, newPitch, nextFind, PITCH, type Find } from '../src/sim/pitch';
 import { loadGame, serialize } from '../src/sim/save';
 import { look } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, isKnownCell, tileOf } from '../src/sim/tiles';
-import { bestOreAt, generateWorld, setCell } from '../src/sim/world';
+import { generateWorld, getCell, oreValueAt, setCell } from '../src/sim/world';
 import { choirOf, DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
 import { makeContext, recordDrawing } from './recorder';
 
@@ -53,36 +53,68 @@ const load = (text: string): Game => {
 const isShowing = (g: Game): boolean => pitchTarget(g).length > 0;
 
 describe('what Perfect pitch finds', () => {
-  it('is a relic, an echo, or one of the best ores of that depth, and nothing else', () => {
-    for (const [what, index, find] of [
-      ['relic', 0, 'relic'], ['echo', 0, 'echo'], ['ore', BEST, 'ore'], ['ore', 0, null], ['gas', 0, null], ['magma', 0, null],
+  /** A square of 3 by 3 with this ore, around a cell. */
+  const vein = (g: Game, x: number, y: number, index: number): void => { for (let i = 0; i < 9; i++) put(g, x - 1 + (i % 3), y - 1 + Math.floor(i / 3), 'ore', index); };
+  /** The ore that is most common at row 300, and a cheap one. */
+  const [COMMON, CHEAP] = [5, 3];
+
+  it('is a relic, an echo, or a place with a lot of ore for its depth, and nothing else', () => {
+    for (const [name, place, what] of [
+      ['a relic', (g: Game) => put(g, 28, ROW + 2, 'relic'), 'relic'],
+      ['an echo', (g: Game) => put(g, 28, ROW + 2, 'echo'), 'echo'],
+      ['a vein', (g: Game) => vein(g, 28, ROW + 2, COMMON + 1), 'ore'],
+      ['one ore that is worth as much as a vein', (g: Game) => put(g, 28, ROW + 2, 'ore', BEST), 'ore'],
+      ['one good ore', (g: Game) => put(g, 28, ROW + 2, 'ore', COMMON + 1), null],
+      ['a vein of cheap ore', (g: Game) => vein(g, 28, ROW + 2, CHEAP), null],
+      ['gas', (g: Game) => put(g, 28, ROW + 2, 'gas'), null],
+      ['magma', (g: Game) => put(g, 28, ROW + 2, 'magma'), null],
     ] as const) {
       const g = inMine();
-      put(g, 28, ROW, what, index);
-      expect(nextFind(g), `${what} ${index}`).toEqual(find && { what: find, x: 28, y: ROW });
+      place(g);
+      expect(nextFind(g)?.what ?? null, name).toBe(what);
     }
   });
 
-  it('counts an ore as good by how deep it lies: a few of each depth, and worth more further down', () => {
-    let last = -1;
-    for (const row of [10, 60, 120, 200, 300, 400, 500]) {
-      const best = bestOreAt(row);
-      expect(best, `row ${row}`).toBeGreaterThanOrEqual(last);
-      last = best;
+  it('is never cheap ore, also not in the middle of a lot of good ore', () => {
+    const g = inMine();
+    vein(g, 28, ROW + 2, COMMON + 1);
+    put(g, 28, ROW + 2, 'ore', CHEAP);
+    const find = nextFind(g);
+    expect(find?.what).toBe('ore');
+    expect(tileOf(g.world.cells[find!.y * WORLD.width + find!.x]!)).toMatchObject({ index: COMMON + 1 });
+  });
+
+  it('works in the first rows, where there is only one kind of ore', () => {
+    for (const row of [4, 7]) {
+      expect(oreValueAt(row), `row ${row}`).toBeCloseTo(ORES[0]!.value, 9);
+      const g = inMine(2, row);
+      for (let y = row; y <= row + 2; y++) for (let x = 27; x <= 29; x++) put(g, x, y, 'ore', 0);
+      expect(nextFind(g)?.what, `row ${row}`).toBe('ore');
     }
-    expect(bestOreAt(500)).toBeGreaterThan(bestOreAt(10));
-    // Good ore is there at every depth, and most ore is not good.
-    const { cells } = generateWorld(5);
-    for (let from = 20; from < WORLD.soilRows - 60; from += 60) {
-      let [good, all] = [0, 0];
-      for (let i = from * WORLD.width; i < (from + 60) * WORLD.width; i++) {
-        const tile = tileOf(cells[i] ?? 0);
-        if (tile.kind !== 'ore') continue;
+  });
+
+  it('is a small part of all ore at every depth, down to the last row, and there is always some', () => {
+    const worlds = Array.from({ length: 40 }, (_, i) => generateWorld(i + 1));
+    const rows = Array.from({ length: WORLD.soilRows }, (_, row) => {
+      let [rich, all] = [0, 0];
+      for (const world of worlds) for (let x = 0; x < WORLD.width; x++) {
+        if (tileOf(getCell(world, x, row)).kind !== 'ore') continue;
         all += 1;
-        if (tile.index >= bestOreAt(Math.floor(i / WORLD.width))) good += 1;
+        if (isRich(world, x, row)) rich += 1;
       }
-      expect(good, `from row ${from}`).toBeGreaterThan(3);
-      expect(good / all, `from row ${from}`).toBeLessThan(0.45);
+      return { rich, all };
+    });
+    // Three rows together, so that one lucky vein does not decide.
+    const shares = rows.slice(1, -2).map((_, i) => {
+      const [rich, all] = [0, 1, 2].reduce(([r, a], by) => [r + rows[i + 1 + by]!.rich, a + rows[i + 1 + by]!.all], [0, 0]);
+      return rich / all;
+    });
+    expect(shares).toHaveLength(WORLD.soilRows - 3);
+    const worst = Math.max(...shares);
+    expect(worst, `from row ${shares.indexOf(worst) + 1}`).toBeLessThan(0.35);
+    for (let from = 1; from + 20 < WORLD.soilRows; from += 20) {
+      const rich = rows.slice(from, from + 20).reduce((sum, row) => sum + row.rich, 0);
+      expect(rich / worlds.length, `from row ${from}`).toBeGreaterThan(1);
     }
   });
 
@@ -95,13 +127,66 @@ describe('what Perfect pitch finds', () => {
     }
   });
 
-  it('is a relic first, and otherwise the nearest', () => {
+  it('is a relic first, and otherwise what is worth the most for the way there', () => {
     const g = inMine();
     put(g, 26, ROW, 'echo');
-    put(g, 13, ROW, 'ore', BEST);
+    // Just enough ore for a rich place, twice as far away.
+    for (const [x, y] of [[8, ROW], [9, ROW], [8, ROW + 1], [9, ROW + 1]] as const) put(g, x, y, 'ore', COMMON + 1);
     expect(nextFind(g)).toMatchObject({ what: 'echo' });
+    setCell(g.world, 26, ROW, CELL.soil);
+    expect(nextFind(g)).toMatchObject({ what: 'ore' });
+    put(g, 26, ROW, 'echo');
+    // A lot of ore, not much further away than the echo.
+    for (let y = ROW - 1; y <= ROW + 3; y++) for (let x = 9; x <= 13; x++) put(g, x, y, 'ore', COMMON + 1);
+    expect(nextFind(g)).toMatchObject({ what: 'ore' });
     put(g, 20, ROW + 14, 'relic');
+    expect(nextFind(g)).toMatchObject({ what: 'relic', x: 20, y: ROW + 14 });
+  });
+
+  it('takes the way down for half as long as the way to the side', () => {
+    const g = inMine();
+    put(g, 29, ROW, 'echo');
+    put(g, 20, ROW + 12, 'echo');
+    expect(nextFind(g)).toMatchObject({ x: 20 });
+    setCell(g.world, 20, ROW + 12, CELL.soil);
+    put(g, 11, ROW, 'echo');
+    put(g, 25, ROW, 'echo');
+    expect(nextFind(g)).toMatchObject({ x: 25 });
+  });
+
+  it('is no ore and no echo above the rig, because the drill does not get there', () => {
+    const g = inMine();
+    put(g, 24, ROW - 8, 'echo');
+    vein(g, 14, ROW - 8, COMMON + 1);
+    expect(nextFind(g)).toBeNull();
+    put(g, 26, ROW - 8, 'relic');
     expect(nextFind(g)).toMatchObject({ what: 'relic' });
+  });
+
+  it('waits while something good is in sight nearby, but not with a relic', () => {
+    const seenAt = (dx: number, dy: number, ...what: Parameters<typeof cellOf>): Game => {
+      const g = inMine();
+      put(g, 28, ROW, 'echo');
+      put(g, 20 + dx, ROW + dy, ...what);
+      g.seen[(ROW + dy) * WORLD.width + 20 + dx] = 1;
+      return g;
+    };
+    expect(nextFind(seenAt(2, 1, 'ore', COMMON + 1))).toBeNull();
+    expect(nextFind(seenAt(5, 2, 'echo'))).toBeNull();
+    expect(nextFind(seenAt(9, 4, 'relic'))).toBeNull();
+    // Too far away for what it is worth, or already behind the rig.
+    for (const g of [seenAt(9, 4, 'ore', COMMON + 1), seenAt(4, 0, 'ore', CHEAP), seenAt(8, 8, 'echo'), seenAt(2, -3, 'ore', COMMON + 1), seenAt(9, -4, 'relic')]) {
+      expect(nextFind(g)).toMatchObject({ what: 'echo', x: 28 });
+    }
+    const g = seenAt(2, 1, 'ore', COMMON + 1);
+    put(g, 30, ROW, 'relic');
+    expect(nextFind(g)).toMatchObject({ what: 'relic', x: 30 });
+    // It looks again right after the ore is gone.
+    setCell(g.world, 30, ROW, CELL.soil);
+    run(g, 6);
+    expect(isShowing(g)).toBe(false);
+    setCell(g.world, 22, ROW + 1, CELL.empty);
+    expect(until(g, () => isShowing(g))).toBeLessThanOrEqual(1 + DT);
   });
 
   it('is something else the next time, if there is anything else', () => {
@@ -137,7 +222,7 @@ describe('the time of Perfect pitch', () => {
     expect(until(g, () => !isShowing(g))).toBeCloseTo(3, 1);
     expect(until(g, () => isShowing(g))).toBeCloseTo(17, 1);
     expect([PITCH.every, PITCH.shows]).toEqual([20, 3]);
-    expect(MOVES.pitch.does).toMatch(/within 15 tiles, for 3 seconds out of every 20.*nothing about gas or magma/s);
+    expect(MOVES.pitch.does).toMatch(/for 3 seconds, at most every 20.*within 15 tiles.*nothing about gas or magma/s);
   });
 
   it('chimes once for each find', () => {

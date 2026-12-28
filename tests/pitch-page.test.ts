@@ -25,7 +25,7 @@ describe('the words about Perfect pitch', () => {
       reload('kill');
       button('controls').click();
       const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === 'No key')?.nextElementSibling?.textContent ?? '';
-      expect(/Perfect pitch.*15 tiles.*3 seconds out of every 20.*red.*next hit/s.test(line)).toBe(isThere);
+      expect(/Perfect pitch.*3 seconds, at most every 20.*15 tiles.*nothing good nearby.*red.*next hit/s.test(line)).toBe(isThere);
       reload('kill');
       button('perks').click();
       expect(/Perfect pitch.*nothing about gas or magma.*From the Choir/s.test(text('#screen'))).toBe(isThere);
