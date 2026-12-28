@@ -77,7 +77,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - The first boss is the Keeper and the second is the Choir. After that both come again in turn. Each time around they have more health and attack faster, until you meet them for the fourth time.
 - A run from before this rule goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
-- The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible, also not with a save from another device. If the game is open in two tabs, only the last one you started playing in saves.
+- The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. A device also refuses a save with an older copy of a run it has had. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground.
 - The rig's lamp decides how far you see, on every screen and at every zoom. A new rig sees 6 tiles to each side, and the best lamp 20. Ground you have seen stays on the screen, but darker. Everything else is dark.
 - It gets darker the deeper you go. Each lamp is bright down to a depth that the Works shows, from 200 m for the first one to 2,600 m for the last. Below that depth it lights less and less, until you see only the ground right next to the rig. Two things always show: an open shaft right under the rig down to its floor, for up to 6 tiles, and magma within 5 tiles.
@@ -108,13 +108,15 @@ You can take your run, echoes, upgrades, and achievements to another device or a
 1. On the first device, select **Move a save** on the title or in the pause menu.
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 characters with a run in it.
 3. On the other device, select **Move a save** on the title, then **Open a save** if the menu shows it.
-4. Choose the file or paste the code. The game shows what is in the save and what is on the device.
+4. Choose the file or paste the code. The game shows what is in the save and what is on the device, and says which echoes you would lose.
 5. Select **Replace it**. Until then, nothing changes. To keep what is on the device, select **Export what is here first**.
 
 - The game opens only text that it has signed. If one character differs, it refuses the save and changes nothing. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
 - A run that ended on a device never opens there again. If you lose a run and move the save, the other device drops its copy of the run too.
 - A device refuses a copy of a run that is older than one it has already had.
-- There is no server, so a device cannot know about a run that ended elsewhere until you move a save to it.
+- Both rules only work on a device that knows better. There is no server, so a device that has not heard how a run went on or ended still opens an old copy of it.
+- They are about runs. Echoes, upgrades, and achievements become the ones in the save, also if those are older.
+- If this version of the game cannot read the run or the echoes on the device, an export leaves them out, and a copy stays in the browser's storage when you replace them.
 - Signing needs an `https` address or `localhost`. On plain `http`, the menu says so.
 
 ## Make a test save
