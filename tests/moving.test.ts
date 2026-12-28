@@ -5,13 +5,15 @@ import { buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile } from '../src
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
 import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
 import { collectSave, leaveRun, placeSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
 import { openPage, slotFor } from '../src/ui/slot';
 import { makeRng } from '../src/util';
 import { makeStore, putInCell } from './helpers';
 
 // jsdom cannot go to another page.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, down, menuTitle, mouseClick, play, reload, tap, up } = await import('./page');
+const { begin, button, currentGame, down, menuTitle, mouseClick, play, playUntil, reload, tap, up } = await import('./page');
 
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
 const keys = (): string[] => [...document.querySelectorAll<HTMLElement>('#screen .menu-body button')].map((b) => b.dataset['key'] ?? '');
@@ -285,13 +287,14 @@ describe('the menu that opens a save', () => {
     readonly echoes?: number;
     readonly perks?: Partial<Record<(typeof PERK_IDS)[number], number>>;
     readonly achievements?: readonly string[];
+    readonly bosses?: number;
     readonly ended?: readonly number[];
     readonly run?: Partial<Game> & { readonly seed: number };
     readonly isBossDown?: boolean;
   }
 
-  function fill(store: SaveStore, { echoes = 0, perks = {}, achievements = [], ended = [], run, isBossDown = false }: Side): SaveStore {
-    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
+  function fill(store: SaveStore, { echoes = 0, perks = {}, achievements = [], bosses = 0, ended = [], run, isBossDown = false }: Side): SaveStore {
+    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, bossesBeaten: bosses, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
     store.removeItem('gravelheart.save');
     if (!run) return store;
     const g = Object.assign(createGame(run.seed), run);
@@ -306,11 +309,12 @@ describe('the menu that opens a save', () => {
   const LOSSES: readonly [name: string, here: Side, there: Side, says: string | null][] = [
     ['nothing less', { echoes: 5, run: { seed: 1 } }, { echoes: 5, run: { seed: 2 } }, null],
     ['no run here', { echoes: 5 }, { echoes: 1 }, `You lose 4 echoes to spend. ${TO_KEEP}`],
-    ['less of everything', { echoes: 1_234, perks: { dig: 5, jobs: 3 }, achievements: ['beat', 'depth100'], run: { seed: 1, echoes: 40 } }, { echoes: 900, run: { seed: 2 } },
-      `You lose 334 echoes to spend, 8 upgrade levels, 2 achievements, and 40 echoes of the run here. ${TO_KEEP}`],
+    ['less of everything', { echoes: 1_234, perks: { dig: 5, jobs: 3 }, achievements: ['depth100', 'depth500'], bosses: 2, run: { seed: 1, echoes: 40 } }, { echoes: 900, run: { seed: 2 } },
+      `You lose 334 echoes to spend, 8 upgrade levels, 2 achievements, 2 boss wins, and 40 echoes of the run here. ${TO_KEEP}`],
     ['one echo of another run, and more echoes to spend', { run: { seed: 1, echoes: 1 } }, { echoes: 500, run: { seed: 2, echoes: 40 } }, `You lose 1 echo of the run here. ${TO_KEEP}`],
     ['a boss that has fallen', { run: { seed: 1, echoes: 3 }, isBossDown: true }, {}, `You lose 503 echoes of the run here. ${TO_KEEP}`],
-    ['as many upgrades and achievements, but others', { perks: { dig: 1 }, achievements: ['beat'] }, { perks: { jobs: 1 }, achievements: ['depth100'] }, `You lose 1 upgrade level and 1 achievement. ${TO_KEEP}`],
+    ['as many upgrades and achievements, but others', { perks: { dig: 1 }, achievements: ['depth500'], bosses: 1 }, { perks: { jobs: 1 }, achievements: ['depth100'], bosses: 1 }, `You lose 1 upgrade level and 1 achievement. ${TO_KEEP}`],
+    ['the win over one boss less', { bosses: 2 }, { bosses: 1 }, `You lose 1 boss win. ${TO_KEEP}`],
     ['echoes that bought upgrades there', { echoes: 100, perks: { dig: 1 } }, { echoes: 100 - 16 - 5, perks: { dig: 2, jobs: 1 } }, null],
     ['more echoes gone than the upgrades there cost', { echoes: 100, perks: { dig: 1 } }, { echoes: 70, perks: { dig: 2, jobs: 1 } }, `You lose 9 echoes to spend. ${TO_KEEP}`],
     ['the same run, further on', { run: { seed: 1, echoes: 5, playTime: 500 } }, { run: { seed: 1, echoes: 5, playTime: 900 } }, FURTHER],
@@ -791,6 +795,30 @@ describe('a link with a save', () => {
     for (const key of after.keys()) if (!before.has(key)) expect(key).toMatch(/^test\.gravelheart\./);
     expect(loadGame(slotFor(true))).toMatchObject({ kind: 'loaded', game: { seed: 31 } });
     expect(holdsSave(localStorage, 'another tab')).toBe(true);
+  });
+});
+
+describe('a move that a boss has brought', () => {
+  const CARRIERS: readonly [name: string, make: () => Save][] = [
+    ['the profile in the save knows of the win', () => elsewhere(21)],
+    ['only the run knows of it', () => { const store = makeStore(); saveGame(store, createGame(21, undefined, 1)); return collectSave(store, false); }],
+  ];
+
+  it.each(CARRIERS)('comes to a device without a win, if %s', async (_, make) => {
+    button('continue').click();
+    expect(currentGame().bossesBeaten).toBe(0);
+    follow(await sealSave(make()));
+    await until('Open this save?');
+    button('place').click();
+    button('continue').click();
+    const g = currentGame();
+    expect(g).toMatchObject({ seed: 21, bossesBeaten: 1 });
+    for (let y = 40; y < 70; y++) setCell(g.world, 10, y, CELL.empty);
+    putInCell(g, 10, 40);
+    play(0.1);
+    down('ArrowDown');
+    playUntil(() => g.rig.slamming);
+    up('ArrowDown');
   });
 });
 

@@ -174,6 +174,8 @@ export interface Loss {
   readonly echoes: number;
   readonly levels: number;
   readonly achievements: number;
+  /** Each boss that fell can have brought a move. */
+  readonly wins: number;
   readonly runEchoes: number;
 }
 
@@ -188,6 +190,7 @@ export function lossFrom(store: SaveStore, save: Save): Loss {
     echoes: Math.max(0, -gain),
     levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
     achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,
+    wins: Math.max(0, here.bossesBeaten - there.bossesBeaten),
     runEchoes: run ? Math.max(0, keptEchoes(run) - kept) : 0,
   };
 }

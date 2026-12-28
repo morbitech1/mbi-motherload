@@ -231,18 +231,18 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
 }
 
 /** What the player loses, and whether an export can bring it back. Null if there is nothing to say. */
-function aboutLoss({ echoes, levels, achievements, runEchoes }: Loss, fault: Refusal | null): HTMLElement | null {
+function aboutLoss({ echoes, levels, achievements, wins, runEchoes }: Loss, fault: Refusal | null): HTMLElement | null {
+  const some = (count: number, one: string): string => (count === 0 ? '' : `${count} ${one}${count === 1 ? '' : 's'}`);
   const lost = [
-    echoes > 0 ? `${formatEchoes(echoes)} to spend` : [],
-    levels > 0 ? `${levels} upgrade level${levels === 1 ? '' : 's'}` : [],
-    achievements > 0 ? `${achievements} achievement${achievements === 1 ? '' : 's'}` : [],
-    runEchoes > 0 ? `${formatEchoes(runEchoes)} of the run here` : [],
-  ].flat();
+    echoes > 0 ? `${formatEchoes(echoes)} to spend` : '',
+    some(levels, 'upgrade level'), some(achievements, 'achievement'), some(wins, 'boss win'),
+    runEchoes > 0 ? `${formatEchoes(runEchoes)} of the run here` : '',
+  ].filter(Boolean);
   const said = [
-    lost.length > 0 ? `You lose ${list(lost)}.` : [],
+    lost.length > 0 ? `You lose ${list(lost)}.` : '',
     fault ? `The run here ${fault === 'ended' ? 'has ended' : 'is further on'} in this save, so an export cannot bring back what is here now.`
-      : lost.length > 0 ? 'To keep that, export what is here first.' : [],
-  ].flat();
+      : lost.length > 0 ? 'To keep that, export what is here first.' : '',
+  ].filter(Boolean);
   return said.length === 0 ? null : h('p', { class: lost.length > 0 ? 'bad' : '' }, said.join(' '));
 }
 

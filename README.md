@@ -106,7 +106,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 
 ## Move a save
 
-You can take your run, echoes, upgrades, and achievements to another device or another address of the game. The settings for zoom and steering stay behind.
+You can take your run, echoes, upgrades, and achievements to another device or another address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
 
 1. On the first device, select **Move a save** on the title or in the pause menu.
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 characters with a run in it.
