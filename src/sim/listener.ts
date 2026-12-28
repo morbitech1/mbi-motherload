@@ -22,8 +22,8 @@ export const LISTENER = {
   rows: 4,
   /** Half the width of its open throat. */
   throat: 1.3,
-  /** A charge that goes off in its throat does this many times its damage. */
-  inside: 2,
+  /** A charge that goes off in its throat does this many times its damage. With more, a few of them would beat it without the drill. */
+  inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,
   comeSeconds: 0.4,
@@ -240,7 +240,7 @@ export function hurtListener(g: Game, l: Listener, amount: number): void {
   win(g, l.x, 'spot' in l.act ? l.act.spot.floor - 1 : FLOOR - 1);
 }
 
-/** What a blast here does to it, or null. It only reaches it while it is out of the ground. In its throat, a blast does twice as much. */
+/** What a blast here does to it, or null. It only reaches it while it is out of the ground. In its throat, a charge does a bit more. */
 export function listenerBlast(g: Game, l: Listener, x: number, y: number, radius: number, damage: number): BlastHit | null {
   const { act } = l;
   if (act.kind !== 'gape' && act.kind !== 'burst') return null;

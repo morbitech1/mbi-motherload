@@ -155,7 +155,7 @@ export class Effects {
       case 'caveIn': this.smoke(event.x, event.y - 1, 14, 'rgba(150,120,140,0.5)'); return;
       case 'swallowed':
         this.burst(event.x, event.y, 40, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7, { gravity: 2, drag: 3 });
-        this.label(event.x, event.y - 1.2, 'Swallowed, double damage', '#ffe9a8', 1.8);
+        this.label(event.x, event.y - 1.2, 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
         this.addShake(0.3);
         return;
       case 'bossFell':

@@ -45,7 +45,7 @@ describe('the radio in every run', () => {
     // It is dark there, and only a noise brings it out. A run that has the reward and no bait would be a long one.
     for (const number of [2, 5]) {
       expect(say(number, 'd255')).toMatch(/keep a few charges/i);
-      expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*twice as much/is);
+      expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*a fifth more/is);
     }
     expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet/);
   });

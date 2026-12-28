@@ -469,19 +469,24 @@ describe('its throat', () => {
     expect(hits(after)).toBe(0);
   });
 
-  it('buries the hollow when it goes, but not the rig, and not the way out', () => {
-    const g = hang();
-    open(g, 15, 15, CEILING - 3, TOP);
-    Object.assign(g.rig, { x: 10.5 });
-    run(g, LISTENER.gapeSeconds + 0.2);
-    expect(kindOf(g)).toBe('sink');
-    const filled = Array.from({ length: 7 }, (_, i) => 12 + i).filter((x) => getCell(g.world, x, FLOOR_ROW - 1) === CELL.loose);
-    expect(filled.length).toBeGreaterThanOrEqual(3);
-    // From the rig up to the shaft, every cell is still open.
-    const reached = new Set<number>([Math.floor(g.rig.y) * WORLD.width + 10]);
+  it.each([-3, -2, 2, 3])('buries the hollow when it goes, but not the only way up from a rig %d columns beside it', (beside) => {
+    const g = inFight(15.5 + beside);
+    pack(g);
+    // The shaft comes down in the middle of the hollow, and there is no other way out.
+    open(g, 12, 18, CEILING, CEILING + 4);
+    open(g, 15, 15, CEILING - 3, CEILING - 1);
+    Object.assign(g.rig, { y: CEILING + 5 - RIG.halfHeight });
+    act(g, { kind: 'gape', left: DT, spot: spot(15, CEILING + 5) });
+    expect(kinds(run(g, 2 * DT))).toContain('caveIn');
+    const reached = new Set<number>([Math.floor(g.rig.y) * WORLD.width + Math.floor(g.rig.x)]);
     for (const cell of reached) for (const next of [cell - 1, cell + 1, cell - WORLD.width, cell + WORLD.width]) if (g.world.cells[next] === CELL.empty) reached.add(next);
     expect(reached.has((CEILING - 1) * WORLD.width + 15)).toBe(true);
+    // The rest of the hollow is gone.
+    const filled = [...g.world.cells.slice((CEILING + 1) * WORLD.width, (CEILING + 5) * WORLD.width)].filter((cell) => cell === CELL.loose).length - 4 * (WORLD.width - 7);
+    expect(filled).toBeGreaterThanOrEqual(10);
+  });
 
+  it('does not bury a rig that is in the hollow', () => {
     const inside = hang();
     inside.rig.mercy = 1e9;
     run(inside, LISTENER.gapeSeconds + 0.2);
@@ -603,13 +608,13 @@ describe('a charge as bait', () => {
     return [hp - listenerOf(g).hp, events];
   };
 
-  it.each(['cap', 'breach'] as const)('is swallowed, and a %s does twice its damage in there', (id) => {
+  it.each(['cap', 'breach'] as const)('is swallowed, and a %s does a fifth more damage in there', (id) => {
     const { effect } = ITEMS[id];
     const damage = effect.kind === 'blast' ? effect.bossDamage : 0;
     // Also when the Listener has the whole map to cross, which takes longer than the fuse.
     for (const x of [15, 39]) {
       const [lost, events] = swallowed(id, (g) => { listenerOf(g).x = x; });
-      expect(lost).toBe(2 * damage);
+      expect(lost).toBeCloseTo(1.2 * damage);
       expect(kinds(events)).toContain('swallowed');
       expect(kinds(events)).not.toContain('explosion');
     }
@@ -646,7 +651,7 @@ describe('a charge as bait', () => {
 
   it('does nothing if the Listener has just swallowed one', () => {
     const [damage, events] = swallowed('cap', (g) => { listenerOf(g).braced = 0; });
-    expect(damage).toBe(2 * CAP_DAMAGE);
+    expect(damage).toBeCloseTo(1.2 * CAP_DAMAGE);
     expect(kinds(events)).not.toContain('hitWasted');
     const g = inFight();
     use(g, 'cap');
@@ -657,7 +662,35 @@ describe('a charge as bait', () => {
     expect(listenerOf(g).hp).toBe(hp);
   });
 
-  it('hurts it twice as much in its open throat, and once if it lies beside it', () => {
+  it('braces it, so a second charge in the same throat only wastes itself', () => {
+    const g = inFight();
+    const { hp } = listenerOf(g);
+    use(g, 'breach');
+    Object.assign(g.rig, { x: 8.5 });
+    until(g, () => kindOf(g) === 'gape');
+    const one = hp - listenerOf(g).hp;
+    expect(one).toBeGreaterThan(0);
+    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR, vx: 0, vy: 0, grounded: true });
+    // Tries all the time, for as long as the blast of the first one lasts.
+    let sets = 0;
+    g.items.breach = 9;
+    for (let t = 0; t < BRACE_SECONDS - LISTENER.burstSeconds - 0.1; t += DT) { if (useItem(g, 'breach')) sets++; step(g, NO_INPUT, DT); }
+    expect(kindOf(g)).toBe('gape');
+    expect([sets, hp - listenerOf(g).hp]).toEqual([0, one]);
+    // A driver who waits can use the next one.
+    until(g, () => kindOf(g) === 'roam');
+    expect(useItem(g, 'breach')).toBe(true);
+  });
+
+  it('is not enough to win on its own: that takes at least 8 breaching charges, and the four that a rig carries leave work for the drill', () => {
+    const { effect } = ITEMS.breach;
+    const damage = effect.kind === 'blast' ? effect.bossDamage * LISTENER.inside : 0;
+    expect(Math.ceil(LISTENER.hp / damage)).toBeGreaterThanOrEqual(8);
+    // It is still worth more as bait than anywhere else.
+    expect(LISTENER.inside).toBeGreaterThan(1);
+  });
+
+  it('hurts it a fifth more in its open throat than beside it', () => {
     const blastAt = (x: number): number => {
       const g = inFight(x);
       act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
@@ -667,7 +700,7 @@ describe('a charge as bait', () => {
       until(g, () => g.charges.length === 0, {}, 5);
       return hp - listenerOf(g).hp;
     };
-    expect(blastAt(15.5)).toBe(2 * CAP_DAMAGE);
+    expect(blastAt(15.5)).toBeCloseTo(1.2 * CAP_DAMAGE);
     expect(blastAt(17.5)).toBe(CAP_DAMAGE);
     expect(blastAt(23.5)).toBe(0);
   });
