@@ -2,7 +2,7 @@ import { RIG, SLAM } from '../config';
 import { hasMove } from '../data/moves';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp } from '../util';
-import { slamBoss } from './boss';
+import { makeNoise, slamBoss } from './boss';
 import { digFuel, fallDamage, land, openHeat } from './rig';
 import { damageRig, endFall, type Controls, type Game, type Rig } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -109,6 +109,7 @@ function slamGround(g: Game, row: number, speed: number): void {
     if (isTooHard) damageRig(g, fallDamage(speed), 'fall');
   }
   if (why) g.events.push({ kind: 'hitWasted', why });
+  makeNoise(g, 'slam', x + 0.5, row);
 }
 
 /** Hits the ground or a boss with the weight down. */

@@ -1,19 +1,55 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
+import { ORES } from '../data/ores';
+import { hasMove } from '../data/moves';
+import { dangerAt } from '../sim/boss';
 import { columnsOf, isJobReady } from '../sim/jobs';
+import { PITCH, type Find } from '../sim/pitch';
 import { lightOf, sightAt } from '../sim/sight';
 import { hasWon, type Game } from '../sim/state';
-import { clamp } from '../util';
-import { poly, type Ctx } from './canvas';
+import { tileOf } from '../sim/tiles';
+import { getCell } from '../sim/world';
+import { clamp, pick } from '../util';
+import { disc, poly, type Ctx } from './canvas';
 import { aimOf, distance, labelOf, layPointers, type Area, type Places, type Pointer, type Target } from './pointerPlaces';
 
 const JOB_COLOR = '#4fd1b5';
 const OUTPOST_COLOR = '#f2b14a';
 const INK = '#1d1626';
+const DANGER_COLOR = '#ef4a4a';
+const RELIC = { color: '#ffd45e', label: 'Relic' } as const;
+const ECHO = { color: '#c9b2ff', label: 'Echo' } as const;
+/** What Perfect pitch points at has this key. */
+const PITCH_KEY = 'pitch';
+/** Half the size of its arrow, with the dots in front of it. */
+const SPLINTER_SIZE = 0.52;
+/** Seconds in which it comes and goes. */
+const FADE = 0.25;
 /** Anything closer than this needs no arrow, if the rig's light shows it. */
 const NEAR = 5;
 /** How many tiles closer another marker has to be to get the arrow of a survey. Without this, it would switch back and forth between two. */
 const CLOSER = 2;
+
+/** A splinter with a light side and a dark side, and dots that run ahead of it. Nothing else on the screen has this shape. */
+function drawSplinter(ctx: Ctx, color: string): void {
+  poly(ctx, [[0.24, 0], [-0.26, -0.2], [-0.46, 0], [-0.26, 0.2]]);
+  ctx.lineWidth = 0.1;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+  poly(ctx, [[0.24, 0], [-0.26, -0.2], [-0.46, 0]]);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill();
+  for (const [x, size] of [[0.36, 0.065], [0.48, 0.045]] as const) {
+    disc(ctx, x, 0, size);
+    ctx.lineWidth = 0.05;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+}
 
 function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale: number): void {
   ctx.save();
@@ -22,14 +58,19 @@ function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale
   ctx.save();
   const aim = aimOf(target, arrow, scale);
   ctx.rotate(Math.atan2(aim.y, aim.x));
-  poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
-  ctx.fillStyle = target.color;
-  ctx.fill();
-  ctx.lineWidth = 0.05;
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = INK;
-  ctx.stroke();
+  if (target.key === PITCH_KEY) drawSplinter(ctx, target.color);
+  else {
+    poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
+    ctx.fillStyle = target.color;
+    ctx.fill();
+    ctx.lineWidth = 0.05;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
   ctx.restore();
+  const text = labelOf(target);
+  if (!text) { ctx.restore(); return; }
   ctx.translate(label.x, label.y);
   ctx.scale(0.01, 0.01);
   ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
@@ -37,7 +78,6 @@ function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(20,14,28,0.85)';
-  const text = labelOf(target);
   ctx.strokeText(text, 0, 0);
   ctx.fillStyle = '#f4ecdc';
   ctx.fillText(text, 0, 0);
@@ -88,12 +128,51 @@ export function pointerTargets(g: Game, places: Places = new Map()): Target[] {
   return [...jobTargets(g, places.get('survey')?.target), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
 }
 
+function looksOf(g: Game, { what, x, y }: Find): { readonly color: string; readonly label: string } {
+  switch (what) {
+    case 'relic': return RELIC;
+    case 'echo': return ECHO;
+    case 'ore': {
+      const tile = tileOf(getCell(g.world, x, y));
+      const ore = pick(ORES, tile.kind === 'ore' ? tile.index : 0);
+      return { color: ore.light, label: ore.name };
+    }
+    default: {
+      const _exhaustive: never = what;
+      return _exhaustive;
+    }
+  }
+}
+
+/** What the splinter turns to: the next hit in a fight, and otherwise what it has found. */
+export function pitchTarget(g: Game): Target[] {
+  const { rig, pitch } = g;
+  if (!hasMove(g.bossesBeaten, 'pitch') || g.status.kind !== 'active' || g.boss.mode === 'fallen') return [];
+  if (g.boss.mode === 'fighting') {
+    const danger = dangerAt(g);
+    return danger ? [{ key: PITCH_KEY, dx: danger.x - rig.x, dy: danger.y - rig.y, cell: [Math.floor(danger.x), Math.floor(danger.y)], color: DANGER_COLOR, label: '', size: SPLINTER_SIZE }] : [];
+  }
+  const { find, left } = pitch;
+  if (!find || left <= 0) return [];
+  return [{ key: PITCH_KEY, dx: find.x + 0.5 - rig.x, dy: find.y + 0.5 - rig.y, cell: [find.x, find.y], size: SPLINTER_SIZE, ...looksOf(g, find) }];
+}
+
+/** It fades in and out while it points to a find. A warning is there at once. */
+const strengthOf = ({ boss, pitch: { left } }: Game): number =>
+  (boss.mode === 'fighting' ? 1 : clamp(Math.min(left, PITCH.shows - left) / FADE, 0.05, 1));
+
 /**
  * Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size, `readCovers` finds
  * what lies over the ground, and `places` holds where the arrows were in the last frame, `dt` seconds ago.
  */
 export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () => readonly Area[] = () => [], places: Places = new Map(), dt = Infinity): void {
-  const targets = pointerTargets(g, places);
+  // The splinter comes last, so the others keep their places.
+  const targets = [...pointerTargets(g, places), ...pitchTarget(g)];
   const covers = targets.length > 0 ? readCovers() : [];
-  for (const pointer of layPointers(targets, scale, covers, places, dt)) drawPointer(ctx, g, pointer, scale);
+  for (const pointer of layPointers(targets, scale, covers, places, dt)) {
+    ctx.save();
+    if (pointer.target.key === PITCH_KEY) ctx.globalAlpha = strengthOf(g);
+    drawPointer(ctx, g, pointer, scale);
+    ctx.restore();
+  }
 }

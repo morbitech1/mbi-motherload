@@ -221,6 +221,16 @@ function drawTileFace(ctx: Ctx, sprites: GroundSprites, code: number, x: number,
       ctx.fillStyle = 'rgba(12,8,18,0.62)';
       ctx.fillRect(sx, sy, tile, tile);
       return;
+    case 'loose':
+      ctx.fillStyle = 'rgba(236,196,204,0.26)';
+      ctx.fillRect(sx, sy, tile, tile);
+      for (let i = 0; i < 7; i++) {
+        const size = tile * (0.1 + hash2(x, y, i + 20) * 0.12);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,232,220,0.55)' : i % 3 === 1 ? 'rgba(70,34,66,0.5)' : 'rgba(206,150,172,0.6)';
+        disc(ctx, sx + tile * (0.12 + hash2(x, y, i) * 0.76), sy + tile * (0.12 + hash2(x, y, i + 10) * 0.76), size / 2);
+        ctx.fill();
+      }
+      return;
     case 'echo':
     case 'gas':
     case 'soil':

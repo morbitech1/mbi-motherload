@@ -11,7 +11,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { choirOf, DT, plainGame, run, until } from './helpers';
+import { bossAt, choirOf, DT, plainGame, run, until } from './helpers';
 
 const STANDING = FLOOR - RIG.halfHeight;
 
@@ -241,7 +241,7 @@ describe('the Choir', () => {
 
   it('leaves time to take off between the end of the hum and the shock, from the floor and from a bell', () => {
     for (const broken of [0, 1, 2]) {
-      const g = inFight(2 * ROUNDS - 1);
+      const g = inFight(bossAt('choir', ROUNDS - 1));
       breakBells(g, broken);
       hold(g);
       Object.assign(choirOf(g), { attacksMade: 5, dropsLeft: 0, turn: { kind: 'rest', left: 0.01 } });
@@ -351,7 +351,7 @@ describe('the Choir', () => {
   };
 
   it('shows every attack for 0.7 seconds, drops one bell at a time, and takes no more than a fifth of a good hull', () => {
-    for (const bossNumber of [1, 3, 2 * ROUNDS - 1, 99]) {
+    for (const bossNumber of [1, bossAt('choir', 1), bossAt('choir', ROUNDS - 1), bossAt('choir', 33)]) {
       for (const broken of [0, 1, 2]) {
         const { signs, hits, mostLoose } = watch(bossNumber, broken);
         const name = `boss ${bossNumber}, ${broken} broken`;
@@ -377,9 +377,9 @@ describe('the Choir', () => {
     expect(songs(1, 1)).toBeGreaterThan(songs(1, 0));
     expect(songs(1, 2)).toBeGreaterThan(songs(1, 1));
     expect(songs(3, 0)).toBeGreaterThan(songs(1, 0));
-    expect(songs(2 * ROUNDS - 1, 2)).toBeGreaterThan(songs(1, 2));
-    expect(bellHealth(3)).toBeGreaterThan(bellHealth(1));
-    expect(bellHealth(2 * ROUNDS + 1)).toBe(bellHealth(2 * ROUNDS - 1));
+    expect(songs(bossAt('choir', ROUNDS - 1), 2)).toBeGreaterThan(songs(1, 2));
+    expect(bellHealth(bossAt('choir', 1))).toBeGreaterThan(bellHealth(1));
+    expect(bellHealth(bossAt('choir', ROUNDS))).toBe(bellHealth(bossAt('choir', ROUNDS - 1)));
   });
 
   it('sends a shock into the last bell while it is down, about half of the time', () => {
@@ -657,7 +657,7 @@ describe('the tuning fork', () => {
   };
 
   it('is for sale only in a run with the Choir', () => {
-    for (const [bossNumber, isSold] of [[0, false], [1, true], [2, false], [3, true]] as const) {
+    for (const [bossNumber, isSold] of [[0, false], [1, true], [2, false], [3, false], [4, true]] as const) {
       const g = plainGame(1, bossNumber);
       g.cash = 1e6;
       expect(isOffered(g, 'fork')).toBe(isSold);
@@ -950,7 +950,7 @@ describe('a slam on the Choir', () => {
   });
 
   it('takes a third of the full health of a bell in the floor, once each time it is down', () => {
-    for (const bossNumber of [1, 3]) {
+    for (const bossNumber of [1, bossAt('choir', 1)]) {
       const g = endure(inFight(bossNumber));
       const bell = stick(g, 20);
       const [full, touch] = [bellHealth(bossNumber), bell.y - CHOIR.height - RIG.halfHeight];
@@ -1059,7 +1059,7 @@ describe('a slam on the Choir', () => {
   });
 
   it('has time to break a song from right under the ceiling, in every round and with any bells left', () => {
-    for (const bossNumber of [1, 3, 5, 7]) for (const broken of [0, 1, 2]) {
+    for (const bossNumber of [0, 1, 2, 3].map((round) => bossAt('choir', round))) for (const broken of [0, 1, 2]) {
       const g = endure(inFight(bossNumber));
       breakBells(g, broken);
       hold(g, { kind: 'rest', left: 0.5 });
@@ -1153,7 +1153,7 @@ describe('a save in the fight with the Choir', () => {
   it('goes on exactly as it was, from every phase', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed <= 4; seed++) {
-      const g = inFight(3, seed);
+      const g = inFight(bossAt('choir', 1), seed);
       g.items.fork = 9;
       const c = choirOf(g);
       for (let t = 0; t < 60 && seen.size < 11; t += DT) {

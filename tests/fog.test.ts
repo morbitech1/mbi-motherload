@@ -96,7 +96,7 @@ describe('how dark the ground is', () => {
     expect(shadeAt(g, 23, 300)).toBe(1);
   });
 
-  it.each(BOSS_KINDS.flatMap((kind, number) => PARTS.lamp.tiers.map((_, lamp) => [kind, number, lamp] as const)))('is never dark in the chamber during the fight with the %s, wherever the rig hides, boss %i, lamp %i', (_, number, lamp) => {
+  it.each(BOSS_KINDS.flatMap((kind, number) => kind === 'listener' ? [] : PARTS.lamp.tiers.map((_, lamp) => [kind, number, lamp] as const)))('is never dark in the chamber during the fight with the %s, wherever the rig hides, boss %i, lamp %i', (_, number, lamp) => {
     const g = plainGame(1, number);
     g.upgrades.lamp = lamp;
     g.seen.fill(1, WORLD.soilRows * WORLD.width);
@@ -328,7 +328,7 @@ describe('the scene', () => {
 
   function frame(scene: Scene, g: Game, fx = new Effects()): void { scene.draw(g, fx, 1, 0.016, null, false); }
 
-  it.each(BOSS_KINDS.map((kind, number) => [kind, number] as const))('hides the %s outside the light, and shows all of it once the rig is in the chamber', (_, number) => {
+  it.each(BOSS_KINDS.map((kind, number) => [kind, number] as const).filter(([kind]) => kind !== 'listener'))('hides the %s outside the light, and shows all of it once the rig is in the chamber', (_, number) => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
     const clips = (y: number, mode: 'asleep' | 'fighting' = 'asleep'): number => {

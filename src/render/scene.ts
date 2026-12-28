@@ -1,13 +1,14 @@
 import { RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { bossHealth, canDrillBoss } from '../sim/boss';
+import { isRumbling } from '../sim/listener';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
-import { clamp, hash2, lerp, smoothstep } from '../util';
+import { clamp, hash2, lerp, nearness, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
@@ -19,6 +20,7 @@ import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
+import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
 import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawSky } from './sky';
@@ -31,19 +33,40 @@ const MAX_SPRITE = 200;
 const REST = 0.2;
 const PAINT_TIME = 4;
 
+/** How much the ground shakes while the Listener moves right under the rig. */
+const RUMBLE = 0.05;
+/** Whether the driver asked their device for less movement. */
+const isCalm = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export interface HiddenLight {
   readonly lit: number;
   readonly shown: number;
 }
 
 function drawBoss(ctx: Ctx, g: Game, time: number): void {
-  if (g.boss.kind === 'keeper') drawKeeper(ctx, g.boss, time);
-  else drawChoir(ctx, g.boss, bossHealth(g), time);
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': drawKeeper(ctx, boss, time); return;
+    case 'choir': drawChoir(ctx, boss, bossHealth(g), time); return;
+    case 'listener': drawListener(ctx, boss, time); return;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
-  if (g.boss.kind === 'keeper') drawKeeperAttacks(ctx, g.boss, time);
-  else drawChoirAttacks(ctx, g.boss, time);
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': drawKeeperAttacks(ctx, boss, time); return;
+    case 'choir': drawChoirAttacks(ctx, boss, time); return;
+    case 'listener': drawListenerLip(ctx, boss); return;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 export class Scene {
@@ -207,6 +230,7 @@ export class Scene {
     const follow = 1 - Math.exp(-dt * 9);
     this.camX = lerp(this.camX, tx, follow);
     this.camY = lerp(this.camY, ty, follow);
+    if (!isCalm() && g.boss.kind === 'listener' && g.boss.mode === 'fighting' && isRumbling(g.boss)) fx.rumble(RUMBLE * nearness(Math.hypot(g.boss.x - g.rig.x, 0)));
     const shakeX = (Math.sin(time * 61) + Math.sin(time * 97)) * 0.5 * fx.shake * 0.5;
     const shakeY = (Math.sin(time * 73) + Math.sin(time * 89)) * 0.5 * fx.shake * 0.5;
     // Whole pixels keep seams from showing between tiles.
@@ -222,7 +246,8 @@ export class Scene {
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
     const chamberVisible = top + canvas.height > WORLD.soilRows * tile;
-    if (chamberVisible) drawHeart(ctx, time);
+    // The ground is packed around the Listener, so no crystal shows there.
+    if (chamberVisible && g.boss.kind !== 'listener') drawHeart(ctx, time);
     if (top < tile) {
       const from = Math.max(0, Math.floor(left / tile));
       const to = Math.min(WORLD.width - 1, Math.floor((left + canvas.width) / tile));
@@ -243,6 +268,8 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
+    // These go over the darkness, or nobody could tell what comes.
+    if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g.boss, g.rig, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
@@ -253,11 +280,14 @@ export class Scene {
     }
   }
 
-  /** Draws something that moves. Remembered ground shows only what stays where it is, so this stops at the edge of the light. */
+  /**
+   * Draws something that moves. Remembered ground shows only what stays where it is, so this stops at the edge of the light.
+   * The Listener has a light of its own.
+   */
   private drawInSight(g: Game, draw: () => void): void {
     const { ctx } = this;
     ctx.save();
-    if (!isChamberLit(g)) {
+    if (!isChamberLit(g) && g.boss.kind !== 'listener') {
       const { across, upDown } = lightOf(g);
       ctx.beginPath();
       ctx.ellipse(g.rig.x, g.rig.y, across, upDown, 0, 0, Math.PI * 2);

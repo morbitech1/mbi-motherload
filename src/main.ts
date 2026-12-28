@@ -1,5 +1,5 @@
 import { LOW_FRACTION } from './config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS } from './data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS, winsToday } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
@@ -37,7 +37,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util'
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'swallowed', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
@@ -56,6 +56,7 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
   keeper: 'The Keeper broke the rig apart.',
   choir: 'The Choir shook the rig to pieces.',
+  listener: 'The Listener heard you, and you were still there when it came.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };
 
@@ -155,7 +156,7 @@ function closeMenu(): void {
 }
 
 /** How many bosses the driver has beaten. A run also knows of the ones before it, if the profile is gone. */
-const wins = (): number => practice ?? Math.max(loadProfile(store).bossesBeaten, game.bossNumber);
+const wins = (): number => practice ?? Math.max(loadProfile(store).bossesBeaten, winsToday(game.bossNumber, game.bossKinds));
 
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
@@ -307,7 +308,7 @@ function confirmNew(): void {
     title: 'Replace your save?', onClose: showTitle,
     body: [
       h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
-      hasBoss ? h('p', {}, `That run has beaten the ${bossName(saved.game.bossNumber)}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
+      hasBoss ? h('p', {}, `That run has beaten the ${bossName(saved.game.bossNumber, saved.game.bossKinds)}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
         : echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
       h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
@@ -319,6 +320,7 @@ function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
   const canSlam = hasMove(wins(), 'slam');
   const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
+  const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer turns to a relic, an echo, or one of the best ores within 15 tiles, for 3 seconds out of every 20. In a fight, it turns red and points to where the next hit comes from') : [];
   return {
     title: 'Controls', onClose,
     body: [
@@ -354,7 +356,8 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Esc', 'Pause'),
           ...row('M', 'Sound on or off'),
           ...row('+ and -', 'Zoom in and out. The mouse wheel does too'),
-        ])),
+        ]),
+        ...pitch),
       h('p', { class: 'dim' }, usesTouch() ? 'You can only dig while standing on the ground.' : 'W, A, S and D also work. You can only dig while standing on the ground.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
     ],
@@ -394,7 +397,7 @@ function showStart(): void {
   const win = practice === null ? loadWin(store) : null;
   if (!win) return;
   openMenu(() => ({
-    title: `You beat the ${bossName(win.bossNumber)}`,
+    title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
     body: [
       h('p', {}, `You have not seen the end of that run yet. Its ${formatEchoes(win.echoes + bossReward(win.bossNumber))} are stored.`),
       h('button', { class: 'wide primary', key: 'story', onClick: () => showStory(win) }, 'See how it ended'),
@@ -462,7 +465,7 @@ function showPause(): void {
         ? 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       // Only a run from when a win did not end it can be here with a fallen boss.
-      bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
+      bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber, game.bossKinds)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
       // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
@@ -529,7 +532,7 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
     h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(run.deepestRow * 5)} m`),
     h('dt', {}, 'Time played'), h('dd', {}, formatTime(run.playTime)),
     h('dt', {}, found), h('dd', {}, formatInt(run.echoes)),
-    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(run.bossNumber)}`) : null,
+    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(run.bossNumber, run.bossKinds)}`) : null,
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
@@ -562,11 +565,11 @@ function showWin(win: Win): void {
   const unseen = banner.empty();
   const next = loadProfile(store).bossesBeaten;
   openMenu(() => ({
-    title: `You beat the ${bossName(win.bossNumber)}`,
+    title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', bossReward(win.bossNumber)),
-      ...movesFrom(win.bossNumber).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
+      ...movesFrom(win.bossNumber, win.bossKinds).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
@@ -596,15 +599,15 @@ function showPerks(): void {
 }
 
 function showStory(win: Win, page = 0): void {
-  const story = bossStory(win.bossNumber);
+  const story = bossStory(win.bossNumber, win.bossKinds);
   const last = page >= story.length - 1;
   // Only the run on this page can go on, if it is from before a win ended it.
   const goesOn = win === game && game.status.kind === 'active';
   openMenu(() => ({
-    title: last ? 'The claim is empty' : STORY_TITLES[bossKind(win.bossNumber)],
+    title: last ? 'The claim is empty' : STORY_TITLES[bossKind(win.bossNumber, win.bossKinds)],
     body: [
       h('p', {}, story[page] ?? ''),
-      last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossName(game.bossNumber)}.`) : null,
+      last && goesOn ? h('p', { class: 'dim' }, `A win ends the run now, but yours began before that. You can keep digging. When it ends, you get ${formatEchoes(bossEchoes(game))} for the ${bossName(game.bossNumber, game.bossKinds)}.`) : null,
       h('button', { class: 'wide primary', key: `next${page}`, onClick: !last ? () => showStory(win, page + 1) : goesOn ? goHome : () => showWin(win) }, last && goesOn ? 'Head home' : 'Next'),
     ],
   }));
@@ -737,7 +740,7 @@ function drainEvents(): boolean {
       case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
         if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
-        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));
+        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
         break;
       case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (practice === null ? showWreck(event.cause) : showPractice(game.bossNumber, WRECK_TEXT[event.cause]))); break;
       default: break;

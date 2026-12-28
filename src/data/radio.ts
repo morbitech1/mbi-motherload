@@ -101,9 +101,40 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   fall: quill('It is quiet. I have been on this band for ten years, and I have never heard it quiet.'),
 };
 
+/** The run after the lid came off, with the Listener at the bottom. */
+const LISTENER: Readonly<Record<MessageId, Line>> = {
+  start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a splinter of the last bell on your dashboard now. It turns to things worth digging for, but not away from magma or gas. The ballast still works too. Press down while you fall in a deep shaft.'),
+  d20: bellwether('100 meters. Bonus sent. The dust on my shelf moved just now. Buy a better tank.'),
+  d45: bellwether('Boulders from here. A Carbide helix cuts them, and blast caps break them. So does your ballast after a fall of 12 tiles, but that costs about 8 hull. Or go around.'),
+  dark: quill('You are below the depth of your lamp. The Works sells lamps that reach deeper. The splinter does not need one. It works in the dark.'),
+  d60: bellwether('300 meters. An outpost kit from Odds & Ends saves you this flight. Quill wants a window seat in the next one.'),
+  d80: unknown('...the bells kept it asleep. You broke the bells. Walk softly.'),
+  d100: quill('500 meters. Bonus sent. That voice whispers now. I asked it to speak up, and it hung up on me.'),
+  d195: bellwether('Magma from here on. Steer around it, or bring good cooling and a thick hull. The splinter will not warn you. Bonus sent.'),
+  d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And keep a few charges for the bottom. Whatever is down there likes loud things.'),
+  d320: bellwether('1,600 meters. Bonus sent. The hum is gone from your microphone. Now it is more of a chewing.'),
+  d400: quill('It moves when you dig, and it stops when you stop. So it hears you. Here is an advance from head office. Put it into the drill and the hull.'),
+  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open. Drill it then. It swallows charges too, and they hurt it twice as much. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
+  doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
+  doneSurvey: bellwether('Every marker is read. The map office has asked for a bigger wall.'),
+  doneGallery: bellwether('The galleries are done. Quill wants to rent one.'),
+  doneDrill: bellwether('The drill jobs are done. The Works has run out of names for the bits.'),
+  doneHull: bellwether('The hull tests are done. The form has a box for "again" now.'),
+  doneEngine: bellwether('The engine tests are done. The neighbors have stopped writing. I think they moved.'),
+  doneTank: bellwether('The fuel tests are closed. The depot has put up a plaque. It is a small one.'),
+  doneCooling: bellwether('The heat tests are done. You can keep the oven gloves.'),
+  doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
+  doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
+  wake: quill('That is the Listener. Make a noise and move away. The red arrow shows where it comes up. In a hollow, it hangs there with its throat open, so drill it then. When the rumble stops, make no noise.'),
+  half: quill('Half of it is gone, and so is its patience. When it misses, it comes again at once, right under you.'),
+  fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
+};
+
 /** Every run after that is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
-  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.'),
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast and your splinter still work. Press down while you fall in a deep shaft.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles, which costs about 8 hull. Or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
@@ -144,6 +175,14 @@ const RETURNS = {
     half: quill('One bell is gone. The others get faster from here.'),
     fall: quill('Quiet again. I give it a week.'),
   },
+  listener: {
+    d80: unknown('...it sleeps badly now. Walk softly.'),
+    d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
+    d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it twice as much from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    wake: quill('That is the Listener, and it is in a hurry. Make a noise and move away. The red arrow shows where it comes up. In a hollow it hangs with its throat open, so drill it then. When the rumble stops, make no noise.'),
+    half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
+    fall: quill('It let go. You can use the drill again without looking down.'),
+  },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;
 
 const BALLAST: RadioMessage = {
@@ -151,13 +190,21 @@ const BALLAST: RadioMessage = {
   ...quill('My old ballast is bolted under your rig. A desk has no use for it. Press down while you fall. After 3 tiles, you break the ground that you land on. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Ore, relics, and echoes in the way are lost.'),
 };
 
-const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), BALLAST];
+const SPLINTER: RadioMessage = {
+  id: 'splinter', trigger: { kind: 'move', move: 'pitch' },
+  ...quill('There is a splinter of the last bell on your dashboard. Below ground, it turns to a relic, an echo, or one of the best ores within 15 tiles, for 3 seconds out of every 20. It says nothing about gas or magma. In a fight it turns red, and points to where the next hit comes from.'),
+};
 
-const SETS = { first: [...FIRST, BALLAST], choir: retell(CHOIR), keeperAgain: retell({ ...LATER, ...RETURNS.keeper }), choirAgain: retell({ ...LATER, ...RETURNS.choir }) };
+const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER];
+
+const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), ...MOVE_MESSAGES];
+
+/** For the first meeting with each boss, and for every one after that. */
+const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: [...FIRST, ...MOVE_MESSAGES], choir: retell(CHOIR), listener: retell(LISTENER) };
+const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
+  keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }),
+};
 
 /** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver has done. */
-export function radioFor(bossNumber: number): readonly RadioMessage[] {
-  if (bossNumber === 0) return SETS.first;
-  if (!isReturn(bossNumber)) return SETS.choir;
-  return bossKind(bossNumber) === 'keeper' ? SETS.keeperAgain : SETS.choirAgain;
-}
+export const radioFor = (bossNumber: number, bossKinds?: number): readonly RadioMessage[] =>
+  (isReturn(bossNumber, bossKinds) ? LATER_SETS : FIRST_SETS)[bossKind(bossNumber, bossKinds)];

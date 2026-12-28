@@ -1,20 +1,21 @@
 import { WORLD } from '../config';
-import { count, isRecord, type SaveStore } from './save';
+import { isKnownBoss } from '../data/bosses';
+import { count, isRecord, parseBossKinds, type SaveStore } from './save';
 import type { Game } from './state';
 
 const KEY = 'gravelheart.win';
 
 /** What the story and the summary after a win tell about the run. */
-export type Win = Pick<Game, 'seed' | 'bossNumber' | 'deepestRow' | 'playTime' | 'echoes'>;
+export type Win = Pick<Game, 'seed' | 'bossNumber' | 'bossKinds' | 'deepestRow' | 'playTime' | 'echoes'>;
 
 /**
  * Keeps a win until the driver has seen its end, because the page can close before that. It only tells about
  * the run. Its echoes are in the profile already. It has a place of its own, so no older version in another
  * tab touches it.
  */
-export function keepWin(store: SaveStore, { seed, bossNumber, deepestRow, playTime, echoes }: Win): void {
+export function keepWin(store: SaveStore, { seed, bossNumber, bossKinds, deepestRow, playTime, echoes }: Win): void {
   try {
-    store.setItem(KEY, JSON.stringify({ seed, bossNumber, deepestRow, playTime, echoes } satisfies Win));
+    store.setItem(KEY, JSON.stringify({ seed, bossNumber, bossKinds, deepestRow, playTime, echoes } satisfies Win));
   } catch {
     // The ending is then lost if the page closes, but not the echoes.
   }
@@ -26,8 +27,10 @@ export function loadWin(store: SaveStore): Win | null {
   if (!isRecord(data)) return null;
   const { seed, bossNumber } = data;
   if (typeof seed !== 'number' || typeof bossNumber !== 'number' || !Number.isSafeInteger(bossNumber) || bossNumber < 0) return null;
+  const bossKinds = parseBossKinds(data['bossKinds']);
+  if (!isKnownBoss(bossNumber, bossKinds)) return null;
   return {
-    seed, bossNumber,
+    seed, bossNumber, bossKinds,
     deepestRow: count(data['deepestRow'], WORLD.soilRows + WORLD.chamberRows),
     playTime: count(data['playTime']), echoes: count(data['echoes']),
   };

@@ -2,6 +2,7 @@ import type { Game, GameEvent } from '../sim/state';
 import { CEILING } from '../sim/arena';
 import { canDrillBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
+import { isRumbling } from '../sim/listener';
 import { stratumIndexAt } from '../data/strata';
 import { clamp, nearness, pick } from '../util';
 
@@ -18,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40 } as const satisfies Record<Windup, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Windup, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -33,6 +34,12 @@ function humLevel(g: Game): number {
 /** So many rows above the chamber the hum starts. */
 const HUM_ROWS = 60;
 
+/** The Listener in the ground. It is louder when it is close, and silent while it listens. */
+function rumbleLevel({ boss, rig }: Game): number {
+  if (boss.kind !== 'listener' || boss.mode !== 'fighting' || !isRumbling(boss)) return 0;
+  return 0.35 + 0.5 * nearness(Math.abs(boss.x - rig.x));
+}
+
 /** All sound is synthesized. Nothing plays until start() runs from a key press or click. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -41,6 +48,7 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private drill: Loop | null = null;
   private jet: Loop | null = null;
+  private rumble: Loop | null = null;
   /** The three notes of the Choir. It stops when they do. */
   private hum: GainNode | null = null;
   private nextNote = 0;
@@ -73,6 +81,7 @@ export class Sound {
 
     this.drill = this.noiseLoop(this.master, 'bandpass', 380, 1.4, 62);
     this.jet = this.noiseLoop(this.master, 'lowpass', 620, 0.6);
+    this.rumble = this.noiseLoop(this.master, 'lowpass', 130, 2, 41);
     this.hum = ctx.createGain();
     this.hum.gain.value = 0;
     this.hum.connect(this.master);
@@ -212,6 +221,12 @@ export class Sound {
       case 'bellLanded': this.hiss(700, 0.5, 0.6); this.ring(220, 1.2); return;
       case 'bellBroke': this.hiss(3000, 0.9, 0.5); this.ring(330, 1.6); this.tone(500, 90, 0.8, 0.3, 'sawtooth'); return;
       case 'shock': this.hiss(420, 0.7, 0.9); this.tone(60, 240, 0.4, 0.5, 'sawtooth'); return;
+      case 'burst': this.hiss(800, 0.6, 0.9); this.tone(60, 200, 0.35, 0.6, 'sawtooth'); return;
+      case 'snap': this.tone(1_200, 300, 0.09, 0.3, 'square'); this.hiss(500, 0.3, 0.6); return;
+      case 'caveIn': this.hiss(260, 0.9, 0.6); return;
+      case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
+      case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
+      case 'caught': // The damage has a sound.
       case 'shocked': return;
       case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
       case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
@@ -236,6 +251,7 @@ export class Sound {
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);
 
+    this.rumble?.gain.gain.setTargetAtTime(g ? rumbleLevel(g) : 0, now, 0.06);
     this.hum?.gain.setTargetAtTime(g ? humLevel(g) : 0, now, 0.05);
 
     if (lowFuel && now > this.nextAlarm) {

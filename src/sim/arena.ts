@@ -35,6 +35,9 @@ export interface BlastHit {
   readonly strike: () => void;
 }
 
+/** Where the next hit of a boss comes from, while a sign of it shows. */
+export interface Danger { readonly x: number; readonly y: number }
+
 /** How far a blast is outside of something this large, by the longer side of the way. */
 export function blastGap(x: number, y: number, at: Platform & { readonly bottom: number }): number {
   const dx = Math.max(0, at.left - x, x - at.right);

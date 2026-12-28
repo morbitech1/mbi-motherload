@@ -99,8 +99,10 @@ const nearTown = (g: Game): boolean => g.rig.y <= TOWN_RESERVE.rows;
 const burnRate = (g: Game, work: number): number => (BURN.idle + work) * (1 - perkValue(g.perks, 'fuel'));
 
 /** How long the drill takes for a tile. Rock that is too hard for it counts like soil, because only the weight breaks that. */
-const tileSeconds = (g: Game, row: number, tile: Tile): number =>
-  soilSeconds(g, row) * (tile.kind === 'rock' && isDiggable(tile, g.upgrades.drill) ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1);
+function tileSeconds(g: Game, row: number, tile: Tile): number {
+  if (tile.kind === 'loose') return soilSeconds(g, row) * DIG.looseShare;
+  return soilSeconds(g, row) * (tile.kind === 'rock' && isDiggable(tile, g.upgrades.drill) ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1);
+}
 /** Liters that go into digging a tile, or into breaking it with the weight. */
 export const digFuel = (g: Game, row: number, tile: Tile): number => burnRate(g, BURN.dig) * tileSeconds(g, row, tile);
 
@@ -208,6 +210,7 @@ function finishDig(g: Game, tx: number, ty: number): void {
       g.rocksCut[tile.index] = (g.rocksCut[tile.index] ?? 0) + 1;
       return;
     case 'soil':
+    case 'loose':
     case 'empty':
     case 'foundation':
     case 'bedrock':

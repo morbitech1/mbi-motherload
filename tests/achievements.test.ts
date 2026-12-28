@@ -9,6 +9,7 @@ import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { hurtBell } from '../src/sim/choir';
+import { hurtListener, LISTENER } from '../src/sim/listener';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
@@ -19,7 +20,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, hurtKeeper } from './helpers';
+import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, hurtKeeper } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -98,6 +99,15 @@ function wearChoirDown(d: Driver): void {
 function breakLastBell(d: Driver): void {
   const [last] = choirOf(d.g).bells;
   if (last) hurtBell(d.g, choirOf(d.g), last, 1);
+  d.look();
+}
+
+/** Leaves the Listener with one point. */
+function wearListenerDown(d: Driver): void {
+  // Room for the rig in the packed ground, or a save would find it buried.
+  for (let y = WORLD.soilRows; y < WORLD.soilRows + 5; y++) setCell(d.g.world, 5, y, CELL.empty);
+  wakeBoss(d);
+  hurtListener(d.g, listenerOf(d.g), listenerOf(d.g).hp - 1);
   d.look();
 }
 
@@ -195,6 +205,21 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     boss: 1,
     almost: wearChoirDown,
     now: breakLastBell,
+  },
+  rumble: {
+    boss: 2,
+    almost: (d) => d.visit(10, WORLD.soilRows - 1),
+    now: wakeBoss,
+  },
+  listener: {
+    boss: 2,
+    almost: wearListenerDown,
+    now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
+  },
+  untouched: {
+    boss: 2,
+    almost: wearListenerDown,
+    now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
   },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
@@ -553,6 +578,40 @@ describe('beating the Choir on the beat', () => {
   });
 });
 
+describe('beating the Listener before it finds you', () => {
+  /** Stands still while it comes for the engine. */
+  const getCaught = (d: Driver): void => {
+    d.g.rig.hull = 1e6;
+    d.visit(10, WORLD.soilRows + 8);
+    d.g.rig.mercy = 0;
+    listenerOf(d.g).act = { kind: 'rise', left: 0.02, spot: { column: 10, floor: WORLD.soilRows + 9, top: WORLD.soilRows + 5 }, blind: true };
+    d.drive(LISTENER.burstSeconds);
+    expect(d.g.feats.caught).toBe(true);
+  };
+  const finish = (d: Driver): void => { hurtListener(d.g, listenerOf(d.g), 1e6); d.look(); };
+
+  it('does not count when it hit the rig once, also after the page was closed', () => {
+    const d = new Driver(makeStore(), plainGame(1, 2));
+    wakeBoss(d);
+    getCaught(d);
+    const later = reopen(d);
+    expect(later.g.feats.caught).toBe(true);
+    finish(later);
+    expect([later.has('listener'), later.has('untouched')]).toEqual([true, false]);
+  });
+
+  it('counts when that was in an earlier fight', () => {
+    const d = new Driver(makeStore(), plainGame(1, 2));
+    wakeBoss(d);
+    getCaught(d);
+    d.visit(5, WORLD.soilRows - 40);
+    expect(d.g.boss.mode).toBe('asleep');
+    wakeBoss(d);
+    finish(d);
+    expect(d.has('untouched')).toBe(true);
+  });
+});
+
 describe('a page that closes in the middle', () => {
   const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(2); };
   const finish = (d: Driver): void => {
@@ -615,7 +674,7 @@ describe('a page that closes in the middle', () => {
     wakeBoss(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
     expect(d.g.boss.mode).toBe('fighting');
-    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true });
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
     finish(d);
     expect(d.has('quiet')).toBe(false);
   });
@@ -918,7 +977,7 @@ describe('the job board', () => {
     const d = reopen(start, (data) => { data['feats'] = note(start); });
     expect(d.g.jobs).toEqual(start.g.jobs);
     expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
-    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
     expect(d.has('payday')).toBe(false);
     finishJobs(d.g);
     d.visit(WORLD.width - 1, 40);

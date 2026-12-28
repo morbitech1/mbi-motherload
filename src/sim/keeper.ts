@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 export const KEEPER = {
@@ -38,11 +38,11 @@ export interface Keeper extends BossState {
 
 const REST_Y = FLOOR - KEEPER.halfHeight;
 
-export const keeperHealth = (bossNumber: number): number => KEEPER.maxHp * bossStrength(bossNumber).health;
+export const keeperHealth = (bossNumber: number, bossKinds?: number): number => KEEPER.maxHp * bossStrength(bossNumber, bossKinds).health;
 
-export function createKeeper(bossNumber: number): Keeper {
+export function createKeeper(bossNumber: number, bossKinds?: number): Keeper {
   return {
-    kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber), facing: -1,
+    kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber, bossKinds), facing: -1,
     attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, saidHalf: false, hurtFlash: 0, braced: 0,
     shards: [], waves: [], rocks: [],
   };
@@ -91,10 +91,29 @@ export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: nu
   };
 }
 
-export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.bossNumber) / 2;
+export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.bossNumber, g.bossKinds) / 2;
+
+/** Where the next hit comes from: rocks from above, spines from below, and everything else from the Keeper. */
+export function keeperDanger({ rig }: Game, { attack, rocks, x, y }: Keeper): Danger | null {
+  if (attack.kind === 'windup') {
+    switch (attack.next) {
+      case 'rockfall': return { x: rig.x, y: CEILING };
+      case 'spines': return { x: rig.x, y: y - KEEPER.halfHeight };
+      case 'shards':
+      case 'slam': return { x, y };
+      default: {
+        const _exhaustive: never = attack.next;
+        return _exhaustive;
+      }
+    }
+  }
+  if (attack.kind === 'slam') return { x, y: FLOOR };
+  const above = rocks.filter((rock) => rock.warn > 0 && Math.abs(rock.x - rig.x) < 1.5).sort((a, b) => a.warn - b.warn)[0];
+  return above ? { x: above.x, y: above.y } : null;
+}
 
 /** Seconds until the next attack. A Keeper that comes back is faster. */
-const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber).pace });
+const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber, g.bossKinds).pace });
 
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
 function chooseAttack(g: Game, k: Keeper): Attack {
@@ -148,7 +167,7 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
       const gap = rig.x - k.x;
       if (Math.abs(gap) > 0.6 && !rig.onBoss) {
         k.facing = gap > 0 ? 1 : -1;
-        const dx = k.facing * (isEnraged(g, k) ? 2.4 : 1.6) * dt / bossStrength(g.bossNumber).pace;
+        const dx = k.facing * (isEnraged(g, k) ? 2.4 : 1.6) * dt / bossStrength(g.bossNumber, g.bossKinds).pace;
         k.x = clamp(k.x + dx, KEEPER.halfWidth + 0.2, WORLD.width - KEEPER.halfWidth - 0.2);
       }
       if (attack.left <= 0) {
@@ -218,7 +237,7 @@ export function stepKeeper(g: Game, k: Keeper, drilling: boolean, dt: number): v
     if (isInArena(g)) k.mode = 'fighting';
     return;
   }
-  if (hasLeft(g)) { Object.assign(k, { ...createKeeper(g.bossNumber), saidHalf: k.saidHalf }); return; }
+  if (hasLeft(g)) { Object.assign(k, { ...createKeeper(g.bossNumber, g.bossKinds), saidHalf: k.saidHalf }); return; }
 
   stepAttack(g, k, dt);
   stepHazards(g, k, dt);

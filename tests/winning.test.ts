@@ -14,7 +14,8 @@ import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/sav
 import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { choirOf, hurtKeeper, keeperOf, oldWin, putInCell, run } from './helpers';
+import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run } from './helpers';
+import { hurtListener } from '../src/sim/listener';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
@@ -144,7 +145,7 @@ describe('beating the boss', () => {
     expect(pointerTargets(game)).toEqual([]);
   });
 
-  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
+  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Listener', 1000], [3, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
     game = begin(createGame(1, undefined, number));
     game.echoes = 9;
     Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
@@ -155,7 +156,9 @@ describe('beating the boss', () => {
     expect(sign.className).toBe('boss');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
     expect(text('.echoes')).toBe('9 echoes');
-    if (name === 'Keeper') beat(game); else beatChoir(game);
+    if (name === 'Keeper') beat(game);
+    else if (name === 'Choir') beatChoir(game);
+    else hurtListener(game, listenerOf(game), 1e6);
     play(1 / 60);
     expect(menuTitle()).toBeNull();
     expect(sign.hidden).toBe(false);
@@ -359,16 +362,17 @@ describe('an ending that the page closed on', () => {
   });
 
   it('brings a move only the first time that a boss falls', () => {
-    for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
-      localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, deepestRow: 534, playTime: 60, echoes: 0 }));
+    // A win from before the third boss does not say how many there were, and then there were two.
+    for (const bossKinds of [undefined, 2, 3]) for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
+      localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, bossKinds, deepestRow: 534, playTime: 60, echoes: 0 }));
       reload();
       click('summary');
-      expect(menuTitle()).toBe(`You beat the ${bossName(bossNumber)}`);
-      expect(text('.menu-body').includes('You got'), `boss ${bossNumber}`).toBe(bossNumber === 0);
+      expect(menuTitle()).toBe(`You beat the ${bossName(bossNumber, bossKinds ?? 2)}`);
+      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch'][bossNumber]);
     }
   });
 
-  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}'])(
+  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}', '{"seed":1,"bossNumber":3,"bossKinds":5}'])(
     'is skipped when nobody can tell what it was: %s', (value) => {
       localStorage.setItem(WIN, value);
       reload();
@@ -382,7 +386,6 @@ describe('an ending that the page closed on', () => {
     expect(menuTitle()).toBe('You beat the Choir');
     click('summary');
     expect(text('.stats')).toMatch(/^Deepest point(0|2,670) m.*Echoes for the Choir750$/);
-    expect(text('.menu-body')).not.toContain('You got');
     expect(text('.stats')).not.toMatch(/NaN|undefined|null|Infinity/);
     expect(profile().echoes).toBe(9);
   });
@@ -526,7 +529,7 @@ describe('a run that is won', () => {
 
 describe('how many bosses a driver has beaten', () => {
   it('decides the boss of the next run, and a lost run changes nothing', () => {
-    setProfile({ echoes: 0, perks: {}, runsEnded: 4, endedSeeds: [], bossesBeaten: 3 });
+    setProfile({ echoes: 0, perks: {}, runsEnded: 4, endedSeeds: [], bossesBeaten: 2, bossWins: { 3: 3 } });
     tap('Escape');
     click('title', 'new', 'replace');
     game = currentGame();
@@ -538,7 +541,7 @@ describe('how many bosses a driver has beaten', () => {
 
   it('is at least one more than the number of the boss that fell, and never less than before', () => {
     const wins = (bossNumber: number, before: number): number => {
-      setProfile({ bossesBeaten: before });
+      setProfile({ bossWins: { 3: before } });
       const g = createGame(50 + bossNumber, undefined, bossNumber);
       g.boss.mode = 'fallen';
       cashIn(localStorage, g);

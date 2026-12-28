@@ -1,15 +1,20 @@
 import { RIG, WORLD } from '../src/config';
+import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import type { PartId } from '../src/data/parts';
 import type { Choir } from '../src/sim/choir';
 import { step } from '../src/sim/game';
 import type { Job } from '../src/sim/jobs';
 import { hurtKeeper as hurt, type Keeper } from '../src/sim/keeper';
+import type { Listener } from '../src/sim/listener';
 import type { SaveStore } from '../src/sim/save';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 
 export const DT = 1 / 120;
+
+/** The number of a boss when it comes for the first time, or for a later time. */
+export const bossAt = (kind: BossKind, round = 0): number => round * BOSS_KINDS.length + BOSS_KINDS.indexOf(kind);
 
 /** Runs the game and returns every event it produced. */
 export function run(g: Game, seconds: number, input: Partial<Controls> = {}): GameEvent[] {
@@ -108,6 +113,11 @@ export function keeperOf({ boss }: Game): Keeper {
 
 export function choirOf({ boss }: Game): Choir {
   if (boss.kind !== 'choir') throw new Error('this run has another boss');
+  return boss;
+}
+
+export function listenerOf({ boss }: Game): Listener {
+  if (boss.kind !== 'listener') throw new Error('this run has another boss');
   return boss;
 }
 

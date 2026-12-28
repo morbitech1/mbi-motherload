@@ -38,6 +38,8 @@ export class Effects {
 
   get shake(): number { return this.shakePower; }
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
+  /** Keeps shaking at least this much. */
+  rumble(amount: number): void { this.shakePower = Math.max(this.shakePower, amount); }
 
   label(x: number, y: number, text: string, color: string, life = 1.3): void {
     // Stack labels that would start on top of each other.
@@ -139,6 +141,20 @@ export class Effects {
         this.addShake(0.35);
         return;
       case 'shock': this.addShake(0.3); return;
+      case 'burst':
+        this.burst(event.x, event.y - 1, 50, ['#b58aa0', '#8a5a90', '#efe6d2'], 7);
+        this.addShake(0.35);
+        return;
+      case 'snap':
+        this.burst(event.x, event.y - 0.5, 18, ['#fffaf0', '#efe6d2'], 5, { gravity: 5 });
+        this.addShake(0.15);
+        return;
+      case 'caveIn': this.smoke(event.x, event.y - 1, 14, 'rgba(150,120,140,0.5)'); return;
+      case 'swallowed':
+        this.burst(event.x, event.y, 40, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7, { gravity: 2, drag: 3 });
+        this.label(event.x, event.y - 1.2, 'Swallowed, double damage', '#ffe9a8', 1.8);
+        this.addShake(0.3);
+        return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
@@ -161,6 +177,8 @@ export class Effects {
       case 'radio':
       case 'bossWindup':
       case 'shocked':
+      case 'caught':
+      case 'pitch':
         return;
       default: {
         const _exhaustive: never = event;
@@ -179,7 +197,7 @@ export class Effects {
     } else if (event.kind === 'explosion') {
       this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
     } else if (event.kind === 'blastSeen' || event.kind === 'hitWasted' || event.kind === 'rockHeld') {
-      const why = event.kind === 'blastSeen' ? 'Too high. It saw that coming' : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
+      const why = event.kind === 'blastSeen' ? `Too high. It ${g.boss.kind === 'listener' ? 'heard that fall' : 'saw that coming'}` : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
       // The charge itself can be far below, off the screen.
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.

@@ -13,11 +13,15 @@ export interface Target {
   readonly cell: readonly [x: number, y: number];
   readonly color: string;
   readonly name?: string;
+  /** Takes the place of the name and the distance. */
+  readonly label?: string;
+  /** Half the size of its arrow, if that is another one. */
+  readonly size?: number;
 }
 
 export const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
 
-export const labelOf = (t: Target): string => `${t.name ?? ''}${Math.round(distance(t) * WORLD.metersPerRow)} m`;
+export const labelOf = (t: Target): string => t.label ?? `${t.name ?? ''}${Math.round(distance(t) * WORLD.metersPerRow)} m`;
 
 /** A point on the screen, measured from the rig. One unit is the size of an arrow's own tile, at every zoom. */
 interface Point {
@@ -99,7 +103,7 @@ export type Places = Map<string, Pointer & { readonly spot: Spot; readonly bette
 
 const labelWidth = (t: Target): number => labelOf(t).length * 0.07;
 const areasOf = (target: Target, { arrow, label }: Pose): [arrow: Area, label: Area] =>
-  [areaAt(arrow.x, arrow.y, SIZE, SIZE), areaAt(arrow.x + label.x, arrow.y + label.y, labelWidth(target), 0.16)];
+  [areaAt(arrow.x, arrow.y, target.size ?? SIZE, target.size ?? SIZE), areaAt(arrow.x + label.x, arrow.y + label.y, labelWidth(target), 0.16)];
 
 /** How far some areas can go in a direction together, at most `most`, with this much room to the others where they end. */
 function reachOf(areas: readonly Area[], { x, y }: Point, others: readonly Area[], most: number, room: number): number {

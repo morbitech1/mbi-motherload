@@ -56,6 +56,17 @@ export function oreIndexAt(row: number, rng: Rng): number {
   return 0;
 }
 
+/** The best ore that is at least this share of the ore in a row. A better one is so rare there that it counts anyway. */
+const GOOD_SHARE = 0.05;
+
+/** The best ore of a row, by its position in ORES. Whatever comes after it is at least as good. The cheapest ore of a row is never the best one. */
+export function bestOreAt(row: number): number {
+  const weights = ORES.map((ore) => oreWeightAt(ore.rows, row));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const cheapest = weights.findIndex((weight) => weight > 0);
+  return Math.max(cheapest + 1, weights.findLastIndex((weight) => weight > 0 && weight >= total * GOOD_SHARE));
+}
+
 /** Average value of one unit of ore dug at this row. */
 export function oreValueAt(row: number): number {
   let total = 0;

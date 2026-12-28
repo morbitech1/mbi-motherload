@@ -346,7 +346,7 @@ function supply(k: ShopHooks): MenuView {
 function bunk(k: ShopHooks): MenuView {
   const { game: g } = k;
   const saved = k.save();
-  const log = radioFor(g.bossNumber).filter((m) => g.radioLog.includes(m.id));
+  const log = radioFor(g.bossNumber, g.bossKinds).filter((m) => g.radioLog.includes(m.id));
   return {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [
