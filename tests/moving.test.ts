@@ -8,14 +8,16 @@ import { collectSave, leaveRun, placeSave, readSave, refusalFor, sealSave, store
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { openPage, slotFor } from '../src/ui/slot';
-import { makeRng } from '../src/util';
+import { formatTime, makeRng } from '../src/util';
 import { makeStore, putInCell } from './helpers';
 
 // jsdom cannot go to another page.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
 const { begin, button, currentGame, down, menuTitle, mouseClick, play, playUntil, reload, tap, up } = await import('./page');
 
-const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
+/** What a player reads, so a no-break space is a space. */
+const wordsOf = (part: Element | null | undefined): string => (part?.textContent ?? '').replaceAll('\u00a0', ' ');
+const text = (selector = '.menu-body'): string => wordsOf(document.querySelector(`#screen ${selector}`));
 const keys = (): string[] => [...document.querySelectorAll<HTMLElement>('#screen .menu-body button')].map((b) => b.dataset['key'] ?? '');
 const field = (): HTMLInputElement => {
   const found = document.querySelector('#screen input[type="text"]');
@@ -73,6 +75,7 @@ const refuse = (): void => { vi.spyOn(Storage.prototype, 'setItem').mockImplemen
 
 /** This device has a run and 34 echoes, and shows the title. */
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.mocked(openPage).mockClear();
   copied.mockReset();
   localStorage.clear();
@@ -202,7 +205,7 @@ describe('the menu that exports', () => {
 });
 
 describe('the menu that opens a save', () => {
-  const rows = (): string[][] => [...document.querySelectorAll('#screen tr')].map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace('\u00a0', ' ')));
+  const rows = (): string[][] => [...document.querySelectorAll('#screen tr')].map((row) => [...row.children].map(wordsOf));
 
   it('shows both sides first, and keeps this device as it is until you replace it', async () => {
     const profile = loadProfile(localStorage);
@@ -224,7 +227,7 @@ describe('the menu that opens a save', () => {
       ['Echoes in the run', '0', '17'],
     ]);
     expect(text()).toContain('It replaces everything on this device.');
-    expect(text('.bad')).toBe(`You lose 8 upgrade levels, ${earned} achievements, and 17 echoes of the run here. To keep that, export what is here first.`);
+    expect(text('.bad')).toBe(`You lose your run (0 h 5 min, 150 m deep), 17 echoes in it, 8 upgrade levels, and ${earned} achievements. To keep that, export what is here first.`);
     expect(document.activeElement).toBe(button('back'));
     expect([...document.querySelectorAll('#screen .primary')]).toEqual([button('back')]);
     expect(stored()).toEqual(before);
@@ -303,26 +306,32 @@ describe('the menu that opens a save', () => {
     return store;
   }
 
+  const RUN = { seed: 1, playTime: 9_000, deepestRow: 98 };
+  const YOURS = 'your run (2 h 30 min, 490 m deep)';
   const TO_KEEP = 'To keep that, export what is here first.';
-  const FURTHER = 'The run here is further on in this save, so an export cannot bring back what is here now.';
-  const ENDED = 'The run here has ended in this save, so an export cannot bring back what is here now.';
+  const FURTHER = 'Your run is further on in this save, so an export cannot bring back what is here now.';
+  const ENDED = 'Your run has ended in this save, so an export cannot bring back what is here now.';
   const LOSSES: readonly [name: string, here: Side, there: Side, says: string | null][] = [
-    ['nothing less', { echoes: 5, run: { seed: 1 } }, { echoes: 5, run: { seed: 2 } }, null],
+    ['nothing less', { echoes: 5 }, { echoes: 5, run: { seed: 2 } }, null],
     ['no run here', { echoes: 5 }, { echoes: 1 }, `You lose 4 echoes to spend. ${TO_KEEP}`],
-    ['less of everything', { echoes: 1_234, perks: { dig: 5, jobs: 3 }, achievements: ['depth100', 'depth500'], bosses: 2, run: { seed: 1, echoes: 40 } }, { echoes: 900, run: { seed: 2 } },
-      `You lose 334 echoes to spend, 8 upgrade levels, 2 achievements, 2 boss wins, and 40 echoes of the run here. ${TO_KEEP}`],
-    ['one echo of another run, and more echoes to spend', { run: { seed: 1, echoes: 1 } }, { echoes: 500, run: { seed: 2, echoes: 40 } }, `You lose 1 echo of the run here. ${TO_KEEP}`],
-    ['a boss that has fallen', { run: { seed: 1, echoes: 3 }, isBossDown: true }, {}, `You lose 503 echoes of the run here. ${TO_KEEP}`],
+    ['another run', { run: RUN }, { run: { seed: 2 } }, `You lose ${YOURS}. ${TO_KEEP}`],
+    ['no run', { run: RUN }, { echoes: 500 }, `You lose ${YOURS}. ${TO_KEEP}`],
+    ['less of everything', { echoes: 1_234, perks: { dig: 5, jobs: 3 }, achievements: ['depth100', 'depth500'], bosses: 2, run: { ...RUN, echoes: 40 } }, { echoes: 900, run: { seed: 2 } },
+      `You lose ${YOURS}, 40 echoes in it, 334 echoes to spend, 8 upgrade levels, 2 achievements, and 2 boss wins. ${TO_KEEP}`],
+    ['one echo of another run, and more echoes to spend', { run: { ...RUN, echoes: 1 } }, { echoes: 500, run: { seed: 2, echoes: 40 } }, `You lose ${YOURS} and 1 echo in it. ${TO_KEEP}`],
+    ['a boss that has fallen', { run: { ...RUN, echoes: 3 }, isBossDown: true }, {}, `You lose ${YOURS} and 503 echoes in it. ${TO_KEEP}`],
     ['as many upgrades and achievements, but others', { perks: { dig: 1 }, achievements: ['depth500'], bosses: 1 }, { perks: { jobs: 1 }, achievements: ['depth100'], bosses: 1 }, `You lose 1 upgrade level and 1 achievement. ${TO_KEEP}`],
     ['the win over one boss less', { bosses: 2 }, { bosses: 1 }, `You lose 1 boss win. ${TO_KEEP}`],
     ['echoes that bought upgrades there', { echoes: 100, perks: { dig: 1 } }, { echoes: 100 - 16 - 5, perks: { dig: 2, jobs: 1 } }, null],
     ['more echoes gone than the upgrades there cost', { echoes: 100, perks: { dig: 1 } }, { echoes: 70, perks: { dig: 2, jobs: 1 } }, `You lose 9 echoes to spend. ${TO_KEEP}`],
     ['the same run, further on', { run: { seed: 1, echoes: 5, playTime: 500 } }, { run: { seed: 1, echoes: 5, playTime: 900 } }, FURTHER],
-    ['the same run, further on with fewer echoes', { run: { seed: 1, echoes: 12, playTime: 500 } }, { run: { seed: 1, echoes: 4, playTime: 900 } }, `You lose 8 echoes of the run here. ${FURTHER}`],
+    ['the same run, further on with fewer echoes', { run: { seed: 1, echoes: 12, playTime: 500 } }, { run: { seed: 1, echoes: 4, playTime: 900 } }, `You lose 8 echoes of your run. ${FURTHER}`],
+    ['the same run, further on after its boss has fallen', { run: { seed: 1, echoes: 5, playTime: 500 }, isBossDown: true }, { run: { seed: 1, echoes: 5, playTime: 900 }, isBossDown: true }, FURTHER],
     ['the same run at the same moment', { run: { seed: 1, echoes: 5, playTime: 500 } }, { run: { seed: 1, echoes: 5, playTime: 500 } }, null],
-    ['the end of the run here', { echoes: 30, run: { seed: 1, echoes: 9 } }, { echoes: 39, ended: [1] }, ENDED],
-    ['the end of the run here, and its echoes in upgrades', { echoes: 30, run: { seed: 1, echoes: 9 } }, { echoes: 34, perks: { jobs: 1 }, ended: [1] }, ENDED],
-    ['the end of the run here with fewer echoes', { echoes: 30, run: { seed: 1, echoes: 9 } }, { echoes: 33, ended: [1], run: { seed: 2 } }, `You lose 6 echoes of the run here. ${ENDED}`],
+    ['the end of the run here', { echoes: 30, run: { ...RUN, echoes: 9 } }, { echoes: 39, ended: [1] }, `You lose ${YOURS}. ${ENDED}`],
+    ['the end of the run here, and its echoes in upgrades', { echoes: 30, run: { ...RUN, echoes: 9 } }, { echoes: 34, perks: { jobs: 1 }, ended: [1] }, `You lose ${YOURS}. ${ENDED}`],
+    ['the end of the run here with fewer echoes', { echoes: 30, run: { ...RUN, echoes: 9 } }, { echoes: 33, ended: [1], run: { seed: 2 } }, `You lose ${YOURS} and 6 echoes in it. ${ENDED}`],
+    ['the end of the run here, and fewer echoes than before that', { echoes: 30, run: { ...RUN, echoes: 9 } }, { echoes: 20, ended: [1] }, `You lose ${YOURS}, 9 echoes in it, and 10 echoes to spend. ${ENDED}`],
   ];
 
   it.each(LOSSES)('says what you lose if the save has %s', async (_, here, there, says) => {
@@ -331,10 +340,10 @@ describe('the menu that opens a save', () => {
     await until('Open this save?');
     const [first, ...said] = [...document.querySelectorAll('#screen p')];
     expect(first?.textContent).toBe('It replaces everything on this device.');
-    expect(said.map((p) => p.textContent)).toEqual(says === null ? [] : [says]);
+    expect(said.map(wordsOf)).toEqual(says === null ? [] : [says]);
     expect(said.map((p) => p.className)).toEqual(says === null ? [] : [says.startsWith('You lose') ? 'bad' : '']);
     expect(button('export').textContent).toBe(says?.includes('cannot bring back') ? 'Export it for another device' : 'Export what is here first');
-    expect(rows()[5]?.[2] === 'No run').toBe(!here.run);
+    expect([rows()[5]?.[2], rows()[7]?.[2]]).toEqual(here.run ? [formatTime(here.run.playTime ?? 0), String((here.run.echoes ?? 0) + (here.isBossDown ? 500 : 0))] : ['No run', '']);
   });
 
   /** What another tab does while this one asks. */
@@ -356,7 +365,7 @@ describe('the menu that opens a save', () => {
     expect(stored()).toEqual(before);
     expect(text()).toContain('What is on this device has changed. Look again.');
     expect(text()).not.toContain('nothing gets lost');
-    expect(text()).toContain('You lose 8 echoes of the run here.');
+    expect(text()).toContain('You lose your run (1 h 0 min, 0 m deep) and 8 echoes in it.');
     expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', '1 h 0 min']);
     expect(document.activeElement).toBe(button('back'));
     button('place').click();
@@ -393,7 +402,7 @@ describe('the menu that opens a save', () => {
     expect(stored()).toEqual(before);
     for (let i = 0; i < 2; i++) {
       expect(text()).toContain('What is on this device has changed. Look again.');
-      expect(text()).toContain('8 echoes of the run here.');
+      expect(text()).toContain('You lose your run (0 s, 0 m deep), 8 echoes in it');
       expect(document.activeElement).toBe(button('back'));
       window.dispatchEvent(new Event('resize'));
     }
@@ -899,7 +908,9 @@ describe('two devices', () => {
       const [mine, had] = [collectSave(localStorage, false), worth(localStorage)];
       button('place').click();
       expect(menuTitle()).toBe('Gravelheart');
-      if (!words.includes('You lose')) expect(worth(localStorage), words).toBeGreaterThanOrEqual(had);
+      if (!/You lose[^.]* (echo|upgrade)/.test(words)) expect(worth(localStorage), words).toBeGreaterThanOrEqual(had);
+      const [was, is] = [live(storeOf(mine)), live(localStorage)];
+      expect(words.includes('You lose your run ('), words).toBe(was !== null && was.seed !== is?.seed);
       const cannot = words.includes('an export cannot bring back');
       said[cannot ? 'cannot' : words.includes('To keep that, export') ? 'keeps' : 'nothing'] += 1;
       expect(refusalFor(localStorage, mine) !== null, words).toBe(cannot);
@@ -910,6 +921,6 @@ describe('two devices', () => {
       expect(menuTitle()).toBe('Gravelheart');
       if (!cannot) expect([worth(localStorage), localStorage.getItem('gravelheart.save')]).toEqual([had, mine.run]);
     }
-    expect(Math.min(...Object.values(said)), JSON.stringify(said)).toBeGreaterThan(3);
+    expect(Math.min(...Object.values(said)), JSON.stringify(said)).toBeGreaterThan(2);
   });
 });

@@ -170,12 +170,15 @@ function withEndedSeeds(store: SaveStore, save: Save): string | null {
 }
 
 export interface Loss {
+  /** The run here, unless it goes on in the save. */
+  readonly run: Game | null;
   /** Echoes to spend. */
   readonly echoes: number;
   readonly levels: number;
   readonly achievements: number;
   /** Each boss that fell can have brought a move. */
   readonly wins: number;
+  /** Of the run here. */
   readonly runEchoes: number;
 }
 
@@ -185,8 +188,10 @@ export function lossFrom(store: SaveStore, save: Save): Loss {
   const [run, other] = [runIn(store), runIn(storeOf(save))];
   const spent = PERK_IDS.flatMap((id) => PERKS[id].levels.slice(here.perks[id], there.perks[id])).reduce((sum, { price }) => sum + price, 0);
   const gain = there.echoes + spent - here.echoes;
-  const kept = run && other?.seed === run.seed ? keptEchoes(other) : run && there.endedSeeds.includes(run.seed) ? Math.max(0, gain) : 0;
+  const goesOn = run && other?.seed === run.seed;
+  const kept = goesOn ? keptEchoes(other) : run && there.endedSeeds.includes(run.seed) ? Math.max(0, gain) : 0;
   return {
+    run: goesOn ? null : run,
     echoes: Math.max(0, -gain),
     levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
     achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,

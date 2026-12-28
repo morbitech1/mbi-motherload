@@ -3,7 +3,7 @@ import { PERK_IDS } from '../data/perks';
 import { loadProfile } from '../sim/profile';
 import { loadGame, type SaveStore } from '../sim/save';
 import { canSeal } from '../sim/seal';
-import type { Game } from '../sim/state';
+import { keptEchoes, type Game } from '../sim/state';
 import { collectSave, isEmpty, lossFrom, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Loss, type Refusal, type Save, type Unreadable } from '../sim/transfer';
 import { formatEchoes, formatInt, formatMeters, formatTime } from '../util';
 import { h } from './dom';
@@ -230,17 +230,20 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
   k.openMenu(() => ({ title: 'Open this save?', className: 'compare', startsAtTop: true, onClose: back, body }));
 }
 
+const depthOf = (g: Game): string => formatMeters(g.deepestRow * WORLD.metersPerRow);
+
 /** What the player loses, and whether an export can bring it back. Null if there is nothing to say. */
-function aboutLoss({ echoes, levels, achievements, wins, runEchoes }: Loss, fault: Refusal | null): HTMLElement | null {
+function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss, fault: Refusal | null): HTMLElement | null {
   const some = (count: number, one: string): string => (count === 0 ? '' : `${count} ${one}${count === 1 ? '' : 's'}`);
   const lost = [
+    run ? `your run (${formatTime(run.playTime)}, ${depthOf(run)} deep)` : '',
+    runEchoes > 0 ? `${formatEchoes(runEchoes)} ${run ? 'in it' : 'of your run'}` : '',
     echoes > 0 ? `${formatEchoes(echoes)} to spend` : '',
     some(levels, 'upgrade level'), some(achievements, 'achievement'), some(wins, 'boss win'),
-    runEchoes > 0 ? `${formatEchoes(runEchoes)} of the run here` : '',
   ].filter(Boolean);
   const said = [
     lost.length > 0 ? `You lose ${list(lost)}.` : '',
-    fault ? `The run here ${fault === 'ended' ? 'has ended' : 'is further on'} in this save, so an export cannot bring back what is here now.`
+    fault ? `Your run ${fault === 'ended' ? 'has ended' : 'is further on'} in this save, so an export cannot bring back what is here now.`
       : lost.length > 0 ? 'To keep that, export what is here first.' : '',
   ].filter(Boolean);
   return said.length === 0 ? null : h('p', { class: lost.length > 0 ? 'bad' : '' }, said.join(' '));
@@ -256,7 +259,7 @@ function contents(sides: readonly (readonly [name: string, store: SaveStore])[])
     return [
       ...(unreadableIn(store).includes('profile') ? ['Not readable', '', '', '']
         : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, bossesBeaten].map(formatInt)),
-      ...(run.kind === 'loaded' ? [formatTime(run.game.playTime), formatMeters(run.game.deepestRow * WORLD.metersPerRow), formatInt(run.game.echoes)]
+      ...(run.kind === 'loaded' ? [formatTime(run.game.playTime), depthOf(run.game), formatInt(keptEchoes(run.game))]
         : [run.kind === 'broken' ? 'Not readable' : 'No run', '', '']),
     ];
   });
