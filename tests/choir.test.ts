@@ -11,7 +11,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { choirOf, DT, plainGame, run } from './helpers';
+import { choirOf, DT, plainGame, run, until } from './helpers';
 
 const STANDING = FLOOR - RIG.halfHeight;
 
@@ -68,17 +68,6 @@ function standOn(g: Game, bell: Bell): void {
 function breakBells(g: Game, count: number): void {
   for (let i = 0; i < count; i++) hurtBell(g, choirOf(g), bellAt(g, i), 1e6);
   g.events.length = 0;
-}
-
-/** Steps until something is so, and says how long that took. */
-function until(g: Game, isSo: () => boolean, input: Partial<Controls> = {}, limit = 60): number {
-  let t = 0;
-  while (!isSo()) {
-    if (t > limit) throw new Error('it never came to that');
-    step(g, { ...NO_INPUT, ...input }, DT);
-    t += DT;
-  }
-  return t;
 }
 
 const hurtBy = (events: readonly GameEvent[]): readonly number[] => events.flatMap((e) => (e.kind === 'hurt' && e.cause === 'choir' ? [e.amount] : []));
@@ -766,14 +755,12 @@ describe('a slam on the Choir', () => {
     const hull = g.rig.hull;
     expect(slam(g).map((e) => e.kind)).toContain('songBroken');
     const bell = bellAt(g, 1);
-    let rode = 0;
-    while (bell.place.kind === 'fall') {
-      run(g, DT);
+    const rode = until(g, () => {
       hold(g);
       expect(g.rig.onBoss).toBe(true);
       expect(g.rig.y).toBeCloseTo(bell.y - CHOIR.height - RIG.halfHeight, 5);
-      rode += DT;
-    }
+      return bell.place.kind !== 'fall';
+    });
     expect(rode).toBeGreaterThan(0.2);
     expect([bell.place.kind, bell.hp, choirOf(g).notes.length]).toEqual(['stuck', CHOIR.bellHp, 0]);
     expect(g.rig.hull).toBe(hull);

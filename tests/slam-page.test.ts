@@ -11,7 +11,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { pick } from '../src/util';
 import { choirOf, plainGame } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 const COLUMN = 20;
 const GROUND = 60;
@@ -37,7 +37,7 @@ function start(tiles = 14, bossNumber = 1): void {
 
 const isOpen = (row: number): boolean => getCell(game.world, COLUMN, row) === CELL.empty;
 const rows = (): number => { let n = 0; while (isOpen(GROUND + n)) n += 1; return n; };
-function land(): void { for (let i = 0; i < 300 && !game.rig.grounded; i++) play(1 / 60); expect(game.rig.grounded).toBe(true); }
+const land = (): number => playUntil(() => game.rig.grounded);
 
 const FINGER = { pointerId: 11, pointerType: 'touch', isPrimary: true };
 /** Where the finger is, in pixels. */
@@ -66,7 +66,7 @@ describe('a slam with the keys', () => {
     down('ArrowDown');
     play(0.05);
     up('ArrowDown');
-    while (game.rig.slamming || !isOpen(GROUND)) play(1 / 60);
+    playUntil(() => !game.rig.slamming && isOpen(GROUND));
     const saved = loadGame(localStorage);
     if (saved.kind !== 'loaded') throw new Error('nothing was saved');
     expect(getCell(saved.game.world, COLUMN, GROUND)).toBe(CELL.empty);
@@ -217,8 +217,8 @@ describe('a slam with a finger', () => {
   });
 
   it('needs time for the ring before the landing. A press that comes too late for it does not dig either', () => {
-    const fall = (tiles: number): number => { start(tiles); let t = 0; while (!game.rig.grounded) { play(1 / 60); t += 1 / 60; } return t; };
-    const whole = fall(8);
+    start(8);
+    const whole = land();
     // Shorter than 0.15 seconds, it is a press for the ground that the rig is about to reach.
     for (const [before, broken] of [[0.2, 0], [0.08, 1]] as const) {
       start(8);

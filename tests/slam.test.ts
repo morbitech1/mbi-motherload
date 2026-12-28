@@ -15,7 +15,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { DT, keeperOf, plainGame, putInCell, run } from './helpers';
+import { DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
 
 /** The shaft that the rig falls down, and the row of its floor. */
 const COLUMN = 10;
@@ -82,7 +82,7 @@ describe('a slam', () => {
     const early = above(20);
     const from = early.rig.y;
     run(early, DT, { down: true });
-    while (!early.rig.slamming) run(early, DT);
+    until(early, () => early.rig.slamming);
     expect(early.rig.y - from).toBeGreaterThan(2.98);
     expect(early.rig.y - from).toBeLessThan(3.2);
     // A press later in the fall is ready at once.
@@ -107,7 +107,7 @@ describe('a slam', () => {
       const roof = GROUND - 13;
       layer(g, roof, CELL.soil);
       putInCell(g, COLUMN, roof - 1);
-      while (g.rig.grounded || g.rig.action.kind === 'digging') run(g, DT, { down: true });
+      until(g, () => !g.rig.grounded && g.rig.action.kind !== 'digging', { down: true });
       expect(g.rig.y).toBeLessThan(roof + 1);
       fall(g, after);
       return g;
@@ -141,7 +141,7 @@ describe('a slam', () => {
     const from = g.rig.y;
     let top = from;
     run(g, DT, { down: true });
-    while (!g.rig.slamming) { run(g, DT); top = Math.min(top, g.rig.y); }
+    until(g, () => { top = Math.min(top, g.rig.y); return g.rig.slamming; });
     expect(from - top).toBeGreaterThan(1);
     expect(g.rig.y - top).toBeGreaterThan(2.98);
     expect(g.rig.y - top).toBeLessThan(3.2);
@@ -182,7 +182,7 @@ describe('a slam', () => {
     const digs = above(12);
     putInCell(digs, COLUMN, GROUND - 1);
     const before = digs.rig.fuel;
-    while (depth(digs) < 3) run(digs, DT, { down: true });
+    until(digs, () => depth(digs) >= 3, { down: true });
     expect(falls.rig.fuel - slams.rig.fuel).toBeCloseTo(before - digs.rig.fuel, 1);
     expect(before - digs.rig.fuel).toBeGreaterThan(0.5);
   });
@@ -191,7 +191,7 @@ describe('a slam', () => {
     const spent = (fuel: number, cell: number = CELL.soil): Game => {
       const g = above(12);
       layer(g, GROUND, cell);
-      while (!g.rig.slamming || g.rig.y < GROUND - 1.5) run(g, DT, { down: true });
+      until(g, () => g.rig.slamming && g.rig.y >= GROUND - 1.5, { down: true });
       g.rig.fuel = fuel;
       expect(reasons(fall(g, {}))).toEqual(['Not enough fuel to break it']);
       return g;
@@ -199,7 +199,7 @@ describe('a slam', () => {
     const oneTile = above(12);
     putInCell(oneTile, COLUMN, GROUND - 1);
     const before = oneTile.rig.fuel;
-    while (depth(oneTile) < 1) run(oneTile, DT, { down: true });
+    until(oneTile, () => depth(oneTile) >= 1, { down: true });
     const liters = before - oneTile.rig.fuel;
     const some = spent(liters * 1.5);
     expect(depth(some)).toBe(1);
@@ -239,7 +239,7 @@ describe('a slam', () => {
     const digs = above(12);
     layer(digs, GROUND, cell);
     putInCell(digs, COLUMN, GROUND - 1);
-    while (lostHull(digs) === 0) run(digs, DT, { down: true });
+    until(digs, () => lostHull(digs) > 0, { down: true });
     expect(lostHull(slams)).toBeCloseTo(lostHull(digs), 1);
     expect(getCell(slams.world, COLUMN, GROUND + 2)).toBe(CELL.soil);
   });
@@ -407,7 +407,7 @@ describe('a driver who slams the whole way', () => {
     expect(digs).toBeLessThan(ECHO.firstRow);
     for (const [first, rows] of [[0, 5], [20, 5], [40, 9], [60, 13], [digs - 6, 5], [digs - 4, 13]] as const) {
       const slams = deepest((g) => {
-        while (g.deepestRow < first) run(g, DT, { down: true });
+        until(g, () => g.deepestRow >= first, { down: true }, 200);
         slamDown(g, WORLD.spawnX, rows, 400);
       });
       expect(slams, `after ${first} rows, from ${rows} above`).toBeLessThanOrEqual(digs);
@@ -466,8 +466,9 @@ describe('a slam on the Keeper', () => {
 
   it('is off when the boss falls before the rig lands', () => {
     const g = over(9);
-    while (!g.rig.slamming) run(g, DT, { down: true });
+    until(g, () => g.rig.slamming, { down: true });
     hurtKeeper(g, keeperOf(g), 1e6);
+    g.events.length = 0;
     expect([g.status.kind, g.rig.slamming]).toEqual(['won', false]);
     const events = run(g, 3, { down: true });
     expect(kinds(events)).toContain('landed');
