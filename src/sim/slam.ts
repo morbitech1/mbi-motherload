@@ -19,11 +19,11 @@ export const slamRows = (tiles: number): number => clamp(Math.floor(tiles / SLAM
 export const canSmash = (tiles: number): boolean => tiles >= SLAM.smashFall;
 
 /**
- * Follows the key before each step. A press in the air counts until the rig stands or flies up, so a short tap is
- * enough. Many players hold Down while they drop into their shaft, and that is no slam.
+ * Follows the key before each step. A press counts until the rig stands or flies up, so a short tap in the air is
+ * enough. Many players hold Down while they drop into their shaft. That press ended on the ground, so it is no slam.
  */
 export function watchPress(rig: Rig, { down, up }: Controls): void {
-  if (down && rig.press === 'none') rig.press = rig.grounded ? 'old' : 'new';
+  if (down && rig.press === 'none') rig.press = 'new';
   else if (!down && rig.press === 'old') rig.press = 'none';
   if (up) endFall(rig);
 }

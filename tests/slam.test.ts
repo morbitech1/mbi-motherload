@@ -132,6 +132,18 @@ describe('a slam', () => {
     expect(g.rig.slamming).toBe(true);
   });
 
+  it('counts from the highest point, also when the rig coasts up with its thrusters off', () => {
+    const g = above(20);
+    g.rig.vy = -6;
+    const from = g.rig.y;
+    let top = from;
+    run(g, DT, { down: true });
+    while (!g.rig.slamming) { run(g, DT); top = Math.min(top, g.rig.y); }
+    expect(from - top).toBeGreaterThan(1);
+    expect(g.rig.y - top).toBeGreaterThan(2.98);
+    expect(g.rig.y - top).toBeLessThan(3.2);
+  });
+
   it('is off once something hits the rig', () => {
     const g = above(20);
     run(g, 0.9, { down: true });
@@ -258,7 +270,8 @@ describe('a slam on rock', () => {
     const g = above(tiles);
     const rock = ROCKS[next(1) + harder];
     shelf(g, next(1) + harder);
-    const events = fall(g);
+    // With a tap, because a key that is still down would try to dig, and that says it too.
+    const events = fall(g, tap(0));
     expect(depth(g)).toBe(0);
     expect(lostHull(g)).toBeGreaterThan(1);
     expect(events.find((e) => e.kind === 'blocked')).toEqual({ kind: 'blocked', x: COLUMN + 0.5, y: GROUND, rock });
