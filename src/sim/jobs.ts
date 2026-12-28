@@ -752,7 +752,7 @@ export function describeJob(job: Job): { readonly title: string; readonly detail
       const top = formatInt(meters(Math.min(...rows)));
       const bottom = formatMeters(meters(Math.max(...rows)));
       const place = job.shape ? SHAPE_TEXTS[job.shape](top, bottom) : `Between ${top} and ${bottom}.`;
-      return { title: `Survey ${job.markers.length} markers`, detail: `${place} Arrows point the way.` };
+      return { title: `Survey ${job.markers.length} markers`, detail: `${place} An arrow points the way.` };
     }
     case 'gallery': {
       return {
