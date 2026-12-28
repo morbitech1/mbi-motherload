@@ -13,7 +13,7 @@ import type { Effects } from './fx';
 import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
-import { chooseRoom, type Places, type Room } from './pointerPlaces';
+import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
@@ -39,7 +39,6 @@ export class Scene {
   private readonly terrain = new Terrain();
   /** Where the arrows and their labels are. */
   private readonly arrowPlaces: Places = new Map();
-  private arrowRoom: Room | null = null;
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
@@ -139,7 +138,6 @@ export class Scene {
     this.tile = Math.round(this.gliding);
     this.fog.clear();
     this.arrowPlaces.clear();
-    this.arrowRoom = null;
     const [x, y] = this.target(g);
     this.camX = x;
     this.camY = y;
@@ -161,17 +159,14 @@ export class Scene {
     return { x: (rig.x * tile - left) / this.ratio, y: (rig.y * tile - top) / this.ratio, tile: tile / this.ratio };
   }
 
-  /** The part of the screen that is free for arrows. The camera is not rounded here, or they would tremble. */
-  private roomForArrows(g: Game): Room {
+  /** What covers arrows: the panels, and everything outside the screen. */
+  private coversOfArrows(g: Game): Area[] {
     const { innerWidth, innerHeight } = window;
-    const tile = this.tile / this.ratio;
+    const { x, y, tile } = this.rigOnScreen(g);
     const unit = tile * textScale(this.tile, this.ratio);
-    const [x, y] = [(g.rig.x - this.camX) * tile + innerWidth / 2, (g.rig.y - this.camY) * tile + innerHeight / 2];
-    // What is near the rig is where arrows can be.
-    const near = { left: x - 6 * unit, right: x + 6 * unit, top: y - 3.5 * unit, bottom: y + 3.5 * unit };
-    this.arrowRoom = chooseRoom(panelsOnScreen(), near, { left: 0, right: innerWidth, top: 0, bottom: innerHeight }, this.arrowRoom);
-    const { left, right, top, bottom } = this.arrowRoom;
-    return { left: (left - x) / unit, right: (right - x) / unit, top: (top - y) / unit, bottom: (bottom - y) / unit };
+    const all = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+    return [{ ...all, right: 0 }, { ...all, left: innerWidth }, { ...all, bottom: 0 }, { ...all, top: innerHeight }, ...panelsOnScreen()]
+      .map(({ left, right, top, bottom }) => ({ left: (left - x) / unit, right: (right - x) / unit, top: (top - y) / unit, bottom: (bottom - y) / unit }));
   }
 
   private target(g: Game): [number, number] {
@@ -235,7 +230,7 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
-    if (!hideRig) drawPointers(ctx, g, text, this.roomForArrows(g), this.arrowPlaces, dt);
+    if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
     if (fx.flash > 0) {

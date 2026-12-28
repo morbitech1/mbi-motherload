@@ -5,7 +5,7 @@ import { lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { clamp } from '../util';
 import { poly, type Ctx } from './canvas';
-import { aimOf, distance, EVERYWHERE, labelOf, layPointers, type Places, type Pointer, type Room, type Target } from './pointerPlaces';
+import { aimOf, distance, labelOf, layPointers, type Area, type Places, type Pointer, type Target } from './pointerPlaces';
 
 const JOB_COLOR = '#4fd1b5';
 const OUTPOST_COLOR = '#f2b14a';
@@ -89,9 +89,11 @@ export function pointerTargets(g: Game, places: Places = new Map()): Target[] {
 }
 
 /**
- * Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size, and `places` holds
- * where they were in the last frame, `dt` seconds ago.
+ * Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size, `readCovers` finds
+ * what lies over the ground, and `places` holds where the arrows were in the last frame, `dt` seconds ago.
  */
-export function drawPointers(ctx: Ctx, g: Game, scale: number, room: Room = EVERYWHERE, places: Places = new Map(), dt = Infinity): void {
-  for (const pointer of layPointers(pointerTargets(g, places), scale, room, places, dt)) drawPointer(ctx, g, pointer, scale);
+export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () => readonly Area[] = () => [], places: Places = new Map(), dt = Infinity): void {
+  const targets = pointerTargets(g, places);
+  const covers = targets.length > 0 ? readCovers() : [];
+  for (const pointer of layPointers(targets, scale, covers, places, dt)) drawPointer(ctx, g, pointer, scale);
 }

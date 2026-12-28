@@ -73,7 +73,7 @@ export function coveredByControls(): Covered {
 
 /** Every panel and button over the game, in CSS pixels. Reading them before the page changes in a frame costs next to nothing. */
 export const panelsOnScreen = (): DOMRect[] =>
-  [...document.querySelectorAll('#hud > *, .stick-label, #radio, #banner')].map((panel) => panel.getBoundingClientRect()).filter(({ width, height }) => width > 0 && height > 0);
+  [...document.querySelectorAll('#hud > *, .stick-label, #radio, #banner')].map((panel) => panel.getBoundingClientRect());
 
 /** CSS pixels. A finger that moves further scrolls a menu or steers, and presses nothing. */
 export const MAX_SLIP = 12;
