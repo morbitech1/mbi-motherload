@@ -1,9 +1,10 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind } from '../data/bosses';
-import { bellBody, bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, stepChoir, wholeBells, type Choir } from './choir';
+import { CAP_DAMAGE } from '../data/items';
+import { bellBody, bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, type Platform } from './arena';
 import { createKeeper, isEnraged, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import type { Game } from './state';
+import { type Game } from './state';
 
 export type Boss = Keeper | Choir;
 
@@ -19,9 +20,9 @@ export function createBoss(number: number): Boss {
   }
 }
 
-/** Where the rig can stand on the boss. */
-export function bossPlatforms(boss: Boss): readonly Platform[] {
-  return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss);
+/** Where the rig can stand on the boss, or what it hits there while it slams. */
+export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platform[] {
+  return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss, isSlamming);
 }
 
 /** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
@@ -69,6 +70,16 @@ export function blastBoss(g: Game, x: number, y: number, radius: number, damage:
   boss.braced = BRACE_SECONDS;
   if (tooHigh) g.events.push({ kind: 'blastSeen' });
   else hit();
+}
+
+/** What the weight of the rig does to the boss that it landed on. The top of what it hit is at this row. */
+export function slamBoss(g: Game, row: number): void {
+  const { boss, rig } = g;
+  if (boss.mode !== 'fighting') return;
+  g.events.push({ kind: 'bossSlammed', x: rig.x, y: row });
+  // To the Keeper, this is one more blast. It braces, so nobody can hammer it.
+  if (boss.kind === 'keeper') blastBoss(g, rig.x, row, 1, CAP_DAMAGE);
+  else slamBell(g, boss, row);
 }
 
 export function stepBoss(g: Game, drilling: boolean, dt: number): void {

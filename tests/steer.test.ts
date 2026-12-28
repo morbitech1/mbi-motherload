@@ -804,7 +804,7 @@ describe('pressing on a boss', () => {
       const [bell] = c.bells;
       if (!bell) throw new Error('no bell');
       Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
-      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false, slammed: false } });
       return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => { bell.place = { kind: 'rise' }; } };
     }],
     ['a bell that breaks', () => {
@@ -812,7 +812,7 @@ describe('pressing on a boss', () => {
       const [bell] = c.bells;
       if (!bell) throw new Error('no bell');
       Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
-      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false, slammed: false } });
       return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => hurtBell(game, c, bell, 1e6) };
     }],
   ] as const;

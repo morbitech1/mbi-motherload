@@ -8,8 +8,9 @@ import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import type { Platform } from './arena';
 import { bossPlatforms } from './boss';
+import { armSlam, slam, watchPress } from './slam';
 import {
-  baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
+  baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, wreck,
   type Controls, type DigDirection, type Game,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -61,9 +62,12 @@ export function landing(g: Game, x: number, feetBefore: number, feet: number, pl
   return rowHit(g, x, cell) ? { row: cell, onBoss: false } : null;
 }
 
-function land(g: Game, speed: number): void {
+/** What a landing at this speed costs, before the permanent upgrades. */
+export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.safeLanding) * RIG.landingDamagePerSpeed;
+
+export function land(g: Game, speed: number): void {
   if (speed > 2) g.events.push({ kind: 'landed', speed });
-  if (speed > RIG.safeLanding) damageRig(g, (speed - RIG.safeLanding) * RIG.landingDamagePerSpeed, 'fall');
+  damageRig(g, fallDamage(speed), 'fall');
 }
 
 function moveY(g: Game, dy: number): void {
@@ -73,14 +77,15 @@ function moveY(g: Game, dy: number): void {
   rig.grounded = false;
   rig.onBoss = false;
   if (dy >= 0) {
-    const end = landing(g, rig.x, feetBefore, rig.y + HH, bossPlatforms(g.boss));
+    const end = landing(g, rig.x, feetBefore, rig.y + HH, bossPlatforms(g.boss, rig.slamming));
     if (!end) return;
     const speed = rig.vy;
     rig.y = end.row - HH;
     rig.vy = 0;
     rig.grounded = true;
     rig.onBoss = end.onBoss;
-    if (!end.onBoss) land(g, speed);
+    if (rig.slamming) slam(g, end, speed);
+    else if (!end.onBoss) land(g, speed);
   } else {
     const cell = Math.floor(rig.y - HH);
     if (rowHit(g, rig.x, cell)) { rig.y = cell + 1 + HH; rig.vy = 0; }
@@ -93,10 +98,15 @@ const nearTown = (g: Game): boolean => g.rig.y <= TOWN_RESERVE.rows;
 /** Liters per second for this work, on top of what the rig always burns. */
 const burnRate = (g: Game, work: number): number => (BURN.idle + work) * (1 - perkValue(g.perks, 'fuel'));
 
+/** How long the drill takes for a tile. One that is too hard for it counts like rock that it just cuts. */
+const tileSeconds = (g: Game, row: number, tile: Tile): number =>
+  soilSeconds(g, row) * (tile.kind === 'rock' ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1);
+/** Liters that go into digging a tile. */
+export const digFuel = (g: Game, row: number, tile: Tile): number => burnRate(g, BURN.dig) * tileSeconds(g, row, tile);
+
 function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile, dt: number): void {
   const { rig } = g;
-  const slowdown = tile.kind === 'rock' ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1;
-  const duration = soilSeconds(g, ty) * slowdown;
+  const duration = tileSeconds(g, ty, tile);
   // A dig cannot stop halfway, and a rig that slips into a shaft in town often still has a key down. The step
   // that starts a dig burns fuel too.
   if (nearTown(g) && rig.fuel <= burnRate(g, BURN.dig) * (duration + dt)) {
@@ -151,6 +161,12 @@ const magmaDamage = (g: Game): number => heatDamage(g, 46);
 export const hullForMagma = (g: Game, tiles: number): Tier | null =>
   PARTS.hull.tiers.find(({ value }) => value * MAGMA_SHARE >= tiles * damageTaken(g, magmaDamage(g))) ?? null;
 
+/** Magma or gas gets to the rig, because the ground around it is open now. */
+export function openHeat(g: Game, kind: 'magma' | 'gas', tx: number, ty: number): void {
+  g.events.push({ kind, x: tx + 0.5, y: ty + 0.5 });
+  damageRig(g, kind === 'magma' ? magmaDamage(g) : heatDamage(g, 30 + ty * 0.16), kind);
+}
+
 function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
@@ -183,12 +199,10 @@ function finishDig(g: Game, tx: number, ty: number): void {
     }
     case 'magma':
       g.trip.heat += 1;
-      g.events.push({ kind: 'magma', ...at });
-      damageRig(g, magmaDamage(g), 'magma');
+      openHeat(g, 'magma', tx, ty);
       return;
     case 'gas':
-      g.events.push({ kind: 'gas', ...at });
-      damageRig(g, heatDamage(g, 30 + ty * 0.16), 'gas');
+      openHeat(g, 'gas', tx, ty);
       return;
     case 'rock':
       g.rocksCut[tile.index] = (g.rocksCut[tile.index] ?? 0) + 1;
@@ -273,6 +287,7 @@ function burnFuel(g: Game, dt: number): void {
 }
 
 export function stepRig(g: Game, input: Controls, dt: number): void {
+  watchPress(g.rig, input);
   if (g.rig.action.kind === 'digging') {
     g.rig.thrusting = false;
     g.rig.driving = false;
@@ -280,12 +295,14 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
   } else {
     stepFlight(g, input, dt);
   }
+  armSlam(g);
   burnFuel(g, dt);
 }
 
 /** Puts the rig somewhere new and stops whatever it was doing. */
 export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
   Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onBoss: false });
+  endFall(g.rig);
 }
 
 /** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */

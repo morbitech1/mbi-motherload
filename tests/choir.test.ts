@@ -54,7 +54,7 @@ function hold(g: Game, turn: Turn = { kind: 'rest', left: 1e6 }): Choir {
 function stick(g: Game, x: number, left = 1e6): Bell {
   hold(g);
   const bell = bellAt(g, 1);
-  Object.assign(bell, { x, y: CHOIR.stuckY, place: { kind: 'stuck', left, forked: false } satisfies BellPlace });
+  Object.assign(bell, { x, y: CHOIR.stuckY, place: { kind: 'stuck', left, forked: false, slammed: false } satisfies BellPlace });
   return bell;
 }
 
@@ -175,7 +175,7 @@ describe('the Choir', () => {
     const h = endure(inFight());
     hold(h);
     const falling = bellAt(h, 1);
-    falling.place = { kind: 'fall', vy: 0, forked: false };
+    falling.place = { kind: 'fall', vy: 0, forked: false, ridden: false };
     until(h, () => falling.place.kind === 'stuck', {}, 2);
     expect(until(h, () => falling.place.kind === 'rise')).toBeGreaterThan(needed + 0.8);
     // Then it is out of reach again within a second.
@@ -188,7 +188,7 @@ describe('the Choir', () => {
       hold(g);
       const bell = bellAt(g, 1);
       g.rig.x = bell.x + side * 0.6;
-      bell.place = { kind: 'fall', vy: 0, forked: false };
+      bell.place = { kind: 'fall', vy: 0, forked: false, ridden: false };
       until(g, () => g.events.some((e) => e.kind === 'hurt'));
       run(g, 0.4);
       expect((g.rig.x - bell.x) * side).toBeGreaterThan(CHOIR.halfWidth);

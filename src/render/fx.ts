@@ -108,6 +108,20 @@ export class Effects {
         this.flash = 1;
         this.addShake(Math.min(0.3, event.amount * 0.012));
         return;
+      case 'slam': {
+        for (let y = event.y; y < event.y + event.rows; y++) {
+          const s = pick(STRATA, stratumIndexAt(y));
+          this.burst(event.x, y + 0.5, 12, [s.light, s.pebble, s.dark], 5);
+        }
+        this.burst(event.x, event.y, event.smashed ? 26 : 12, ['#ffffff', '#ffe9a8', '#c9b9cf'], 6, { gravity: 4, life: 0.5 });
+        this.addShake(event.smashed ? 0.35 : 0.08 + event.rows * 0.05);
+        return;
+      }
+      case 'bossSlammed':
+        this.burst(event.x, event.y, 16, ['#ffffff', '#ffe9a8', '#ffb3cb'], 6, { gravity: 4, life: 0.5 });
+        this.addShake(0.2);
+        return;
+      case 'songBroken': this.label(event.x, event.y - 0.8, 'Song broken', '#ffffff', 1.6); return;
       case 'tremor': this.addShake(0.3); return;
       case 'bossHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
       case 'keeperSlam':
@@ -132,6 +146,7 @@ export class Effects {
       case 'traveled':
       case 'sold':
       case 'landed':
+      case 'slamReady':
       case 'wrecked':
       case 'digStart':
       case 'digRefused':
