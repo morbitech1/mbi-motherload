@@ -69,8 +69,8 @@ export interface Charge {
   readonly maxRock: number;
   /** Seconds left. At 0 it goes off as soon as it lies on something. */
   fuse: number;
-  /** It was set so far above the boss that a blast does nothing to it. */
-  readonly tooHigh: boolean;
+  /** It was set so high that it does nothing to a boss, or to a bell, whose top is below this row at the blast. */
+  readonly seenBelow: number;
 }
 
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;

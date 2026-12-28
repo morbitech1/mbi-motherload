@@ -352,7 +352,7 @@ describe('the scene', () => {
       const canvas = document.createElement('canvas');
       const scene = new Scene(canvas);
       scene.snapTo(g);
-      g.charges.push({ x, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1, tooHigh: false });
+      g.charges.push({ x, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1, seenBelow: 1e3 });
       const { calls } = contextOf(canvas);
       calls.length = 0;
       frame(scene, g);
@@ -501,7 +501,7 @@ describe('the scene', () => {
     const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
       ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
       ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
-      ['a charge', (g) => { g.charges.push({ x: 18, y: g.rig.y + 2, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1, tooHigh: false }); }],
+      ['a charge', (g) => { g.charges.push({ x: 18, y: g.rig.y + 2, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1, seenBelow: 1e3 }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
       ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
       ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],

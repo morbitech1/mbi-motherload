@@ -1,10 +1,10 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
-import { bellBody, bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, type Platform } from './arena';
-import { createKeeper, isEnraged, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { type Game } from './state';
+import { bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
+import { BRACE_SECONDS, CEILING, FLOOR, type BlastHit, type Platform } from './arena';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
+import type { Game } from './state';
 
 export type Boss = Keeper | Choir;
 
@@ -34,13 +34,14 @@ export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
 const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
 
 /**
- * Whether a boss sees a charge coming that is set here, because it is too far above the boss, or above the bell
- * that is nearest to the side. So nobody can bomb a boss from where it cannot hit back.
+ * The boss sees a charge coming that is set in this row, if the blast then hits something whose top is below the row
+ * that this returns. So nobody can bomb a boss from where it cannot hit back.
  */
-export function isTooHigh({ boss }: Game, x: number, y: number): boolean {
-  const parts = boss.kind === 'keeper' ? keeperPlatforms(boss) : wholeBells(boss).map(bellBody);
-  const [nearest] = parts.toSorted((a, b) => Math.abs(a.left + a.right - 2 * x) - Math.abs(b.left + b.right - 2 * x));
-  return nearest !== undefined && nearest.top - (y + RIG.halfHeight) > FUSE_FALL;
+export function chargeLimit({ boss }: Game, y: number): number {
+  const row = y + RIG.halfHeight + FUSE_FALL;
+  // A bell can drop through the whole chamber before the blast. The Keeper only jumps, so where it is now counts.
+  if (boss.kind === 'choir') return row;
+  return boss.y - KEEPER.halfHeight <= row ? FLOOR : CEILING;
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */
@@ -62,14 +63,14 @@ export function isHalfBeaten(g: Game): boolean {
 export const wouldWasteCharge = (g: Game): boolean =>
   g.boss.mode === 'fighting' && (g.boss.braced > 0 || g.charges.length > 0);
 
-export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, tooHigh = false): void {
+export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow = FLOOR): void {
   const { boss } = g;
   if (boss.mode !== 'fighting' || boss.braced > 0) return;
-  const hit = boss.kind === 'keeper' ? keeperBlast(g, boss, x, y, radius, damage) : choirBlast(g, boss, x, y, radius, damage);
+  const hit: BlastHit | null = boss.kind === 'keeper' ? keeperBlast(g, boss, x, y, radius, damage) : choirBlast(g, boss, x, y, radius, damage);
   if (!hit) return;
   boss.braced = BRACE_SECONDS;
-  if (tooHigh) g.events.push({ kind: 'blastSeen' });
-  else hit();
+  if (hit.top > seenBelow) g.events.push({ kind: 'blastSeen' });
+  else hit.strike();
 }
 
 /** What the weight of the rig does to the boss that it landed on. The top of what it hit is at this row. */

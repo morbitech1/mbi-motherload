@@ -272,6 +272,17 @@ describe('a charge in the fight with the Keeper', () => {
     expect(k.braced).toBeGreaterThan(2.9);
   });
 
+  it.each([[3.2, true], [3.7, false]])('counts from where the Keeper is in its jump when it is set there, %d rows above it: %s', (rows, counts) => {
+    const g = withKeeper();
+    const k = keeperOf(g);
+    Object.assign(k, { y: k.y - 2.3, attack: { kind: 'slam', vy: 0 } });
+    drop(g, k.x, on(backOf(g)) - rows, 'breach');
+    const { events } = watch(g, 3);
+    expect(k.y).toBe(FLOOR - KEEPER.halfHeight);
+    expect(k.hp).toBe(KEEPER.maxHp - (counts ? 140 : 0));
+    expect(events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
+  });
+
   it('gives it no time to brace when it falls for longer in the shaft above, or before the fight', () => {
     const g = withKeeper();
     digShaft(g, 10, CEILING - 10, CEILING - 4);

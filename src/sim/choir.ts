@@ -1,7 +1,7 @@
 import { RIG, SLAM, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, lerp, pick } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 /**
@@ -165,17 +165,21 @@ function shakeLoose(g: Game, bell: Bell, forked: boolean): void {
 }
 
 /** What a blast here does to the Choir, or null. It breaks into a bell that is down. One that hangs only comes loose, so nobody can win from below. */
-export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): (() => void) | null {
+export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): BlastHit | null {
   const isNear = (bell: Bell): boolean => blastGap(x, y, bellBody(bell)) <= radius + 1;
   const down = c.bells.find((bell) => isDown(bell) && isNear(bell));
   const first = hangingBells(c, x).find(isNear);
   if (down) {
-    return () => {
-      g.events.push({ kind: 'bossHurt', x: clamp(x, down.x - CHOIR.halfWidth, down.x + CHOIR.halfWidth), y: down.y - CHOIR.height });
-      hurtBell(g, c, down, damage * CHOIR.blastShare);
+    const { left, right, top } = bellBody(down);
+    return {
+      top,
+      strike: () => {
+        g.events.push({ kind: 'bossHurt', x: clamp(x, left, right), y: top });
+        hurtBell(g, c, down, damage * CHOIR.blastShare);
+      },
     };
   }
-  return first && !looseBell(c) ? () => shakeLoose(g, first, false) : null;
+  return first && !looseBell(c) ? { top: bellBody(first).top, strike: () => shakeLoose(g, first, false) } : null;
 }
 
 /** Whether the bell is white, because its notes are about to come. */

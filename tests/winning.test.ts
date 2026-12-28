@@ -382,7 +382,7 @@ describe('the radio in a fight', () => {
     expect(older).not.toBe('');
     const keeper = keeperOf(game);
     Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf });
-    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, tooHigh: false });
+    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
     play(0.5);
     const next = radioFor(0).find((m) => m.trigger.kind === kind);
     expect(text('#radio p')).not.toBe('');
@@ -490,7 +490,7 @@ describe('a run that is won', () => {
     const again = wearDown(createGame(3));
     again.items.breach = 1;
     Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
-    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, tooHigh: false });
+    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, seenBelow: FLOOR });
     const messages = run(again, 1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages).toEqual(['half', 'fall']);
     expect(again.status.kind).toBe('won');

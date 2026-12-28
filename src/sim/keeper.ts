@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 export const KEEPER = {
@@ -79,12 +79,15 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
 }
 
 /** What a blast here does to the Keeper. Null if it does not reach it, which is one tile outside the blast square. */
-export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): (() => void) | null {
+export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): BlastHit | null {
   const body = { left: k.x - KEEPER.halfWidth, right: k.x + KEEPER.halfWidth, top: k.y - KEEPER.halfHeight, bottom: k.y + KEEPER.halfHeight };
   if (blastGap(x, y, body) > radius + 1) return null;
-  return () => {
-    hurtKeeper(g, k, damage);
-    g.events.push({ kind: 'bossHurt', x: clamp(x, body.left, body.right), y: body.top });
+  return {
+    top: body.top,
+    strike: () => {
+      hurtKeeper(g, k, damage);
+      g.events.push({ kind: 'bossHurt', x: clamp(x, body.left, body.right), y: body.top });
+    },
   };
 }
 

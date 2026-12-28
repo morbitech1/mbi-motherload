@@ -222,6 +222,15 @@ describe('a reload at any moment', () => {
     for (const after of bothWays(g, 5)) expect(getCell(after.world, 12, 91)).toBe(CELL.empty);
   });
 
+  it('knows from how high a charge was set, and an older save does not', () => {
+    const g = plainGame();
+    g.charges.push({ x: 9.5, y: 40, vy: 5, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2, seenBelow: 38.5 });
+    expect(reload(g).charges).toEqual(g.charges);
+    const older = reload(g, (data) => { data['charges'] = [{ x: 9.5, y: 40, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2 }]; });
+    // The whole chamber is above this row.
+    expect(older.charges[0]?.seenBelow).toBe(WORLD.soilRows + WORLD.chamberRows);
+  });
+
   it('lets a charge fall that an older save left in the air', () => {
     const g = plainGame();
     for (let y = 50; y < 60; y++) setCell(g.world, 10, y, CELL.empty);
