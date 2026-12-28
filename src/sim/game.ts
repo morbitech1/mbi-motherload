@@ -79,7 +79,7 @@ function stepCharges(g: Game, dt: number): void {
     // A boss braces for a charge that falls for longer than its fuse. So nobody can bomb it from where it cannot hit back.
     if (g.boss.mode === 'fighting' && charge.y > CEILING && speed > RIG.gravity * FUSE_SECONDS) {
       g.boss.braced = BRACE_SECONDS;
-      g.events.push({ kind: 'blastSeen', x: charge.x, y: charge.y });
+      g.events.push({ kind: 'blastSeen' });
     }
     explode(g, charge);
   }

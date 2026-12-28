@@ -80,7 +80,6 @@ export class Effects {
         this.hintWait = 1.6;
         this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
         return;
-      case 'blastSeen': this.label(event.x, event.y - 0.9, 'Too high. It saw that coming', '#ffd27a', 1.8); return;
       case 'rockHeld': this.label(event.x, event.y - 0.9, `${event.rock.name} needs a breaching charge`, '#ffd27a', 1.8); return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'echo':
@@ -139,6 +138,7 @@ export class Effects {
       case 'digStart':
       case 'digRefused':
       case 'chargeSet':
+      case 'blastSeen':
       case 'itemUsed':
       case 'itemRefused':
       case 'radio':
@@ -159,6 +159,9 @@ export class Effects {
       this.burst(x, y + 0.36, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
+    } else if (event.kind === 'blastSeen') {
+      // The charge itself can be far below, off the screen.
+      this.label(x, y - 0.7, 'Too high. It saw that coming', '#ffd27a', 1.8);
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);

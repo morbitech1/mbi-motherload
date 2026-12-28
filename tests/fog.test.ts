@@ -375,6 +375,20 @@ describe('the scene', () => {
       expect(drawn(61 - RIG.halfHeight, 0).clips).toBe(1);
       expect(drawn(61 - RIG.halfHeight, 0, 'fighting').clips).toBe(0);
     });
+
+    it('and says at the rig that a boss saw it coming, because the charge can be off the screen', () => {
+      const fx = new Effects();
+      const g = gameAt(10, 522);
+      g.boss.mode = 'fighting';
+      g.charges.push({ x: 14.3, y: 525, vy: RIG.terminalFall, radius: 1, bossDamage: 0, maxRock: 1, fuse: 0 });
+      for (const event of run(g, 1)) { fx.onEvent(event); fx.onRigEvent(g, event); }
+      const ctx = makeContext(100, 100);
+      fx.drawLabels(ctx, 1);
+      const shown = ctx.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === 'Too high. It saw that coming');
+      const [x, y] = ctx.calls.slice(0, shown).filter((c) => c.name === 'translate').at(-1)?.args ?? [];
+      expect(x).toBeCloseTo(g.rig.x, 6);
+      expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
+    });
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
