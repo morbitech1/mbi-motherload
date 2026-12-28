@@ -1,7 +1,7 @@
 import { PERK_IDS, PERKS } from '../data/perks';
 import { base64ToBytes, bytesToBase64 } from '../util';
-import { dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
-import { isRecord, loadGame, SAVE_KEY, serialize, takeSave, type SaveStore } from './save';
+import { cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
+import { isRecord, loadGame, SAVE_KEY, saveGame, takeSave, type SaveStore } from './save';
 import { seal, unseal, type SealFault } from './seal';
 import { keptEchoes, type Game } from './state';
 import { loadWin, WIN_KEY } from './win';
@@ -66,14 +66,25 @@ export function storeOf({ run, profile, win }: Save): SaveStore {
   return { getItem: (key) => texts.get(key) ?? null, setItem: () => {}, removeItem: () => {} };
 }
 
+/** A store as it would be if the browser had stored this run, or its end. What anybody writes to it stays in memory. */
+export function withRun(store: SaveStore, g: Game): SaveStore {
+  const texts = new Map<string, string | null>();
+  const copy: SaveStore = {
+    getItem: (key) => texts.get(key) ?? (texts.has(key) ? null : store.getItem(key)),
+    setItem: (key, text) => { texts.set(key, text); },
+    removeItem: (key) => { texts.set(key, null); },
+  };
+  if (!saveGame(copy, g)) cashIn(copy, g);
+  return copy;
+}
+
 /** Takes what is stored. A part that nobody can read stays behind, or it would keep the rest from opening elsewhere. */
-export function collectSave(store: SaveStore, isTest: boolean, playing?: Game): Save {
+export function collectSave(store: SaveStore, isTest: boolean): Save {
   dropEndedSave(store);
   return {
     isTest,
     note: (isTest && store.getItem(NOTE_KEY)) || '',
-    // The browser may have refused to store the run that is on the screen.
-    run: playing ? serialize(playing) : loadGame(store).kind === 'loaded' ? store.getItem(SAVE_KEY) : null,
+    run: runIn(store) && store.getItem(SAVE_KEY),
     profile: readStored(store) && store.getItem(PROFILE_KEY),
     win: loadWin(store) && store.getItem(WIN_KEY),
   };

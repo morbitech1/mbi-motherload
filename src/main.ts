@@ -106,6 +106,7 @@ const page = String(Math.random());
 
 const transfer: TransferHooks = {
   isTest, page, openMenu, refresh: () => menu.refresh(), watchMenu: () => menu.watch(),
+  onScreen: () => (phase === 'title' || isTaken() ? null : game),
   arrive: (toTest) => {
     if (practice === null && toTest === isTest) showStart();
     else openPage(toTest);
@@ -512,7 +513,7 @@ function showPause(): void {
       ...settings(),
       moveButton(() => {
         if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
-        else void showExport(transfer, { isTest, playing: game, back: showPause });
+        else void showExport(transfer, { isTest, back: showPause });
       }),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),

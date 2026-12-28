@@ -73,6 +73,12 @@ function follow(code: string): void {
 
 const refuse = (): void => { vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); }); };
 
+/** What another tab does while this one asks. */
+function playElsewhere(g: Game): void {
+  takeSave(localStorage, 'another tab');
+  saveGame(localStorage, g);
+}
+
 /** This device has a run and 34 echoes, and shows the title. */
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -345,12 +351,6 @@ describe('the menu that opens a save', () => {
     expect(button('export').textContent).toBe(says?.includes('cannot bring back') ? 'Export it for another device' : 'Export what is here first');
     expect([rows()[5]?.[2], rows()[7]?.[2]]).toEqual(here.run ? [formatTime(here.run.playTime ?? 0), String((here.run.echoes ?? 0) + (here.isBossDown ? 500 : 0))] : ['No run', '']);
   });
-
-  /** What another tab does while this one asks. */
-  function playElsewhere(g: Game): void {
-    takeSave(localStorage, 'another tab');
-    saveGame(localStorage, g);
-  }
 
   it('asks again if another tab has started a run since it said that nothing gets lost', async () => {
     localStorage.clear();
@@ -746,6 +746,77 @@ describe('a link with a save', () => {
     expect(currentGame()).toMatchObject({ seed: 21, cash: 5_000 });
   });
 
+  /** Plays on in the run of this device while the browser stores nothing, then follows a link up to the question. */
+  async function askUnstored(save: Save, change: Partial<Game> = {}): Promise<void> {
+    button('continue').click();
+    play(0.1);
+    refuse();
+    Object.assign(currentGame(), { cash: 50_000, playTime: 9_000, deepestRow: 98, echoes: 40 }, change);
+    follow(await sealSave(save));
+    button('look').click();
+    await vi.waitFor(() => { expect(menuTitle()).not.toBe('Your run is not stored'); });
+  }
+
+  it('asks about the run on the screen, and not about the older one that is stored, and exports that', async () => {
+    await askUnstored(elsewhere(21));
+    expect(menuTitle()).toBe('Open this save?');
+    expect(text('.bad')).toMatch(/^You lose your run \(2 h 30 min, 490 m deep\), 40 echoes in it, and . achievements\. To keep that, export/);
+    expect([rowOf('Time'), rowOf('Echoes in')]).toEqual(['Time in the run0 h 10 min2 h 30 min', 'Echoes in the run040']);
+    button('export').click();
+    await until('Move a save');
+    button('copy').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    button('back').click();
+    expect(menuTitle()).toBe('Open this save?');
+    vi.restoreAllMocks();
+    button('place').click();
+    follow(copied.mock.calls[0]?.[0] ?? '');
+    await until('Open this save?');
+    button('place').click();
+    button('continue').click();
+    expect(currentGame()).toMatchObject({ seed: 11, cash: 50_000, playTime: 9_000, echoes: 40 });
+  });
+
+  it('never says that nothing gets lost while a run is on the screen that no store has', async () => {
+    localStorage.clear();
+    reload('kill');
+    refuse();
+    button('new').click();
+    play(0.1);
+    follow(await sealSave(elsewhere(21)));
+    button('look').click();
+    await until('Open this save?');
+    expect(text()).toContain('It replaces everything on this device.You lose your run (');
+    expect(keys()).toEqual(['back', 'export', 'place']);
+  });
+
+  it('does not go back in a run that is further on the screen', async () => {
+    await askUnstored(elsewhere(11, { playTime: 8_999 }));
+    expect(menuTitle()).toBe('Save not opened');
+    expect(text()).toContain('going on later, not for going back');
+    button('back').click();
+    expect(menuTitle()).toBe('Paused');
+  });
+
+  it('asks again if another tab takes the run on the screen before the answer', async () => {
+    await askUnstored(elsewhere(21));
+    vi.restoreAllMocks();
+    playElsewhere(Object.assign(createGame(77), { playTime: 3_600 }));
+    button('place').click();
+    expect(text()).toContain('What is on this device has changed. Look again.');
+    expect(text()).toContain('You lose your run (1 h 0 min, 0 m deep)');
+  });
+
+  it('forgets a run that the player has quit without storing it', async () => {
+    await askUnstored(elsewhere(21));
+    button('back').click();
+    button('title').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    follow(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    expect(text()).not.toContain('2 h 30 min');
+  });
+
   it('does not drop the end of a run either, but one that is stored needs no question', async () => {
     const code = await sealSave(elsewhere(21));
     const lose = (): void => {
@@ -764,6 +835,8 @@ describe('a link with a save', () => {
     expect(menuTitle()).toBe('Your run is not stored');
     button('look').click();
     await until('Open this save?');
+    expect(rowOf('Echoes to')).toBe('Echoes to spend9041');
+    expect(rowOf('Time')).toMatch(/No run$/);
     button('back').click();
     expect(menuTitle()).toBe('Echoes not stored');
     // It must not come twice.

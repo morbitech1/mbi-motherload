@@ -4,7 +4,7 @@ import { loadProfile } from '../sim/profile';
 import { loadGame, type SaveStore } from '../sim/save';
 import { canSeal } from '../sim/seal';
 import { keptEchoes, type Game } from '../sim/state';
-import { collectSave, isEmpty, lossFrom, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Loss, type Refusal, type Save, type Unreadable } from '../sim/transfer';
+import { collectSave, isEmpty, lossFrom, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, withRun, type Loss, type Refusal, type Save, type Unreadable } from '../sim/transfer';
 import { formatEchoes, formatInt, formatMeters, formatTime } from '../util';
 import { h } from './dom';
 import type { MenuView } from './menu';
@@ -19,6 +19,8 @@ export interface TransferHooks {
   readonly refresh: () => void;
   /** Tells later whether the menu that is open now still is. */
   readonly watchMenu: () => () => boolean;
+  /** The run on the screen, or null if there is none or another tab has it. The browser may have refused to store it. */
+  readonly onScreen: () => Game | null;
   /** Goes to the title of the game that a save was put in. */
   readonly arrive: (isTest: boolean) => void;
 }
@@ -80,21 +82,25 @@ function textLine(label: string, value = ''): { readonly row: HTMLElement; reado
 export interface Leaving {
   /** Which game to export. */
   readonly isTest: boolean;
-  /** The run on the screen, if there is one. */
-  readonly playing?: Game;
   readonly back: () => void;
+}
+
+/** What the player has in a slot, with the run on the screen if this page plays there. */
+function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
+  const g = isTest === k.isTest ? k.onScreen() : null;
+  return g ? withRun(slotFor(isTest), g) : slotFor(isTest);
 }
 
 /**
  * Offers everything in a slot as a file and as a code. With `canOpen` it also leads to the menu that opens a
  * save, and goes there at once if there is nothing to export.
  */
-export async function showExport(k: TransferHooks, { isTest, playing, back }: Leaving, canOpen = false): Promise<void> {
+export async function showExport(k: TransferHooks, { isTest, back }: Leaving, canOpen = false): Promise<void> {
   if (!canSeal()) { showProblem(k, 'insecure', back); return; }
   const isStillThere = k.watchMenu();
-  const save = collectSave(slotFor(isTest), isTest, playing);
-  // The run on the screen counts, and not the one that is stored.
-  const unreadable = unreadableIn(slotFor(isTest)).filter((part) => part !== 'run' || !playing);
+  const here = deviceOf(k, isTest);
+  const save = collectSave(here, isTest);
+  const unreadable = unreadableIn(here);
   if (canOpen && isEmpty(save)) { showImport(k, back); return; }
   // Before the menu opens, because a browser copies and downloads only right after a click.
   const code = await sealSave(save);
@@ -173,11 +179,10 @@ export async function openSave(k: TransferHooks, text: string | Promise<string>,
 
 /** `isAgain` is for when something has changed what is on this device since the last time. */
 function ask(k: TransferHooks, save: Save, back: () => void, isAgain = false): void {
-  const store = slotFor(save.isTest);
-  const reason = refusalFor(store, save);
+  const reason = refusalFor(deviceOf(k, save.isTest), save);
   if (reason) { showProblem(k, reason, back); return; }
   const place = (): void => {
-    const problem = placeSave(store, save, k.page);
+    const problem = placeSave(slotFor(save.isTest), save, k.page);
     if (problem) showProblem(k, problem, back);
     else k.arrive(save.isTest);
   };
@@ -204,23 +209,23 @@ interface Question {
 }
 
 function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question): void {
-  const store = slotFor(false);
-  const mine = collectSave(store, false);
+  const here = deviceOf(k, false);
+  const mine = collectSave(here, false);
   // A redraw shows the same again. So this is what the player has seen, whatever another tab does.
-  const shown = storedIn(store);
+  const shown = storedIn(here);
   const hasNothing = shown === null;
   /** Why an export of what is here would not open here again. */
   const fault = refusalFor(storeOf(save), mine);
   const replace = (): void => {
-    if (storedIn(store) === shown) place();
+    if (storedIn(deviceOf(k, false)) === shown) place();
     else ask(k, save, back, true);
   };
   const body = [
     isAgain ? h('p', { class: 'bad' }, 'What is on this device has changed. Look again.') : null,
     h('p', {}, hasNothing ? 'There is nothing on this device yet, so nothing gets lost.' : 'It replaces everything on this device.'),
-    aboutUnreadable(unreadableIn(store), 'If you replace it, a copy stays in this browser.'),
-    aboutLoss(lossFrom(store, save), fault),
-    contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', store] as const])]),
+    aboutUnreadable(unreadableIn(here), 'If you replace it, a copy stays in this browser.'),
+    aboutLoss(lossFrom(here, save), fault),
+    contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', here] as const])]),
     hasNothing ? null : h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Keep what is here'),
     isEmpty(mine) ? null : h('button', { class: 'wide', key: 'export', onClick: () => void showExport(k, { isTest: false, back: () => ask(k, save, back) }) },
       fault ? 'Export it for another device' : 'Export what is here first'),

@@ -6,7 +6,7 @@ import { hasSave, holdsSave, loadGame, saveGame, serialize, takeSave, type SaveS
 import { seal } from '../src/sim/seal';
 import { createGame, endFall, maxFuel, maxHull, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
-import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Save } from '../src/sim/transfer';
+import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, withRun, type Save } from '../src/sim/transfer';
 import { loadWin } from '../src/sim/win';
 import { setCell } from '../src/sim/world';
 import * as worlds from '../src/sim/world';
@@ -157,9 +157,23 @@ describe('a run that goes from one device to another', () => {
   });
 
   it('is the one on the screen, if the browser refused to store that', () => {
-    const store = device(game(5, 100));
-    const playing = game(5, 130, 999);
-    expect(opened(storeOf(collectSave(store, false, playing)))).toMatchObject({ playTime: 130, cash: 999 });
+    const store = device(game(5, 100), 40);
+    const before = new Map(store.data);
+    const screen = withRun(store, game(5, 130, 999));
+    expect(opened(storeOf(collectSave(screen, false)))).toMatchObject({ playTime: 130, cash: 999 });
+    expect(loadProfile(screen).echoes).toBe(40);
+    expect(store.data).toEqual(before);
+  });
+
+  it('has ended if the one on the screen has, also if the browser refused to store that', () => {
+    const store = device(game(5, 100), 40);
+    const before = new Map(store.data);
+    const g = Object.assign(game(5, 130), { echoes: 7 });
+    g.status = { kind: 'wrecked', cause: 'gas' };
+    const save = collectSave(withRun(store, g), false);
+    expect(save.run).toBeNull();
+    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 47, endedSeeds: [5] });
+    expect(store.data).toEqual(before);
   });
 
   it('stops another tab that has the old one open', async () => {
