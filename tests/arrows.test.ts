@@ -293,6 +293,15 @@ describe('the arrows around the rig', () => {
     // A new arrow points at the nearest one.
     places.clear();
     expect(markerAt(20.7)).toBe(30);
+    // The same for two in one column. Exactly between them is row 299.5.
+    survey(g, [20, 279], [20, 319]);
+    places.clear();
+    const rowAt = (y: number): number | undefined => {
+      Object.assign(g.rig, { x: 20.5, y });
+      drawPointers(makeContext(100, 100), g, 1, () => [], places);
+      return places.get('survey')?.target.cell[1];
+    };
+    expect([299, 300, 299, 302].map(rowAt)).toEqual([279, 279, 279, 319]);
   });
 
   it('has no arrows in a fight, and has them back after it', () => {
@@ -481,10 +490,20 @@ describe('the places of the arrows', () => {
     for (let frame = 0; frame < 900; frame++) {
       const x = 0.6 * Math.sin(frame / 20);
       const [, one] = lay(targets, { left: -4.2 - x, right: 4.2 - x }, places, 1 / 60);
-      if (!one) throw new Error('no arrow');
-      if (frame > 200) sides.add(Math.sign(one.arrow.x));
+      const [arrow, label] = one ? boxesOf(one) : [];
+      if (!one || !arrow || !label) throw new Error('no arrow');
+      if (frame <= 200) continue;
+      sides.add(Math.sign(one.arrow.x));
+      expect(cover(arrow, label), `frame ${frame}`).toBe(false);
     }
     expect(sides.size).toBe(1);
+  });
+
+  it('have their label beside them in another row, rather than under them', () => {
+    // These cover the label beside an arrow in its best row, on both sides.
+    const covers = [1, -1].map((side): Area => ({ left: side * 7 - 4.2, right: side * 7 + 4.2, top: 0.5, bottom: 0.8 }));
+    const [, one] = lay([below('a', 40), below('b', 50)], {}, new Map(), Infinity, covers);
+    expect(one && [Math.abs(one.arrow.x), one.arrow.y, one.label.y]).toEqual([1.9, 0, 0]);
   });
 
   it('keep the middle clear, wherever the screen ends', () => {
@@ -515,9 +534,11 @@ describe('the places of the arrows', () => {
   });
 
   it('leave the rig free, also when there is no other room for a label on the line to the target', () => {
-    const [one] = lay([below('a', 0, { dx: 400, name: 'Gallery ' })], { right: 3, top: -0.4, bottom: 0.4 });
-    if (!one) throw new Error('no arrow');
-    for (const box of boxesOf(one)) expect(cover(box, { x: 0, y: 0, w: RIG.halfWidth, h: RIG.halfHeight })).toBe(false);
+    for (const height of [0.4, 0.8, 1.6]) for (let right = 1.5; right < 4; right += 0.1) for (let dy = 0; dy < 200; dy += 10) {
+      const [one] = lay([below('a', dy, { dx: 400, name: 'Gallery ' })], { right, top: -height, bottom: height });
+      if (!one) throw new Error('no arrow');
+      for (const box of boxesOf(one)) expect(cover(box, { x: 0, y: 0, w: RIG.halfWidth, h: RIG.halfHeight }), `${right} x ${height}, target ${dy} below`).toBe(false);
+    }
   });
 
   it('make room for the nearest arrow when the rig turns that to them', () => {
@@ -717,6 +738,7 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
       ...seen.flatMap(({ text, arrow, label }, i) => [
         isFree(arrow) ? '' : `the arrow ${text} is covered`,
         isFree(label) ? '' : `the label ${text} is covered`,
+        lap(label, arrow) ? `the label ${text} is on its own arrow` : '',
         cover({ ...arrow, w: 0, h: 0 }, { ...at, w: clear * at.tile, h: clear * at.tile }) ? `the arrow ${text} is close to the rig` : '',
         ...seen.map((other, k) => (k !== i && (lap(arrow, other.arrow) || lap(label, other.label) || lap(arrow, other.label)) ? `${text} and ${other.text}` : '')),
       ]),

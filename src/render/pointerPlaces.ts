@@ -159,7 +159,8 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
   const before = new Map(places);
   places.clear();
   const taken: Area[] = [];
-  const rig = areaAt(0, 0, 0.4 / scale, 0.4 / scale);
+  // It takes up less than this when the arrows are bigger.
+  const rig = areaAt(0, 0, 0.4, 0.4);
   for (const [i, target] of targets.entries()) {
     const last = before.get(target.key);
     /** The cost of going to a spot. The way there counts too, so an arrow that has to move does not go far. */
