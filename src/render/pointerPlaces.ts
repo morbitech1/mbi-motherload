@@ -13,8 +13,6 @@ export interface Target {
   readonly cell: readonly [x: number, y: number];
   readonly color: string;
   readonly name?: string;
-  /** Another marker of a survey, further away. It gets an arrow only where all of them have their full distance. */
-  readonly isExtra?: boolean;
 }
 
 export const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
@@ -35,7 +33,7 @@ interface Box extends Point {
 const touch = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h;
 const grow = (box: Box, by: number): Box => ({ ...box, w: box.w + by, h: box.h + by });
 
-/** The part of the screen that arrows and labels can use, in tiles from the rig. */
+/** A part of the screen. For arrows, it is measured from the rig. */
 export interface Room {
   readonly left: number;
   readonly right: number;
@@ -43,6 +41,26 @@ export interface Room {
   readonly bottom: number;
 }
 export const EVERYWHERE: Room = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+
+/** The size of what two parts of the screen share. */
+const shared = (a: Room, b: Room): number =>
+  Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+
+/** The part of a room that no panel covers and that has the most of what is near the rig. It lies on one side of each panel. */
+function roomBeside(panels: readonly Room[], near: Room, room: Room): Room {
+  const panel = panels.find((p) => shared(p, room) > 0);
+  if (!panel) return room;
+  return [{ ...room, bottom: panel.top }, { ...room, top: panel.bottom }, { ...room, left: panel.right }, { ...room, right: panel.left }]
+    .map((part) => (shared(part, near) > 0 ? roomBeside(panels, near, part) : part))
+    .reduce((most, other) => (shared(other, near) > shared(most, near) ? other : most));
+}
+
+/** The best room for arrows. It stays the last one while that is free and nearly as good, so arrows do not go back and forth between two. */
+export function chooseRoom(panels: readonly Room[], near: Room, screen: Room, last: Room | null): Room {
+  const best = roomBeside(panels, near, screen);
+  return last && !panels.some((p) => shared(p, last) > 0) && shared(best, near) < shared(last, near) * 1.2 ? last : best;
+}
+
 const isInside = (box: Box, room: Room): boolean =>
   box.x - box.w >= room.left && box.x + box.w <= room.right && box.y - box.h >= room.top && box.y + box.h <= room.bottom;
 
@@ -56,15 +74,14 @@ interface Place {
   readonly arrow: Point;
   readonly label: Point;
 }
-/** A place from an earlier frame, and for how many seconds the arrow has been beside the rig or on its line. */
-interface Kept extends Place { readonly age: number }
-/** The places in the last frame, by the key of each target. */
-export type Places = Map<string, Kept>;
-const NOWHERE: Places = new Map();
-
 export interface Pointer extends Place {
   readonly target: Target;
 }
+/** An arrow from an earlier frame, and for how many seconds it has been beside the rig or on its line. */
+interface Kept extends Pointer { readonly age: number }
+/** The arrows in the last frame, by the key of each target. */
+export type Places = Map<string, Kept>;
+const NOWHERE: Places = new Map();
 
 /** From the middle of an arrow to its tip, with the edge around it. */
 const TIP = 0.33;
@@ -72,6 +89,8 @@ const TIP = 0.33;
 const REACH = 2.5;
 const NEXT = 1.3;
 const APART = 0.6;
+/** No arrow comes closer to the rig than this, unless its target is close or there is no room elsewhere. That keeps the middle of the screen clear. */
+const CLEAR = 1.6;
 /** The room that a new place needs around it. Without it, an arrow that only just fits would come and go. */
 const SPARE = 0.12;
 /** Seconds that an arrow stays beside the rig before it looks for room on its line again. */
@@ -118,7 +137,7 @@ function reachesOf(targets: readonly Target[], scale: number, room: Room, spare:
     }
     // An arrow stops short of its target, or it would point away from a close one.
     reach = Math.min(reach, Math.max(nearest, far / scale - Math.max(nearest, 0.3 + 0.4 / scale)));
-    if (limit < (target.isExtra ? reach : nearest)) return null;
+    if (limit < Math.max(nearest, reach < REACH ? 0 : CLEAR)) return null;
     reaches[i] = Math.min(reach, limit);
   }
   return reaches;
@@ -153,6 +172,7 @@ function layOnLines(targets: readonly Target[], scale: number, room: Room, place
   const reaches = reachesOf(targets, scale, room, spare);
   if (!reaches) return null;
   const arrows = targets.map((t, i) => arrowBox(t.dx / distance(t) * pick(reaches, i), t.dy / distance(t) * pick(reaches, i)));
+  if (!arrows.every((arrow) => isInside(arrow, room))) return null;
   const taken = [rigBox(scale), ...arrows];
   const pointers: Pointer[] = [];
   for (const [i, target] of targets.entries()) {
@@ -175,26 +195,30 @@ export function aimOf({ dx, dy, columns }: Target, arrow: Point, scale: number):
   return { x: (columns ? clamp(x, ...columns) : dx) - x, y: dy - arrow.y * scale };
 }
 
-/** The places beside the rig, in two columns. */
-const BESIDE = [0, 0.55, -0.55, 1.1, -1.1, 1.65, -1.65].flatMap((y) => [{ right: true, y }, { right: false, y }]);
+/** The places beside the rig: a column on each side, one further out for each, and one closer to the rig for when nothing else is free. */
+const BESIDE = [0, 2.7, -1.1].flatMap((out) => [1, -1].flatMap((way) => [0, 0.65, -0.65, 1.3, -1.3].map((y) => ({ way, out, y }))));
 
 /** Puts an arrow beside the rig, as close as possible to the direction of its target, with the label on the outside. */
 function layBeside(target: Target, taken: readonly Box[], scale: number, room: Room, places: Places): Pointer | null {
   const placeAt = (option: number): Pointer => {
-    const { right, y } = pick(BESIDE, option);
-    const side = right ? RIGHT : LEFT;
-    return { target, beside: option, side, arrow: { x: (0.4 / scale + 0.4) * (right ? 1 : -1), y }, label: sideAt(side, target) };
+    const { way, out, y } = pick(BESIDE, option);
+    const side = way > 0 ? RIGHT : LEFT;
+    // At the edge of the clear middle, or as close to that as the room is.
+    const start = pushInside({ x: way * (CLEAR + 0.3), y: 0, w: TIP, h: TIP }, room);
+    return { target, beside: option, side, arrow: { x: start.x + way * out, y: start.y + y }, label: sideAt(side, target) };
   };
   const far = distance(target);
   const wayOff = ({ arrow }: Pointer): number => Math.hypot(arrow.x - target.dx / far, arrow.y - target.dy / far);
-  const options = [...BESIDE.keys()].sort((a, b) => wayOff(placeAt(a)) - wayOff(placeAt(b)));
-  const beside = choose(options, places.get(target.key)?.beside ?? undefined, (option, spare) => {
+  const isFree = (option: number, spare: number): boolean => {
     const { arrow, label } = placeAt(option);
     const aim = aimOf(target, arrow, scale);
     return Math.hypot(aim.x, aim.y) > 0.4 * scale
       && [arrowBox(arrow.x, arrow.y), labelBox(target, arrow, label)].map((box) => grow(box, spare))
         .every((box) => isInside(box, room) && !taken.some((other) => touch(box, other)));
-  });
+  };
+  const options = [...BESIDE.keys()].sort((a, b) => wayOff(placeAt(a)) - wayOff(placeAt(b)));
+  const clear = options.filter((option) => pick(BESIDE, option).out >= 0);
+  const beside = choose(clear, clear.find((option) => option === places.get(target.key)?.beside), isFree) ?? options.find((option) => isFree(option, 0));
   return beside === undefined ? null : placeAt(beside);
 }
 
@@ -225,19 +249,17 @@ const pushInside = ({ x, y, w, h }: Box, room: Room): Point => ({
  * target. Where many targets lie in one direction and there is no room for that, the nearest ones stay on the line and
  * the others go beside the rig. `places` holds what this found in the last frame, `dt` seconds ago.
  */
-export function layPointers(targets: readonly Target[], scale: number, view: Room, places: Places, dt: number): Pointer[] {
-  const room: Room = { left: view.left / scale, right: view.right / scale, top: view.top / scale, bottom: view.bottom / scale };
+export function layPointers(targets: readonly Target[], scale: number, room: Room, places: Places, dt: number): Pointer[] {
   let pointers: Pointer[] = [];
   const beside: Target[] = [];
-  for (const target of [...targets.filter((t) => !t.isExtra), ...targets.filter((t) => t.isExtra)]) {
-    const together = targets.filter((t) => t === target || pointers.some((p) => p.target === t));
+  for (const target of targets) {
+    const together = [...pointers.map((p) => p.target), target];
     // To come to its line, an arrow needs more room than to stay there.
     const last = places.get(target.key);
-    const canCome = places.size === 0 || last?.beside === null
-      || ((last?.age ?? STAY) >= STAY && layOnLines(together, scale, room, NOWHERE, SPARE) !== null);
+    const canCome = last?.beside === null || ((last?.age ?? STAY) >= STAY && layOnLines(together, scale, room, NOWHERE, SPARE) !== null);
     const next = canCome && layOnLines(together, scale, room, places, 0);
     if (next) pointers = next;
-    else if (!target.isExtra) beside.push(target);
+    else beside.push(target);
   }
   for (const target of beside) {
     const taken = pointers.flatMap((p) => [arrowBox(p.arrow.x, p.arrow.y), labelBox(p.target, p.arrow, p.label)]);

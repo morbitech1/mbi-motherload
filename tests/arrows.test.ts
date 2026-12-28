@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { ITEM_IDS } from '../src/data/items';
 import { GALLERY } from '../src/data/jobs';
 import { RADIO } from '../src/data/radio';
 import { Fog } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
-import { aimOf, EVERYWHERE, labelOf, layPointers, type Places, type Pointer, type Room, type Target } from '../src/render/pointerPlaces';
+import { aimOf, chooseRoom, EVERYWHERE, labelOf, layPointers, type Places, type Pointer, type Room, type Target } from '../src/render/pointerPlaces';
 import { drawPointers, pointerTargets } from '../src/render/pointers';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
@@ -15,9 +14,8 @@ import { sightAt } from '../src/sim/sight';
 import type { Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { coveredForArrows } from '../src/ui/touch';
 import { RadioPanel } from '../src/ui/hud';
-import { pick } from '../src/util';
+import { makeRng, pick } from '../src/util';
 import { plainGame, putInCell, run } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
@@ -27,6 +25,12 @@ interface Box { readonly x: number; readonly y: number; readonly w: number; read
 const cover = (a: Box, b: Box): boolean => Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.y - b.y) < a.h + b.h;
 
 function frame(scene: Scene, g: Game, fx = new Effects()): void { scene.draw(g, fx, 1, 0.016, null, false); }
+
+const OPEN: Room = { left: -12, right: 12, top: -6, bottom: 6 };
+/** Something this far below the rig, and this far to the side. */
+const below = (key: string, dy: number, more: Partial<Target> = {}): Target => ({ key, dx: 0, dy, cell: [0, 0], color: '#fff', ...more });
+const lay = (targets: readonly Target[], room: Partial<Room>, places: Places = new Map(), dt = Infinity, scale = 1): Pointer[] =>
+  layPointers(targets, scale, { ...OPEN, ...room }, places, dt);
 
 describe('the arrows around the rig', () => {
   it('never draws the tip of an arrow past what it points at', () => {
@@ -58,45 +62,42 @@ describe('the arrows around the rig', () => {
       return { arrow, label: { x: arrow.x + aside * scale, y: arrow.y + down * scale, w: String(text).length * 0.065 * scale, h: 0.12 * scale } };
     });
   }
+  type Cell = readonly [x: number, row: number];
   /** A survey and nothing else. */
-  const survey = (g: Game, ...cells: readonly (readonly [x: number, row: number])[]): void => {
+  const survey = (g: Game, ...cells: readonly Cell[]): void => {
     g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: cells.map(([x, row]) => ({ x, row, reached: false })), pay: 1, accepted: true });
   };
+  /** A target in a cell. */
+  const inCell = ({ rig }: Game, [x, row]: Cell): Target => ({ key: `${x},${row}`, dx: x + 0.5 - rig.x, dy: row + 0.5 - rig.y, cell: [x, row], color: '#fff' });
+  /** The arrows to some targets, nearest first, and their labels, as boxes with half their size, in tiles from the rig. */
+  const arrowsTo = (targets: readonly Target[], scale: number, places: Places = new Map()): { target: Target; arrow: Box; label: Box }[] =>
+    layPointers([...targets].sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy)), scale, EVERYWHERE, places, Infinity).map(({ target, arrow, label }) => ({
+      target,
+      arrow: { x: arrow.x * scale, y: arrow.y * scale, w: 0.2 * scale, h: 0.2 * scale },
+      label: { x: (arrow.x + label.x) * scale, y: (arrow.y + label.y) * scale, w: labelOf(target).length * 0.065 * scale, h: 0.12 * scale },
+    }));
 
   it.each([1, 1.6, 2.4])('keeps every arrow and label free when targets lie close together, and every arrow on the line to its target: size %d', (scale) => {
     const g = plainGame();
     putInCell(g, 20, 300);
     const cells: [number, number][] = [[20, 320], [20, 330], [21, 331]];
-    for (let row = 296; row <= 306; row++) for (let x = 17; x <= 23; x++) if (Math.hypot(x - 20, row - 300) > 2.5) cells.push([x, row]);
+    for (let row = 296; row <= 306; row++) for (let x = 17; x <= 23; x++) if (Math.hypot(x - 20, row - 300) > Math.max(2.5, 1.6 * scale)) cells.push([x, row]);
     let pairs = 0;
     for (const [i, first] of cells.entries()) for (const second of cells.slice(i + 1)) {
-      survey(g, first, second);
-      const drawn = drawnPointers(g, scale);
-      if (drawn.length < 2) continue;
+      const drawn = arrowsTo([inCell(g, first), inCell(g, second)], scale);
       pairs++;
       const name = `${first} and ${second}`;
       const [a, b] = drawn;
       if (!a || !b) throw new Error('two arrows were expected');
       expect(cover(a.arrow, b.label) || cover(b.arrow, a.label) || cover(a.label, b.label), name).toBe(false);
       expect(cover(a.arrow, b.arrow), name).toBe(false);
-      const targets = pointerTargets(g);
-      for (const [k, { arrow }] of drawn.entries()) {
-        const { dx, dy } = targets[k] ?? { dx: NaN, dy: NaN };
+      for (const { arrow, target: { dx, dy } } of drawn) {
         const [away, far] = [Math.hypot(arrow.x, arrow.y), Math.hypot(dx, dy)];
         expect((arrow.x * dx + arrow.y * dy) / away / far, name).toBeCloseTo(1, 9);
         expect(away + 0.3 * scale, name).toBeLessThan(far);
       }
     }
-    expect(pairs).toBeGreaterThan(1_000);
-  });
-
-  it('moves the arrow to the farther of two targets outward, where there is room', () => {
-    const g = plainGame();
-    putInCell(g, 20, 300);
-    survey(g, [20, 330], [20, 320]);
-    const [closer, farther] = drawnPointers(g, 1).map(({ arrow }) => arrow.y);
-    expect(closer).toBeCloseTo(2.5, 9);
-    expect(farther).toBeCloseTo(3.8, 9);
+    expect(pairs).toBeGreaterThan(500);
   });
 
   it.each([1, 1.6, 2.4])('keeps every arrow and label off the rig, wherever two close targets are: size %d', (scale) => {
@@ -105,8 +106,7 @@ describe('the arrows around the rig', () => {
     const rig: Box = { x: 0, y: 0, w: RIG.halfWidth, h: RIG.halfHeight };
     const cells = [298, 299, 300, 301, 302].flatMap((row) => [16, 17, 18, 19, 20, 21, 22, 23, 24].map((x) => [x, row] as const));
     for (const [i, a] of cells.entries()) for (const b of cells.slice(i + 1)) {
-      survey(g, a, b);
-      for (const { arrow, label } of drawnPointers(g, scale)) {
+      for (const { arrow, label } of arrowsTo([inCell(g, a), inCell(g, b)], scale)) {
         expect(cover(label, rig), `${a} and ${b}`).toBe(false);
         expect(Math.hypot(arrow.x, arrow.y), `${a} and ${b}`).toBeGreaterThan(0.8 - 1e-9);
       }
@@ -116,8 +116,7 @@ describe('the arrows around the rig', () => {
   it('moves an arrow inward only as far as it has to, and never onto the rig', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
-    survey(g, [20, 303], [20, 304]);
-    const [inner = NaN, outer = NaN] = drawnPointers(g, 2.4).map(({ arrow }) => Math.hypot(arrow.x, arrow.y) / 2.4);
+    const [inner = NaN, outer = NaN] = arrowsTo([inCell(g, [20, 303]), inCell(g, [20, 304])], 2.4).map(({ arrow }) => Math.hypot(arrow.x, arrow.y) / 2.4);
     expect(outer - inner).toBeGreaterThan(0.5);
     expect(outer - inner).toBeLessThan(0.6 + 1e-9);
     // In the dark, a gallery can be out of the light right below the rig.
@@ -131,8 +130,7 @@ describe('the arrows around the rig', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
     const outer = (x: number, row: number): number => {
-      survey(g, [20, 320], [x, row]);
-      const arrow = drawnPointers(g, 1)[1]?.arrow;
+      const arrow = arrowsTo([inCell(g, [20, 320]), inCell(g, [x, row])], 1)[1]?.arrow;
       return Math.hypot(arrow?.x ?? NaN, arrow?.y ?? NaN);
     };
     expect(outer(30, 329)).toBeCloseTo(3.8, 9); // 19 degrees apart
@@ -174,29 +172,12 @@ describe('the arrows around the rig', () => {
     expect([count(top - GALLERY.rows + 1), count(top - GALLERY.rows)]).toEqual([0, 1]);
   });
 
-  it('keeps arrows apart that lie on one line, also when others lie next to them', () => {
-    const g = plainGame();
-    putInCell(g, 20, 300);
-    const cells = [303, 308, 313, 318, 323].flatMap((row) => [21, 23, 25, 27, 29, 31].map((x) => [x, row] as const));
-    for (const [i, a] of cells.entries()) for (const b of cells.slice(i + 1)) {
-      survey(g, a, b);
-      g.jobs.push(
-        { kind: 'gallery', fromRow: 306, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
-        { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 309, side: null, found: [0, 0] }, pay: 1, accepted: true },
-      );
-      const drawn = drawnPointers(g, 1);
-      expect(drawn).toHaveLength(4);
-      expect(drawn.some((one, k) => drawn.slice(k + 1).some((other) => cover(one.arrow, other.arrow))), `${a} and ${b}`).toBe(false);
-    }
-  });
-
   it('leaves a label where it was while that place is free, so it does not switch sides on the way', () => {
     const g = plainGame();
     const places: Places = new Map();
     const labelsAt = (y: number, known?: Places): number[] => {
       Object.assign(g.rig, { x: 20.5, y });
-      survey(g, [20, 304], [20, 305]);
-      return drawnPointers(g, 1, known).map(({ arrow, label }) => Number((label.x - arrow.x).toFixed(3)));
+      return arrowsTo([inCell(g, [20, 304]), inCell(g, [20, 305])], 1, known).map(({ arrow, label }) => Number((label.x - arrow.x).toFixed(3)));
     };
     expect(labelsAt(300.6, places)).toEqual([0, 0]);
     // Close to both targets there is no room for the first label between the arrows.
@@ -227,7 +208,8 @@ describe('the arrows around the rig', () => {
     scene.snapTo(g);
     const labelAt = (y: number, frames = 60): unknown => {
       Object.assign(g.rig, { x: 20.5, y });
-      survey(g, [20, 304], [20, 305]);
+      survey(g, [20, 304]);
+      g.jobs.push({ kind: 'delivery', ore: 0, units: 5, place: { fromRow: 305, side: null, found: [0, 0] }, pay: 1, accepted: true });
       const { calls } = contextOf(canvas);
       for (let i = 1; i < frames; i++) frame(scene, g, fx);
       calls.length = 0;
@@ -281,13 +263,14 @@ describe('the arrows around the rig', () => {
   it('turns the head of every arrow to its target', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
-    survey(g, [32, 300], [12, 290], [20, 315]);
+    survey(g, [12, 290]);
     g.outposts.push({ x: 30, row: 280 });
+    g.jobs.push({ kind: 'gallery', fromRow: 315, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
     const ctx = makeContext(100, 100);
     drawPointers(ctx, g, 1);
     const turns = ctx.calls.filter((c) => c.name === 'rotate').map((c) => Number(c.args[0]));
     const targets = pointerTargets(g);
-    expect(turns).toHaveLength(4);
+    expect(turns).toHaveLength(3);
     for (const [i, { dx, dy }] of targets.entries()) {
       const turn = turns[i] ?? NaN;
       expect([Math.cos(turn), Math.sin(turn)], `${dx}, ${dy}`).toEqual([expect.closeTo(dx / Math.hypot(dx, dy), 9), expect.closeTo(dy / Math.hypot(dx, dy), 9)]);
@@ -307,7 +290,7 @@ describe('the arrows around the rig', () => {
     drawPointers(ctx, g, 1, { left: -9, right: 9, top: -9, bottom: 1.4 });
     const turns = ctx.calls.filter((c) => c.name === 'rotate').map((c) => Number(c.args[0]));
     const [, , [x = NaN, y = NaN] = []] = ctx.calls.filter((c) => c.name === 'translate').map((c) => c.args.map(Number));
-    expect(Math.abs(x - g.rig.x)).toBeCloseTo(0.8, 9);
+    expect(Math.abs(x - g.rig.x)).toBeCloseTo(1.9, 9);
     expect(turns[1]).toBeCloseTo(Math.atan2(312.5 - y, 21.5 - x), 9);
     expect(turns[1]).not.toBeCloseTo(Math.atan2(312.5 - g.rig.y, 21.5 - g.rig.x), 2);
   });
@@ -322,7 +305,7 @@ describe('the arrows around the rig', () => {
     drawPointers(ctx, g, 1, { left: -9, right: 9, top: -9, bottom: 0.9 });
     expect(ctx.calls.filter((c) => c.name === 'rotate').map((c) => c.args[0])).toEqual([Math.PI / 2, Math.PI / 2]);
     const across = ctx.calls.filter((c) => c.name === 'translate').map((c) => Number(c.args[0]) - g.rig.x);
-    expect([across[0], across[2]].map((x) => Math.abs(x ?? 0))).toEqual([expect.closeTo(0.8, 9), expect.closeTo(0.8, 9)]);
+    expect([across[0], across[2]].map((x) => Math.abs(x ?? 0))).toEqual([expect.closeTo(1.9, 9), expect.closeTo(1.9, 9)]);
     // Ore on the right side of the map starts at its first column.
     putInCell(g, 2, 300);
     g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 0, side: 'right', found: [0, 0] }, pay: 1, accepted: true });
@@ -339,31 +322,61 @@ describe('the arrows around the rig', () => {
     expect([count(24), count(26)]).toEqual([0, 1]);
   });
 
-  it('counts only the markers behind the nearest one as further markers', () => {
+  it('has one arrow for a survey, which points at the nearest marker', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
-    const extras = (): (boolean | undefined)[] => pointerTargets(g).map((t) => t.isExtra);
-    survey(g, [20, 340], [20, 320], [20, 330], [20, 350]);
-    g.jobs.push({ kind: 'gallery', fromRow: 345, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
-    expect(pointerTargets(g).map((t) => Math.round(t.dy + g.rig.y - 0.5))).toEqual([320, 330, 340, 345]);
-    expect(extras()).toEqual([undefined, true, true, undefined]);
-    // The nearest one is in the light and needs no arrow, so the next one takes its place.
-    g.upgrades.lamp = 5;
-    survey(g, [21, 300], [20, 320], [20, 330]);
-    expect(sightAt(g, 21, 300)).toBe('lit');
-    expect(extras()).toEqual([undefined, true]);
+    survey(g, [20, 340], [20, 320], [12, 310], [20, 350]);
+    const cells = (): unknown[] => pointerTargets(g).map((t) => t.cell);
+    expect(cells()).toEqual([[12, 310]]);
+    for (const job of g.jobs) if (job.kind === 'survey') for (const marker of job.markers) marker.reached = marker.row < 330;
+    expect(cells()).toEqual([[20, 340]]);
+  });
+
+  it('does not switch between two markers that are about as far away', () => {
+    const g = plainGame();
+    survey(g, [10, 310], [30, 310]);
+    const places: Places = new Map();
+    const markerAt = (x: number): number | undefined => {
+      Object.assign(g.rig, { x, y: 300.6 });
+      drawPointers(makeContext(100, 100), g, 1, EVERYWHERE, places);
+      return places.get('survey')?.target.cell[0];
+    };
+    // Exactly between them is column 20.5. The other marker has to be clearly closer.
+    expect([20.3, 20.7, 20.3, 21.4, 20.6].map(markerAt)).toEqual([10, 10, 10, 10, 10]);
+    expect([22.5, 20.7, 20.3, 19.6].map(markerAt)).toEqual([30, 30, 30, 30]);
+    expect(markerAt(18.5)).toBe(10);
+    // A new arrow points at the nearest one.
+    places.clear();
+    expect(markerAt(20.7)).toBe(30);
+  });
+
+  it('keeps enough room for every label', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    survey(g, [20, 420]);
+    const ctx = makeContext(100, 100);
+    drawPointers(ctx, g, 1);
+    // A label is drawn at a hundredth of its size. In a browser, its widest letters take 0.57 of the size of the font.
+    expect(ctx.calls.filter((c) => c.name === 'scale').at(-1)?.args).toEqual([0.01, 0.01]);
+    const letter = Number.parseFloat(ctx.font.split(' ')[1] ?? '') * 0.01 * 0.57;
+    // Beside the rig, a label starts 0.35 from the middle of its arrow.
+    const beside = lay([below('a', 40), below('b', 50)], { bottom: 2.3 })[1];
+    if (!beside) throw new Error('no arrow beside the rig');
+    expect(beside.label.y).toBe(0);
+    expect(2 * (Math.abs(beside.label.x) - 0.35)).toBeGreaterThanOrEqual(labelOf(beside.target).length * letter);
   });
 
   it('paints the arrow to an outpost in another color than those to a job', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
-    survey(g, [32, 300], [12, 290]);
+    survey(g, [32, 300]);
     g.outposts.push({ x: 20, row: 293 });
+    g.jobs.push({ kind: 'gallery', fromRow: 330, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
     const ctx = makeContext(100, 100);
     const colors: unknown[] = [];
     Object.assign(ctx, { fill: () => { colors.push(ctx.fillStyle); } });
     drawPointers(ctx, g, 1);
-    expect(pointerTargets(g).map((t) => t.name)).toEqual(['Outpost ', undefined, undefined]);
+    expect(pointerTargets(g).map((t) => t.name)).toEqual(['Outpost ', undefined, 'Gallery ']);
     expect(colors).toHaveLength(3);
     expect(colors[1]).toBe(colors[2]);
     expect(colors[0]).not.toBe(colors[1]);
@@ -395,11 +408,6 @@ describe('the arrows around the rig', () => {
 });
 
 describe('where arrows go when there is little room', () => {
-  const OPEN: Room = { left: -12, right: 12, top: -6, bottom: 6 };
-  /** Something this far below the rig, and this far to the side. */
-  const below = (key: string, dy: number, more: Partial<Target> = {}): Target => ({ key, dx: 0, dy, cell: [0, 0], color: '#fff', ...more });
-  const lay = (targets: readonly Target[], room: Partial<Room>, places: Places = new Map(), dt = Infinity, scale = 1): Pointer[] =>
-    layPointers(targets, scale, { ...OPEN, ...room }, places, dt);
   const isOnLine = (p: Pointer): boolean => p.beside === null;
 
   it('keeps arrows on their lines while they fit there, each a bit closer', () => {
@@ -411,15 +419,23 @@ describe('where arrows go when there is little room', () => {
     expect(reaches(3.33)).toEqual([1.8, 2.4, 3].map((y) => expect.closeTo(y, 9)));
   });
 
+  it.each([
+    ['right', 40, 0], ['left', -40, 0], ['bottom', 0, 40], ['top', 0, -40],
+  ] as const)('stops an arrow at the %s edge on its line', (edge, dx, dy) => {
+    const [pointer] = lay([below('a', dy, { dx })], { [edge]: Math.sign(dx + dy) * 2.1 });
+    expect(pointer?.beside).toBeNull();
+    expect(Math.abs(pointer?.arrow.x ?? NaN) + Math.abs(pointer?.arrow.y ?? NaN)).toBeCloseTo(2.1 - 0.33, 9);
+  });
+
   it('puts the others beside the rig when only the nearest fits, and they still point at their targets', () => {
     const targets = [below('a', 40), below('b', 50, { name: 'Gallery ', columns: [-20, 20] }), below('c', 60, { dx: 4 })];
-    const pointers = lay(targets, { bottom: 1.6 });
+    const pointers = lay(targets, { bottom: 2.3 });
     expect(pointers.map(isOnLine)).toEqual([true, false, false]);
     expect(pointers.map(({ target }) => target.key)).toEqual(['a', 'b', 'c']);
     const [, gallery, ore] = pointers;
     if (!gallery || !ore) throw new Error('three arrows were expected');
     for (const { arrow, label } of [gallery, ore]) {
-      expect(Math.abs(arrow.x)).toBeCloseTo(0.8, 9);
+      expect(Math.abs(arrow.x)).toBeCloseTo(1.9, 9);
       // The label is on the side away from the rig.
       expect(Math.sign(label.x)).toBe(Math.sign(arrow.x));
     }
@@ -431,7 +447,7 @@ describe('where arrows go when there is little room', () => {
 
   it('puts an arrow on the side of the rig where its target is, and never on a close target', () => {
     for (const [across, down] of [[-1, 1], [1, 1], [-1, -1], [1, -1]] as const) {
-      const [one] = lay([below('far', 35 * down, { dx: 30 * across })], { bottom: 0.9, top: -0.9 });
+      const [one] = lay([below('far', 35 * down, { dx: 30 * across })], { bottom: 1.1, top: -1.1 });
       expect([one?.beside === null, Math.sign(one?.arrow.x ?? 0), Math.sign(one?.arrow.y ?? 0)]).toEqual([false, across, down]);
     }
     // On its line, an arrow to this one would point back at the rig.
@@ -441,6 +457,17 @@ describe('where arrows go when there is little room', () => {
       expect(close.beside).not.toBeNull();
       expect(Math.hypot(close.arrow.x - dx, close.arrow.y - 0.6), `${dx} aside`).toBeGreaterThan(0.4);
     }
+    // This one is where its arrow would go first.
+    const [aside] = lay([below('close', 0.75, { dx: 1.9 })], { left: 1.5 });
+    if (!aside) throw new Error('no arrow');
+    expect(aside.beside).not.toBeNull();
+    expect(Math.hypot(aside.arrow.x - 1.9, aside.arrow.y - 0.75)).toBeGreaterThan(0.4);
+  });
+
+  it('puts one beside another when there is no room above and below', () => {
+    const pointers = lay([below('a', 40), below('b', 50), below('c', 60)], { left: -0.5, top: -0.6, bottom: 0.6 });
+    // The last one finds only a place close to the rig.
+    expect(pointers.map(({ arrow }) => [arrow.x, arrow.y])).toEqual([1.9, 4.6, 0.93].map((x) => [expect.closeTo(x, 9), 0]));
   });
 
   it('gives a label a place with some room around it, but leaves it where it is while it fits', () => {
@@ -472,14 +499,15 @@ describe('where arrows go when there is little room', () => {
     }
   });
 
-  it('gives a further marker an arrow only where nothing moves for it', () => {
-    const targets = [below('a', 40), below('b', 50, { isExtra: true })];
-    const reaches = (bottom: number, places?: Places): number[] => lay(targets, { bottom }, places).map(({ arrow }) => arrow.y);
-    expect(reaches(6)).toEqual([expect.closeTo(2.5, 9), expect.closeTo(3.8, 9)]);
-    expect(reaches(4)).toEqual([expect.closeTo(2.5, 9)]);
-    // A job comes before a marker that is closer.
-    const places: Places = new Map();
-    expect(lay([below('a', 40), below('b', 50, { isExtra: true }), below('c', 60)], { bottom: 4.2 }, places).map(({ target }) => target.key)).toEqual(['a', 'c']);
+  it('keeps the middle clear, and goes beside the rig before it comes closer than that', () => {
+    const targets = [below('a', 40), below('b', 50, { dx: 9 }), below('c', 60, { name: 'Gallery ' })];
+    for (let bottom = 6; bottom > -2; bottom -= 0.05) {
+      const pointers = lay(targets, { bottom });
+      expect(pointers, `edge at ${bottom}`).toHaveLength(3);
+      for (const { arrow } of pointers) expect(Math.hypot(arrow.x, arrow.y), `edge at ${bottom}`).toBeGreaterThan(1.6 - 1e-9);
+    }
+    // A target can be closer than that, and then so is its arrow.
+    expect(lay([below('close', 2)], {})[0]?.arrow.y).toBeCloseTo(1.2, 9);
   });
 
   it('follows the edge of the screen without steps', () => {
@@ -505,13 +533,14 @@ describe('where arrows go when there is little room', () => {
   });
 
   it('does not come and go while the edge moves back and forth', () => {
-    const targets = [below('a', 40), below('b', 50), below('c', 60, { isExtra: true }), below('d', 70, { dx: 8, name: 'Gallery ' })];
+    const targets = [below('a', 40), below('b', 50), below('c', 60), below('d', 70, { dx: 8, name: 'Gallery ' })];
     for (let edge = 1.2; edge < 6; edge += 0.04) {
       const places: Places = new Map();
       const now = (frame: number): string => lay(targets, { bottom: edge + (frame % 2) * 0.1 }, places, 1 / 60).map((p) => `${p.target.key} ${p.beside} ${p.side}`).join();
-      for (let frame = 0; frame < 4; frame++) now(frame);
-      const first = now(4);
-      for (let frame = 5; frame < 100; frame++) expect(now(frame), `edge at ${edge}`).toBe(first);
+      // Until then, an arrow can still find room on its line.
+      for (let frame = 0; frame < 40; frame++) now(frame);
+      const first = now(40);
+      for (let frame = 41; frame < 130; frame++) expect(now(frame), `edge at ${edge}`).toBe(first);
     }
   });
 
@@ -566,6 +595,49 @@ describe('where arrows go when there is little room', () => {
   });
 });
 
+describe('the room for arrows', () => {
+  const screen: Room = { left: 0, right: 100, top: 0, bottom: 60 };
+  const sizeOf = (a: Room, b: Room): number => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  const nearTo = (x: number, y: number): Room => ({ left: x - 30, right: x + 30, top: y - 18, bottom: y + 18 });
+
+  it('is the largest part near the rig that no panel covers', () => {
+    const random = makeRng(5);
+    const some = (most: number): number => Math.floor(random() * most);
+    for (let round = 0; round < 400; round++) {
+      const panels = Array.from({ length: some(5) }, (): Room => {
+        const [left, top] = [some(90), some(50)];
+        return { left, top, right: left + 5 + some(40), bottom: top + 5 + some(25) };
+      });
+      const near = nearTo(some(100), some(60));
+      const room = chooseRoom(panels, near, screen, null);
+      // Every part that is free ends at the edge of the screen or of a panel.
+      let most = 0;
+      for (const left of [0, ...panels.map((p) => p.right)]) for (const right of [100, ...panels.map((p) => p.left)]) {
+        for (const top of [0, ...panels.map((p) => p.bottom)]) for (const bottom of [60, ...panels.map((p) => p.top)]) {
+          const part = { left, right: Math.min(right, 100), top, bottom: Math.min(bottom, 60) };
+          if (left < right && top < bottom && !panels.some((p) => sizeOf(p, part) > 0)) most = Math.max(most, sizeOf(part, near));
+        }
+      }
+      expect(sizeOf(room, near), `round ${round}`).toBe(most);
+      if (most > 0) expect(panels.every((p) => sizeOf(p, room) === 0), `round ${round}`).toBe(true);
+    }
+  });
+
+  it('stays the same until another part is clearly larger, or something comes up in it', () => {
+    // The rig goes past the lower right corner of a panel and back.
+    const list = { left: 0, right: 30, top: 0, bottom: 20 };
+    const [beside, under] = [chooseRoom([list], nearTo(80, 5), screen, null), chooseRoom([list], nearTo(5, 50), screen, null)];
+    expect([beside, under]).toEqual([{ ...screen, left: 30 }, { ...screen, top: 20 }]);
+    // Beside it there is a bit less room here, and a bit further there is more.
+    const near = nearTo(45, 28);
+    expect(chooseRoom([list], near, screen, beside)).toEqual(beside);
+    expect(chooseRoom([list], near, screen, under)).toEqual(under);
+    expect(chooseRoom([list], nearTo(5, 50), screen, beside)).toEqual(under);
+    const message = { left: 60, right: 100, top: 50, bottom: 60 };
+    expect(chooseRoom([list, message], near, screen, beside)).toEqual({ ...screen, left: 30, bottom: 50 });
+  });
+});
+
 it('gives a message its full size from the first letter, so it does not push arrows away line by line', () => {
   document.body.insertAdjacentHTML('beforeend', '<div id="radio" hidden></div>');
   const radio = new RadioPanel();
@@ -589,10 +661,10 @@ it('gives a message its full size from the first letter, so it does not push arr
 interface Seen { readonly text: string; readonly turn: number; readonly arrow: Box; readonly label: Box; /** From the rig, without the rounding of the camera. */ readonly place: readonly [x: number, y: number] }
 
 /** Draws one frame and reads the arrows back. */
-function look(canvas: HTMLCanvasElement, scene: Scene, g: Game, dt = 1 / 60): Seen[] {
+function look(canvas: HTMLCanvasElement, scene: Scene, g: Game, dt = 1 / 60, hideRig = false): Seen[] {
   const { calls } = contextOf(canvas);
   calls.length = 0;
-  scene.draw(g, new Effects(), 1, dt, null, false);
+  scene.draw(g, new Effects(), 1, dt, null, hideRig);
   const at = scene.rigOnScreen(g);
   // The size of an arrow's own tile. It never gets smaller than this.
   const unit = Math.max(at.tile, 38);
@@ -615,6 +687,39 @@ function useScreen(width: number, height: number): void {
   document.body.classList.toggle('touch', width < 1000);
 }
 
+type PanelName = 'gauges' | 'purse' | 'jobs' | 'radio' | 'hotbar' | 'stick' | 'prompt';
+/** Where a browser shows the panels, with three jobs, four items, and a long message: left, top, right, and bottom. */
+function placeOf(name: PanelName, width: number, height: number): DOMRect | null {
+  const at = (left: number, top: number, right: number, bottom: number): DOMRect => new DOMRect(left, top, right - left, bottom - top);
+  const [isTouch, isUpright] = [width < 1000, height > width];
+  switch (name) {
+    case 'gauges': return isTouch ? at(12, 12, Math.min(212, width - 156), 88) : at(16, 16, 306, 109);
+    case 'purse': return isTouch ? at(width - 128, 12, width - 12, 102) : at(width - 186, 16, width - 16, 140);
+    case 'jobs': return !isTouch ? at(16, 124, 306, 276) : isUpright ? at(12, 106, width - 12, 165) : at(224, 8, Math.min(width - 164, 644), 67);
+    case 'radio': return !isTouch ? at(16, height - 257, 386, height - 90) : isUpright ? at(12, 106, width - 12, 196) : at(166, height - 93, width - 166, height - 3);
+    case 'hotbar': return isTouch ? at(8, height - 108, 162, height - 8) : at(width / 2 - 121, height - 72, width / 2 + 121, height - 16);
+    case 'stick': return isTouch ? at(width - 156, height - 156, width, height) : null;
+    case 'prompt': return isTouch ? null : at(width / 2 - 139, height - 130, width / 2 + 139, height - 92);
+    default: { const never: never = name; throw new Error(`unknown panel ${String(never)}`); }
+  }
+}
+const ALWAYS = ['gauges', 'purse', 'jobs', 'hotbar', 'stick'] as const;
+/** Puts panels on the page, and gives their places as boxes with half their size. */
+function showPanels(...names: readonly PanelName[]): Box[] {
+  document.getElementById('hud')?.remove();
+  const hud = document.createElement('div');
+  hud.id = 'hud';
+  document.body.append(hud);
+  return names.flatMap((name) => {
+    const place = placeOf(name, window.innerWidth, window.innerHeight);
+    if (!place) return [];
+    const panel = document.createElement('div');
+    panel.getBoundingClientRect = () => place;
+    hud.append(panel);
+    return [{ x: place.x + place.width / 2, y: place.y + place.height / 2, w: place.width / 2, h: place.height / 2 }];
+  });
+}
+
 /** Three jobs around a row. */
 const jobsAt = (row: number): Job[] => [
   { kind: 'survey', markers: [[4, row + 5], [19, row - 6], [36, row]].map(([x = 0, y = 0]) => ({ x, row: y, reached: false })), pay: 1, accepted: true },
@@ -630,13 +735,12 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
     vi.spyOn(Terrain.prototype, 'draw').mockImplementation(() => {});
     vi.spyOn(Fog.prototype, 'draw').mockImplementation(() => {});
   });
-  afterEach(() => { document.body.classList.remove('touch'); document.getElementById('radio')?.remove(); });
+  afterEach(() => { document.body.classList.remove('touch'); document.getElementById('hud')?.remove(); });
 
   /** What is wrong with the arrows of one frame. */
-  function problems(scene: Scene, g: Game, seen: readonly Seen[]): string[] {
-    const edges = coveredForArrows(g);
-    const isFree = (box: Box): boolean => box.x - box.w > edges.sides - 1 && box.x + box.w < width - edges.sides + 1
-      && box.y - box.h > edges.top - 1 && box.y + box.h < height - edges.bottom + 1;
+  function problems(scene: Scene, g: Game, seen: readonly Seen[], panels: readonly Box[], clear: number): string[] {
+    const isFree = (box: Box): boolean => box.x - box.w > -1 && box.x + box.w < width + 1 && box.y - box.h > -1 && box.y + box.h < height + 1
+      && !panels.some((panel) => lap(box, panel));
     const wanted = new Set(pointerTargets(g).map((t) => t.name ?? ''));
     const at = scene.rigOnScreen(g);
     const lap = (a: Box, b: Box): boolean => cover({ ...a, w: a.w - 0.5, h: a.h - 0.5 }, { ...b, w: b.w - 0.5, h: b.h - 0.5 });
@@ -644,76 +748,82 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
       ...seen.flatMap(({ text, arrow, label }, i) => [
         isFree(arrow) ? '' : `the arrow ${text} is covered`,
         isFree(label) ? '' : `the label ${text} is covered`,
-        lap(arrow, { ...at, w: 0.3 * at.tile, h: 0.3 * at.tile }) ? `the arrow ${text} is on the rig` : '',
+        cover({ ...arrow, w: 0, h: 0 }, { ...at, w: clear * at.tile, h: clear * at.tile }) ? `the arrow ${text} is close to the rig` : '',
         ...seen.map((other, k) => (k !== i && (lap(arrow, other.arrow) || lap(label, other.label) || lap(arrow, other.label)) ? `${text} and ${other.text}` : '')),
       ]),
       ...[...wanted].map((name) => (seen.some(({ text }) => nameOf(text) === name) ? '' : `no arrow for ${name || 'a marker'}`)),
     ].filter((problem) => problem);
   }
 
-  it('are free to see with every mix of jobs, at every zoom, in town and in the ground', () => {
+  it.each([
+    ['', ALWAYS],
+    [' with a message', ['radio', ...ALWAYS]],
+  ] as const)('are free to see with every mix of jobs, at every zoom, in town and in the ground%s', (_, names) => {
     const wrong: string[] = [];
     let arrows = 0;
     for (const zoom of [0.01, 1, 100]) {
       const canvas = document.createElement('canvas');
       const scene = new Scene(canvas, zoom);
-      for (const items of [0, 4]) for (const row of [15, 200]) for (const mix of [1, 2, 3, 4, 5, 6, 7]) {
+      for (const row of [15, 200]) for (const mix of [1, 2, 3, 4, 5, 6, 7]) {
         const g = plainGame();
         g.upgrades.lamp = 2;
-        for (const id of ITEM_IDS.slice(0, items)) g.items[id] = 1;
         g.jobs.splice(0, g.jobs.length, ...jobsAt(row).filter((_, i) => mix & (1 << i)));
         const places = [...Array.from({ length: 9 }, (_, i) => [0.6 + i * 4.85, -RIG.halfHeight]),
-          ...[-12, 1, 20].flatMap((down) => [0.6, 20.5, 39.4].map((x) => [x, row + down + 0.6]))];
+          ...[-12, 1, 20].flatMap((down) => [0.6, 3.5, 7, 20.5, 39.4].map((x) => [x, row + down + 0.6]))];
         for (const [x = 0, y = 0] of places) {
           Object.assign(g.rig, { x, y, grounded: true });
+          const panels = y < 0 ? showPanels(...names, 'prompt') : showPanels(...names);
           scene.snapTo(g);
-          // A second is enough to come from any other place.
+          // A second is enough to come from any other place. In town, every target is far enough away, but at the
+          // largest zoom, not every arrow finds room there.
           const seen = look(canvas, scene, g, 1);
           arrows += seen.length;
-          wrong.push(...problems(scene, g, seen).map((problem) => `${problem}, with the rig at ${x}, ${y}, ${mix} at row ${row}, zoom ${zoom}`));
+          wrong.push(...problems(scene, g, seen, panels, y < 0 && zoom < 100 ? 1.5 : 0.5).map((problem) => `${problem}, with the rig at ${x}, ${y}, ${mix} at row ${row}, zoom ${zoom}`));
         }
       }
     }
-    expect(arrows).toBeGreaterThan(3_000);
+    expect(arrows).toBeGreaterThan(1_200);
     expect(wrong).toEqual([]);
   });
 
-  it('glide when something comes up at the edge: over town, at an outpost, and with a message', () => {
-    const radio = document.createElement('div');
-    radio.id = 'radio';
-    document.body.append(radio);
+  it.each([['town', -0.05, 'prompt'], ['the ground', 60.6, 'radio']] as const)('glide when something comes up in %s', (_, y, more) => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
     const g = plainGame();
     g.upgrades.lamp = 2;
     g.jobs.splice(0, g.jobs.length, ...jobsAt(200));
-    g.outposts.push({ x: 20, row: 90 });
-    let changes = 0;
-    for (const [name, y, change] of [
-      ['town', 0.05, () => { g.rig.y = -0.05; }],
-      ['an outpost', 90.64, () => { g.rig.grounded = true; }],
-      ['a message', 60.6, () => { radio.hidden = false; }],
-    ] as const) {
-      Object.assign(g.rig, { x: 20.5, y, grounded: false });
-      radio.hidden = true;
-      scene.snapTo(g);
-      for (let i = 0; i < 60; i++) look(canvas, scene, g);
-      let last = look(canvas, scene, g);
-      const covered = JSON.stringify(coveredForArrows(g));
-      change();
-      if (JSON.stringify(coveredForArrows(g)) !== covered) changes++;
-      const unit = Math.max(scene.rigOnScreen(g).tile, 38);
-      for (let i = 0; i < 60; i++) {
-        const seen = look(canvas, scene, g);
-        for (const { text, place } of seen) {
-          const [x, down] = last.find((one) => one.text === text)?.place ?? place;
-          expect(Math.hypot(place[0] - x, place[1] - down) / unit, `${text} in frame ${i}, ${name}`).toBeLessThan(0.3);
-        }
-        last = seen;
+    Object.assign(g.rig, { x: 20.5, y, grounded: false });
+    showPanels(...ALWAYS);
+    scene.snapTo(g);
+    for (let i = 0; i < 60; i++) look(canvas, scene, g);
+    let last = look(canvas, scene, g);
+    const panels = showPanels(...ALWAYS, more);
+    const unit = Math.max(scene.rigOnScreen(g).tile, 38);
+    for (let i = 0; i < 60; i++) {
+      const seen = look(canvas, scene, g);
+      for (const { text, place } of seen) {
+        const [x, down] = last.find((one) => one.text === text)?.place ?? place;
+        expect(Math.hypot(place[0] - x, place[1] - down) / unit, `${text} in frame ${i}`).toBeLessThan(0.3);
       }
-      expect(problems(scene, g, last), name).toEqual([]);
+      last = seen;
     }
-    expect(changes).toBe(width > 1000 ? 2 : 1);
+    expect(problems(scene, g, last, panels, 1.5)).toEqual([]);
+  });
+
+  it('do not tremble by parts of a pixel while the camera follows the rig', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = plainGame();
+    g.jobs.splice(0, g.jobs.length, ...jobsAt(200));
+    showPanels(...ALWAYS);
+    const seen = new Map<string, number[]>();
+    for (let i = 0; i < 20; i++) {
+      Object.assign(g.rig, { x: 20.5, y: 60.6 + i * 0.003 });
+      scene.snapTo(g);
+      for (const { text, place } of look(canvas, scene, g)) seen.set(nameOf(text), [...(seen.get(nameOf(text)) ?? []), place[1]]);
+    }
+    expect(seen.size).toBe(3);
+    for (const [name, places] of seen) expect(Math.max(...places) - Math.min(...places), name).toBeLessThan(0.1);
   });
 
   it('stay free to see on a long way down, and never tremble or jump', () => {
@@ -726,12 +836,15 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
       g.jobs.splice(0, g.jobs.length, ...jobsAt(row));
       for (let y = 0; y < 130; y++) setCell(g.world, 20, y, CELL.empty);
       Object.assign(g.rig, { x: 20.5, y: 0.6, vx: 0, vy: 0, grounded: false });
+      showPanels(...ALWAYS);
       scene.snapTo(g);
       const unit = Math.max(scene.rigOnScreen(g).tile, 38);
       let known = new Map<string, readonly (readonly [number, number])[]>();
       const turns = new Map<string, number>();
       for (let i = 0; i < 700 && g.rig.y < 125; i++) {
         run(g, 1 / 61);
+        if (i === 150) showPanels(...ALWAYS, 'radio');
+        if (i === 390) showPanels(...ALWAYS);
         g.rig.hull = 100;
         const seen = look(canvas, scene, g);
         const when = `at ${Math.round(g.rig.y * 5)} m, jobs at row ${row}, zoom ${zoom}`;
@@ -744,20 +857,50 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
         known = new Map();
         for (const { text, place } of seen) {
           const name = nameOf(text);
-          if (!name) continue; // Which marker is the nearest changes on the way.
           const [a, b] = before.get(name) ?? [];
           known.set(name, b ? [b, place] : a ? [a, place] : [place]);
           const last = b ?? a;
-          if (last && Math.hypot(place[0] - last[0], place[1] - last[1]) > 0.3 * unit) wrong.push(`${name}jumps ${when}`);
+          if (last && Math.hypot(place[0] - last[0], place[1] - last[1]) > 0.3 * unit) wrong.push(`${name || 'marker '}jumps ${when}`);
           if (!a || !b) continue;
           const [there, back] = [[b[0] - a[0], b[1] - a[1]], [place[0] - b[0], place[1] - b[1]]] as const;
           if (Math.min(Math.hypot(...there), Math.hypot(...back)) > 0.5 && there[0] * back[0] + there[1] * back[1] < 0) turns.set(name, (turns.get(name) ?? 0) + 1);
         }
       }
-      // An arrow can turn around once or twice, when it comes to a new place while the camera catches up.
-      for (const [name, count] of turns) if (count > 2) wrong.push(`${name}turns around ${count} times, jobs at row ${row}, zoom ${zoom}`);
+      // An arrow makes room when another one comes to its line, and then follows the edge again. Trembling would be many turns.
+      for (const [name, count] of turns) if (count > 4) wrong.push(`${name || 'marker '}turns around ${count} times, jobs at row ${row}, zoom ${zoom}`);
       expect(g.rig.y).toBeGreaterThan(100);
     }
     expect(wrong).toEqual([]);
   });
+
+  it('are gone once the rig is', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = plainGame();
+    putInCell(g, 20, 100);
+    g.jobs.splice(0, g.jobs.length, ...jobsAt(200));
+    scene.snapTo(g);
+    expect(look(canvas, scene, g)).not.toHaveLength(0);
+    expect(look(canvas, scene, g, 1 / 60, true)).toHaveLength(0);
+  });
+});
+
+it('leaves the arrows where they are while the rig paces between two parts of the screen that are equally good', () => {
+  useScreen(1366, 650);
+  const canvas = document.createElement('canvas');
+  const scene = new Scene(canvas);
+  const g = plainGame();
+  g.jobs.splice(0, g.jobs.length, ...jobsAt(200).filter((job) => job.kind === 'gallery'));
+  showPanels('radio', ...ALWAYS);
+  const seen: number[] = [];
+  for (let i = 0; i < 90; i++) {
+    // In this column, there is as much room above the message as beside it.
+    Object.assign(g.rig, { x: 3.2 + 0.2 * Math.sin(i / 7), y: 60.6, grounded: true });
+    if (i === 0) scene.snapTo(g);
+    seen.push(...look(canvas, scene, g).map(({ place }) => place[0]));
+  }
+  document.getElementById('hud')?.remove();
+  expect(seen).toHaveLength(90);
+  // The rig itself moves by 22 pixels, and the edge of the screen stays where it is.
+  expect(Math.max(...seen.slice(45)) - Math.min(...seen.slice(45))).toBeLessThan(30);
 });

@@ -1,6 +1,4 @@
-import { gateAt } from '../sim/outposts';
 import type { SaveStore } from '../sim/save';
-import type { Game } from '../sim/state';
 
 /** Whether the player uses a touchscreen. The styles read the same class. */
 export const usesTouch = (): boolean => document.body.classList.contains('touch');
@@ -73,21 +71,9 @@ export function coveredByControls(): Covered {
   return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162, clearRows: 3.5 } : { sides: 162, bottom: 88, clearRows: 1 };
 }
 
-/**
- * CSS pixels at the edges of the screen where something would hide an arrow. They change with what is on the screen,
- * because an arrow can get out of its way, and the camera cannot.
- */
-export function coveredForArrows(g: Game): { readonly top: number; readonly sides: number; readonly bottom: number } {
-  if (usesTouch()) {
-    const { sides, bottom } = coveredByControls();
-    const isMessage = document.getElementById('radio')?.hidden === false;
-    // The jobs are at the top. A message is below them, or at the bottom of a phone held sideways.
-    return sides > 0 ? { top: 70, sides, bottom: isMessage ? bottom : 0 } : { top: isMessage ? 215 : 170, sides, bottom };
-  }
-  // In town the prompt comes and goes with every building, so its place always stays free there.
-  if (g.rig.y < 0 || gateAt(g)) return { top: 0, sides: 0, bottom: 132 };
-  return { top: 0, sides: 0, bottom: Object.values(g.items).some((count) => count > 0) ? 72 : 0 };
-}
+/** Every panel and button over the game, in CSS pixels. Reading them before the page changes in a frame costs next to nothing. */
+export const panelsOnScreen = (): DOMRect[] =>
+  [...document.querySelectorAll('#hud > *, .stick-label, #radio, #banner')].map((panel) => panel.getBoundingClientRect()).filter(({ width, height }) => width > 0 && height > 0);
 
 /** CSS pixels. A finger that moves further scrolls a menu or steers, and presses nothing. */
 export const MAX_SLIP = 12;

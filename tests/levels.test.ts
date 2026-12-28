@@ -1113,19 +1113,6 @@ describe('a delivery of two ores', () => {
   });
 });
 
-describe('arrows', () => {
-  it('point at the three nearest markers of a large survey, and at the next one when those are reached', () => {
-    const g = plainGame();
-    const markers = [38, 14, 2, 26, 8, 32, 20].map((x) => ({ x, row: 40, reached: false }));
-    g.jobs.splice(0, g.jobs.length, { kind: 'survey', shape: 'line', markers, pay: 100, accepted: true });
-    putInCell(g, 2, 10);
-    const targets = (): number[] => pointerTargets(g).map((t) => Math.round(t.dx) + 2);
-    expect(targets()).toEqual([2, 8, 14]);
-    for (const m of markers) m.reached = m.x < 14;
-    expect(targets()).toEqual([14, 20, 26]);
-  });
-});
-
 function reload(g: Game, edit: (data: Record<string, unknown>) => void = () => {}): Game {
   const data: Record<string, unknown> = JSON.parse(serialize(g));
   edit(data);

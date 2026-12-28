@@ -4,7 +4,7 @@ import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
-import { coveredByControls, coveredForArrows } from '../ui/touch';
+import { coveredByControls, panelsOnScreen } from '../ui/touch';
 import { clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
@@ -13,7 +13,7 @@ import type { Effects } from './fx';
 import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
-import type { Places, Room } from './pointerPlaces';
+import { chooseRoom, type Places, type Room } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
@@ -39,6 +39,7 @@ export class Scene {
   private readonly terrain = new Terrain();
   /** Where the arrows and their labels are. */
   private readonly arrowPlaces: Places = new Map();
+  private arrowRoom: Room | null = null;
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
@@ -138,6 +139,7 @@ export class Scene {
     this.tile = Math.round(this.gliding);
     this.fog.clear();
     this.arrowPlaces.clear();
+    this.arrowRoom = null;
     const [x, y] = this.target(g);
     this.camX = x;
     this.camY = y;
@@ -161,11 +163,15 @@ export class Scene {
 
   /** The part of the screen that is free for arrows. The camera is not rounded here, or they would tremble. */
   private roomForArrows(g: Game): Room {
+    const { innerWidth, innerHeight } = window;
     const tile = this.tile / this.ratio;
-    const { top, sides, bottom } = coveredForArrows(g);
-    const [across, down] = [this.canvas.width / this.tile / 2, this.canvas.height / this.tile / 2];
-    const [x, y] = [this.camX - g.rig.x, this.camY - g.rig.y];
-    return { left: x - across + sides / tile, right: x + across - sides / tile, top: y - down + top / tile, bottom: y + down - bottom / tile };
+    const unit = tile * textScale(this.tile, this.ratio);
+    const [x, y] = [(g.rig.x - this.camX) * tile + innerWidth / 2, (g.rig.y - this.camY) * tile + innerHeight / 2];
+    // What is near the rig is where arrows can be.
+    const near = { left: x - 6 * unit, right: x + 6 * unit, top: y - 3.5 * unit, bottom: y + 3.5 * unit };
+    this.arrowRoom = chooseRoom(panelsOnScreen(), near, { left: 0, right: innerWidth, top: 0, bottom: innerHeight }, this.arrowRoom);
+    const { left, right, top, bottom } = this.arrowRoom;
+    return { left: (left - x) / unit, right: (right - x) / unit, top: (top - y) / unit, bottom: (bottom - y) / unit };
   }
 
   private target(g: Game): [number, number] {

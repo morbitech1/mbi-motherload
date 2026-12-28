@@ -12,8 +12,8 @@ const OUTPOST_COLOR = '#f2b14a';
 const INK = '#1d1626';
 /** Anything closer than this needs no arrow, if the rig's light shows it. */
 const NEAR = 5;
-/** A large survey would fill the screen with arrows, so only its nearest markers get one. */
-const SURVEY_ARROWS = 3;
+/** How many tiles closer another marker has to be to get the arrow of a survey. Without this, it would switch back and forth between two. */
+const CLOSER = 2;
 
 function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale: number): void {
   ctx.save();
@@ -44,14 +44,15 @@ function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale
   ctx.restore();
 }
 
-function jobTargets(g: Game): Target[] {
+function jobTargets(g: Game, last: Target | undefined): Target[] {
   const { rig } = g;
   const targets: Target[] = [];
   for (const job of g.jobs) {
     if (!job.accepted) continue;
     if (job.kind === 'survey') {
-      const markers = job.markers.filter((m) => !m.reached).map((m): Target => ({ key: `${m.x},${m.row}`, dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, cell: [m.x, m.row], color: JOB_COLOR }));
-      targets.push(...markers.sort((a, b) => distance(a) - distance(b)).slice(0, SURVEY_ARROWS));
+      const markers = job.markers.filter((m) => !m.reached).map((m): Target => ({ key: 'survey', dx: m.x + 0.5 - rig.x, dy: m.row + 0.5 - rig.y, cell: [m.x, m.row], color: JOB_COLOR }));
+      const far = (t: Target): number => distance(t) - (t.cell.join() === last?.cell.join() ? CLOSER : 0);
+      targets.push(...markers.sort((a, b) => far(a) - far(b)).slice(0, 1));
     } else if (job.kind === 'gallery' && !isJobReady(g, job)) {
       const end = job.fromRow + GALLERY.rows;
       const gallery = { key: 'gallery', dx: 0, columns: [-rig.x, WORLD.width - rig.x], color: JOB_COLOR, name: 'Gallery ' } as const;
@@ -78,14 +79,11 @@ function outpostTarget(g: Game): Target[] {
   return nearest && distance(nearest) < rig.y ? [nearest] : [];
 }
 
-/** What the arrows point at, nearest first. */
-export function pointerTargets(g: Game): Target[] {
+/** What the arrows point at, nearest first. `places` holds where they were in the last frame. */
+export function pointerTargets(g: Game, places: Places = new Map()): Target[] {
   const light = lightOf(g);
   const isShown = (t: Target): boolean => distance(t) <= NEAR && sightAt(g, ...t.cell, light) === 'lit';
-  const targets = [...jobTargets(g), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
-  // Only markers have no name.
-  const marker = targets.find((t) => t.name === undefined);
-  return targets.map((t) => (t.name === undefined && t !== marker ? { ...t, isExtra: true } : t));
+  return [...jobTargets(g, places.get('survey')?.target), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
 }
 
 /**
@@ -93,5 +91,5 @@ export function pointerTargets(g: Game): Target[] {
  * where they were in the last frame, `dt` seconds ago.
  */
 export function drawPointers(ctx: Ctx, g: Game, scale: number, room: Room = EVERYWHERE, places: Places = new Map(), dt = Infinity): void {
-  for (const pointer of layPointers(pointerTargets(g), scale, room, places, dt)) drawPointer(ctx, g, pointer, scale);
+  for (const pointer of layPointers(pointerTargets(g, places), scale, room, places, dt)) drawPointer(ctx, g, pointer, scale);
 }
