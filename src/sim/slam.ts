@@ -54,7 +54,7 @@ function treasure(tile: Tile): string | null {
   }
 }
 
-/** Breaks one tile, if the tank has the fuel that drilling it would take. What it held is lost, as in a blast. */
+/** Breaks one tile, if that does not take the last fuel. What it held is lost, as in a blast. */
 function breakTile(g: Game, x: number, row: number, tile: Tile): boolean {
   const liters = digFuel(g, row, tile);
   if (g.rig.fuel <= liters) return false;
