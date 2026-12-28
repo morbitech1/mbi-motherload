@@ -29,7 +29,7 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 
 GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
 
-You can also use a domain of your own that Cloudflare manages. Open the Worker `gravelheart` in the dashboard, then **Domains**, and select **Add Domain**. For **Enable for**, choose **Production and Preview**. If the domain is already in the list, give it the same setting. Both addresses then lead to the game. A save belongs to one address, so it does not move from the `workers.dev` address to your domain. Do not add the domain to `wrangler.jsonc`, because the token may not have the right to change domains. Publishing leaves a domain from the dashboard alone.
+You can also use a domain of your own that Cloudflare manages. Open the Worker `gravelheart` in the dashboard, then **Domains**, and select **Add Domain**. For **Enable for**, choose **Production and Preview**. If the domain is already in the list, give it the same setting. Both addresses then lead to the game. A save belongs to one address, so the game on your domain starts empty. To take a save from the `workers.dev` address along, see [Move a save](#move-a-save). Do not add the domain to `wrangler.jsonc`, because the token may not have the right to change domains. Publishing leaves a domain from the dashboard alone.
 
 ## Preview a pull request
 
@@ -37,7 +37,7 @@ Every pull request, drafts included, gets a preview that you can play. A comment
 
 - The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
 - Anyone with the address can open it. The repository stays private. Cloudflare asks search engines to skip previews on `workers.dev`, but not on your own domain.
-- It has its own address, so it has its own save. It cannot reach the save of the published game. If it has two addresses, each has its own save.
+- It has its own address, so it has its own save. It cannot reach the save of the published game, but you can [move a save](#move-a-save) there. If it has two addresses, each has its own save.
 - When you merge or close the pull request, GitHub deletes the preview.
 
 GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
@@ -77,7 +77,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - The first boss is the Keeper and the second is the Choir. After that both come again in turn. Each time around they have more health and attack faster, until you meet them for the fourth time.
 - A run from before this rule goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
-- The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. If the game is open in two tabs, only the last one you started playing in saves.
+- The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible, also not with a save from another device. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground.
 - The rig's lamp decides how far you see, on every screen and at every zoom. A new rig sees 6 tiles to each side, and the best lamp 20. Ground you have seen stays on the screen, but darker. Everything else is dark.
 - It gets darker the deeper you go. Each lamp is bright down to a depth that the Works shows, from 200 m for the first one to 2,600 m for the last. Below that depth it lights less and less, until you see only the ground right next to the rig. Two things always show: an open shaft right under the rig down to its floor, for up to 6 tiles, and magma within 5 tiles.
@@ -101,6 +101,35 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
+## Move a save
+
+You can take your run, echoes, upgrades, and achievements to another device or another address of the game. The settings for zoom, sound, and steering stay behind.
+
+1. On the first device, select **Move a save** on the title or in the pause menu.
+2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 characters with a run in it.
+3. On the other device, select **Move a save** on the title, then **Open a save** if the menu shows it.
+4. Choose the file or paste the code. The game shows what is in the save and what is on the device.
+5. Select **Replace it**. Until then, nothing changes. To keep what is on the device, select **Export what is here first**.
+
+- The game opens only text that it has signed. If one character differs, it refuses the save and changes nothing. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
+- A run that ended on a device never opens there again. If you lose a run and move the save, the other device drops its copy of the run too.
+- A device refuses a copy of a run that is older than one it has already had.
+- There is no server, so a device cannot know about a run that ended elsewhere until you move a save to it.
+- Signing needs an `https` address or `localhost`. On plain `http`, the menu says so.
+
+## Make a test save
+
+A test save starts the game at a point that you choose. It runs at `?test`, next to your own game, and never changes it. Echoes, upgrades, wins, and losses all count there. To leave, select **Back to your own game** on the title. If you open the same test save again, it starts over, also after you lost that run.
+
+```
+npm run test-save -- --row 517 --tier 5 --boss 1 --items fork=3 --note "Fight the Choir."
+npm run test-save -- --cash 5000 --kept 800 --beaten 1 --url http://localhost:5178/
+```
+
+The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one boss beaten, and also prints a link that opens the save. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
+
+A test save holds only what differs from the ground that its seed makes, so its code has about 1,500 to 3,700 characters. After a change to `src/sim/world.ts`, older test saves may not open, and the game says so. Make them again with the same options.
+
 ## Practice a boss
 
 Add `?practice=keeper` or `?practice=choir` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start right above the chamber with a rig of tier 5 parts and a few items. The menu also lets you pick the other boss and how strong it is. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
@@ -117,6 +146,7 @@ Add `?practice=keeper` or `?practice=choir` to the address of the game, for exam
 | `src/render` | Canvas drawing. All art is drawn in code. |
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
+| `tools` | The script that makes test saves |
 | `worker` | The script that leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
