@@ -7,6 +7,7 @@ import { hurtKeeper } from '../src/sim/keeper';
 import { collectSave, readSave, sealSave } from '../src/sim/transfer';
 import { isTestPage, openPage, slotFor, testStore } from '../src/ui/slot';
 import { WORLD } from '../src/config';
+import { makeTestSave } from '../tools/makeTestSave';
 import { keeperOf, makeStore } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
@@ -20,7 +21,7 @@ const OWNED = real();
 
 window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
-const { button, currentGame, menuTitle, play, reload, tap } = await import('./page');
+const { button, currentGame, down, menuTitle, play, playUntil, reload, tap, up } = await import('./page');
 const slot = slotFor(true);
 
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
@@ -107,6 +108,27 @@ describe('a test save on its own page', () => {
     expect(currentGame()).toMatchObject({ seed: 42, status: { kind: 'active' } });
   });
 
+  it('brings the move from the first boss to a run with the second, also if nobody here has beaten one', async () => {
+    for (const beaten of [undefined, '0']) {
+      await open(await testCode(42));
+      button('continue').click();
+      expect(currentGame().bossesBeaten).toBe(0);
+      const { code } = await makeTestSave({ boss: '1', row: '40', ...(beaten && { beaten }) });
+      await open(code);
+      button('continue').click();
+      const g = currentGame();
+      expect(g).toMatchObject({ bossNumber: 1, bossesBeaten: 1 });
+      expect(loadProfile(slot).bossesBeaten).toBe(beaten ? 0 : 1);
+      button('resume').click();
+      Object.assign(g.rig, { y: g.rig.y - 35, grounded: false }); // Up into its shaft.
+      play(0.1);
+      down('ArrowDown');
+      playUntil(() => g.rig.slamming);
+      up('ArrowDown');
+    }
+    await open(await testCode(43));
+  });
+
   it('is still a test save after an export', async () => {
     await open(await testCode(43, 'Try the fork.'));
     const copied = vi.fn(async (_: string): Promise<void> => {});
@@ -147,8 +169,8 @@ describe('a test save on its own page', () => {
     saveGame(store, createGame(44));
     follow(await sealSave(collectSave(store, false)));
     await until('Open this save?');
-    expect(text()).toContain('You lose 12 echoes of the run here.');
-    expect(text()).toContain('34');
+    expect(text()).toContain('You lose 34 echoes to spend');
+    expect(text()).toContain('12 echoes of the run here.');
     button('place').click();
     expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
     expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 44 } });

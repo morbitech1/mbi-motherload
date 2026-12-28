@@ -4,7 +4,7 @@ import { useItem } from '../src/sim/game';
 import { cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, serialize, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
-import { createGame, maxFuel, maxHull, type Controls, type Game } from '../src/sim/state';
+import { createGame, endFall, maxFuel, maxHull, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Save } from '../src/sim/transfer';
 import { loadWin } from '../src/sim/win';
@@ -69,9 +69,24 @@ describe('a run that goes from one device to another', () => {
     return g;
   }
 
+  /** A rig that has fallen this long into a shaft with a floor 25 rows down. It has the move from the Keeper. */
+  function aboveShaft(seconds: number, down = false): Game {
+    const g = rig(200, 1);
+    for (let y = 201; y < 225; y++) setCell(g.world, 14, y, CELL.empty);
+    setCell(g.world, 14, 225, CELL.soil);
+    endFall(g.rig); // It begins here, and not where the rig was before.
+    run(g, 0.05);
+    run(g, seconds, { down });
+    return g;
+  }
+
   const MOMENTS: readonly [name: string, make: () => Game, isThere: (g: Game) => boolean, input: Partial<Controls>][] = [
     ['a dig', () => { const g = rig(200); setCell(g.world, 14, 201, CELL.soil); run(g, 0.2, { down: true }); return g; }, (g) => g.rig.action.kind === 'digging', { down: true }],
     ['a fall', () => { const g = rig(200); for (let y = 201; y < 215; y++) setCell(g.world, 14, y, CELL.empty); run(g, 0.5); return g; }, (g) => g.rig.vy > 3 && !g.rig.grounded, {}],
+    // Down counts only if the driver pressed it in the air, so the save has to know when that was.
+    ['a fall with the key for a slam down', () => aboveShaft(0.45, true), (g) => g.rig.press === 'new' && !g.rig.slamming && g.rig.y - g.rig.fallFrom > 1, { down: true }],
+    ['a fall with that key held since before', () => { const g = aboveShaft(0.5); g.rig.press = 'old'; run(g, 0.1, { down: true }); return g; }, (g) => g.rig.press === 'old' && g.rig.y - g.rig.fallFrom > 1, { down: true }],
+    ['a slam', () => aboveShaft(0.8, true), (g) => g.rig.slamming && g.rig.y - g.rig.fallFrom > 3, {}],
     ['the fall of a charge', () => {
       const g = rig(200, 1);
       for (let y = 201; y < 260; y++) for (const x of [14, 15]) setCell(g.world, x, y, CELL.empty);
@@ -95,6 +110,7 @@ describe('a run that goes from one device to another', () => {
     expect(moved.world.cells).toEqual(g.world.cells);
     for (const each of [g, moved]) run(each, 2, input);
     expect(state(moved)).toEqual(state(g));
+    expect(moved.world.cells).toEqual(g.world.cells);
   });
 
   it('comes with everything else that the driver has, also what only a newer version knows', async () => {
