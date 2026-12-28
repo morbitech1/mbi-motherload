@@ -345,6 +345,38 @@ describe('the scene', () => {
     expect(clips(WORLD.soilRows - 1, 'fighting')).toBe(clips(WORLD.soilRows + 5, 'fighting'));
   });
 
+  describe('draws a charge', () => {
+    const drawn = (y: number, vy: number, mode: 'asleep' | 'fighting' = 'asleep') => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(10, 60);
+      g.boss.mode = mode;
+      scene.snapTo(g);
+      const { calls } = contextOf(canvas);
+      const frameCalls = (): readonly Call[] => { calls.length = 0; frame(scene, g); return [...calls]; };
+      const clips = (of: readonly Call[]): number => of.filter((c) => c.name === 'clip').length;
+      const before = clips(frameCalls());
+      g.charges.push({ x: 14.3, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1 });
+      const after = frameCalls();
+      const parts = after.filter((c) => c.name === 'fillRect').map((c) => c.args.map(Number))
+        .flatMap(([x = 0, top = 0, w = 0, h = 0]) => (w < 1 && x < 14.3 && x + w > 14.3 && Math.abs(top - y) < 3 ? [{ top, bottom: top + h }] : []));
+      return { clips: clips(after) - before, top: Math.min(...parts.map((p) => p.top)), bottom: Math.max(...parts.map((p) => p.bottom)) };
+    };
+
+    it('on the ground and not in it, with a trail while it falls', () => {
+      const lying = drawn(61 - RIG.halfHeight, 0);
+      expect(lying.bottom).toBeCloseTo(61, 6);
+      const falling = drawn(61 - RIG.halfHeight, 9);
+      expect(falling.bottom).toBeCloseTo(61, 6);
+      expect(falling.top).toBeLessThan(lying.top - 0.5);
+    });
+
+    it('only in the light of the lamp, or anywhere during a fight', () => {
+      expect(drawn(61 - RIG.halfHeight, 0).clips).toBe(1);
+      expect(drawn(61 - RIG.halfHeight, 0, 'fighting').clips).toBe(0);
+    });
+  });
+
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
