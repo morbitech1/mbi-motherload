@@ -1,4 +1,4 @@
-import { RIG, WORLD } from '../config';
+import { RIG, SLAM, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, lerp, pick } from '../util';
 import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
@@ -27,15 +27,22 @@ export const CHOIR = {
   stuckSeconds: 4.6,
   /** A bell that a fork or a blast shook loose hangs still for this long. */
   looseSeconds: 0.7,
+  /** A bell that a fork brought down, or one whose song the rig broke. */
   forkedSeconds: 6.5,
-  /** After a fork, the bells ring for this long and do not answer another one. */
+  /** After a fork, or a slam on one that hangs, the bells ring for this long. Neither calls down another one then. */
   ringSeconds: 16,
   /** A blast does this share of its damage to a bell, because a bell is much smaller than the Keeper. */
   blastShare: 0.6,
   /** Seconds of silence before the shock, and how long the floor stays hot. */
   hushSeconds: 1.3,
   shockSeconds: 0.55,
-  singSeconds: 0.75,
+  /** A bell is white for this long before its notes come. A rig above it needs most of that to fall onto its crown. */
+  singSeconds: 1.4,
+  minSing: 1.2,
+  /** The bell that answers a broken song is faster. The rig is on another one, and has no way to this one. */
+  answerSeconds: 0.75,
+  /** A slam takes this share of the full health of a bell in the floor. */
+  slamShare: 1 / 3,
   /** Every sign of an attack lasts at least this long, however fast the fight gets. */
   minSign: 0.7,
 } as const;
@@ -44,10 +51,12 @@ export type BellPlace =
   | { kind: 'hang' }
   /** Slides over the rig. */
   | { kind: 'aim'; left: number }
-  /** Hangs still over the place where it will land. A forked bell stays down longer. */
+  /** Hangs still over the place where it will land. A forked bell stays down longer, and the others are quiet. */
   | { kind: 'shake'; left: number; readonly forked: boolean }
-  | { kind: 'fall'; vy: number; readonly forked: boolean }
-  | { kind: 'stuck'; left: number; readonly forked: boolean }
+  /** The rig broke the song of a `ridden` bell, and drops with it. That one stays down longer too. */
+  | { kind: 'fall'; vy: number; readonly forked: boolean; readonly ridden: boolean }
+  /** A slam hurts it once while it is down. The one that broke its song counts. */
+  | { kind: 'stuck'; left: number; readonly forked: boolean; slammed: boolean }
   | { kind: 'rise' };
 
 export interface Bell {
@@ -125,9 +134,9 @@ export const outlinesAt = (c: Choir, x: number): readonly Platform[] =>
     return { ...bellBody(bell), top: bell.y + lerp(y0, y1, (far - x0) / (x1 - x0)) };
   });
 
-/** The crown of a bell in the floor, which the rig can stand on. */
-export const choirPlatforms = (c: Choir): readonly Platform[] =>
-  c.bells.filter((bell) => isWhole(bell) && bell.place.kind === 'stuck').map(bellBody);
+/** The crowns that the rig can stand on. A slam hits the crown of a bell that hangs too, and only the drill needs one in the floor. */
+export const choirPlatforms = (c: Choir, isSlamming: boolean): readonly Platform[] =>
+  wholeBells(c).filter(({ place }) => (place.kind === 'fall' ? place.ridden : place.kind === 'stuck' || isSlamming)).map(bellBody);
 
 /** 1 with every bell, and less with each one that is broken and each time the Choir comes back. */
 function pace(g: Game, c: Choir): number {
@@ -135,7 +144,7 @@ function pace(g: Game, c: Choir): number {
 }
 
 /** How long a sign of an attack lasts now. */
-const sign = (g: Game, c: Choir, seconds: number): number => Math.max(CHOIR.minSign, seconds * pace(g, c));
+const sign = (g: Game, c: Choir, seconds: number, least: number = CHOIR.minSign): number => Math.max(least, seconds * pace(g, c));
 
 export function hurtBell(g: Game, c: Choir, bell: Bell, amount: number): void {
   // A rig that was lost in this same step has not won.
@@ -158,6 +167,11 @@ function shakeLoose(g: Game, bell: Bell, forked: boolean): void {
   g.events.push({ kind: 'bossWindup', attack: 'drop' });
 }
 
+const ONE_LOOSE = 'One bell is loose already';
+const ON_ITS_WAY_UP = 'Wait until the bell is back up';
+/** Why neither a fork nor a slam calls down a bell now, or null. */
+const whyFast = (c: Choir): string | null => looseBell(c) ? ONE_LOOSE : c.ringing > 0 ? 'The bells still ring from the last hit' : null;
+
 /** What a blast here does to the Choir, or null. It breaks into a bell that is down. One that hangs only comes loose, so nobody can win from below. */
 export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): BlastHit | null {
   const isNear = (bell: Bell): boolean => blastGap(x, y, bellBody(bell)) <= radius + 1;
@@ -173,16 +187,53 @@ export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: numb
       },
     };
   }
-  return first && !looseBell(c) ? { top: bellBody(first).top, strike: () => shakeLoose(g, first, false) } : null;
+  if (!first) return null;
+  if (looseBell(c)) { g.events.push({ kind: 'hitWasted', why: ONE_LOOSE }); return null; }
+  return { top: bellBody(first).top, strike: () => shakeLoose(g, first, false) };
+}
+
+/** Whether the bell is white, because its notes are about to come. */
+const isSinging = (c: Choir, bell: Bell): boolean =>
+  c.turn.kind === 'sing' && c.bells[c.turn.bell] === bell && bell.place.kind === 'hang';
+
+/** The rig hits the crown at this row with its weight. */
+export function slamBell(g: Game, c: Choir, crown: number): void {
+  const { rig } = g;
+  const bell = wholeBells(c).find((b) => Math.abs(b.x - rig.x) < CHOIR.halfWidth && Math.abs(b.y - CHOIR.height - crown) < 0.01);
+  if (!bell) return;
+  const { place } = bell;
+  if (place.kind === 'stuck') {
+    if (place.slammed) { g.events.push({ kind: 'hitWasted', why: 'It takes one slam while it is down' }); return; }
+    place.slammed = true;
+    g.events.push({ kind: 'bossHurt', x: rig.x, y: crown });
+    hurtBell(g, c, bell, bellHealth(g.bossNumber) * CHOIR.slamShare);
+    return;
+  }
+  if (isSinging(c, bell)) {
+    // Only one bell is loose at a time, so another one that is down goes back up.
+    const loose = looseBell(c);
+    if (loose) loose.place = { kind: 'rise' };
+    bell.place = { kind: 'fall', vy: 0, forked: false, ridden: true };
+    // Another one sings at once. Or nothing could hit a rig that comes down the shaft, breaks a song, leaves a charge, and goes back up.
+    c.turn = { kind: 'rest', left: 0 };
+    g.events.push({ kind: 'songBroken', x: bell.x, y: crown });
+    return;
+  }
+  const why = whyFast(c);
+  if (why) g.events.push({ kind: 'hitWasted', why });
+  else if (place.kind === 'hang') {
+    c.ringing = CHOIR.ringSeconds;
+    shakeLoose(g, bell, false);
+  } else g.events.push({ kind: 'hitWasted', why: ON_ITS_WAY_UP });
+  // The rig comes back up, so it is not under the bell when it falls.
+  Object.assign(rig, { vy: -SLAM.bounce, grounded: false, onBoss: false });
 }
 
 /** Why a tuning fork would do nothing now, or null if a bell answers it. */
 export function forkProblem(g: Game): string | null {
   const c = g.boss;
   if (c.kind !== 'choir' || c.mode !== 'fighting' || !isInArena(g)) return 'Nothing here answers a tuning fork';
-  if (looseBell(c)) return 'One bell is loose already';
-  if (c.ringing > 0) return 'The bells still ring from the last fork';
-  return hangingBells(c, g.rig.x).length > 0 ? null : 'Wait until the bell is back up';
+  return whyFast(c) ?? (hangingBells(c, g.rig.x).length > 0 ? null : ON_ITS_WAY_UP);
 }
 
 /** Strikes the tuning fork, and the nearest bell cracks loose. */
@@ -228,11 +279,14 @@ function chooseTurn(g: Game, c: Choir): Turn {
   // Nobody is left to sing while the last bell is down. So half of the time a hush drives the rig off it.
   if (loose?.place.kind === 'stuck' && !nearest) return g.rng() < 0.5 ? hush(g, c) : { kind: 'rest', left: loose.place.left };
   if (!nearest) return wait;
-  if (loose || c.attacksMade === 0 || g.rng() < 0.25) {
+  // A bell cannot drop onto a rig above it. So the bell below the rig sings, and the driver has to get to it first.
+  const isAbove = g.rig.y < nearest.y - CHOIR.height;
+  if (loose || isAbove || c.attacksMade === 0 || g.rng() < 0.25) {
     c.attacksMade += 1;
-    const singer = pick(hanging, Math.floor(g.rng() * hanging.length));
+    const singer = isAbove ? nearest : pick(hanging, Math.floor(g.rng() * hanging.length));
     g.events.push({ kind: 'bossWindup', attack: 'sing' });
-    return { kind: 'sing', bell: c.bells.indexOf(singer), left: sign(g, c, CHOIR.singSeconds) };
+    const isAnswer = loose?.place.kind === 'fall' && loose.place.ridden;
+    return { kind: 'sing', bell: c.bells.indexOf(singer), left: isAnswer ? sign(g, c, CHOIR.answerSeconds) : sign(g, c, CHOIR.singSeconds, CHOIR.minSing) };
   }
   if (hanging.length < wholeBells(c).length) return wait;
   if (c.dropsLeft > 0) {
@@ -261,7 +315,7 @@ function stepTurn(g: Game, c: Choir, dt: number): void {
       const bell = c.bells[turn.bell];
       if (bell && isWhole(bell) && bell.place.kind === 'hang') sing(g, c, bell);
       // One song for each bell that is down leaves time to land on it.
-      c.turn = { kind: 'rest', left: (looseBell(c) ? 2.8 : 1.5) * pace(g, c) };
+      c.turn = { kind: 'rest', left: (looseBell(c) ? 3 : 1.5) * pace(g, c) };
       return;
     }
     case 'hush':
@@ -287,8 +341,8 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
   const { place } = bell;
   switch (place.kind) {
     case 'hang':
-      // The bells follow the rig. While a charge falls they wait, or one set right above a bell would miss it.
-      if (g.charges.length === 0) bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
+      // The bells follow the rig. While a charge falls, or a driver has pressed for a slam, they wait. Or it would miss the bell right below it.
+      if (g.charges.length === 0 && rig.press !== 'new') bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
       return;
     case 'aim': {
       place.left -= dt;
@@ -298,7 +352,7 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
     }
     case 'shake':
       place.left -= dt;
-      if (place.left <= 0) bell.place = { kind: 'fall', vy: 0, forked: place.forked };
+      if (place.left <= 0) bell.place = { kind: 'fall', vy: 0, forked: place.forked, ridden: false };
       return;
     case 'fall': {
       place.vy = Math.min(24, place.vy + 60 * dt);
@@ -308,9 +362,11 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
       if (isUnder && rig.y + RIG.halfHeight > top + 0.5 && rig.y - RIG.halfHeight < bell.y) {
         hitRig(g, 'choir', 32, (rig.x < bell.x ? -1 : 1) * 7, -4);
       }
-      if (bell.y < CHOIR.stuckY) return;
-      bell.y = CHOIR.stuckY;
-      bell.place = { kind: 'stuck', left: place.forked ? CHOIR.forkedSeconds : CHOIR.stuckSeconds, forked: place.forked };
+      const hasLanded = bell.y >= CHOIR.stuckY;
+      if (hasLanded) bell.y = CHOIR.stuckY;
+      if (place.ridden && rig.onBoss) rig.y = bell.y - CHOIR.height - RIG.halfHeight;
+      if (!hasLanded) return;
+      bell.place = { kind: 'stuck', left: place.forked || place.ridden ? CHOIR.forkedSeconds : CHOIR.stuckSeconds, forked: place.forked, slammed: place.ridden };
       g.events.push({ kind: 'bellLanded', x: bell.x, y: FLOOR });
       return;
     }

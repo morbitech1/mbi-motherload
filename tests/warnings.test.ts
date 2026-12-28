@@ -47,7 +47,7 @@ describe('the warning to turn back', () => {
     expect(game.status.kind).toBe('active');
     expect(game.deepestRow).toBeGreaterThan(20);
     expect(game.rig.y).toBeLessThan(0);
-  }, 20_000); // A whole trip takes longer when the computer is busy.
+  });
 
   it('shows once while the rig stands still', () => {
     stranded();

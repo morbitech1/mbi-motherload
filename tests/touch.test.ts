@@ -938,7 +938,8 @@ describe('the places of the controls', () => {
     const x = (left ?? width - (right ?? NaN) - w) - (style.transform === 'translateX(-50%)' ? w / 2 : 0);
     const y = top ?? height - (bottom ?? NaN) - tall;
     if (Number.isNaN(x + y)) throw new Error(`${selector} has no place`);
-    return { left: x, right: x + w, top: y, bottom: y + tall };
+    // Something that hangs on both edges is as tall as the space between them.
+    return { left: x, right: x + w, top: y, bottom: top !== undefined && bottom !== undefined ? height - bottom : y + tall };
   }
 
   /** The height of some lines of text with the space around them. */

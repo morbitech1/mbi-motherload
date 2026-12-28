@@ -13,9 +13,6 @@ import { makeRng } from '../src/util';
 import { oldWin, plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, reload, tap, up } from './page';
 
-// Random play takes long on a busy machine.
-vi.setConfig({ testTimeout: 20_000 });
-
 const FRAME = 1 / 60;
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';

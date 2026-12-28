@@ -2,6 +2,7 @@ import { RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { bossHealth, canDrillBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
+import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
@@ -18,7 +19,7 @@ import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
-import { drawRig } from './rigArt';
+import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawSky } from './sky';
 import { Terrain } from './terrain';
@@ -301,6 +302,7 @@ export class Scene {
     ctx.save();
     ctx.translate(rig.x, rig.y);
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
+    if (rig.slamming) drawBallast(ctx, slamRows(fallen(rig)), canSmash(fallen(rig)), time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
       dig: digging ?? (drillingBoss ? 'down' : null),

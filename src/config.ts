@@ -32,6 +32,21 @@ export const RIG = {
   landingDamagePerSpeed: 2.4,
 } as const;
 
+/** A press of Down in the air turns a fall into a hit. See `slam`. */
+export const SLAM = {
+  /** Tiles that the rig has to fall first. */
+  minFall: 3,
+  /** One row of ground breaks for every so many tiles, but never more than this. */
+  tilesPerRow: 4,
+  maxRows: 3,
+  /** After a fall this long, a shelf breaks that is one kind too hard for the drill. */
+  smashFall: 12,
+  /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
+  sinkSpeed: 2,
+  /** How fast it comes back up from a bell that hangs. */
+  bounce: 5.5,
+} as const;
+
 /** A charge goes off this long after it was set, or later, when it lands. */
 export const FUSE_SECONDS = 0.7;
 

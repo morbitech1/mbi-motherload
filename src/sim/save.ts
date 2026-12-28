@@ -332,9 +332,9 @@ function parseBellPlace(value: Record<string, unknown>): BellPlace {
     case 'hang':
     case 'rise': return { kind };
     case 'aim': return { kind, left: num(value, 'left') };
-    case 'shake':
-    case 'stuck': return { kind, left: num(value, 'left'), forked };
-    case 'fall': return { kind, vy: num(value, 'vy'), forked };
+    case 'shake': return { kind, left: num(value, 'left'), forked };
+    case 'stuck': return { kind, left: num(value, 'left'), forked, slammed: value['slammed'] === true };
+    case 'fall': return { kind, vy: num(value, 'vy'), forked, ridden: value['ridden'] === true };
     default: throw new SaveError('unknown place of a bell');
   }
 }
@@ -392,6 +392,9 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   Object.assign(g.rig, {
     x, y, action, vx: signed(rig, 'vx', RIG.terminalFall), vy: signed(rig, 'vy', RIG.terminalFall),
     facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
+    // In older saves, no fall counts yet.
+    fallFrom: rig['fallFrom'] === undefined ? y : signed(rig, 'fallFrom'),
+    press: rig['press'] === 'old' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
   });
   g.charges.push(...charges);
   if (fight) Object.assign(g.boss, fight);

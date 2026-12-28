@@ -175,3 +175,45 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.stroke();
   ctx.restore();
 }
+
+/**
+ * The ballast that hangs out under the rig while it slams. Each arrow stands for a row that will break, and all of it
+ * is white once the fall is long enough to smash a shelf.
+ */
+export function drawBallast(ctx: Ctx, rows: number, smashes: boolean, time: number): void {
+  const glow = smashes ? '#ffffff' : '#ffc14d';
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // The air that it cuts through.
+  ctx.strokeStyle = glow;
+  ctx.lineWidth = 0.05;
+  for (const [x, length] of [[-0.46, 0.7], [0.46, 0.7], [-0.6, 0.4], [0.6, 0.4]] as const) {
+    const y = 0.3 - ((time * 6 + x * 3) % 1 + 1) % 1 * 0.3;
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - length);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  poly(ctx, [[-0.42, 0.34], [0.42, 0.34], [0.3, 0.52], [-0.3, 0.52]]);
+  ctx.fillStyle = smashes ? '#fff3d6' : '#6b6178';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.04;
+  ctx.stroke();
+  for (let i = 0; i < rows; i++) {
+    const y = 0.72 + i * 0.24 + Math.sin(time * 14) * 0.03;
+    for (const [width, color] of [[0.15, INK], [0.08, glow]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(-0.2, y - 0.1);
+      ctx.lineTo(0, y + 0.06);
+      ctx.lineTo(0.2, y - 0.1);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
