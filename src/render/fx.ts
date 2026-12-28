@@ -3,6 +3,7 @@ import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
 import { STRATA, stratumIndexAt } from '../data/strata';
+import { isRumbling } from '../sim/listener';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
@@ -19,6 +20,8 @@ interface Particle {
 interface Label { x: number; y: number; line: number; text: string; color: string; age: number; life: number }
 
 const MAX_PARTICLES = 700;
+/** How much the ground shakes while the Listener moves right under the rig. */
+const RUMBLE = 0.05;
 
 /** Particles, floating labels and camera shake. Visual only, so it may use Math.random. */
 export class Effects {
@@ -38,8 +41,6 @@ export class Effects {
 
   get shake(): number { return this.shakePower; }
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
-  /** Keeps shaking at least this much. */
-  rumble(amount: number): void { this.shakePower = Math.max(this.shakePower, amount); }
 
   label(x: number, y: number, text: string, color: string, life = 1.3): void {
     // Stack labels that would start on top of each other.
@@ -143,6 +144,8 @@ export class Effects {
       case 'shock': this.addShake(0.3); return;
       case 'burst':
         this.burst(event.x, event.y - 1, 50, ['#b58aa0', '#8a5a90', '#efe6d2'], 7);
+        // A driver who finds no hollow can call it to the same place again.
+        if (event.isNew) this.label(event.x, event.y - 1.5, 'New hollow', '#efe6d2', 1.8);
         this.addShake(0.35);
         return;
       case 'snap':
@@ -226,6 +229,16 @@ export class Effects {
       const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
       this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });
     }
+  }
+
+  /** The ground shakes a bit while the Listener moves in it, and dust falls around the rig. The closer it is, the more. */
+  emitRumble({ boss, rig }: Game, dt: number): void {
+    if (boss.kind !== 'listener' || boss.mode !== 'fighting' || !isRumbling(boss)) return;
+    const near = nearness(Math.abs(boss.x - rig.x));
+    if (Math.random() < dt * 14 * near) {
+      this.burst(rig.x + (Math.random() - 0.5) * 6, rig.y - 1 - Math.random() * 1.5, 1, ['#b58aa0', '#d8c3b0'], 0.4, { gravity: 5, life: 0.7 });
+    }
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.shakePower = Math.max(this.shakePower, RUMBLE * near);
   }
 
   step(dt: number): void {

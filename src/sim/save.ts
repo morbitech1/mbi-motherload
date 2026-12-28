@@ -383,6 +383,7 @@ function parseAct(value: Record<string, unknown>): Act {
   const { kind } = value;
   const left = num(value, 'left');
   switch (kind) {
+    case 'wake':
     case 'roam':
     case 'listen':
     case 'come': return { kind, left };

@@ -773,6 +773,7 @@ function frame(now: number): void {
     if ((drainEvents() || saveIn <= 0) && game.status.kind === 'active') autosave();
     if (phase === 'playing') warnAboutFuel(dt);
     fx.emitRigTrail(game, dt);
+    fx.emitRumble(game, dt);
     radio.update(dt);
   }
   if ((running || phase === 'wrecked') && endTimer > 0) {

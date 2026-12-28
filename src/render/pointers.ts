@@ -23,6 +23,9 @@ const ECHO = { color: '#c9b2ff', label: 'Echo' } as const;
 const PITCH_KEY = 'pitch';
 /** Half the size of its arrow, which is bigger than the others. */
 const SPLINTER_SIZE = 0.48;
+/** And if the next hit comes from right below the rig or right above it. That is so within this many columns. */
+const UPRIGHT_SIZE = 0.62;
+const UPRIGHT_WITHIN = 1.9;
 /** Seconds in which it comes and goes. */
 const FADE = 0.25;
 /** Anything closer than this needs no arrow, if the rig's light shows it. */
@@ -31,7 +34,8 @@ const NEAR = 5;
 const CLOSER = 2;
 
 /** A drop with its point ahead and a hole in the round end, like a pin on a map. The other arrows have a notch and no hole. */
-function drawSplinter(ctx: Ctx, color: string): void {
+function drawSplinter(ctx: Ctx, color: string, size: number): void {
+  ctx.scale(size / SPLINTER_SIZE, size / SPLINTER_SIZE);
   ctx.beginPath();
   ctx.arc(-0.12, 0, 0.26, 1.05, Math.PI * 2 - 1.05);
   ctx.lineTo(0.44, 0);
@@ -54,7 +58,7 @@ function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale
   ctx.save();
   const aim = aimOf(target, arrow, scale);
   ctx.rotate(Math.atan2(aim.y, aim.x));
-  if (target.key === PITCH_KEY) drawSplinter(ctx, target.color);
+  if (target.key === PITCH_KEY) drawSplinter(ctx, target.color, target.size ?? SPLINTER_SIZE);
   else {
     poly(ctx, [[0.3, 0], [-0.16, -0.2], [-0.05, 0], [-0.16, 0.2]]);
     ctx.fillStyle = target.color;
@@ -146,7 +150,10 @@ export function pitchTarget(g: Game): Target[] {
   if (!hasMove(g.bossesBeaten, 'pitch') || g.status.kind !== 'active' || g.boss.mode === 'fallen') return [];
   if (g.boss.mode === 'fighting') {
     const danger = dangerAt(g);
-    return danger ? [{ key: PITCH_KEY, dx: danger.x - rig.x, dy: danger.y - rig.y, cell: [Math.floor(danger.x), Math.floor(danger.y)], color: DANGER_COLOR, label: '', size: SPLINTER_SIZE }] : [];
+    if (!danger) return [];
+    const [dx, dy] = [danger.x - rig.x, danger.y - rig.y];
+    const isUpright = Math.abs(dx) < UPRIGHT_WITHIN && Math.abs(dy) > Math.abs(dx);
+    return [{ key: PITCH_KEY, dx, dy, cell: [Math.floor(danger.x), Math.floor(danger.y)], color: DANGER_COLOR, label: '', size: isUpright ? UPRIGHT_SIZE : SPLINTER_SIZE, isUpright }];
   }
   const { find, left } = pitch;
   if (!find || left <= 0) return [];

@@ -1,0 +1,388 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { WORLD } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
+import { MOVES } from '../src/data/moves';
+import { ORES } from '../src/data/ores';
+import { layPointers, type Area, type Places, type Target } from '../src/render/pointerPlaces';
+import { drawPointers, pitchTarget, pointerTargets } from '../src/render/pointers';
+import { CEILING, FLOOR } from '../src/sim/arena';
+import { dangerAt } from '../src/sim/boss';
+import { CHOIR } from '../src/sim/choir';
+import { step } from '../src/sim/game';
+import { KEEPER } from '../src/sim/keeper';
+import { newPitch, nextFind, PITCH, type Find } from '../src/sim/pitch';
+import { loadGame, serialize } from '../src/sim/save';
+import { look } from '../src/sim/sight';
+import { maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
+import { CELL, isKnownCell, tileOf } from '../src/sim/tiles';
+import { bestOreAt, generateWorld, setCell } from '../src/sim/world';
+import { choirOf, DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
+import { makeContext, recordDrawing } from './recorder';
+
+recordDrawing();
+
+const ROW = 300;
+/** The rig of a driver with this many wins stands in a cell of plain ground, and can only see what is around it. */
+function inMine(wins = 2, row = ROW, x = 20): Game {
+  const g = plainGame();
+  g.bossesBeaten = wins;
+  g.upgrades.lamp = 0;
+  g.upgrades.tank = 5;
+  putInCell(g, x, row);
+  g.rig.fuel = maxFuel(g);
+  g.deepestRow = row;
+  g.tremorIn = 1e6;
+  run(g, DT);
+  g.pitch.wait = 4;
+  return g;
+}
+const CELLS = Array.from({ length: 256 }, (_, cell) => cell).filter(isKnownCell);
+const cellOf = (kind: 'relic' | 'echo' | 'ore' | 'gas' | 'magma', index = 0): number => {
+  const cell = CELLS.find((it) => { const tile = tileOf(it); return tile.kind === kind && (!('index' in tile) || tile.index === index); });
+  if (cell === undefined) throw new Error(`no cell for ${kind} ${index}`);
+  return cell;
+};
+const BEST = ORES.length - 1;
+const put = (g: Game, x: number, y: number, ...what: Parameters<typeof cellOf>): void => setCell(g.world, x, y, cellOf(...what));
+const load = (text: string): Game => {
+  const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`the save did not load: ${JSON.stringify(loaded)}`);
+  return loaded.game;
+};
+const isShowing = (g: Game): boolean => pitchTarget(g).length > 0;
+
+describe('what Perfect pitch finds', () => {
+  it('is a relic, an echo, or one of the best ores of that depth, and nothing else', () => {
+    for (const [what, find] of [
+      [['relic'], 'relic'], [['echo'], 'echo'], [['ore', BEST], 'ore'], [['ore', 0], null], [['gas'], null], [['magma'], null],
+    ] as const) {
+      const g = inMine();
+      put(g, 28, ROW, ...(what as Parameters<typeof cellOf>));
+      expect(nextFind(g), what.join(' ')).toEqual(find && { what: find, x: 28, y: ROW });
+    }
+  });
+
+  it('counts an ore as good by how deep it lies: a few of each depth, and worth more further down', () => {
+    let last = -1;
+    for (const row of [10, 60, 120, 200, 300, 400, 500]) {
+      const best = bestOreAt(row);
+      expect(best, `row ${row}`).toBeGreaterThanOrEqual(last);
+      last = best;
+    }
+    expect(bestOreAt(500)).toBeGreaterThan(bestOreAt(10));
+    // Good ore is there at every depth, and most ore is not good.
+    const { cells } = generateWorld(5);
+    for (let from = 20; from < WORLD.soilRows - 60; from += 60) {
+      let [good, all] = [0, 0];
+      for (let i = from * WORLD.width; i < (from + 60) * WORLD.width; i++) {
+        const tile = tileOf(cells[i] ?? 0);
+        if (tile.kind !== 'ore') continue;
+        all += 1;
+        if (tile.index >= bestOreAt(Math.floor(i / WORLD.width))) good += 1;
+      }
+      expect(good, `from row ${from}`).toBeGreaterThan(3);
+      expect(good / all, `from row ${from}`).toBeLessThan(0.45);
+    }
+  });
+
+  it('is within 15 tiles, in every direction', () => {
+    expect(PITCH.reach).toBe(15);
+    for (const [dx, dy, isFound] of [[15, 0, true], [16, 0, false], [-15, 0, true], [0, 15, true], [0, 16, false], [0, -15, true], [12, 11, false], [10, 10, true]] as const) {
+      const g = inMine();
+      put(g, 20 + dx, ROW + dy, 'relic');
+      expect(nextFind(g) !== null, `${dx} ${dy}`).toBe(isFound);
+    }
+  });
+
+  it('is a relic first, and otherwise the nearest', () => {
+    const g = inMine();
+    put(g, 26, ROW, 'echo');
+    put(g, 13, ROW, 'ore', BEST);
+    expect(nextFind(g)).toMatchObject({ what: 'echo' });
+    put(g, 20, ROW + 14, 'relic');
+    expect(nextFind(g)).toMatchObject({ what: 'relic' });
+  });
+
+  it('is something else the next time, if there is anything else', () => {
+    const g = inMine();
+    put(g, 26, ROW, 'echo');
+    const first = nextFind(g);
+    g.pitch.find = first;
+    expect(nextFind(g)).toEqual(first);
+    put(g, 13, ROW, 'ore', BEST);
+    expect(nextFind(g)).toMatchObject({ what: 'ore' });
+  });
+
+  it('is never something that the driver has seen', () => {
+    const g = inMine();
+    put(g, 21, ROW, 'relic');
+    expect(nextFind(g)).toBeNull();
+    put(g, 30, ROW, 'relic');
+    putInCell(g, 30, ROW - 1);
+    look(g);
+    putInCell(g, 20, ROW);
+    // It is dark there again, but it stays on the map.
+    expect(nextFind(g)).toBeNull();
+    g.seen.fill(0);
+    expect(nextFind(g)).toMatchObject({ x: 30 });
+  });
+});
+
+describe('the time of Perfect pitch', () => {
+  it('comes soon after the start, for 3 seconds, and then every 20', () => {
+    const g = inMine();
+    put(g, 28, ROW, 'relic');
+    expect(until(g, () => isShowing(g))).toBeCloseTo(4, 1);
+    expect(until(g, () => !isShowing(g))).toBeCloseTo(3, 1);
+    expect(until(g, () => isShowing(g))).toBeCloseTo(17, 1);
+    expect([PITCH.every, PITCH.shows]).toEqual([20, 3]);
+    expect(MOVES.pitch.does).toMatch(/within 15 tiles, for 3 seconds out of every 20.*nothing about gas or magma/s);
+  });
+
+  it('chimes once for each find', () => {
+    const g = inMine();
+    put(g, 28, ROW, 'relic');
+    expect(run(g, 25).filter(({ kind }) => kind === 'pitch')).toHaveLength(2);
+  });
+
+  it('is there for everyone who has beaten the Choir, and for nobody else', () => {
+    for (const [wins, isThere] of [[0, false], [1, false], [2, true], [7, true]] as const) {
+      const g = inMine(wins);
+      put(g, 28, ROW, 'relic');
+      run(g, 5);
+      expect(isShowing(g), `${wins} wins`).toBe(isThere);
+    }
+  });
+
+  it('does not run in town, where there is nothing to dig', () => {
+    const g = inMine(2, 5);
+    put(g, 28, 6, 'relic');
+    Object.assign(g.rig, { x: 20, y: -0.36, grounded: true });
+    const { wait } = g.pitch;
+    run(g, 5);
+    expect([g.pitch.wait, isShowing(g)]).toEqual([wait, false]);
+  });
+
+  it('looks again every second while there is nothing, so a find shows soon after it is in reach', () => {
+    const g = inMine();
+    run(g, 6);
+    expect(isShowing(g)).toBe(false);
+    put(g, 28, ROW, 'relic');
+    expect(until(g, () => isShowing(g))).toBeLessThanOrEqual(PITCH.retry + DT);
+  });
+
+  it('ends at once when the lamp shows the find, or the find is gone', () => {
+    for (const end of [(g: Game) => { g.seen[ROW * WORLD.width + 28] = 1; }, (g: Game) => { setCell(g.world, 28, ROW, CELL.empty); }]) {
+      const g = inMine();
+      put(g, 28, ROW, 'relic');
+      until(g, () => isShowing(g));
+      run(g, 0.5);
+      end(g);
+      run(g, 2 * DT);
+      expect(isShowing(g)).toBe(false);
+    }
+  });
+});
+
+describe('a save with Perfect pitch', () => {
+  it('goes on with the same find at the same time', () => {
+    const g = inMine();
+    put(g, 28, ROW, 'echo');
+    until(g, () => isShowing(g));
+    run(g, 1);
+    // The page puts the wins of the driver into a run, not the save.
+    const copy = Object.assign(load(serialize(g)), { bossesBeaten: 2 });
+    expect(copy.pitch).toEqual(g.pitch);
+    expect(until(copy, () => !isShowing(copy))).toBeCloseTo(2, 1);
+    expect(load(serialize(copy)).pitch).toEqual(copy.pitch);
+  });
+
+  it('starts anew when it says nothing about it, or nonsense', () => {
+    const data = JSON.parse(serialize(inMine()));
+    for (const pitch of [undefined, null, 7, [], {}, { wait: 'x', left: 0, find: null }, { wait: 1, left: 1, find: { what: 'gas', x: 1, y: 1 } }, { wait: 1, left: 1, find: 3 }]) {
+      expect(load(JSON.stringify({ ...data, pitch })).pitch, JSON.stringify(pitch)).toEqual(newPitch());
+    }
+    // A number that is far too large must not keep it quiet for the rest of the run.
+    const { pitch } = load(JSON.stringify({ ...data, pitch: { wait: 1e9, left: 1e9, find: { what: 'relic', x: 28, y: ROW } } }));
+    expect([pitch.wait <= PITCH.every, pitch.left <= PITCH.shows]).toEqual([true, true]);
+  });
+});
+
+describe('the red arrow in a fight', () => {
+  function inFight(bossNumber: number, wins = 2): Game {
+    const g = plainGame(3, bossNumber);
+    g.bossesBeaten = wins;
+    Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4 });
+    Object.assign(g.rig, { x: 20, y: FLOOR - 0.36, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
+    for (let row = FLOOR - 6; row < FLOOR; row++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, row, CELL.empty);
+    run(g, 0.05);
+    expect(g.boss.mode).toBe('fighting');
+    return g;
+  }
+
+  it.each(BOSS_KINDS.map((kind, number) => [kind, number] as const))('shows before every hit of the %s on a rig that stands still, for more than half a second', (kind, number) => {
+    let times = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const g = inFight(number);
+      g.rng.state = seed * 7919;
+      let [shown, warned] = [0, -Infinity];
+      for (let t = 0; t < 60; t += DT) {
+        Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
+        step(g, NO_INPUT, DT);
+        const danger = dangerAt(g);
+        expect(isShowing(g)).toBe(danger !== null);
+        shown = danger ? shown + DT : 0;
+        if (shown > 0.5) warned = t;
+        for (const event of g.events.splice(0)) {
+          // The Keeper also bumps into the rig as it walks. That is no attack.
+          if (event.kind !== 'hurt' || event.cause !== kind || event.amount === 12) continue;
+          times += 1;
+          // Shards, waves, and notes take a while to arrive.
+          expect(t - warned, `${kind} at ${t.toFixed(1)}, ${event.amount}`).toBeLessThan(2.5);
+        }
+      }
+    }
+    expect(times).toBeGreaterThan(3);
+  });
+
+  it('points to where each hit comes from', () => {
+    const keeper = inFight(0);
+    const k = keeperOf(keeper);
+    Object.assign(k, { x: 30, attack: { kind: 'windup', next: 'slam', left: 0.5 } });
+    expect(dangerAt(keeper)).toEqual({ x: 30, y: k.y });
+    Object.assign(k, { attack: { kind: 'windup', next: 'rockfall', left: 0.5 } });
+    expect(dangerAt(keeper)).toEqual({ x: keeper.rig.x, y: CEILING });
+    Object.assign(k, { attack: { kind: 'windup', next: 'spines', left: 0.5 } });
+    expect(dangerAt(keeper)).toEqual({ x: keeper.rig.x, y: k.y - KEEPER.halfHeight });
+    Object.assign(k, { attack: { kind: 'stalk', left: 5 }, rocks: [] });
+    expect(dangerAt(keeper)).toBeNull();
+
+    const choir = inFight(1);
+    const c = choirOf(choir);
+    c.turn = { kind: 'rest', left: 9 };
+    expect(dangerAt(choir)).toBeNull();
+    Object.assign(c.bells[1]!, { x: 21, place: { kind: 'shake', left: 0.5, forked: false } });
+    expect(dangerAt(choir)).toEqual({ x: 21, y: c.bells[1]!.y - CHOIR.height / 2 });
+    Object.assign(c.bells[1]!, { place: { kind: 'hang' } });
+    c.turn = { kind: 'hush', left: 0.5 };
+    expect(dangerAt(choir)).toEqual({ x: choir.rig.x, y: FLOOR });
+  });
+
+  it('is only for a driver with the move, and only while the fight lasts', () => {
+    const windup = { kind: 'windup', next: 'slam', left: 0.5 } as const;
+    for (const [wins, mode, isThere] of [[2, 'fighting', true], [1, 'fighting', false], [2, 'asleep', false], [2, 'fallen', false]] as const) {
+      const g = inFight(0, wins);
+      Object.assign(keeperOf(g), { attack: windup, mode });
+      expect(isShowing(g), `${wins} ${mode}`).toBe(isThere);
+    }
+  });
+
+  it('does not run the clock for finds, and hides one that is showing', () => {
+    const g = inFight(0);
+    g.pitch.left = 2;
+    g.pitch.find = { what: 'relic', x: 20, y: 515 };
+    const { wait } = g.pitch;
+    run(g, 1);
+    expect([g.pitch.left, g.pitch.wait]).toEqual([0, wait]);
+  });
+
+  it('is under the rig and points down when the hit comes from right below, and over it when it comes from above', () => {
+    const drawn = (dx: number, dy: number, covers: readonly Area[] = [], scale = 1): readonly number[] => {
+      const g = inFight(1);
+      const c = choirOf(g);
+      c.turn = { kind: 'rest', left: 9 };
+      Object.assign(c.bells[1]!, { x: g.rig.x + dx, y: g.rig.y + dy + CHOIR.height / 2, place: { kind: 'shake', left: 0.5, forked: false } });
+      const ctx = makeContext(100, 100);
+      drawPointers(ctx, g, scale, () => covers);
+      const [x = NaN, y = NaN] = ctx.calls.find(({ name }) => name === 'translate')?.args.map(Number) ?? [];
+      const [turn = NaN] = ctx.calls.find(({ name }) => name === 'rotate')?.args.map(Number) ?? [];
+      return [x - g.rig.x, y - g.rig.y, turn / Math.PI];
+    };
+    const free = { left: -99, right: 99, top: -99, bottom: 99 };
+    for (const scale of [1, 1.6, 2.4]) for (const dx of [-1.8, 0, 1.8]) {
+      const [x = NaN, y = NaN, turn] = drawn(dx, 3, [], scale);
+      expect([x, turn], `${dx} at ${scale}`).toEqual([0, 0.5]);
+      expect(y).toBeGreaterThan(0.36 + 0.5 * scale);
+      expect(y).toBeLessThan(0.36 + 0.2 + 0.7 * scale);
+      const over = drawn(dx, -8, [], scale);
+      expect([over[0], over[2]]).toEqual([0, -0.5]);
+      expect(over[1]).toBeCloseTo(-y, 9);
+    }
+    // A panel over the ground under the rig: the arrow goes over the rig, and still points down.
+    const [x, y, turn] = drawn(0, 3, [{ ...free, top: 0.6 }]);
+    expect([x, y! < -0.5, turn]).toEqual([0, true, 0.5]);
+    // A hit from the side has its arrow at the side.
+    const [aside = NaN, , around = NaN] = drawn(6, 1);
+    expect(aside).toBeGreaterThan(1);
+    expect(Math.abs(around)).toBeLessThan(0.2);
+  });
+});
+
+describe('the arrow of Perfect pitch', () => {
+  const show = (g: Game, find: Find): void => { Object.assign(g.pitch, { find, left: 1.5, wait: 10 }); };
+
+  it('says what it found, in a color of its own for each', () => {
+    const g = inMine();
+    const looks = ([['relic'], ['echo'], ['ore', BEST]] as const).map((what) => {
+      put(g, 28, ROW, ...(what as Parameters<typeof cellOf>));
+      show(g, { what: what[0], x: 28, y: ROW });
+      const [target] = pitchTarget(g);
+      return [target?.label, target?.color] as const;
+    });
+    expect(looks.map(([label]) => label)).toEqual(['Relic', 'Echo', ORES[BEST]!.name]);
+    const others = (() => {
+      const it = inMine();
+      it.jobs.splice(0, it.jobs.length, { kind: 'survey', markers: [{ x: 20, row: 330, reached: false }], pay: 1, accepted: true });
+      it.outposts.push({ x: 20, row: 280 });
+      return pointerTargets(it).map(({ color }) => color);
+    })();
+    expect(others).toHaveLength(2);
+    expect(new Set([...looks.map(([, color]) => color), ...others]).size).toBe(5);
+  });
+
+  it('has another shape than the arrows to jobs: a drop with a hole, and its point ahead', () => {
+    const shapeOf = (g: Game): { readonly arcs: number; readonly corners: number; readonly tip: number } => {
+      const ctx = makeContext(100, 100);
+      drawPointers(ctx, g, 1);
+      const lines = ctx.calls.filter(({ name }) => name === 'lineTo' || name === 'moveTo').map(({ args }) => Number(args[0]));
+      return { arcs: ctx.calls.filter(({ name }) => name === 'arc').length, corners: lines.length, tip: Math.max(...lines) };
+    };
+    const g = inMine();
+    put(g, 28, ROW, 'relic');
+    show(g, { what: 'relic', x: 28, y: ROW });
+    expect(shapeOf(g)).toMatchObject({ arcs: 2, corners: 1 });
+    expect(shapeOf(g).tip).toBeGreaterThan(0.3);
+    const job = inMine();
+    job.jobs.splice(0, job.jobs.length, { kind: 'survey', markers: [{ x: 20, row: 330, reached: false }], pay: 1, accepted: true });
+    expect(shapeOf(job)).toMatchObject({ arcs: 0, corners: 4 });
+  });
+
+  it('never moves the arrows to jobs, and covers neither them, nor their labels, nor the rig', () => {
+    const jobs: readonly Target[] = [
+      { key: 'a', dx: 6, dy: 1, cell: [0, 0], color: '#fff' }, { key: 'b', dx: -3, dy: 9, cell: [0, 0], color: '#fff', name: 'Gallery ' }, { key: 'c', dx: 2, dy: -30, cell: [0, 0], color: '#fff', name: 'Outpost ' },
+    ];
+    const half = (label: string): number => label.length * 0.065;
+    for (const [dx, dy] of [[8, 1], [-4, 11], [1, -14], [0, 14], [-15, 0], [6, 3]] as const) for (const size of [0.48]) {
+      const pitch: Target = { key: 'pitch', dx, dy, cell: [0, 0], color: '#fff', label: 'Amberlite', size };
+      const places: Places = new Map();
+      const alone = layPointers(jobs, 1, [], new Map(), Infinity);
+      const all = layPointers([...jobs, pitch], 1, [], places, Infinity);
+      expect(all.slice(0, 3).map(({ arrow, label }) => [arrow, label])).toEqual(alone.map(({ arrow, label }) => [arrow, label]));
+      const mine = all[3];
+      if (!mine) throw new Error('it has no place');
+      const boxes = all.slice(0, 3).flatMap(({ target, arrow, label }) => [
+        { x: arrow.x, y: arrow.y, w: 0.3, h: 0.3 }, { x: arrow.x + label.x, y: arrow.y + label.y, w: half(target.key === 'a' ? '32 m' : `${target.name}150 m`), h: 0.12 },
+      ]);
+      const own = [{ x: mine.arrow.x, y: mine.arrow.y, w: size, h: size }, { x: mine.arrow.x + mine.label.x, y: mine.arrow.y + mine.label.y, w: half('Amberlite'), h: 0.12 }];
+      for (const box of own) {
+        expect(Math.abs(box.x) < box.w + 0.36 && Math.abs(box.y) < box.h + 0.36, `on the rig, ${dx} ${dy}`).toBe(false);
+        for (const other of boxes) expect(Math.abs(box.x - other.x) < box.w + other.w && Math.abs(box.y - other.y) < box.h + other.h, `${dx} ${dy}`).toBe(false);
+      }
+      // Its own label does not touch its point.
+      expect(Math.abs(own[0]!.x - own[1]!.x) >= own[0]!.w + own[1]!.w || Math.abs(own[0]!.y - own[1]!.y) >= 0.5).toBe(true);
+      // The middle of the screen stays free.
+      expect(Math.hypot(mine.arrow.x, mine.arrow.y)).toBeGreaterThan(1.5);
+    }
+  });
+});

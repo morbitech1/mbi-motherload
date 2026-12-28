@@ -152,7 +152,7 @@ describe('beating the boss', () => {
     play(0.1);
     const sign = document.querySelector<HTMLElement>('.boss')!;
     expect(sign.hidden).toBe(false);
-    expect(sign.textContent).toBe(`The ${name}`);
+    expect(sign.textContent).toBe(`The ${name}${name === 'Listener' ? ' is waking up' : ''}`);
     expect(sign.className).toBe('boss');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
     expect(text('.echoes')).toBe('9 echoes');

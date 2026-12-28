@@ -127,7 +127,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   doneCooling: bellwether('The heat tests are done. You can keep the oven gloves.'),
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
   doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
-  wake: quill('That is the Listener. Make a noise and move away. The red arrow shows where it comes up. In a hollow, it hangs there with its throat open, so drill it then. When the rumble stops, make no noise.'),
+  wake: quill('That is the Listener, still half asleep. Make a noise and move away. The red arrow shows where it comes up. In a hollow, its throat hangs open, so drill it then. When the rumble stops, make no noise.'),
   half: quill('Half of it is gone, and so is its patience. When it misses, it comes again at once, right under you.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
 };
@@ -179,7 +179,7 @@ const RETURNS = {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
     d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it twice as much from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Listener, and it is in a hurry. Make a noise and move away. The red arrow shows where it comes up. In a hollow it hangs with its throat open, so drill it then. When the rumble stops, make no noise.'),
+    wake: quill('That is the Listener, in a hurry. Make a noise and move away. The red arrow shows where it comes up. In a hollow, its throat hangs open, so drill it then. When the rumble stops, make no noise.'),
     half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },

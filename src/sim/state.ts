@@ -157,7 +157,7 @@ export type GameEvent =
   /** The shock hit the rig. */
   | { readonly kind: 'shocked' }
   /** The Listener breaks out of the ground, over the floor at this row. `stuck` says that it hangs there with its throat open. */
-  | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly stuck: boolean }
+  | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly stuck: boolean; readonly isNew: boolean }
   /** Its throat snaps shut. */
   | { readonly kind: 'snap'; readonly x: number; readonly y: number }
   /** It hit the rig. */

@@ -170,9 +170,9 @@ export class Hud {
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.boss.classList.toggle('won', isWon);
     // Without sound, nobody could hear the rumble stop.
-    const isListening = g.boss.kind === 'listener' && g.boss.mode === 'fighting' && g.boss.act.kind === 'listen';
-    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${isListening ? ' is listening' : ''}`);
-    this.boss.classList.toggle('listening', isListening);
+    const act = g.boss.kind === 'listener' && g.boss.mode === 'fighting' ? g.boss.act.kind : null;
+    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${act === 'listen' ? ' is listening' : act === 'wake' ? ' is waking up' : ''}`);
+    this.boss.classList.toggle('listening', act === 'listen');
     this.bossTracks.hidden = isWon;
     setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');
     const health = bossHealth(g);

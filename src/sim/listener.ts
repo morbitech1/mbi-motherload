@@ -13,6 +13,9 @@ import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
  */
 export const LISTENER = {
   hp: 1_300,
+  /** It hears nothing while it wakes up, so a driver has the time to read what comes over the radio. Later in the run it only takes a moment. */
+  wakeSeconds: 10,
+  againSeconds: 3,
   drillDamagePerSecond: 12.5,
   /** It breaks out over this many columns to each side of the middle one, and this many rows up from the floor there. */
   side: 1,
@@ -43,7 +46,7 @@ export const LISTENER = {
   /** For so long before its throat snaps shut, it trembles. */
   closeSeconds: 0.9,
   sinkSeconds: 0.9,
-  damage: 34,
+  damage: 30,
   /** A place is a hollow with this many open cells in the 3 by 3 over its floor. */
   hollowCells: 6,
 } as const;
@@ -58,6 +61,8 @@ interface Heard { readonly x: number; readonly floor: number; readonly what: Noi
 export interface Spot { readonly column: number; readonly floor: number; readonly top: number }
 
 export type Act =
+  /** It wakes up, and is still deaf. */
+  | { kind: 'wake'; left: number }
   /** It rumbles, and wanders under the ground. */
   | { kind: 'roam'; left: number }
   /** It lies still and listens. */
@@ -90,7 +95,7 @@ export const listenerHealth = (bossNumber: number, bossKinds?: number): number =
 export function createListener(bossNumber: number, bossKinds?: number): Listener {
   return {
     kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
-    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'roam', left: 3 }, heard: null, quiet: 0, goal: WORLD.width / 2,
+    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2,
   };
 }
 
@@ -116,7 +121,7 @@ const pace = (g: Game, l: Listener): number => bossStrength(g.bossNumber, g.boss
 const sign = (g: Game, l: Listener, seconds: number): number => Math.max(LISTENER.minSign, seconds * pace(g, l));
 
 /** Whether the ground shakes, because it moves in it. */
-export const isRumbling = ({ act }: Listener): boolean => act.kind === 'roam' || act.kind === 'come' || act.kind === 'rise';
+export const isRumbling = ({ act }: Listener): boolean => act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'rise';
 
 /** The columns that it breaks through, from the left edge to the right one. */
 export const spotSides = ({ column }: Spot): { readonly left: number; readonly right: number } =>
@@ -135,6 +140,7 @@ export function listenerDanger({ act }: Listener): Danger | null {
     case 'rise':
     case 'burst': return { x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW };
     case 'gape': return act.left <= LISTENER.closeSeconds ? { x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW } : null;
+    case 'wake':
     case 'roam':
     case 'listen':
     case 'come':
@@ -149,7 +155,8 @@ export function listenerDanger({ act }: Listener): Danger | null {
 /** The first solid row at or under a point, for something as wide as the rig. */
 function floorUnder(world: World, x: number, feet: number): number {
   const columns = [Math.floor(x - RIG.halfWidth), Math.floor(x + RIG.halfWidth)];
-  let row = Math.max(CEILING, Math.floor(feet + 0.01));
+  // A blast opens the ground below it, also what is under the chamber.
+  let row = clamp(Math.floor(feet + 0.01), CEILING, FLOOR);
   while (row < FLOOR && !columns.some((column) => isSolid(world, column, row))) row++;
   return row;
 }
@@ -185,12 +192,14 @@ export function hear(g: Game, l: Listener, what: Noise, x: number, y: number): v
       break;
     case 'come': break;
     case 'listen':
-      if (!isInArena(g)) break;
+      // A blast, from a charge that a rig in the shaft had set before it left.
+      if (!isInArena(g)) { l.act = { kind: 'come', left: LISTENER.comeSeconds }; break; }
       if (act.left > LISTENER.listenSeconds - LISTENER.settleSeconds) return;
       l.quiet = 0;
       l.act = rise(g, l, LISTENER.quickSeconds, spotUnder(g), false);
       return;
-    // It has made up its mind, or it is busy.
+    // It is deaf, it has made up its mind, or it is busy.
+    case 'wake':
     case 'rise':
     case 'burst':
     case 'gape':
@@ -270,11 +279,12 @@ function strike(g: Game, spot: Spot, top: number, bottom: number): void {
 }
 
 function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
-  const stuck = !blind && isHollow(g.world, spot);
+  const wasHollow = isHollow(g.world, spot);
+  const stuck = !blind && wasHollow;
   const { left, right } = spotSides(spot);
   for (let y = spot.top; y < spot.floor; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
   l.x = middleOf(spot);
-  g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck });
+  g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow });
   swallow(g, l, spot);
   return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, again: !blind && isFrantic(g, l) };
 }
@@ -308,6 +318,7 @@ function rise(g: Game, l: Listener, seconds: number, spot: Spot, blind: boolean)
 /** What comes after this act. */
 function nextAct(g: Game, l: Listener, act: Act): Act {
   switch (act.kind) {
+    case 'wake': return roam(g, l);
     case 'roam': return { kind: 'listen', left: LISTENER.listenSeconds };
     case 'listen':
       l.quiet += 1;
@@ -340,7 +351,9 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
 export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number): void {
   const { rig } = g;
   if (l.mode === 'asleep') {
-    if (isInArena(g)) l.mode = 'fighting';
+    if (!isInArena(g)) return;
+    l.mode = 'fighting';
+    l.act = { kind: 'wake', left: g.radioLog.includes('wake') ? LISTENER.againSeconds : LISTENER.wakeSeconds };
     return;
   }
   if (hasLeft(g)) {
@@ -352,7 +365,7 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
   if (rig.action.kind === 'digging') hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight);
   const { act } = l;
   act.left -= dt;
-  if (act.kind === 'roam') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
+  if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
   if (act.kind === 'burst') strike(g, act.spot, act.spot.top, FLOOR);
   if (act.left <= 0) l.act = nextAct(g, l, act);

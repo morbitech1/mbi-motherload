@@ -1,0 +1,197 @@
+import { RIG, WORLD } from '../src/config';
+import { PART_IDS } from '../src/data/parts';
+import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
+import { step, useItem } from '../src/sim/game';
+import { listenerHealth, LISTENER, spotSides, type Spot } from '../src/sim/listener';
+import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, isSolid, setCell } from '../src/sim/world';
+import { makeRng } from '../src/util';
+import { DT, listenerOf } from './helpers';
+
+/** How a simulated driver goes about the fight. */
+export interface Style {
+  /** Seconds until they see what has changed. */
+  readonly reaction: number;
+  /** Seconds before the snap at which they leave the throat. */
+  readonly leaves: number;
+  /** Makes a noise to call it, and stops while it listens. */
+  readonly noise: 'bait' | 'never' | 'always';
+  /** Gets out of the way of the sign. */
+  readonly dodges: boolean;
+  /** How often they miss a sign completely. */
+  readonly slips: number;
+  readonly charges: number;
+}
+
+export const STYLES = {
+  careful: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 0 },
+  bomber: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 4 },
+  clumsy: { reaction: 0.45, leaves: 0.7, noise: 'bait', dodges: true, slips: 0.3, charges: 0 },
+  silent: { reaction: 0.25, leaves: 1, noise: 'never', dodges: true, slips: 0.03, charges: 0 },
+  noisy: { reaction: 0.25, leaves: 1, noise: 'always', dodges: true, slips: 0.03, charges: 0 },
+  careless: { reaction: 0.25, leaves: 0, noise: 'always', dodges: false, slips: 0, charges: 0 },
+} as const satisfies Record<string, Style>;
+
+type Cell = readonly [x: number, y: number];
+const keyOf = (x: number, y: number): number => y * WORLD.width + x;
+/** What the lamp or the open throat has shown so far. A driver knows no more than that. */
+const isKnown = (g: Game, x: number, y: number): boolean => g.seen[keyOf(x, y)] === 1;
+const isOpen = (g: Game, x: number, y: number): boolean => x >= 0 && x < WORLD.width && y > CEILING - 8 && y < FLOOR && isKnown(g, x, y) && !isSolid(g.world, x, y);
+
+const canDig = (g: Game, x: number, y: number): boolean => x >= 0 && x < WORLD.width && getCell(g.world, x, y) === CELL.loose;
+
+/** The cheapest way to a cell that is good enough, through open cells and through loose ground if `digs` allows it. */
+function wayTo(g: Game, isGoal: (x: number, y: number) => boolean, digs: number): Cell[] | null {
+  const from: Cell = [Math.floor(g.rig.x), Math.floor(g.rig.y)];
+  const cost = new Map<number, number>([[keyOf(...from), 0]]);
+  const before = new Map<number, Cell>();
+  const open: { at: Cell; far: number }[] = [{ at: from, far: 0 }];
+  while (open.length > 0) {
+    open.sort((a, b) => b.far - a.far);
+    const { at: [x, y], far } = open.pop()!;
+    if (far > (cost.get(keyOf(x, y)) ?? Infinity)) continue;
+    if (isGoal(x, y)) {
+      const way: Cell[] = [[x, y]];
+      for (let at = before.get(keyOf(x, y)); at; at = before.get(keyOf(...at))) way.unshift(at);
+      return way;
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const [nx, ny] = [x + dx, y + dy];
+      if (nx < 0 || nx >= WORLD.width || ny >= FLOOR || ny < CEILING - 8) continue;
+      const free = isOpen(g, nx, ny);
+      // The drill has no hold on the ground while the rig stands in the throat.
+      if (!free && g.rig.onBoss && y === from[1]) continue;
+      if (!free && (dy < 0 || digs === Infinity || (isKnown(g, nx, ny) && getCell(g.world, nx, ny) !== CELL.loose))) continue;
+      // A dig to the side needs ground under the rig, and a flight there takes time too.
+      const next = far + (free ? 1 : digs) + (!free && dy === 0 && !isSolid(g.world, x, y + 1) ? 6 : 0);
+      if (next >= (cost.get(keyOf(nx, ny)) ?? Infinity)) continue;
+      cost.set(keyOf(nx, ny), next);
+      before.set(keyOf(nx, ny), [x, y]);
+      open.push({ at: [nx, ny], far: next });
+    }
+  }
+  return null;
+}
+
+/** The keys that bring the rig to the next cell on its way. */
+function follow(g: Game, way: readonly Cell[] | null): Partial<Controls> {
+  const { rig } = g;
+  if (!way || way.length === 0) return {};
+  const [tx, ty] = way[1] ?? way[0]!;
+  const [cx, cy] = way[0]!;
+  const gap = tx + 0.5 - rig.x;
+  const isWall = isSolid(g.world, tx, ty);
+  if (tx !== cx) {
+    // Holds its height while it flies over a gap.
+    const holds = !rig.grounded && !isWall && rig.y + rig.vy * 0.15 > ty + 0.6;
+    return { left: gap < -0.05, right: gap > 0.05, up: holds };
+  }
+  const near = Math.abs(gap) < 0.1;
+  const aim = { left: gap < -0.1, right: gap > 0.1 };
+  if (ty < cy) return { ...aim, up: Math.abs(gap) < 0.3 };
+  if (ty > cy) return near && isWall ? { down: true } : aim;
+  return aim;
+}
+
+const isSafe = ({ column, top }: Spot, x: number, y: number): boolean => {
+  const { left, right } = spotSides({ column, top, floor: FLOOR });
+  return x < left || x >= right || y < top - 1;
+};
+
+/** A cell in a hollow next to loose ground that it can dig, so that a noise there opens the throat. */
+function isBaitPlace(g: Game, x: number, y: number): boolean {
+  if (!isOpen(g, x, y) || y <= CEILING || !isSolid(g.world, x, y + 1)) return false;
+  let open = 0;
+  for (let row = y - 2; row <= y; row++) for (let column = x - 1; column <= x + 1; column++) if (row >= CEILING && isOpen(g, column, row)) open++;
+  return open >= LISTENER.hollowCells;
+}
+
+export interface Fight { readonly won: boolean; readonly lost: boolean; readonly seconds: number; readonly hits: number; readonly gapes: number; readonly hull: number; readonly left: number }
+
+/** A rig with parts of one tier that has just dug its shaft into the chamber. */
+export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
+  const g = createGame(seed, undefined, bossNumber);
+  for (const part of PART_IDS) g.upgrades[part] = tier;
+  const x = 5 + ((seed * 7) % 30);
+  for (let y = CEILING - 14; y <= CEILING; y++) setCell(g.world, x, y, CELL.empty);
+  Object.assign(g.rig, { x: x + 0.5, y: CEILING + 1 - RIG.halfHeight, hull: maxHull(g), fuel: maxFuel(g), grounded: true });
+  return g;
+}
+
+export function simulate(g: Game, style: Style, limit = 400): Fight {
+  const l = listenerOf(g);
+  const { rig } = g;
+  // The driver has dice of their own, so the boss does the same against each.
+  const rng = makeRng(g.seed ^ 0x51f15e);
+  let [hits, gapes, seconds, wait] = [0, 0, 0, 0];
+  let [seen, wasKind, slip]: [string, string, boolean] = ['roam', '', false];
+  let input: Partial<Controls> = {};
+  let charges = style.charges;
+  let planIn = 0;
+  for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
+    const { act } = l;
+    if (act.kind !== wasKind) {
+      wasKind = act.kind;
+      wait = style.reaction;
+      if (act.kind === 'rise') slip = rng() < style.slips;
+      if (act.kind === 'gape') gapes++;
+    }
+    wait -= DT;
+    if (wait <= 0) seen = act.kind;
+    planIn -= DT;
+    if (planIn <= 0) {
+      planIn = 0.05;
+      input = plan(g, style, seen, slip, () => { if (charges <= 0) return false; charges -= 1; g.items.breach = 1; return useItem(g, 'breach'); });
+    }
+    step(g, { ...NO_INPUT, ...input }, DT);
+    hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
+  }
+  return { won: l.mode === 'fallen', lost: g.status.kind !== 'active' && l.mode !== 'fallen', seconds, hits, gapes, hull: rig.hull / maxHull(g), left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
+}
+
+/** While it wakes up, the driver looks for a hollow, and waits there. */
+function scout(g: Game): Partial<Controls> {
+  const [cx, cy] = [Math.floor(g.rig.x), Math.floor(g.rig.y)];
+  if (isBaitPlace(g, cx, cy) && isBaitPlace(g, cx - 1, cy) && isBaitPlace(g, cx + 1, cy)) return {};
+  return follow(g, wayTo(g, (x, y) => isBaitPlace(g, x, y) && isBaitPlace(g, x - 1, y) && isBaitPlace(g, x + 1, y), 2)
+    ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
+}
+
+function plan(g: Game, style: Style, seen: string, slip: boolean, bomb: () => boolean): Partial<Controls> {
+  const { act } = listenerOf(g);
+  const { rig } = g;
+  const [cx, cy] = [Math.floor(rig.x), Math.floor(rig.y)];
+  if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
+  if ((seen === 'rise' || seen === 'burst') && (act.kind === 'rise' || act.kind === 'burst')) {
+    if (style.dodges && !slip) {
+      if (isSafe(act.spot, cx, cy) && isSafe(act.spot, Math.floor(rig.x - 0.25), cy) && isSafe(act.spot, Math.floor(rig.x + 0.25), cy)) return {};
+      return follow(g, wayTo(g, (x, y) => isSafe(act.spot, x, y), 2));
+    }
+    return style.noise === 'always' ? { down: true } : {};
+  }
+  if (seen === 'gape' && act.kind === 'gape') {
+    const middle = act.spot.column;
+    if (act.left > style.leaves) {
+      if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
+      return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) <= 1 && y === act.spot.floor - 1, 2));
+    }
+    return follow(g, wayTo(g, (x, y) => isSafe(act.spot, x, y) || y <= act.spot.floor - 3, 2));
+  }
+  if (style.noise === 'never') return {};
+  if (style.noise === 'always') return { [Math.floor(rig.x / 9) % 2 === 0 ? 'right' : 'left']: true };
+  if (seen === 'listen') return {};
+  if (seen === 'wake' && act.kind === 'wake') return scout(g);
+  if (seen !== 'roam' || act.kind !== 'roam') return {};
+  if (isBaitPlace(g, cx, cy) && rig.grounded) {
+    if (bomb()) return {};
+    if (rig.action.kind === 'digging') return {};
+    if (canDig(g, cx + 1, cy) && isOpen(g, cx - 1, cy) && isOpen(g, cx - 2, cy)) return { right: true };
+    if (canDig(g, cx - 1, cy) && isOpen(g, cx + 1, cy) && isOpen(g, cx + 2, cy)) return { left: true };
+  }
+  // At a wall, with the way out on the other side.
+  const isEdge = (x: number, y: number, side: number): boolean => canDig(g, x + side, y) && isOpen(g, x - side, y) && isOpen(g, x - 2 * side, y);
+  // Without a hollow, any dig calls it, and it makes one where it comes up. The way leads to what the lamp has not shown yet.
+  return follow(g, wayTo(g, (x, y) => isBaitPlace(g, x, y) && (isEdge(x, y, 1) || isEdge(x, y, -1)), 2)
+    ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
+}

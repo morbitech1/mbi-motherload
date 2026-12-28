@@ -1,4 +1,4 @@
-import { WORLD } from '../config';
+import { RIG, WORLD } from '../config';
 import { clamp } from '../util';
 
 /** Something an arrow points at, measured in tiles from the rig. */
@@ -17,6 +17,8 @@ export interface Target {
   readonly label?: string;
   /** Half the size of its arrow, if that is another one. */
   readonly size?: number;
+  /** It is right under the rig or right over it, so its arrow is there too. */
+  readonly isUpright?: boolean;
 }
 
 export const distance = (t: Target): number => Math.hypot(t.dx, t.dy);
@@ -52,6 +54,8 @@ const CLEAR = 1.6;
 const SPARE = 0.3;
 /** An arrow only leaves a free place for one that costs this much less. */
 const BETTER = 2;
+/** How far an arrow is from the edge of the rig, if what it points at is right under the rig or over it. */
+const UPRIGHT = 0.2;
 /** For how many seconds a place on the line has to be better, or nothing may move before an arrow looks beside the rig. Messages can follow each other. */
 const WAIT = 1;
 /** How far the rig may go over the screen while that counts as nothing. Digging down moves it a bit. */
@@ -64,12 +68,15 @@ type Place =
   /** On the line from the rig to its target. `x` and `y` say on which side its label is. */
   | { readonly kind: 'line'; readonly x: number; readonly y: number }
   /** In a column on one side of the rig, with the label on the outside, or under the arrow. */
-  | { readonly kind: 'beside'; readonly side: number; readonly out: number; readonly row: number; readonly isUnder: boolean };
+  | { readonly kind: 'beside'; readonly side: number; readonly out: number; readonly row: number; readonly isUnder: boolean }
+  /** Right under the rig, or right over it. It points straight up or down from there. */
+  | { readonly kind: 'upright'; readonly side: number };
 const ON_LINE: readonly Place[] = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => ({ kind: 'line', x, y }));
 /** The columns go past a message that covers the rig itself, at the end of the town. */
 const BESIDE: readonly Place[] = [1.9, 4.6, 7.3, 10, 12.7].flatMap((out) => [1, -1].flatMap((side) =>
   [0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95, 2.6, -2.6].flatMap((row) => [false, true].map((isUnder): Place => ({ kind: 'beside', side, out, row, isUnder })))));
 const PLACES = [...ON_LINE, ...BESIDE];
+const UPRIGHTS: readonly Place[] = [1, -1].map((side) => ({ kind: 'upright', side }));
 
 /** Where an arrow is, and its label from there. */
 interface Pose {
@@ -130,7 +137,8 @@ function nextView(last: View | undefined, covers: readonly Area[], scale: number
 }
 
 /** From an arrow to its target, in tiles. */
-export function aimOf({ dx, dy, columns }: Target, arrow: Point, scale: number): Point {
+export function aimOf({ dx, dy, columns, isUpright }: Target, arrow: Point, scale: number): Point {
+  if (isUpright) return { x: 0, y: dy };
   const x = arrow.x * scale;
   return { x: (columns ? clamp(x, ...columns) : dx) - x, y: dy - arrow.y * scale };
 }
@@ -140,14 +148,15 @@ function spotAt(target: Target, place: Place, scale: number, covers: readonly Ar
   const far = distance(target);
   const ahead = { x: target.dx / far, y: target.dy / far };
   const closest = 0.8 / scale;
-  const aside = labelWidth(target) + 0.35;
+  const aside = labelWidth(target) + (target.size ?? SIZE) + 0.03;
+  const under = (target.size ?? SIZE) + 0.18;
   const reachFrom = (y: number, label: Point, way: Point, most: number): number =>
     reachOf(areasOf(target, { arrow: { x: 0, y }, label }), way, covers, Math.min(most, limit), room);
   switch (place.kind) {
     case 'line': {
       // An arrow stops short of its target, or it would point away from a close one.
       const wanted = Math.min(REACH, far / scale - Math.max(closest, 0.3 + 0.4 / scale));
-      const label = { x: place.x * aside, y: place.y * 0.5 };
+      const label = { x: place.x * aside, y: place.y * under };
       const reach = reachFrom(0, label, ahead, wanted);
       if (reach < Math.max(closest, Math.min(wanted, CLEAR))) return null;
       const isFull = reach === wanted;
@@ -157,7 +166,7 @@ function spotAt(target: Target, place: Place, scale: number, covers: readonly Ar
     }
     case 'beside': {
       const { side, out, row, isUnder } = place;
-      const label = isUnder ? { x: 0, y: 0.5 } : { x: side * aside, y: 0 };
+      const label = isUnder ? { x: 0, y: under } : { x: side * aside, y: 0 };
       const reach = reachFrom(row, label, { x: side, y: 0 }, out);
       const arrow = { x: side * reach, y: row };
       const aim = aimOf(target, arrow, scale);
@@ -166,6 +175,13 @@ function spotAt(target: Target, place: Place, scale: number, covers: readonly Ar
       // screen, a label under its arrow is better than one that goes to the other side whenever the rig turns.
       const cost = 4 + Math.hypot(arrow.x - ahead.x, arrow.y - ahead.y) + (Math.abs(row) > 1 ? 1 : 0) + (isUnder ? 0.5 : 0);
       return { place, limit: reach, arrow, label, cost };
+    }
+    case 'upright': {
+      if (!target.isUpright) return null;
+      const arrow = { x: 0, y: place.side * ((RIG.halfHeight + UPRIGHT) / scale + (target.size ?? SIZE)) };
+      const pose = { arrow, label: { x: 0, y: 0 } };
+      if (areasOf(target, pose).some((area) => covers.some((cover) => isClose(area, cover, 0)))) return null;
+      return { place, limit: Infinity, ...pose, cost: place.side * target.dy > 0 ? 0 : 3 };
     }
     default: { const never: never = place; throw new Error(`unknown place ${String(never)}`); }
   }
@@ -208,7 +224,8 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
     const better = new Map<Place, number>();
     // While the rig drives on past a panel, a better place beside it would soon be covered again. So only the line counts.
     if (last) for (const place of ON_LINE) if (bestNew([place], last.spot.cost - BETTER)) better.set(place, (last.better.get(place) ?? 0) + dt);
-    const spot = bestNew(ON_LINE.filter((place) => (better.get(place) ?? 0) >= WAIT))
+    const spot = (target.isUpright ? best(UPRIGHTS, taken, 0) : undefined)
+      ?? bestNew(ON_LINE.filter((place) => (better.get(place) ?? 0) >= WAIT))
       ?? (last?.spot.place.kind === 'beside' && (view.rest ?? 0) >= WAIT ? bestNew(BESIDE, last.spot.cost - BETTER) : undefined)
       ?? (last && best([last.spot.place], taken, 0, last.spot.limit))
       ?? bestNew(PLACES) ?? best(PLACES, taken, 0);

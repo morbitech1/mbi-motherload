@@ -51,10 +51,11 @@ export function nextFind(g: Game): Find | null {
   const { rig: { x, y }, pitch } = g;
   const light = lightOf(g);
   const finds: { readonly find: Find; readonly far: number }[] = [];
-  for (let row = Math.max(0, Math.floor(y - PITCH.reach)); row <= Math.min(WORLD.soilRows - 1, y + PITCH.reach); row++) {
-    for (let column = Math.max(0, Math.floor(x - PITCH.reach)); column <= Math.min(WORLD.width - 1, x + PITCH.reach); column++) {
+  for (let row = Math.max(0, Math.floor(y - PITCH.reach - 0.5)); row <= Math.min(WORLD.soilRows - 1, y + PITCH.reach + 0.5); row++) {
+    for (let column = Math.max(0, Math.floor(x - PITCH.reach - 0.5)); column <= Math.min(WORLD.width - 1, x + PITCH.reach + 0.5); column++) {
       const far = Math.hypot(column + 0.5 - x, row + 0.5 - y);
-      const find = far <= PITCH.reach ? findAt(g, column, row) : null;
+      // The half tile is the rig's own.
+      const find = far <= PITCH.reach + 0.5 ? findAt(g, column, row) : null;
       if (find && sightAt(g, column, row, light) === 'unseen') finds.push({ find, far: far - (find.what === 'relic' ? PITCH.reach : 0) });
     }
   }

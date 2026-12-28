@@ -1,7 +1,7 @@
-import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import { isRumbling, LISTENER, spotSides, type Listener, type Spot } from '../sim/listener';
-import type { Rig } from '../sim/state';
+import type { Game, Rig } from '../sim/state';
+import { isSolid, type World } from '../sim/world';
 import { clamp, hash2 } from '../util';
 import { poly, type Ctx } from './canvas';
 
@@ -28,6 +28,7 @@ function poseOf({ act, mode }: Listener): Pose | null {
       return { spot: act.spot, out: 0, open: 1 - closing * 0.25, tremble: closing > 0 ? 1 : 0 };
     }
     case 'sink': return { spot: act.spot, out: (act.left / LISTENER.sinkSeconds - 1) * 1.6, open: 0, tremble: 0 };
+    case 'wake':
     case 'roam':
     case 'listen':
     case 'come':
@@ -133,7 +134,7 @@ export function drawListenerLip(ctx: Ctx, l: Listener): void {
   ctx.stroke();
 }
 
-/** Lines in the ground, over the column where it is. They wave while it rumbles, and lie flat while it listens. */
+/** Lines in the ground, over the column where it is. They wave while it rumbles, lie flat while it listens, and are gray while it is still deaf. */
 function drawGroundLines(ctx: Ctx, l: Listener, rig: Rig, time: number): void {
   const isWaving = isRumbling(l);
   const y = Math.min(FLOOR - 0.6, rig.y + 4.2);
@@ -151,7 +152,7 @@ function drawGroundLines(ctx: Ctx, l: Listener, rig: Rig, time: number): void {
     ctx.strokeStyle = 'rgba(26,15,32,0.75)';
     ctx.stroke();
     ctx.lineWidth = 0.1;
-    ctx.strokeStyle = isWaving ? '#f6e3c0' : '#9fd8e8';
+    ctx.strokeStyle = l.act.kind === 'wake' ? '#a89aa8' : isWaving ? '#f6e3c0' : '#9fd8e8';
     ctx.stroke();
   }
 }
@@ -169,12 +170,13 @@ function drawHeard(ctx: Ctx, l: Listener, time: number): void {
   }
 }
 
-/** The ground breaks from below, over all of the place that it is about to fill. */
-function drawCracks(ctx: Ctx, spot: Spot, part: number, time: number): void {
+/** The place that it is about to fill turns red from below, and is full when it bursts out. The ground in it breaks. */
+function drawCracks(ctx: Ctx, world: World, spot: Spot, part: number, time: number): void {
   const { left, right } = spotSides(spot);
   const top = spot.floor - part * (spot.floor - spot.top);
-  ctx.fillStyle = `rgba(239,74,74,${0.2 + 0.1 * Math.sin(time * 24)})`;
+  ctx.fillStyle = `rgba(239,74,74,${0.17 + 0.07 * Math.sin(time * 24)})`;
   ctx.fillRect(left, spot.top, right - left, FLOOR - spot.top);
+  ctx.fillRect(left, top, right - left, FLOOR - top);
   ctx.lineJoin = 'round';
   for (const [width, color] of [[0.2, 'rgba(26,15,32,0.8)'], [0.1, '#ffb08a']] as const) {
     for (let i = 0; i < 4; i++) {
@@ -182,6 +184,8 @@ function drawCracks(ctx: Ctx, spot: Spot, part: number, time: number): void {
       ctx.beginPath();
       ctx.moveTo(x, Math.min(FLOOR, spot.floor + 1.5));
       for (let y = Math.min(FLOOR, spot.floor + 1.5) - 0.5; y > top + hash2(i, spot.column) * 0.8; y -= 0.5) {
+        // Not through the air, where they would cover the rig.
+        if (y < spot.floor && !isSolid(world, Math.floor(x), Math.floor(y))) break;
         x = clamp(x + (hash2(i, Math.round(y * 2), spot.column) - 0.5) * 0.7, left + 0.1, right - 0.1);
         ctx.lineTo(x, y);
       }
@@ -206,16 +210,10 @@ function drawCracks(ctx: Ctx, spot: Spot, part: number, time: number): void {
 }
 
 /** The signs of it. These go over the darkness, because the lamp does not reach most of them. */
-export function drawListenerSigns(ctx: Ctx, l: Listener, rig: Rig, time: number): void {
+export function drawListenerSigns(ctx: Ctx, { rig, world }: Game, l: Listener, time: number): void {
   if (l.mode !== 'fighting') return;
   const { act } = l;
-  if (act.kind === 'roam' || act.kind === 'come' || act.kind === 'listen') drawGroundLines(ctx, l, rig, time);
+  if (act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'listen') drawGroundLines(ctx, l, rig, time);
   drawHeard(ctx, l, time);
-  if (act.kind === 'rise') drawCracks(ctx, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time);
-}
-
-/** A bit of dust that jumps from the floor while it moves below, at a column near it. */
-export function dustPlace(l: Listener, rig: Rig): { readonly x: number; readonly y: number } | null {
-  if (l.mode !== 'fighting' || !isRumbling(l)) return null;
-  return { x: clamp(rig.x + (Math.random() - 0.5) * 6, 0, WORLD.width), y: rig.y - 1 - Math.random() * 1.5 };
+  if (act.kind === 'rise') drawCracks(ctx, world, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time);
 }

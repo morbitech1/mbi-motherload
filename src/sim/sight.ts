@@ -112,6 +112,14 @@ export function look(g: Game): void {
     seen.fill(1, y * WORLD.width + Math.max(0, from), y * WORLD.width + Math.min(WORLD.width - 1, to) + 1);
   };
   const bottom = WORLD.soilRows + WORLD.chamberRows - 1;
+  const act = darkener(g)?.act;
+  if (act?.kind === 'burst' || act?.kind === 'gape') {
+    const { left, right } = spotSides(act.spot);
+    const far = SIGHT.throatGlow;
+    for (let y = Math.max(0, act.spot.top - far); y <= Math.min(bottom, act.spot.floor + far); y++) {
+      for (let x = Math.max(0, left - far); x < Math.min(WORLD.width, right + far); x++) if (isInThroatGlow(g, x, y)) see(y, x, x);
+    }
+  }
   const last = Math.min(bottom, Math.floor(rig.y + upDown - 0.5));
   for (let y = Math.max(0, Math.ceil(rig.y - upDown - 0.5)); y <= last; y++) {
     const half = across * Math.sqrt(1 - ((y + 0.5 - rig.y) / upDown) ** 2);

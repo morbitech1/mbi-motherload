@@ -1,14 +1,13 @@
 import { RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { bossHealth, canDrillBoss } from '../sim/boss';
-import { isRumbling } from '../sim/listener';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
-import { clamp, hash2, lerp, nearness, smoothstep } from '../util';
+import { clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
@@ -32,11 +31,6 @@ const MAX_SPRITE = 200;
 /** Seconds the zoom has to rest before new sprites get painted, and how many milliseconds of each frame that takes. */
 const REST = 0.2;
 const PAINT_TIME = 4;
-
-/** How much the ground shakes while the Listener moves right under the rig. */
-const RUMBLE = 0.05;
-/** Whether the driver asked their device for less movement. */
-const isCalm = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface HiddenLight {
   readonly lit: number;
@@ -230,7 +224,6 @@ export class Scene {
     const follow = 1 - Math.exp(-dt * 9);
     this.camX = lerp(this.camX, tx, follow);
     this.camY = lerp(this.camY, ty, follow);
-    if (!isCalm() && g.boss.kind === 'listener' && g.boss.mode === 'fighting' && isRumbling(g.boss)) fx.rumble(RUMBLE * nearness(Math.hypot(g.boss.x - g.rig.x, 0)));
     const shakeX = (Math.sin(time * 61) + Math.sin(time * 97)) * 0.5 * fx.shake * 0.5;
     const shakeY = (Math.sin(time * 73) + Math.sin(time * 89)) * 0.5 * fx.shake * 0.5;
     // Whole pixels keep seams from showing between tiles.
@@ -269,7 +262,7 @@ export class Scene {
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
     // These go over the darkness, or nobody could tell what comes.
-    if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g.boss, g.rig, time);
+    if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
