@@ -205,6 +205,51 @@ describe('a reload at any moment', () => {
     }
   });
 
+  it.each([['before its fuse is over', 0.3], ['with only the ground to wait for', 1.5]])('keeps a charge falling, %s', (_, seconds) => {
+    const g = plainGame();
+    for (let y = 50; y < 90; y++) for (const x of [10, 11]) setCell(g.world, x, y, CELL.empty);
+    Object.assign(g.rig, { x: 10.5, y: 50.5, grounded: false, hull: 1e6 });
+    g.items.breach = 1;
+    useItem(g, 'breach');
+    run(g, seconds);
+    expect(g.charges[0]?.vy).toBeGreaterThan(3);
+    const [, copy] = bothWays(g, 0.5);
+    expect(copy.charges).toEqual(g.charges);
+    expect(copy.charges[0]?.y).toBeGreaterThan(52);
+    for (const after of bothWays(g, 5)) expect(getCell(after.world, 12, 91)).toBe(CELL.empty);
+  });
+
+  it('knows from how high a charge was set, and an older save does not', () => {
+    const g = plainGame();
+    g.charges.push({ x: 9.5, y: 40, vy: 5, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2, seenBelow: 38.5 });
+    expect(reload(g).charges).toEqual(g.charges);
+    const older = reload(g, (data) => { data['charges'] = [{ x: 9.5, y: 40, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2 }]; });
+    // The whole chamber is above this row.
+    expect(older.charges[0]?.seenBelow).toBe(WORLD.soilRows + WORLD.chamberRows);
+  });
+
+  it('lets a charge fall that an older save left in the air', () => {
+    const g = plainGame();
+    for (let y = 50; y < 60; y++) setCell(g.world, 10, y, CELL.empty);
+    Object.assign(g.rig, { x: 10.5, y: 50.5, grounded: false, hull: 1e6 });
+    g.items.cap = 1;
+    useItem(g, 'cap');
+    const copy = reload(g, (data) => {
+      for (const charge of data['charges'] as Record<string, unknown>[]) delete charge['vy'];
+    });
+    expect(copy.rig.y).toBe(50.5);
+    expect(copy.charges[0]).toMatchObject({ y: 50.5, vy: 0 });
+    run(copy, 3);
+    expect(getCell(copy.world, 10, 61)).toBe(CELL.empty);
+  });
+
+  it.each([['far above it', { x: 9, y: -1e9 }], ['beside it', { x: 90, y: 1 }], ['below it', { x: 9, y: 1e9 }], ['with an odd speed', { x: 9, y: -3, vy: -1e9 }], ['with an endless fuse', { x: 9, y: -3, fuse: 1e9 }]])('gets rid of a charge that a save puts outside the world, %s', (_, odd) => {
+    const copy = reload(plainGame(), (data) => { data['charges'] = [{ vy: 0, radius: 1, bossDamage: 1, maxRock: 1, fuse: 1, ...odd }]; });
+    expect(copy.charges).toHaveLength(1);
+    expect(run(copy, 5).filter((e) => e.kind === 'explosion')).toHaveLength(1);
+    expect(copy.charges).toEqual([]);
+  });
+
   it('lets the rig dig on where a blast has emptied the cell under its drill', () => {
     const g = plainGame();
     putInCell(g, 10, 300);

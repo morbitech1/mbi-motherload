@@ -28,6 +28,13 @@ export interface Platform { readonly left: number; readonly right: number; reado
 export const isInArena = (g: Game): boolean => g.rig.y > CEILING + 0.2;
 export const hasLeft = (g: Game): boolean => g.rig.y < CEILING - LEASH_ROWS;
 
+/** The part of a boss that a blast reaches. */
+export interface BlastHit {
+  readonly top: number;
+  /** What the blast does to it. */
+  readonly strike: () => void;
+}
+
 /** How far a blast is outside of something this large, by the longer side of the way. */
 export function blastGap(x: number, y: number, at: Platform & { readonly bottom: number }): number {
   const dx = Math.max(0, at.left - x, x - at.right);

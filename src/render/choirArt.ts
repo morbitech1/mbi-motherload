@@ -1,14 +1,12 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
-import { CHOIR, isQuiet, type Bell, type Choir } from '../sim/choir';
+import { BELL_SIDE, CHOIR, isQuiet, type Bell, type Choir } from '../sim/choir';
 import { clamp, hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
 const INK = '#1a0f20';
 const { halfWidth: HW, height: H } = CHOIR;
-/** The outline of a bell, from the crown to the lip. The mouth is at y 0. */
-const SIDE: readonly (readonly [number, number])[] = [[0.3, -H], [0.62, -H * 0.86], [0.7, -H * 0.42], [HW * 0.86, -H * 0.14], [HW, 0]];
-const outline = (ctx: Ctx): void => poly(ctx, [...SIDE.map(([x, y]) => [-x, y] as const), ...SIDE.toReversed()]);
+const outline = (ctx: Ctx): void => poly(ctx, [...BELL_SIDE.map(([x, y]) => [-x, y] as const), ...BELL_SIDE.toReversed()]);
 
 /** A crystal bell. `health` is the share that is left, and cracks show the rest. */
 function drawBell(ctx: Ctx, bell: Bell, c: Choir, i: number, health: number, time: number): void {
