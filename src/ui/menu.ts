@@ -12,6 +12,10 @@ export interface MenuView {
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
 
+/** Keys that a menu still answers while the player types in it. */
+const LEAVES_TEXT: ReadonlySet<string> = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
+type Control = HTMLButtonElement | HTMLInputElement;
+
 /** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
 const DOUBLE_CLICK = 500;
 
@@ -98,18 +102,20 @@ export class MenuHost {
   }
 
   /** The main button. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
-  private startButton(): HTMLButtonElement | undefined {
+  private startButton(): Control | undefined {
     const buttons = this.buttons();
     const main = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
     return main ?? buttons[0];
   }
 
-  private buttons(): HTMLButtonElement[] {
-    return [...this.root.querySelectorAll('button')].filter((b) => !b.disabled);
+  /** With the lines to type in. */
+  private buttons(): Control[] {
+    return [...this.root.querySelectorAll<Control>('button, input:not([hidden])')].filter((b) => !b.disabled);
   }
 
   private onKey(e: KeyboardEvent): void {
     if (!this.view || e.defaultPrevented) return;
+    if (e.target instanceof HTMLInputElement && !LEAVES_TEXT.has(e.code)) return;
     const { onClose } = this.view;
     if ((e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') && onClose) {
       e.preventDefault();
@@ -142,9 +148,9 @@ export class MenuHost {
   }
 }
 
-function nearest(start: Element, buttons: readonly HTMLButtonElement[], dx: number, dy: number): HTMLButtonElement | undefined {
+function nearest(start: Element, buttons: readonly Control[], dx: number, dy: number): Control | undefined {
   const from = start.getBoundingClientRect();
-  let best: HTMLButtonElement | undefined;
+  let best: Control | undefined;
   let bestScore = Infinity;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();

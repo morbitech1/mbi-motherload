@@ -18,6 +18,7 @@ import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
 import { byId, h } from './ui/dom';
@@ -27,9 +28,11 @@ import { perksView } from './ui/perks';
 import { practiceBoss, practiceStore } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
+import { hasLinkedSave, isTestPage, openPage, slotFor, takeLinkedSave } from './ui/slot';
 import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
+import { openSave, showExport, type TransferHooks } from './ui/transfer';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util';
 
@@ -71,7 +74,9 @@ if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a can
 
 /** The number of the boss to practice against, or null in the real game. Practice keeps everything in memory. */
 let practice = practiceBoss(window.location.search);
-const store = practice === null ? window.localStorage : practiceStore(window.localStorage);
+/** Whether this page runs on the slot for test saves. */
+const isTest = practice === null && isTestPage(window.location.search);
+const store = practice === null ? slotFor(isTest) : practiceStore(window.localStorage);
 const zooms = loadZooms(store);
 let way = screenWay();
 const scene = new Scene(canvas, zooms[way]);
@@ -97,6 +102,14 @@ let lookIn = 0;
 let refusedAgo = Infinity;
 /** Tells this page from the same game in another tab. */
 const page = String(Math.random());
+
+const transfer: TransferHooks = {
+  isTest, page, openMenu, refresh: () => menu.refresh(),
+  arrive: (toTest) => {
+    if (practice === null && toTest === isTest) showStart();
+    else openPage(toTest);
+  },
+};
 
 const newSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
@@ -203,6 +216,7 @@ function startNew(): void {
     watchGame(store, saved.game, page); // The run also proves achievements that nobody has counted yet.
     if (!cashIn(store, saved.game)) { showNotStored(saved.game, startNew, showTitle); return; }
   }
+  leaveRun(store);
   const { perks, bossesBeaten } = loadProfile(store);
   begin(createGame(newSeed(), perks, bossesBeaten));
   startRadio(game);
@@ -354,6 +368,10 @@ function controlsView(onClose: () => void): MenuView {
 const boardButton = (back: () => void): HTMLElement =>
   achievementsButton(store, () => openMenu(() => achievementsView(store, back)));
 
+const TEST_TEXT = 'This is a test save, and your own game is untouched.';
+
+const moveButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Move a save');
+
 function showTitle(): void {
   if (practice !== null) { showPractice(practice); return; }
   phase = 'title';
@@ -365,7 +383,7 @@ function showTitle(): void {
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
-      h('p', {}, 'The moon hums at night. Your job is to dig.'),
+      h('p', {}, isTest ? `${noteOf(store)} ${TEST_TEXT}` : 'The moon hums at night. Your job is to dig.'),
       saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
       h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'New game'),
       profile.echoes > 0 || profile.runsEnded > 0
@@ -373,13 +391,20 @@ function showTitle(): void {
         : null,
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
+      moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
+      isTest ? h('button', { class: 'wide', key: 'leave', onClick: () => openPage(false) }, 'Back to your own game') : null,
     ],
   }));
 }
 
-/** What a new page opens with. The end of a won run comes first if the last page closed before the driver had seen it. */
+/**
+ * What a new page opens with. A save in the address comes first, and then the end of a won run if the last page
+ * closed before the driver had seen it.
+ */
 function showStart(): void {
   showTitle();
+  const linked = takeLinkedSave();
+  if (linked !== null) { void openSave(transfer, linked, showStart); return; }
   const win = practice === null ? loadWin(store) : null;
   if (!win) return;
   openMenu(() => ({
@@ -448,7 +473,7 @@ function showPause(): void {
     title: 'Paused', onClose: closeMenu,
     body: [
       h('p', { class: saved ? 'dim' : 'bad' }, saved
-        ? 'Saved just now. You can close the page and go on from here later.'
+        ? isTest ? `Saved just now. ${TEST_TEXT}` : 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       // Only a run from when a win did not end it can be here with a fallen boss.
       bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
@@ -458,6 +483,7 @@ function showPause(): void {
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       boardButton(showPause),
       ...settings(),
+      moveButton(() => void showExport(transfer, { isTest, playing: game, back: showPause })),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
@@ -797,6 +823,12 @@ function leavePage(): void {
 document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
 window.addEventListener('pagehide', leavePage);
 window.addEventListener('blur', leavePage);
+// A link that opens in a tab with the game changes the end of its address and nothing else.
+window.addEventListener('hashchange', () => {
+  if (!hasLinkedSave()) return;
+  if (phase === 'playing') save();
+  showStart();
+});
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
 window.addEventListener('pointerup', () => sound.start());
 

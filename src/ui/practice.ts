@@ -10,10 +10,13 @@ export function practiceBoss(search: string): number | null {
   return number < 0 ? null : number;
 }
 
+/** What a device remembers about how the player likes to steer and see the game. */
+export const SETTINGS: readonly string[] = [ZOOM_KEY, SIDE_KEY, STEERING_KEY];
+
 /** Keeps everything in memory, and only knows how the player likes to steer and see the game. So practice changes nothing that is stored. */
 export function practiceStore(real: SaveStore): SaveStore {
   const data = new Map<string, string>();
-  for (const key of [ZOOM_KEY, SIDE_KEY, STEERING_KEY]) {
+  for (const key of SETTINGS) {
     const value = readSetting(real, key);
     if (value !== null) data.set(key, value);
   }
