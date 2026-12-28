@@ -518,18 +518,46 @@ describe('when the rumble stops', () => {
     expect(until(g, () => kindOf(g) === 'burst')).toBeLessThan(1);
   });
 
-  it('forgives what the drill does in the first half second, so a dig can end', () => {
+  describe.each([[1, 'a slow drill'], [2, 'a better drill'], [4, 'a fast drill']] as const)('with drill %d, %s', (drill) => {
+    const digAt = (listened: number): Game => {
+      const g = inFight(25.5);
+      g.upgrades.drill = drill;
+      act(g, { kind: 'listen', left: LISTENER.listenSeconds - listened });
+      startDig(g, { right: true });
+      return g;
+    };
+
+    it('forgives a dig from before the rumble stopped, or from the first half second, to its end', () => {
+      for (const listened of [0, LISTENER.settleSeconds - 0.1]) {
+        const g = digAt(listened);
+        // Without this, only a fast drill is done before the Listener hears again.
+        if (g.rig.action.kind === 'digging' && drill < 4) expect(g.rig.action.duration).toBeGreaterThan(LISTENER.settleSeconds + 0.2);
+        until(g, () => g.rig.action.kind !== 'digging' || kindOf(g) !== 'listen');
+        expect([kindOf(g), g.rig.action.kind], `${listened}`).toEqual(['listen', 'free']);
+        // The next dig counts.
+        listenerOf(g).act.left = 1;
+        startDig(g, { right: true });
+        run(g, 2 * DT);
+        expect(kindOf(g)).toBe('rise');
+      }
+    });
+
+    it('hears a dig that starts later, at once', () => {
+      const g = digAt(LISTENER.settleSeconds + 0.05);
+      run(g, 2 * DT);
+      expect(kindOf(g)).toBe('rise');
+    });
+  });
+
+  it('forgives a dig that lasts longer than it listens, and hears it as bait after that', () => {
     const g = inFight(25.5);
+    g.upgrades.drill = 0;
     startDig(g, { right: true });
-    // The rumble stops right as the drill starts.
+    if (g.rig.action.kind === 'digging') g.rig.action.duration = 5;
     act(g, { kind: 'listen', left: LISTENER.listenSeconds });
-    until(g, () => g.rig.action.kind !== 'digging');
-    expect(LISTENER.listenSeconds - listenerOf(g).act.left).toBeLessThan(LISTENER.settleSeconds);
-    run(g, 0.5);
-    expect(kindOf(g)).toBe('listen');
-    startDig(g, { right: true });
+    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENER.listenSeconds, 1);
     run(g, 2 * DT);
-    expect(kindOf(g)).toBe('rise');
+    expect([kindOf(g), listenerOf(g).heard?.what]).toEqual(['come', 'drill']);
   });
 
   it('does not wait forever: a rig that makes no sound twice in a row has it under its wheels, with its throat shut', () => {

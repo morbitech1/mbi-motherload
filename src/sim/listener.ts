@@ -32,7 +32,7 @@ export const LISTENER = {
   /** The rumble lasts about this long before it stops to listen. */
   roamSeconds: [2.4, 4.6],
   listenSeconds: 2,
-  /** It hears nothing in the first moment. A dig cannot stop halfway, and a driver needs time to notice that the rumble is gone. */
+  /** It hears nothing in the first moment, because a driver needs time to notice that the rumble is gone. A dig from then is forgiven to its end. */
   settleSeconds: 0.5,
   /** After so many times in a row in which it heard nothing, it goes for the hum of the engine. */
   patience: 2,
@@ -309,6 +309,10 @@ function caveIn(g: Game, { column, floor, top }: Spot): void {
   g.events.push({ kind: 'caveIn', x: column + 0.5, y: floor });
 }
 
+/** A dig cannot stop halfway. So one that began before the driver could know better does not count, however slow the drill is. */
+const isForgiven = ({ act }: Listener, elapsed: number): boolean =>
+  act.kind === 'listen' && LISTENER.listenSeconds - act.left - elapsed < LISTENER.settleSeconds;
+
 function roam(g: Game, l: Listener): Act {
   const [least, most] = LISTENER.roamSeconds;
   // It has no idea where the rig is, so it wanders around where it was last.
@@ -368,7 +372,7 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
     return;
   }
 
-  if (rig.action.kind === 'digging') hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight);
+  if (rig.action.kind === 'digging' && !isForgiven(l, rig.action.elapsed)) hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight);
   const { act } = l;
   act.left -= dt;
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
