@@ -135,6 +135,7 @@ describe('a slam with a finger', () => {
     play(0.2);
     expect(fill()).toBe(1);
     expect(game.rig.press).toBe('new');
+    expect(find('.steer-mark').classList.contains('idle')).toBe(false);
     land();
     expect(rows()).toBe(3);
     // The same finger does not dig on. A new press does.

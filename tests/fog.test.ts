@@ -4,10 +4,12 @@ import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
 import { ROCKS } from '../src/data/rocks';
+import { STRATA } from '../src/data/strata';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
 import { drawPointers } from '../src/render/pointers';
+import { drawBallast } from '../src/render/rigArt';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
@@ -416,6 +418,7 @@ describe('the scene', () => {
       const ctx = makeContext(100, 100);
       play(g, [event]).drawLabels(ctx, 1);
       const shown = ctx.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === text);
+      expect(shown).toBeGreaterThan(0);
       const [x, y] = ctx.calls.slice(0, shown).filter((c) => c.name === 'translate').at(-1)?.args ?? [];
       expect(x).toBeCloseTo(g.rig.x, 6);
       expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
@@ -443,6 +446,46 @@ describe('the scene', () => {
       expect(texts(play(gameAt(10, 60), [{ kind: 'lost', what: 'Cobalt', x: 10.5, y: 61.5 }, { kind: 'lost', what: 'Echo', x: 10.5, y: 62.5 }]))).toEqual(['Cobalt lost', 'Echo lost']);
     });
 
+    it('and says when a slam broke a song', () => {
+      expect(texts(play(gameAt(10, 60), [{ kind: 'songBroken', x: 10.5, y: 61 }]))).toEqual(['Song broken']);
+    });
+
+    /** The specks that fly through the air, each as its row and its color. */
+    function specks(fx: Effects): readonly { readonly y: unknown; readonly color: unknown }[] {
+      const seen: { y: unknown; color: unknown }[] = [];
+      let row: unknown = null;
+      fx.draw(new Proxy(makeContext(100, 100), {
+        get: (real, key) => key === 'arc' ? (_: number, y: number) => { row = y; } : key === 'fill' ? () => { seen.push({ y: row, color: real.fillStyle }); } : Reflect.get(real, key),
+      }));
+      return seen;
+    }
+    const slam = (rows: number, smashed = false): GameEvent => ({ kind: 'slam', x: 10.5, y: 58, rows, smashed });
+
+    it('and throws up the ground of each row that a slam broke, and more light when it smashed rock', () => {
+      const g = gameAt(10, 60);
+      // The salt beds begin at row 60.
+      for (const [rows, strata] of [[1, [0]], [3, [0, 0, 1]]] as const) {
+        const seen = specks(play(g, [slam(rows)]));
+        for (const row of [0, 1, 2, 3]) {
+          const colors = seen.filter(({ y }) => y === 58.5 + row).map(({ color }) => color);
+          expect(colors.length > 5, `row ${row} of ${rows}`).toBe(row < rows);
+          const { light, pebble, dark } = pick(STRATA, strata[row] ?? 0);
+          for (const color of colors) expect([light, pebble, dark]).toContain(color);
+        }
+      }
+      const atTop = (event: GameEvent): number => specks(play(g, [event])).filter(({ y }) => y === 58).length;
+      expect(atTop(slam(2))).toBeGreaterThan(5);
+      expect(atTop(slam(2, true))).toBeGreaterThan(atTop(slam(2)));
+      expect(atTop({ kind: 'bossSlammed', x: 10.5, y: 58 })).toBeGreaterThan(5);
+    });
+
+    it('and shakes the screen more, the more a slam broke', () => {
+      const shakes = [slam(1), slam(2), slam(3), slam(2, true)].map((event) => play(gameAt(10, 60), [event]).shake);
+      expect(shakes[0]).toBeGreaterThan(0);
+      expect(shakes).toEqual([...new Set(shakes)].sort((a, b) => a - b));
+      expect(play(gameAt(10, 60), [{ kind: 'bossSlammed', x: 10.5, y: 61 }]).shake).toBeGreaterThan(0);
+    });
+
     it('and shakes the screen less from further away', () => {
       const g = gameAt(10, 60);
       const [near, close, far, gone] = [0, 8, 25, 60].map((rows) => play(g, [{ kind: 'explosion', x: 10.5, y: 60.5 + rows, radius: 1 }]).shake);
@@ -455,7 +498,7 @@ describe('the scene', () => {
   });
 
   it('hangs the ballast under a rig that slams, with an arrow for each row, and all white once it can smash a shelf', () => {
-    const drawn = (tiles: number, slamming = true): { readonly arrows: number; readonly white: boolean } => {
+    const drawn = (tiles: number, slamming = true): { readonly arrows: number; readonly white: boolean; readonly plate: unknown } => {
       const canvas = document.createElement('canvas');
       const scene = new Scene(canvas);
       const g = gameAt(10, 60);
@@ -466,23 +509,39 @@ describe('the scene', () => {
       // An arrow is the only line from 0.2 left of the rig to its middle to 0.2 right of it.
       let points: unknown[] = [];
       let arrows = 0;
+      let plate: unknown = null;
       const watched = new Proxy(ctx, {
         get: (target, key) => {
           if (key === 'beginPath') points = [];
           if (key === 'moveTo' || key === 'lineTo') return (x: number) => { points.push(x); };
           if (key === 'stroke' && points.join() === '-0.2,0,0.2') return () => { arrows += 0.5; colors.push(Reflect.get(target, 'strokeStyle')); };
+          if (key === 'fill' && points.join() === '-0.42,0.42,0.3,-0.3') return () => { plate = Reflect.get(target, 'fillStyle'); };
           return Reflect.get(target, key);
         },
       });
       Object.assign(scene, { ctx: watched });
       frame(scene, g);
-      return { arrows, white: colors.includes('#ffffff') };
+      return { arrows, white: colors.includes('#ffffff'), plate };
     };
-    expect(drawn(20, false).arrows).toBe(0);
-    expect(drawn(3)).toEqual({ arrows: 1, white: false });
-    expect(drawn(8)).toEqual({ arrows: 2, white: false });
-    expect(drawn(11.9)).toEqual({ arrows: 2, white: false });
-    expect(drawn(12)).toEqual({ arrows: 3, white: true });
+    expect(drawn(20, false)).toEqual({ arrows: 0, white: false, plate: null });
+    const { plate } = drawn(3);
+    expect(plate).not.toBeNull();
+    expect(drawn(3)).toEqual({ arrows: 1, white: false, plate });
+    expect(drawn(8)).toEqual({ arrows: 2, white: false, plate });
+    expect(drawn(11.9)).toEqual({ arrows: 2, white: false, plate });
+    expect(drawn(12)).toMatchObject({ arrows: 3, white: true });
+    expect(drawn(12).plate).not.toBe(plate);
+  });
+
+  it('draws the arrows of the ballast below each other, and the air that rushes past it', () => {
+    const drawn = (time: number): readonly Call[] => { const ctx = makeContext(100, 100); drawBallast(ctx, 3, false, time); return ctx.calls; };
+    const starts = (time: number, isOne: (x: number) => boolean): readonly unknown[] => drawn(time).filter(({ name, args: [x] }) => name === 'moveTo' && typeof x === 'number' && isOne(x)).map(({ args: [, y] }) => y);
+    expect(new Set(starts(0, (x) => x === -0.2)).size).toBe(3);
+    const air = (time: number): readonly unknown[] => starts(time, (x) => Math.abs(x) > 0.45);
+    expect(air(0)).toHaveLength(4);
+    air(0.05).forEach((y, i) => expect(y).not.toBe(air(0)[i]));
+    const count = (name: string): number => drawn(0).filter((call) => call.name === name).length;
+    expect([count('save'), count('restore')]).toEqual([1, 1]);
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
