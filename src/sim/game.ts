@@ -1,10 +1,11 @@
 import { FUSE_SECONDS, MAX_ITEM_STACK, PRICES, RIG, SIGHT, TREMOR, WORLD } from '../config';
 import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
+import { hasMove } from '../data/moves';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
-import { radioFor, type RadioTrigger } from '../data/radio';
+import { radioFor, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
@@ -28,7 +29,25 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
   }
 }
 
-export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'start');
+/** Messages about moves that the driver has and has not heard of in this run. */
+const newMoves = (g: Game): readonly RadioMessage[] =>
+  radioFor(g.bossNumber).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
+
+/** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
+export function startRadio(g: Game): void {
+  sendRadio(g, (t) => t.kind === 'start');
+  g.radioLog.push(...newMoves(g).map(({ id }) => id));
+}
+
+/** Tells about a move that came into the game after this run had started. It comes again in the next session, until `heardRadio`. */
+export function resumeRadio(g: Game): void {
+  if (g.status.kind === 'active') g.events.push(...newMoves(g).map((message) => ({ kind: 'radio', message }) as const));
+}
+
+/** The driver had the time to read a message. The others are in the log since they were sent. */
+export function heardRadio(g: Game, { id }: RadioMessage): void {
+  if (!g.radioLog.includes(id)) g.radioLog.push(id);
+}
 
 // ---- Charges and tremors ----------------------------------------------------
 

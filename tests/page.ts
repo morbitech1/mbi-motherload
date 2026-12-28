@@ -60,6 +60,15 @@ export function play(seconds: number): void {
   }
 }
 
+/** Lets the page run until something is so, and says how many seconds that took. */
+export function playUntil(isSo: () => boolean, limit = 20): number {
+  for (let t = 0; t < limit; t += 1 / 60) {
+    if (isSo()) return t;
+    play(1 / 60);
+  }
+  throw new Error('it never came to that');
+}
+
 /**
  * Moves the clock by half a step of the rules. A frame is exactly two steps long, so without this, rounding
  * decides now and then that one frame gets a step more than the same frame of another game.

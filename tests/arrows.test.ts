@@ -16,6 +16,7 @@ import type { Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { RadioPanel } from '../src/ui/hud';
+import { clamp } from '../src/util';
 import { plainGame, putInCell, run } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
@@ -294,6 +295,15 @@ describe('the arrows around the rig', () => {
     // A new arrow points at the nearest one.
     places.clear();
     expect(markerAt(20.7)).toBe(30);
+    // The same for two in one column. Exactly between them is row 299.5.
+    survey(g, [20, 279], [20, 319]);
+    places.clear();
+    const rowAt = (y: number): number | undefined => {
+      Object.assign(g.rig, { x: 20.5, y });
+      drawPointers(makeContext(100, 100), g, 1, () => [], places);
+      return places.get('survey')?.target.cell[1];
+    };
+    expect([299, 300, 299, 302].map(rowAt)).toEqual([279, 279, 279, 319]);
   });
 
   it.each(BOSS_KINDS)('has no arrows in a fight with the %s, and has them back after it', (kind) => {
@@ -375,10 +385,16 @@ describe('the places of the arrows', () => {
     { x: arrow.x, y: arrow.y, w: 0.3, h: 0.3 }, { x: arrow.x + label.x, y: arrow.y + label.y, w: labelOf(target).length * 0.065, h: 0.12 }];
   const boxOf = ({ left, right, top, bottom }: Area): Box => ({ x: (left + right) / 2, y: (top + bottom) / 2, w: (right - left) / 2, h: (bottom - top) / 2 });
   /** The arrows after some seconds. */
-  function rest(seconds: number, ...[targets, screen, places, , panels]: Parameters<typeof lay>): Pointer[] {
-    for (let i = 1; i < seconds * 60; i++) lay(targets, screen, places, 1 / 60, panels);
-    return lay(targets, screen, places, 1 / 60, panels);
+  function rest(seconds: number, ...[targets, screen, places, , panels, scale]: Parameters<typeof lay>): Pointer[] {
+    for (let i = 1; i < seconds * 60; i++) lay(targets, screen, places, 1 / 60, panels, scale);
+    return lay(targets, screen, places, 1 / 60, panels, scale);
   }
+  const three = [below('a', 40), below('b', 50, { name: 'Gallery ' }), below('c', 60, { name: 'Ore ' })];
+  /** How far from the rig the outermost arrow is. */
+  const farthest = (places: Places): number => Math.max(...[...places.values()].map(({ spot: { arrow } }) => Math.hypot(arrow.x, arrow.y)));
+  /** The left end of the town on a screen of 1280 x 720, and a long message there, with the rig this far to the right. */
+  const town = (x = 0): Partial<Area> => ({ left: -1.5 - x, right: 21 - x, top: -9, bottom: 3.7 });
+  const message = (x = 0): Area => ({ left: -1.3 - x, right: 5.4 - x, top: -0.9, bottom: 2.2 });
 
   it('are the line to the target for the nearest one, and beside the rig for others in that direction', () => {
     const targets = [below('a', 40), below('b', 50, { name: 'Gallery ', columns: [-20, 20] }), below('c', 60, { dx: 4 }), below('d', 70, { dx: 60 })];
@@ -416,8 +432,8 @@ describe('the places of the arrows', () => {
     const places: Places = new Map();
     const start = at(lay(targets, {}, places));
     // A new target that is nearer looks for another place.
-    const three = lay([below('a', 40), ...targets], {}, places, 1 / 60);
-    expect(at(three)).toEqual([...about([-1.9, 0.65]), ...start]);
+    const withNew = lay([below('a', 40), ...targets], {}, places, 1 / 60);
+    expect(at(withNew)).toEqual([...about([-1.9, 0.65]), ...start]);
     expect(at(lay(targets, {}, places, 1 / 60))).toEqual(start);
   });
 
@@ -463,6 +479,171 @@ describe('the places of the arrows', () => {
     for (let i = 0; i < 5; i++) expect(there(0.5, 6), `message ${i}`).toBe(false);
   });
 
+  it.each([['long', 5.4, 5], ['short', 2.6, 4]])('come back beside the rig a second after a %s message kept them far away', (_, right, least) => {
+    const places: Places = new Map();
+    lay(three, town(), places);
+    expect(farthest(places)).toBeLessThan(3);
+    rest(2, three, town(), places, 0, [{ ...message(), right }]);
+    const away = farthest(places);
+    expect(away).toBeGreaterThan(least);
+    rest(0.9, three, town(), places);
+    expect(farthest(places)).toBeCloseTo(away, 1);
+    rest(0.2, three, town(), places);
+    expect(farthest(places)).toBeLessThan(3);
+  });
+
+  it('do not hop while the rig drives from side to side under a message', () => {
+    const places: Places = new Map();
+    let [x, moves, wasAt] = [0, 0, ''];
+    // Half a minute between the wall and six columns away from it.
+    for (let i = 0; i < 1800; i++) {
+      x = clamp(4.5 - 5 * Math.cos(i / 90), 0, 6);
+      lay(three, town(x), places, 1 / 60, [message(x)]);
+      const isAt = JSON.stringify([...places.values()].map(({ spot }) => spot.place));
+      if (i > 600 && isAt !== wasAt) moves++;
+      wasAt = isAt;
+    }
+    expect(farthest(places)).toBeGreaterThan(5);
+    expect(moves).toBe(0);
+  });
+
+  it.each([['drives', 1, 0], ['flies up', 0, 1]])('look beside the rig only when it stops, and not while it %s, however slowly', (_, across, up) => {
+    const places: Places = new Map();
+    rest(2, three, town(), places, 0, [message()]);
+    const screen = (way: number): Area => ({ ...OPEN, ...town(across * way), top: -9 + up * way, bottom: 3.7 + up * way });
+    // This is 0.6 tiles a second.
+    for (let i = 1; i <= 240; i++) lay(three, screen(i / 100), places, 1 / 60);
+    expect(farthest(places)).toBeGreaterThan(5);
+    // Digging down moves the rig a bit on the screen, and still counts as a stop.
+    for (let i = 0; i < 70; i++) {
+      const { top, bottom, ...sides } = screen(2.4);
+      lay(three, { ...sides, top: top + 0.2 * Math.sin(i / 5), bottom: bottom + 0.2 * Math.sin(i / 5) }, places, 1 / 60);
+    }
+    expect(farthest(places)).toBeLessThan(3);
+  });
+
+  it.each([
+    ['a message', 1, []], ['the zoom', 1.1, [message(20)]],
+    ['the width of a panel', 1, [{ ...message(20), right: message(20).right + 0.3 }]], ['the height of a panel', 1, [{ ...message(20), bottom: message(20).bottom + 0.3 }]],
+  ] as const)('look beside the rig once after a change of %s, and not because the rig stops', (_, scale, now) => {
+    const places: Places = new Map();
+    const free = message(20);
+    rest(2, three, town(), places, 0, [free]);
+    // The rig drives past a panel and back.
+    rest(0.5, three, town(), places, 0, [message()]);
+    rest(3, three, town(), places, 0, [free]);
+    expect(farthest(places)).toBeGreaterThan(5);
+    rest(0.9, three, town(), places, 0, now, scale);
+    expect(farthest(places)).toBeGreaterThan(5);
+    rest(0.2, three, town(), places, 0, now, scale);
+    expect(farthest(places)).toBeLessThan(3);
+  });
+
+  it.each([30, 144])('take as long to come back at %d frames a second', (rate) => {
+    const secondsTo = (isBack: (places: Places) => boolean, places: Places, targets: readonly Target[], screen?: Partial<Area>): number => {
+      for (let i = 1; i < 5 * rate; i++) {
+        lay(targets, screen, places, 1 / rate);
+        if (isBack(places)) return i / rate;
+      }
+      return Infinity;
+    };
+    const [beside, line]: [Places, Places] = [new Map(), new Map()];
+    rest(2, three, town(), beside, 0, [message()]);
+    expect(Math.abs(secondsTo((places) => farthest(places) < 3, beside, three, town()) - 1)).toBeLessThan(0.1);
+    rest(2, [below('a', 40)], { bottom: 1.6 }, line);
+    expect(Math.abs(secondsTo((places) => places.get('a')?.spot.place.kind === 'line', line, [below('a', 40)]) - 1)).toBeLessThan(0.1);
+  });
+
+  it('wait a second for a place that another arrow leaves', () => {
+    const places: Places = new Map();
+    lay([below('b', 50)], {}, places);
+    // The one that comes is nearer, but the line is taken.
+    rest(3, [below('a', 40), below('b', 50)], {}, places);
+    expect([...places.values()].map(({ spot }) => spot.place.kind)).toEqual(['beside', 'line']);
+    rest(0.9, [below('a', 40)], {}, places);
+    expect(places.get('a')?.spot.place.kind).toBe('beside');
+    rest(0.2, [below('a', 40)], {}, places);
+    expect(places.get('a')?.spot.place.kind).toBe('line');
+  });
+
+  it('come back to the best place there is', () => {
+    const beside: Places = new Map();
+    // This leaves only the left side. The first place in the list is on the right.
+    rest(2, [below('a', 40), below('b', 50)], {}, beside, 0, [{ left: -2.5, right: 12, top: -3.5, bottom: 3.5 }]);
+    expect(beside.get('b')?.spot.arrow.x).toBeLessThan(-4);
+    rest(1.5, [below('a', 40), below('b', 50)], {}, beside);
+    expect(beside.get('b')?.spot.arrow.x).toBeCloseTo(-1.9, 9);
+    for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0], [30, 30]] as const) {
+      const [fresh, line]: [Places, Places] = [new Map(), new Map()];
+      lay([below('a', dy, { dx })], {}, fresh);
+      rest(1, [below('a', dy, { dx })], { left: -3, right: 3, top: -1, bottom: 1 }, line);
+      expect(line.get('a')?.spot.place.kind, `${dx} aside, ${dy} below`).toBe('beside');
+      rest(1.5, [below('a', dy, { dx })], {}, line);
+      expect(line.get('a')?.spot.place, `${dx} aside, ${dy} below`).toEqual(fresh.get('a')?.spot.place);
+    }
+  });
+
+  it('do not leave the sides of the rig for a place that is only a bit better', () => {
+    const places: Places = new Map();
+    lay([below('a', 40), below('b', 50)], {}, places);
+    const start = places.get('b')?.spot.arrow;
+    // The place above it would be better now, and the one on the other side would be better still. A panel far away comes and goes, so it looks.
+    for (let dx = 0; dx > -50; dx -= 1) rest(1.2, [below('a', 40, { dx }), below('b', 50, { dx })], {}, places, 0, dx % 2 === 0 ? [] : [message(20)]);
+    expect(places.get('b')?.spot.arrow).toEqual(start);
+  });
+
+  it('keep their label on the same side while the rig goes back and forth, and another side is only a bit better', () => {
+    const places: Places = new Map();
+    const seen = new Set<string>();
+    // The target is right of the rig and below it, by turns a bit more to the right and a bit more below.
+    for (let i = 0; i < 1800; i++) {
+      lay([below('a', 40, { dx: 40 + 10 * Math.sin(i / 60) })], {}, places, 1 / 60);
+      seen.add(JSON.stringify(places.get('a')?.spot.place));
+    }
+    expect([...seen]).toEqual([expect.stringContaining('line')]);
+  });
+
+  it('do not follow the edge of the screen in and out beside the rig', () => {
+    const places: Places = new Map();
+    const seen = new Set<number>();
+    for (let frame = 0; frame < 900; frame++) {
+      const edge = frame === 0 ? 4 : 2.8 + 0.1 * Math.sin(frame / 20);
+      lay([below('a', 40), below('b', 50)], { left: -edge, right: edge }, places, 1 / 60);
+      if (frame > 200) seen.add(places.get('b')?.spot.arrow.x ?? NaN);
+    }
+    expect([...seen]).toEqual([expect.closeTo(1.65, 2)]);
+  });
+
+  it('go out as far as they can at once when a close target goes away', () => {
+    const places: Places = new Map();
+    for (let dy = 2; dy < 6; dy += 0.02) {
+      lay([below('a', dy)], {}, places, 1 / 60);
+      expect(places.get('a')?.spot.arrow.y, `target ${dy} below`).toBeCloseTo(Math.min(2.5, dy - 0.8), 9);
+    }
+  });
+
+  it('look at the panels a few times only while nothing changes', () => {
+    let reads = 0;
+    const panel = { right: 9, top: 5, bottom: 6, get left(): number { reads++; return 8; } };
+    const targets = [below('a', 40), below('b', 50), below('c', 60), below('d', -50)];
+    const places: Places = new Map();
+    lay(targets, {}, places, Infinity, [panel]);
+    const start = reads;
+    lay(targets, {}, places, 1 / 60, [panel]);
+    expect(reads - start).toBeLessThan(start / 10);
+    // Also while a message keeps them far away, at rest and when the rig drives on.
+    const far: Places = new Map();
+    let x = 0;
+    rest(2, three, town(), far, 0, [message(), panel]);
+    expect(farthest(far)).toBeGreaterThan(5);
+    for (let i = 0; i < 120; i++) {
+      if (i > 60) x += 0.05;
+      const before = reads;
+      lay(three, town(x), far, 1 / 60, [message(x), panel]);
+      expect(reads - before, `frame ${i}`).toBeLessThan(start / 10);
+    }
+  });
+
   it('do not change while the edge of the screen moves back and forth', () => {
     const targets = [below('a', 40), below('b', 50), below('c', 60), below('d', 70, { dx: 8, name: 'Gallery ' })];
     for (let edge = 1.2; edge < 6; edge += 0.04) {
@@ -484,10 +665,20 @@ describe('the places of the arrows', () => {
     for (let frame = 0; frame < 900; frame++) {
       const x = 0.6 * Math.sin(frame / 20);
       const [, one] = lay(targets, { left: -4.2 - x, right: 4.2 - x }, places, 1 / 60);
-      if (!one) throw new Error('no arrow');
-      if (frame > 200) sides.add(Math.sign(one.arrow.x));
+      const [arrow, label] = one ? boxesOf(one) : [];
+      if (!one || !arrow || !label) throw new Error('no arrow');
+      if (frame <= 200) continue;
+      sides.add(Math.sign(one.arrow.x));
+      expect(cover(arrow, label), `frame ${frame}`).toBe(false);
     }
     expect(sides.size).toBe(1);
+  });
+
+  it('have their label beside them in another row, rather than under them', () => {
+    // These cover the label beside an arrow in its best row, on both sides.
+    const covers = [1, -1].map((side): Area => ({ left: side * 7 - 4.2, right: side * 7 + 4.2, top: 0.5, bottom: 0.8 }));
+    const [, one] = lay([below('a', 40), below('b', 50)], {}, new Map(), Infinity, covers);
+    expect(one && [Math.abs(one.arrow.x), one.arrow.y, one.label.y]).toEqual([1.9, 0, 0]);
   });
 
   it('keep the middle clear, wherever the screen ends', () => {
@@ -517,10 +708,12 @@ describe('the places of the arrows', () => {
     for (const one of pointers) for (const box of boxesOf(one)) for (const panel of panels) expect(cover(box, boxOf(panel)), one.target.key).toBe(false);
   });
 
-  it('leave the rig free, also when there is no other room for a label on the line to the target', () => {
-    const [one] = lay([below('a', 0, { dx: 400, name: 'Gallery ' })], { right: 3, top: -0.4, bottom: 0.4 });
-    if (!one) throw new Error('no arrow');
-    for (const box of boxesOf(one)) expect(cover(box, { x: 0, y: 0, w: RIG.halfWidth, h: RIG.halfHeight })).toBe(false);
+  it('leave the rig and a bit around it free, also when there is no other room for a label on the line to the target', () => {
+    for (const height of [0.4, 0.8, 1.6]) for (let right = 1.5; right < 4; right += 0.1) for (let dy = 0; dy < 200; dy += 10) {
+      const [one] = lay([below('a', dy, { dx: 400, name: 'Gallery ' })], { right, top: -height, bottom: height });
+      if (!one) throw new Error('no arrow');
+      for (const box of boxesOf(one)) expect(cover(box, { x: 0, y: 0, w: RIG.halfWidth + 0.07, h: RIG.halfHeight + 0.07 }), `${right} x ${height}, target ${dy} below`).toBe(false);
+    }
   });
 
   it('make room for the nearest arrow when the rig turns that to them', () => {
@@ -720,6 +913,7 @@ describe.each(SCREENS)('the arrows on a screen of %d x %d', (width, height) => {
       ...seen.flatMap(({ text, arrow, label }, i) => [
         isFree(arrow) ? '' : `the arrow ${text} is covered`,
         isFree(label) ? '' : `the label ${text} is covered`,
+        lap(label, arrow) ? `the label ${text} is on its own arrow` : '',
         cover({ ...arrow, w: 0, h: 0 }, { ...at, w: clear * at.tile, h: clear * at.tile }) ? `the arrow ${text} is close to the rig` : '',
         ...seen.map((other, k) => (k !== i && (lap(arrow, other.arrow) || lap(label, other.label) || lap(arrow, other.label)) ? `${text} and ${other.text}` : '')),
       ]),

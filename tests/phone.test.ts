@@ -3,6 +3,9 @@ import { expect, it, vi } from 'vitest';
 import { createGame } from '../src/sim/state';
 import { loadZooms, ZOOM_STEP } from '../src/ui/zoom';
 
+// The page reads all this while it loads, so it has to be there before.
+localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, runsEnded: 1, bossesBeaten: 1 }));
+
 it('starts with the touch controls on a device that mainly has a touchscreen, on the side and with the steering it remembers', async () => {
   const real = window.matchMedia.bind(window);
   vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
@@ -19,6 +22,14 @@ it('starts with the touch controls on a device that mainly has a touchscreen, on
   expect(getComputedStyle(button('new')).width).toContain('100%');
   button('controls').click();
   expect(document.querySelector('.keys')?.textContent).toContain('Small joypad');
+});
+
+it('names the moves of the driver on the Controls page before any run has begun', async () => {
+  const { button, menuTitle } = await import('./page');
+  if (menuTitle() !== 'Gravelheart') button('ok').click();
+  expect(menuTitle()).toBe('Gravelheart');
+  button('controls').click();
+  expect(document.querySelector('.keys')?.textContent).toContain('Dead weight');
 });
 
 it('starts with the zoom this device had last, and changes it only for the way the screen is held', async () => {

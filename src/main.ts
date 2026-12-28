@@ -1,6 +1,7 @@
 import { LOW_FRACTION } from './config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
+import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
@@ -9,7 +10,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
-import { startRadio, step, useItem } from './sim/game';
+import { heardRadio, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
@@ -39,7 +40,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util'
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
@@ -83,7 +84,7 @@ const scene = new Scene(canvas, zooms[way]);
 const fx = new Effects();
 const sound = new Sound();
 const menu = new MenuHost();
-const radio = new RadioPanel();
+const radio = new RadioPanel((message) => heardRadio(game, message));
 const toast = new Toast();
 const banner = new AchievementBanner(() => sound.unlock());
 
@@ -166,6 +167,9 @@ function closeMenu(): void {
   sound.click();
 }
 
+/** How many bosses the driver has beaten. A run also knows of the ones before it, if the profile is gone. */
+const wins = (): number => practice ?? Math.max(loadProfile(store).bossesBeaten, game.bossNumber);
+
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
   game = next;
@@ -175,6 +179,7 @@ function begin(next: Game): void {
     watch = watched.watch;
     banner.addEarlier(watched.earlier.length);
   }
+  game.bossesBeaten = wins(); // After the achievements, because an old run can still prove a win.
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -225,12 +230,12 @@ function startNew(): void {
 
 function startPractice(number: number): void {
   sound.start();
-  practice = number;
   begin(practiceGame(newSeed(), number));
 }
 
 /** Takes the place of the title in practice. */
 function showPractice(number: number, note?: string): void {
+  practice = number;
   phase = 'title';
   hud.show(false);
   radio.clear();
@@ -258,6 +263,7 @@ function continueSaved(): void {
   switch (result.kind) {
     case 'loaded': {
       begin(result.game);
+      resumeRadio(game);
       const { rig, status } = game;
       const waits = rig.grounded && rig.y <= 0 && rig.action.kind === 'free';
       if (result.oldRules) showNewRule();
@@ -325,6 +331,8 @@ function confirmNew(): void {
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
+  const canSlam = hasMove(wins(), 'slam');
+  const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
   return {
     title: 'Controls', onClose,
     body: [
@@ -333,6 +341,7 @@ function controlsView(onClose: () => void): MenuView {
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
             ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
+            ...slam('Hold below the rig'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -340,6 +349,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
             ...row('Joypad up', 'Fly. You cannot dig upward'),
             ...row('Joypad down', 'Dig down'),
+            ...slam('Push down'),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
@@ -350,6 +360,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
           ...row('Down', 'Dig down'),
+          ...slam('Press down'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...row('1 to 8', 'Use an item'),
@@ -604,6 +615,7 @@ function showWin(win: Win): void {
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', bossReward(win.bossNumber)),
+      ...movesFrom(win.bossNumber).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
@@ -770,7 +782,8 @@ function drainEvents(): boolean {
         if (refusedAgo > NEW_TRY) toast.show('Not enough fuel to dig. Fill up first.');
         refusedAgo = 0;
         break;
-      case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
+      // A slam that smashes a shelf hurts on purpose, and one that breaks nothing has just said why.
+      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
         if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));
@@ -792,8 +805,8 @@ function frame(now: number): void {
   const running = isPlaying();
 
   if (running) {
-    const { action, grounded, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    const { action, grounded, press, vy } = game.rig;
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);
@@ -810,7 +823,10 @@ function frame(now: number): void {
   }
   if ((running || phase === 'wrecked') && endTimer > 0) {
     endTimer -= dt;
-    if (endTimer <= 0) afterEnd();
+    if (endTimer <= 0) {
+      if (game.status.kind !== 'active') radio.clear(); // The last message would stick out from behind the menus.
+      afterEnd();
+    }
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);

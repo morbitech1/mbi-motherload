@@ -22,6 +22,17 @@ export function run(g: Game, seconds: number, input: Partial<Controls> = {}): Ga
   return seen;
 }
 
+/** Steps until something is so, and says how long that took. A rule that broke fails the test, and does not hang it. */
+export function until(g: Game, isSo: () => boolean, input: Partial<Controls> = {}, limit = 60): number {
+  let t = 0;
+  while (!isSo()) {
+    if (t > limit) throw new Error('it never came to that');
+    step(g, { ...NO_INPUT, ...input }, DT);
+    t += DT;
+  }
+  return t;
+}
+
 /** A game whose ground is plain soil, so tests control every special cell. */
 export function plainGame(seed = 1, bossNumber = 0): Game {
   const g = createGame(seed, undefined, bossNumber);

@@ -100,7 +100,7 @@ describe('the direction of a press', () => {
   const OFF: Dig = { kind: 'off' };
   const WAITING: Dig = { kind: 'waiting', left: 0.1, inAir: 0 };
   /** A rig that stands, and a finger that moves. */
-  const MOVES = { isStanding: true, isOnBoss: false, moved: 100 };
+  const MOVES = { isStanding: true, isOnBoss: false, canSlam: false, moved: 100 };
   const read = (degrees: number, before?: Controls): Controls => steerControls(...at(degrees), OFF, before);
 
   it.each([
@@ -174,11 +174,11 @@ describe('the direction of a press', () => {
   });
 
   it('stays down for a finger so close to the rig that a small wobble changes the angle a lot', () => {
-    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 11 }).kind).toBe('waiting');
-    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 13 })).toEqual(OFF);
-    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 22 }).kind).toBe('down');
-    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 26 })).toEqual(OFF);
-    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, isOnBoss: false, moved: 0 })).toEqual(OFF);
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 11 }).kind).toBe('waiting');
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 13 })).toEqual(OFF);
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 22 }).kind).toBe('down');
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 26 })).toEqual(OFF);
+    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 0 })).toEqual(OFF);
   });
 
   describe('of a rig on a boss', () => {
@@ -804,7 +804,7 @@ describe('pressing on a boss', () => {
       const [bell] = c.bells;
       if (!bell) throw new Error('no bell');
       Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
-      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false, slammed: false } });
       return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => { bell.place = { kind: 'rise' }; } };
     }],
     ['a bell that breaks', () => {
@@ -812,7 +812,7 @@ describe('pressing on a boss', () => {
       const [bell] = c.bells;
       if (!bell) throw new Error('no bell');
       Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
-      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false, slammed: false } });
       return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => hurtBell(game, c, bell, 1e6) };
     }],
   ] as const;

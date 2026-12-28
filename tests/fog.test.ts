@@ -4,6 +4,7 @@ import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
 import { ROCKS } from '../src/data/rocks';
+import { STRATA } from '../src/data/strata';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
@@ -410,14 +411,78 @@ describe('the scene', () => {
     it.each<[string, GameEvent]>([
       ['Too high. It saw that coming', { kind: 'blastSeen' }],
       ['Obsidian needs a breaching charge', { kind: 'rockHeld', rock: pick(ROCKS, 2) }],
+      ['One bell is loose already', { kind: 'hitWasted', why: 'One bell is loose already' }],
     ])('and says at the rig what is wrong, because the charge can be off the screen: %s', (text, event) => {
       const g = gameAt(10, 60);
       const ctx = makeContext(100, 100);
       play(g, [event]).drawLabels(ctx, 1);
       const shown = ctx.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === text);
+      expect(shown).toBeGreaterThan(0);
       const [x, y] = ctx.calls.slice(0, shown).filter((c) => c.name === 'translate').at(-1)?.args ?? [];
       expect(x).toBeCloseTo(g.rig.x, 6);
       expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
+    });
+
+    const texts = (fx: Effects): readonly unknown[] => {
+      const ctx = makeContext(100, 100);
+      fx.drawLabels(ctx, 1);
+      return ctx.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0]);
+    };
+
+    // A driver who still holds Down tries to dig in the same moment. Two reasons at once would cover each other.
+    it('and lets the drill say what it needs only after that', () => {
+      const g = gameAt(10, 60);
+      const blocked: GameEvent = { kind: 'blocked', x: 10.5, y: 61, rock: pick(ROCKS, 1) };
+      expect(texts(play(g, [blocked]))).toEqual(['Ironstone needs Twin-cone bore']);
+      const fx = play(g, [{ kind: 'hitWasted', why: 'Fall 12 tiles to smash it' }, blocked]);
+      expect(texts(fx)).toEqual(['Fall 12 tiles to smash it']);
+      for (let t = 0; t < 1.7; t += 0.1) fx.step(0.1);
+      fx.onEvent(blocked);
+      expect(texts(fx)).toContain('Ironstone needs Twin-cone bore');
+    });
+
+    it('and names what a slam has lost', () => {
+      expect(texts(play(gameAt(10, 60), [{ kind: 'lost', what: 'Cobalt', x: 10.5, y: 61.5 }, { kind: 'lost', what: 'Echo', x: 10.5, y: 62.5 }]))).toEqual(['Cobalt lost', 'Echo lost']);
+    });
+
+    it('and says when a slam broke a song', () => {
+      expect(texts(play(gameAt(10, 60), [{ kind: 'songBroken', x: 10.5, y: 61 }]))).toEqual(['Song broken']);
+    });
+
+    /** The specks that fly through the air, each as its row and its color. */
+    function specks(fx: Effects): readonly { readonly y: unknown; readonly color: unknown }[] {
+      const seen: { y: unknown; color: unknown }[] = [];
+      let row: unknown = null;
+      fx.draw(new Proxy(makeContext(100, 100), {
+        get: (real, key) => key === 'arc' ? (_: number, y: number) => { row = y; } : key === 'fill' ? () => { seen.push({ y: row, color: real.fillStyle }); } : Reflect.get(real, key),
+      }));
+      return seen;
+    }
+    const slam = (rows: number, smashed = false): GameEvent => ({ kind: 'slam', x: 10.5, y: 58, rows, smashed });
+
+    it('and throws up the ground of each row that a slam broke, and more light when it smashed rock', () => {
+      const g = gameAt(10, 60);
+      // The salt beds begin at row 60.
+      for (const [rows, strata] of [[1, [0]], [3, [0, 0, 1]]] as const) {
+        const seen = specks(play(g, [slam(rows)]));
+        for (const row of [0, 1, 2, 3]) {
+          const colors = seen.filter(({ y }) => y === 58.5 + row).map(({ color }) => color);
+          expect(colors.length > 5, `row ${row} of ${rows}`).toBe(row < rows);
+          const { light, pebble, dark } = pick(STRATA, strata[row] ?? 0);
+          for (const color of colors) expect([light, pebble, dark]).toContain(color);
+        }
+      }
+      const atTop = (event: GameEvent): number => specks(play(g, [event])).filter(({ y }) => y === 58).length;
+      expect(atTop(slam(2))).toBeGreaterThan(5);
+      expect(atTop(slam(2, true))).toBeGreaterThan(atTop(slam(2)));
+      expect(atTop({ kind: 'bossSlammed', x: 10.5, y: 58 })).toBeGreaterThan(5);
+    });
+
+    it('and shakes the screen more, the more a slam broke', () => {
+      const shakes = [slam(1), slam(2), slam(3), slam(2, true)].map((event) => play(gameAt(10, 60), [event]).shake);
+      expect(shakes[0]).toBeGreaterThan(0);
+      expect(shakes).toEqual([...new Set(shakes)].sort((a, b) => a - b));
+      expect(play(gameAt(10, 60), [{ kind: 'bossSlammed', x: 10.5, y: 61 }]).shake).toBeGreaterThan(0);
     });
 
     it('and shakes the screen less from further away', () => {
@@ -429,6 +494,55 @@ describe('the scene', () => {
       expect(far).toBeLessThan(0.3);
       expect(gone).toBe(0);
     });
+  });
+
+  it('shows under a rig that slams how many rows will break, and by its color that it can smash a shelf', () => {
+    interface Piece { readonly color: unknown; readonly bottom: number }
+    /** All that is painted while a rig falls, piece by piece. */
+    const painted = (tiles: number, slamming: boolean): readonly Piece[] => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(10, 60);
+      Object.assign(g.rig, { grounded: false, fallFrom: g.rig.y - tiles, slamming });
+      scene.snapTo(g);
+      const pieces: Piece[] = [];
+      let bottom = -Infinity;
+      const watched = new Proxy(contextOf(canvas), {
+        get: (real, key) => {
+          const value: unknown = Reflect.get(real, key);
+          if (typeof value !== 'function') return value;
+          return (...args: readonly unknown[]): unknown => {
+            if (key === 'beginPath') bottom = -Infinity;
+            else if (key === 'stroke' || key === 'fill') pieces.push({ color: key === 'fill' ? real.fillStyle : real.strokeStyle, bottom });
+            else if (typeof args[1] === 'number') bottom = Math.max(bottom, args[1]);
+            return Reflect.apply(value, real, args);
+          };
+        },
+      });
+      Object.assign(scene, { ctx: watched });
+      frame(scene, g);
+      return pieces;
+    };
+    /** What the slam adds to the picture. */
+    const added = (tiles: number): readonly Piece[] => {
+      const rest = painted(tiles, false).map((piece) => JSON.stringify(piece));
+      return painted(tiles, true).filter((piece) => {
+        const at = rest.indexOf(JSON.stringify(piece));
+        if (at >= 0) rest.splice(at, 1);
+        return at < 0;
+      });
+    };
+    /** The marks of one color that hang below the rig, from the top down. */
+    const marks = (tiles: number, color: string): readonly number[] =>
+      added(tiles).filter((piece) => piece.color === color && piece.bottom > RIG.halfHeight).map(({ bottom }) => bottom);
+    for (const [tiles, gold, white] of [[3, 1, 0], [7.9, 1, 0], [8, 2, 0], [11.9, 2, 0], [12, 0, 3], [30, 0, 3]] as const) {
+      expect([marks(tiles, '#ffc14d').length, marks(tiles, '#ffffff').length], `${tiles} tiles`).toEqual([gold, white]);
+    }
+    // One below the other, or nobody could count them.
+    expect(new Set(marks(12, '#ffffff')).size).toBe(3);
+    // The ballast itself turns white too, and only the outline keeps its color.
+    const colors = (tiles: number): readonly unknown[] => [...new Set(added(tiles).map(({ color }) => color))];
+    expect(colors(8).filter((color) => colors(12).includes(color))).toHaveLength(1);
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {

@@ -12,6 +12,9 @@ export type ItemEffect =
   | { readonly kind: 'outpost' }
   | { readonly kind: 'fork' };
 
+/** What a blast cap takes off the Keeper. */
+export const CAP_DAMAGE = 50;
+
 export interface Item {
   readonly name: string;
   /** Outpost kits get dearer with each one. See OUTPOST.prices. */
@@ -24,7 +27,7 @@ export interface Item {
 export const ITEMS: Readonly<Record<ItemId, Item>> = {
   jerrycan: { name: 'Jerrycan', price: 500, blurb: 'Adds 25 L of fuel anywhere.', effect: { kind: 'refuel', liters: 25 } },
   foam: { name: 'Weld foam', price: 800, blurb: 'Restores 30 hull anywhere.', effect: { kind: 'repair', points: 30 } },
-  cap: { name: 'Blast cap', price: 1_400, blurb: 'Falls to the ground and clears the 3x3 around it and a tile more below, ore included. Breaks boulders and ironstone.', effect: { kind: 'blast', radius: 1, bossDamage: 50, maxRock: 1 } },
+  cap: { name: 'Blast cap', price: 1_400, blurb: 'Falls to the ground and clears the 3x3 around it and a tile more below, ore included. Breaks boulders and ironstone.', effect: { kind: 'blast', radius: 1, bossDamage: CAP_DAMAGE, maxRock: 1 } },
   breach: { name: 'Breaching charge', price: 4_500, blurb: 'Falls to the ground and clears the 5x5 around it and a tile more below, ore included. Breaks every kind of rock.', effect: { kind: 'blast', radius: 2, bossDamage: 140, maxRock: 3 } },
   slingshot: { name: 'Slingshot', price: 1_800, blurb: 'Hurls you above the surface. Be ready to brake.', effect: { kind: 'fling' } },
   recall: { name: 'Recall line', price: 9_000, blurb: 'Sets you down on the surface, unharmed.', effect: { kind: 'recall' } },

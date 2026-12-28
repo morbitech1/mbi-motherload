@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
+import { fallDamage } from '../src/sim/rig';
 import { createGame } from '../src/sim/state';
 import { choirOf, keeperOf, plainGame, putInCell, run } from './helpers';
 
@@ -34,6 +35,21 @@ describe('the radio in every run', () => {
     expect(say(1, 'd400')).toMatch(/hull first.*bell takes a third/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     for (const number of [1, 3, 5]) for (const id of ['d255', 'd470']) expect(say(number, id), `${number} ${id}`).toMatch(/tuning fork/i);
+  });
+
+  it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
+    expect(bossStory(0).join('\n')).toMatch(/Quill unbolts the old ballast.*under yours/s);
+    expect(say(1, 'start')).toMatch(/press down while you fall in a deep shaft.*ballast/);
+    for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*Press down while you fall in a deep shaft/);
+    expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
+    expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
+    expect(say(3, 'd470')).toMatch(/fall on a white one/);
+    // The first shelves are where it helps most.
+    for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
+    // A smash costs hull, and a driver who does not know that can lose the run with it.
+    for (const number of NUMBERS) for (const id of number === 0 ? ['ballast'] : ['ballast', 'd45']) expect(say(number, id), `${number} ${id}`).toContain(`about ${Math.round(fallDamage(RIG.terminalFall))} hull`);
+    // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
+    expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
   });
 
   it('says before the fight what a win costs and what it pays', () => {

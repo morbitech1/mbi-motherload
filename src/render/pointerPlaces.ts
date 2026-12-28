@@ -46,8 +46,12 @@ const REACH = 2.5;
 const CLEAR = 1.6;
 /** The room that a new spot needs around it. Without it, an arrow that only just fits would come and go. */
 const SPARE = 0.3;
-/** For how many seconds a place on the line to its target has to be free before an arrow comes back to it. Messages can follow each other. */
+/** An arrow only leaves a free place for one that costs this much less. */
+const BETTER = 2;
+/** For how many seconds a place on the line has to be better, or nothing may move before an arrow looks beside the rig. Messages can follow each other. */
 const WAIT = 1;
+/** How far the rig may go over the screen while that counts as nothing. Digging down moves it a bit. */
+const STILL = 0.5;
 /** How fast arrows and labels follow their spot, in units a second. A new spot can be far away. */
 const SPEED = 15;
 
@@ -79,11 +83,19 @@ interface Spot extends Pose {
 export interface Pointer extends Pose {
   readonly target: Target;
 }
+/** What covers the screen, as it was when that last changed or the rig last moved over the screen. */
+interface View {
+  readonly covers: readonly Area[];
+  /** All widths and heights together in tiles. It changes with the panels and the zoom, but not while only the rig moves. */
+  readonly size: number;
+  /** For how many seconds nothing has moved, or null once the arrows have looked beside the rig for better places. */
+  readonly rest: number | null;
+}
 /**
- * The arrows in the last frame, by the key of each target. For one that made room, `free` has the seconds that each
- * place on its line has been free.
+ * The arrows in the last frame, by the key of each target. `better` has the places on the line that are clearly better
+ * than where an arrow is, and for how many seconds they have been.
  */
-export type Places = Map<string, Pointer & { readonly spot: Spot; readonly free: ReadonlyMap<Place, number> }>;
+export type Places = Map<string, Pointer & { readonly spot: Spot; readonly better: ReadonlyMap<Place, number>; readonly view: View }>;
 
 const labelWidth = (t: Target): number => labelOf(t).length * 0.07;
 const areasOf = (target: Target, { arrow, label }: Pose): [arrow: Area, label: Area] =>
@@ -99,6 +111,18 @@ function reachOf(areas: readonly Area[], { x, y }: Point, others: readonly Area[
     if (from < most && to > most) return reachOf(areas, { x, y }, others, from - 0.001, room);
   }
   return most;
+}
+
+/** The arrows look once after each change of the panels or the zoom, when nothing has moved for `WAIT` seconds. */
+function nextView(last: View | undefined, covers: readonly Area[], scale: number, dt: number): View {
+  const size = scale * covers.reduce((sum, { left, right, top, bottom }) => sum + Math.min(right - left, 99) + Math.min(bottom - top, 99), 0);
+  if (!last || Math.abs(size - last.size) > 0.01) return { covers, size, rest: 0 };
+  if (last.rest === null || last.rest >= WAIT) return { ...last, rest: null };
+  const hasMoved = covers.some(({ left, right, top, bottom }, i) => {
+    const was = last.covers[i];
+    return !was || [left - was.left, right - was.right, top - was.top, bottom - was.bottom].some((by) => Math.abs(by) > STILL);
+  });
+  return hasMoved ? { covers, size, rest: 0 } : { ...last, rest: last.rest + dt };
 }
 
 /** From an arrow to its target, in tiles. */
@@ -152,34 +176,36 @@ function toward(from: Point, to: Point, dt: number): Point {
 
 /**
  * Finds a spot for every arrow and its label. The targets come nearest first. An arrow stays where it is until something
- * covers it. Then it makes room, and comes back once there has been enough room on the line to its target for a while.
- * `covers` is what lies over the ground, and `places` holds what this found in the last frame, `dt` seconds ago.
+ * covers it, or until another place has been clearly better for a while. `covers` is what lies over the ground, and
+ * `places` holds what this found in the last frame, `dt` seconds ago.
  */
 export function layPointers(targets: readonly Target[], scale: number, covers: readonly Area[], places: Places, dt: number): Pointer[] {
   const before = new Map(places);
   places.clear();
   const taken: Area[] = [];
-  const rig = areaAt(0, 0, 0.4 / scale, 0.4 / scale);
+  // It takes up less than this when the arrows are bigger.
+  const rig = areaAt(0, 0, 0.4, 0.4);
+  const view = nextView([...before.values()][0]?.view, covers, scale, dt);
   for (const [i, target] of targets.entries()) {
     const last = before.get(target.key);
     /** The cost of going to a spot. The way there counts too, so an arrow that has to move does not go far. */
     const costOf = ({ arrow, cost }: Spot): number => cost + (last ? Math.hypot(arrow.x - last.spot.arrow.x, arrow.y - last.spot.arrow.y) * 0.3 : 0);
     /** The best spot with this much room to what covers the screen, and to the others. */
-    const best = (among: readonly Place[], others: readonly Area[], room: number, limit = Infinity): Spot | undefined =>
+    const best = (among: readonly Place[], others: readonly Area[], room: number, limit = Infinity, most = Infinity): Spot | undefined =>
       among.flatMap((place) => spotAt(target, place, scale, covers, room, limit) ?? [])
         .filter((spot) => {
           const [arrow, label] = areasOf(target, spot);
-          return !isClose(label, rig, 0) && !others.some((other) => isClose(arrow, other, room) || isClose(label, other, room));
+          return spot.cost < most && !isClose(label, rig, 0) && !others.some((other) => isClose(arrow, other, room) || isClose(label, other, room));
         })
         .sort((a, b) => costOf(a) - costOf(b))[0];
     // An arrow that moves leaves the others where they are, if there is room elsewhere.
     const all = [...taken, ...targets.slice(i + 1).flatMap((t) => { const other = before.get(t.key); return other ? areasOf(other.target, other.spot) : []; })];
-    const bestNew = (among: readonly Place[]): Spot | undefined => best(among, all, SPARE);
-    const free = new Map<Place, number>();
-    if (last && last.spot.limit < Infinity) {
-      for (const place of ON_LINE) if (bestNew([place])?.limit === Infinity) free.set(place, (last.free.get(place) ?? 0) + dt);
-    }
-    const spot = bestNew(ON_LINE.filter((place) => (free.get(place) ?? 0) >= WAIT))
+    const bestNew = (among: readonly Place[], most?: number): Spot | undefined => best(among, all, SPARE, Infinity, most);
+    const better = new Map<Place, number>();
+    // While the rig drives on past a panel, a better place beside it would soon be covered again. So only the line counts.
+    if (last) for (const place of ON_LINE) if (bestNew([place], last.spot.cost - BETTER)) better.set(place, (last.better.get(place) ?? 0) + dt);
+    const spot = bestNew(ON_LINE.filter((place) => (better.get(place) ?? 0) >= WAIT))
+      ?? (last?.spot.place.kind === 'beside' && (view.rest ?? 0) >= WAIT ? bestNew(BESIDE, last.spot.cost - BETTER) : undefined)
       ?? (last && best([last.spot.place], taken, 0, last.spot.limit))
       ?? bestNew(PLACES) ?? best(PLACES, taken, 0);
     if (!spot) continue;
@@ -187,7 +213,7 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
     // An arrow does not go over the rig to the other side. It appears there.
     const from = last && last.arrow.x * spot.arrow.x + last.arrow.y * spot.arrow.y > -1 ? last : null;
     places.set(target.key, {
-      target, spot, free,
+      target, spot, better, view,
       arrow: from ? toward(from.arrow, spot.arrow, dt) : spot.arrow,
       label: from ? toward(from.label, spot.label, dt) : spot.label,
     });

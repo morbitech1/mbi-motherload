@@ -50,6 +50,12 @@ export interface Rig {
   hull: number;
   /** Seconds left in which the boss cannot hurt the rig again. */
   mercy: number;
+  /** The row where this fall began. While the rig does not fall freely, that is where it is. */
+  fallFrom: number;
+  /** What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. */
+  press: 'none' | 'old' | 'new';
+  /** The rig falls with its weight down, and breaks what it lands on. */
+  slamming: boolean;
 }
 
 /** It falls like the rig and is as tall and wide, so it lies where the rig that sets it stands. */
@@ -114,9 +120,21 @@ export type GameEvent =
   | { readonly kind: 'magma'; readonly x: number; readonly y: number }
   | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
   | { readonly kind: 'landed'; readonly speed: number }
+  /** The weight is down, and the rig will break what it lands on. */
+  | { readonly kind: 'slamReady' }
+  /** So many rows broke under the rig, from this row down. `smashed` says that the last ones were too hard for the drill. */
+  | { readonly kind: 'slam'; readonly x: number; readonly y: number; readonly rows: number; readonly smashed: boolean }
+  /** The weight broke a tile with something of value in it. */
+  | { readonly kind: 'lost'; readonly what: string; readonly x: number; readonly y: number }
+  /** The rig hit a boss with its weight. */
+  | { readonly kind: 'bossSlammed'; readonly x: number; readonly y: number }
+  /** It hit a bell that was about to sing. */
+  | { readonly kind: 'songBroken'; readonly x: number; readonly y: number }
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
   /** The boss saw a charge coming from high up, and braced for it. */
   | { readonly kind: 'blastSeen' }
+  /** A blast or a slam did less than it could, and this is why. */
+  | { readonly kind: 'hitWasted'; readonly why: string }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }
@@ -166,6 +184,11 @@ export interface Game {
   readonly outposts: Outpost[];
   /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
   readonly bossNumber: number;
+  /**
+   * How many bosses the driver has beaten by now, which decides about their moves. The page sets it from the profile, because
+   * a run from before bosses had numbers counts as one with the first boss. It is not in the save.
+   */
+  bossesBeaten: number;
   readonly boss: Boss;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
@@ -223,6 +246,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
       x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
       grounded: true, onBoss: false, thrusting: false, driving: false,
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
+      fallFrom: -RIG.halfHeight, press: 'none', slamming: false,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
     items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
@@ -239,6 +263,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
     bossNumber,
+    bossesBeaten: bossNumber,
     boss: createBoss(bossNumber),
     radioLog: [],
     perks,
@@ -275,6 +300,12 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.rig.hull <= 0) wreck(g, cause);
 }
 
+/** Ends the fall where the rig is. The next slam takes another press of Down. */
+export function endFall(rig: Rig): void {
+  Object.assign(rig, { fallFrom: rig.y, slamming: false });
+  if (rig.press === 'new') rig.press = 'old';
+}
+
 /** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
 export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
@@ -282,6 +313,7 @@ export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pus
   rig.mercy = 0.9;
   rig.vx = pushX;
   rig.vy = pushY;
+  endFall(rig);
   damageRig(g, damage, by);
   return true;
 }
@@ -300,6 +332,7 @@ export function win(g: Game, x: number, y: number): void {
   const { rig } = g;
   g.status = { kind: 'won' };
   rig.mercy = 0;
+  rig.slamming = false;
   // A dig has no end anymore, so the rig goes back to where it started.
   if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY, action: { kind: 'free' } });
   g.events.push({ kind: 'bossFell', x, y });
