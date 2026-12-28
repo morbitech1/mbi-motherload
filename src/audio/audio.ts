@@ -183,6 +183,10 @@ export class Sound {
         return;
       }
       case 'landed': if (event.speed > 4) this.hiss(300 + event.speed * 20, 0.16, clamp(event.speed * 0.035, 0, 0.45)); return;
+      case 'slamReady': this.tone(140, 420, 0.12, 0.2, 'square'); return;
+      case 'slam': this.hiss(event.smashed ? 1_100 : 600, 0.35, event.smashed ? 0.9 : 0.6); this.tone(110, 34, 0.35, 0.6, 'sine'); return;
+      case 'bossSlammed': this.hiss(1_400, 0.2, 0.5); this.tone(150, 50, 0.3, 0.5, 'sine'); return;
+      case 'songBroken': this.ring(440, 1.2); this.tone(900, 120, 0.4, 0.25, 'triangle'); return;
       case 'hurt': if (event.amount >= 0.5) this.tone(180, 70, 0.2, 0.3, 'sawtooth'); return;
       case 'magma': this.hiss(2200, 0.6, 0.4); return;
       case 'gas': this.hiss(1600, 0.9, 0.8); this.tone(120, 35, 0.6, 0.5, 'sine'); return;
@@ -197,6 +201,7 @@ export class Sound {
       case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
       case 'rockHeld':
+      case 'hitWasted':
       case 'blastSeen':
       case 'itemRefused': this.tone(200, 170, 0.12, 0.14, 'square'); return;
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
@@ -212,6 +217,7 @@ export class Sound {
       case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
       case 'sold': // The button plays it.
+      case 'lost': // Comes with a slam.
       case 'digStart': return;
       default: {
         const _exhaustive: never = event;

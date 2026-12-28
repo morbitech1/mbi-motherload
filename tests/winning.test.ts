@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossReward } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
 import { bossStory } from '../src/data/stories';
@@ -96,6 +96,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(text('.stats')).toBe('Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500');
     expect(text('.menu-body')).toContain('Something else waits at the bottom');
+    expect(text('.menu-body')).toMatch(/You got Dead weight for every run\..*Press down while you fall.*3 tiles.*12.*smash rock.*about 8 hull.*lost/);
     expect(document.activeElement).toBe(button('perks'));
     expect(has('resume')).toBe(false);
     tap('Escape');
@@ -357,6 +358,16 @@ describe('an ending that the page closed on', () => {
     expect(text('.menu-body')).toContain('750 echoes');
   });
 
+  it('brings a move only the first time that a boss falls', () => {
+    for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
+      localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, deepestRow: 534, playTime: 60, echoes: 0 }));
+      reload();
+      click('summary');
+      expect(menuTitle()).toBe(`You beat the ${bossName(bossNumber)}`);
+      expect(text('.menu-body').includes('You got'), `boss ${bossNumber}`).toBe(bossNumber === 0);
+    }
+  });
+
   it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}'])(
     'is skipped when nobody can tell what it was: %s', (value) => {
       localStorage.setItem(WIN, value);
@@ -371,6 +382,7 @@ describe('an ending that the page closed on', () => {
     expect(menuTitle()).toBe('You beat the Choir');
     click('summary');
     expect(text('.stats')).toMatch(/^Deepest point(0|2,670) m.*Echoes for the Choir750$/);
+    expect(text('.menu-body')).not.toContain('You got');
     expect(text('.stats')).not.toMatch(/NaN|undefined|null|Infinity/);
     expect(profile().echoes).toBe(9);
   });

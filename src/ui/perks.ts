@@ -1,3 +1,5 @@
+import { BOSS_NAMES } from '../data/bosses';
+import { hasMove, MOVE_IDS, MOVES } from '../data/moves';
 import { PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { buyPerk, loadProfile, perkPrice, type Profile } from '../sim/profile';
 import type { SaveStore } from '../sim/save';
@@ -29,6 +31,18 @@ function perkRow(k: PerkHooks, profile: Profile, id: PerkId): HTMLElement {
         formatEchoes(price)));
 }
 
+/** What the driver won from bosses. It has no price, so it stands on its own. */
+function movesList({ bossesBeaten }: Profile): readonly HTMLElement[] {
+  const won = MOVE_IDS.filter((id) => hasMove(bossesBeaten, id)).map((id) => MOVES[id]);
+  if (won.length === 0) return [];
+  return [
+    h('h3', {}, 'Won from bosses'),
+    h('div', { class: 'tiers' }, ...won.map(({ name, does, from }) => h('div', { class: 'tier' },
+      h('span', { class: 'grow' }, name, h('small', {}, does)),
+      h('span', { class: 'good' }, `From the ${BOSS_NAMES[from]}`)))),
+  ];
+}
+
 export function perksView(k: PerkHooks): MenuView {
   const profile = loadProfile(k.store);
   return {
@@ -37,6 +51,7 @@ export function perksView(k: PerkHooks): MenuView {
       h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatEchoes(profile.echoes))),
       h('p', { class: 'dim' }, 'These count in every run you start from now on. You get echoes by digging and by beating a boss, and you keep them when a run ends.'),
       h('div', { class: 'tiers' }, ...PERK_IDS.map((id) => perkRow(k, profile, id))),
+      ...movesList(profile),
       h('button', { class: 'wide', key: 'start', onClick: k.start }, 'Start a new run'),
     ],
   };
