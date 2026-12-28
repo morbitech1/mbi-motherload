@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
 import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { hurtBell } from '../src/sim/choir';
-import { startRadio } from '../src/sim/game';
+import { startRadio, useItem } from '../src/sim/game';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
@@ -381,7 +382,7 @@ describe('the radio in a fight', () => {
     expect(older).not.toBe('');
     const keeper = keeperOf(game);
     Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf });
-    if (saidHalf) game.charges.push({ x: keeper.x, y: keeper.y, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01 });
+    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
     play(0.5);
     const next = radioFor(0).find((m) => m.trigger.kind === kind);
     expect(text('#radio p')).not.toBe('');
@@ -399,6 +400,24 @@ describe('a run that is won', () => {
     expect(game.status.kind).toBe('won');
     // Without mercy, because a rig that was just hit blinks.
     expect(game.rig).toMatchObject({ hull: 1, fuel: 0.001, mercy: 0 });
+  });
+
+  it.each([['close to the boss', FLOOR - 6], ['far too high above it', CEILING + 1]])('lets a charge in the air go off, and still says that it is won: %s', (_, y) => {
+    game = begin(createGame(1));
+    wearDown(game);
+    Object.assign(game.rig, { x: keeperOf(game).x, y });
+    game.items.breach = 1;
+    expect(useItem(game, 'breach')).toBe(true);
+    play(0.1);
+    hurtKeeper(game, 1);
+    for (let i = 0; i < 20; i++) {
+      play(0.1);
+      expect(text('.boss')).toBe('You beat the Keeper+500 echoes');
+      expect(document.querySelector('.boss')!.className).toBe('boss won');
+      expect(text('#toast:not([hidden])')).toBe('');
+    }
+    expect(game.charges).toEqual([]);
+    expect(game.status.kind).toBe('won');
   });
 
   it('gets no warning about its fuel', () => {
@@ -471,7 +490,7 @@ describe('a run that is won', () => {
     const again = wearDown(createGame(3));
     again.items.breach = 1;
     Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
-    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01 });
+    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, seenBelow: FLOOR });
     const messages = run(again, 1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages).toEqual(['half', 'fall']);
     expect(again.status.kind).toBe('won');

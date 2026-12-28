@@ -1,7 +1,8 @@
+import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind } from '../data/bosses';
-import { blastChoir, bellHealth, choirPlatforms, createChoir, stepChoir, wholeBells, type Choir } from './choir';
-import type { Platform } from './arena';
-import { blastKeeper, createKeeper, isEnraged, keeperHealth, keeperPlatforms, stepKeeper, type Keeper } from './keeper';
+import { bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, stepChoir, wholeBells, type Choir } from './choir';
+import { BRACE_SECONDS, CEILING, FLOOR, type BlastHit, type Platform } from './arena';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import type { Game } from './state';
 
 export type Boss = Keeper | Choir;
@@ -23,6 +24,25 @@ export function bossPlatforms(boss: Boss): readonly Platform[] {
   return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss);
 }
 
+/** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
+export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
+  return boss.kind === 'keeper' ? shellAt(boss, x) : outlinesAt(boss, x);
+}
+
+/** A charge falls this far while its fuse burns. */
+const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
+
+/**
+ * The boss sees a charge coming that is set in this row, if the blast then hits something whose top is below the row
+ * that this returns. So nobody can bomb a boss from where it cannot hit back.
+ */
+export function chargeLimit({ boss }: Game, y: number): number {
+  const row = y + RIG.halfHeight + FUSE_FALL;
+  // A bell can drop through the whole chamber before the blast. The Keeper only jumps, so where it is now counts.
+  if (boss.kind === 'choir') return row;
+  return boss.y - KEEPER.halfHeight <= row ? FLOOR : CEILING;
+}
+
 /** Whether the rig stands on a boss that its drill hurts. */
 export const canDrillBoss = (g: Game): boolean => g.rig.onBoss && g.boss.mode === 'fighting';
 
@@ -42,11 +62,14 @@ export function isHalfBeaten(g: Game): boolean {
 export const wouldWasteCharge = (g: Game): boolean =>
   g.boss.mode === 'fighting' && (g.boss.braced > 0 || g.charges.length > 0);
 
-export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number): void {
+export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow = FLOOR): void {
   const { boss } = g;
-  if (boss.mode !== 'fighting') return;
-  if (boss.kind === 'keeper') blastKeeper(g, boss, x, y, radius, damage);
-  else blastChoir(g, boss, x, y, radius, damage);
+  if (boss.mode !== 'fighting' || boss.braced > 0) return;
+  const hit: BlastHit | null = boss.kind === 'keeper' ? keeperBlast(g, boss, x, y, radius, damage) : choirBlast(g, boss, x, y, radius, damage);
+  if (!hit) return;
+  boss.braced = BRACE_SECONDS;
+  if (hit.top > seenBelow) g.events.push({ kind: 'blastSeen' });
+  else hit.strike();
 }
 
 export function stepBoss(g: Game, drilling: boolean, dt: number): void {

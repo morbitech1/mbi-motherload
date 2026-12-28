@@ -8,6 +8,8 @@ import { bellHealth, CHOIR, hurtBell, wholeBells, type Bell, type BellPlace, typ
 import { buyItem, isOffered, step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
 import { bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
 import { choirOf, DT, plainGame, run } from './helpers';
 
 const STANDING = FLOOR - RIG.halfHeight;
@@ -508,6 +510,139 @@ describe('charges against the Choir', () => {
     run(g, 4);
     blastBoss(g, bellAt(g, 2).x, CHOIR.hangY + 1, 1, 140);
     expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['stuck', 'hang', 'hang']);
+  });
+
+  /** Sets one from here and holds the rig in its place until it has gone off. */
+  const setFrom = (g: Game, x: number, y: number): void => {
+    Object.assign(g.rig, { x, y, vx: 0, vy: 0, grounded: false, onBoss: false });
+    g.items.breach = 1;
+    expect(useItem(g, 'breach')).toBe(true);
+    while (g.charges.length > 0) { step(g, NO_INPUT, DT); Object.assign(g.rig, { x, y, vx: 0, vy: 0 }); }
+  };
+
+  // How far the outline of the bell is below its crown there.
+  it.each([[0, 0], [0.25, 0], [-0.46, 0.16], [0.62, 0.32], [-0.66, 0.83], [0.9, 1.78]])('land on a bell in the floor, on its outline %d tiles from the middle, and break into it', (side, lower) => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    setFrom(g, 20 + side, bell.y - CHOIR.height - 3);
+    const blast = g.events.find((e) => e.kind === 'explosion');
+    expect(blast?.y).toBeCloseTo(bell.y - CHOIR.height - RIG.halfHeight + lower, 1);
+    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 140 * CHOIR.blastShare);
+  });
+
+  it.each([[3.2, true], [3.5, false]])('fall onto a bell in the floor from %d rows above it, and break into it: %s', (rows, counts) => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    setFrom(g, 20, bell.y - CHOIR.height - RIG.halfHeight - rows);
+    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - (counts ? 140 * CHOIR.blastShare : 0));
+    expect(g.events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
+  });
+
+  it('land on a bell that hangs, and only shake it loose', () => {
+    const g = endure(inFight());
+    hold(g);
+    setFrom(g, bellAt(g, 1).x, CHOIR.hangY - CHOIR.height - 3);
+    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ y: CHOIR.hangY - CHOIR.height - RIG.halfHeight });
+    expect(bossHealth(g)).toEqual([1, 1, 1]);
+    expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'shake', 'hang']);
+  });
+
+  it.each([['left', { up: true, left: true }], ['right', { up: true, right: true }], ['straight up', { up: true }]])('land on a bell that hangs, also when the rig flies off: %s', (_, input) => {
+    for (const rows of [0.5, 1.5, 3]) for (const side of [-0.9, 0, 0.9]) for (const item of ['cap', 'breach'] as const) {
+      const g = endure(inFight());
+      hold(g);
+      Object.assign(g.rig, { x: bellAt(g, 1).x + side, y: CHOIR.hangY - CHOIR.height - RIG.halfHeight - rows, vx: 0, vy: 0, grounded: false });
+      g.items[item] = 1;
+      useItem(g, item);
+      const events = run(g, 1.5, input);
+      expect(bellAt(g, 1).place.kind, `${item} from ${rows} rows, ${side} to the side`).not.toBe('hang');
+      expect(events.map((e) => e.kind)).not.toContain('blastSeen');
+    }
+  });
+
+  it('fall through the place of a bell that is broken', () => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    hurtBell(g, choirOf(g), bell, 1e6);
+    hold(g);
+    setFrom(g, 20, bell.y - CHOIR.height - 1);
+    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ y: STANDING });
+  });
+
+  // Or a driver could peek out of the shaft, set one above a bell that is about to drop, and be gone before the blast.
+  it.each([0, 1, 2, 3])('follow a bell that drops, and do nothing after such a long fall: set %d tiles above it', (rows) => {
+    for (const forked of [false, true]) for (const left of [0.05, 0.2, 0.4, 0.65]) {
+      const g = endure(inFight());
+      hold(g);
+      const bell = bellAt(g, 1);
+      bell.place = { kind: 'shake', left, forked };
+      setFrom(g, bell.x, CHOIR.hangY - CHOIR.height - RIG.halfHeight - rows);
+      expect(bell.place.kind).toBe('stuck');
+      expect(bell.hp).toBe(CHOIR.bellHp);
+      expect(g.events.filter((e) => e.kind === 'blastSeen')).toHaveLength(1);
+      expect(g.boss.braced).toBeGreaterThan(2.9);
+    }
+  });
+
+  it('count from the bell that they hit, and not from one that is closer when you set them', () => {
+    const top = CHOIR.hangY - CHOIR.height - RIG.halfHeight;
+    // Another bell comes up from the floor below the one that hangs.
+    const over = endure(inFight());
+    stick(over, 20).place = { kind: 'rise' };
+    bellAt(over, 0).x = 20.4;
+    setFrom(over, 20, top - 1.5);
+    expect(bellAt(over, 0).place.kind).toBe('shake');
+    // The bell itself comes up to where it hangs before the blast.
+    const early = endure(inFight());
+    Object.assign(stick(early, 20), { y: CHOIR.hangY + 3.2, place: { kind: 'rise' } });
+    setFrom(early, 20, top - 1.5);
+    expect(bellAt(early, 1).place.kind).toBe('shake');
+    for (const g of [over, early]) expect(g.events.map((e) => e.kind)).not.toContain('blastSeen');
+    // Between two bells it falls past the one that hangs, to the foot of the one in the floor.
+    const beside = endure(inFight());
+    const stuck = stick(beside, 20);
+    bellAt(beside, 2).x = 20 + 2 * CHOIR.halfWidth + 0.1;
+    setFrom(beside, 20 + CHOIR.halfWidth + 0.08, top - 1);
+    expect(stuck.hp).toBe(CHOIR.bellHp);
+    expect(beside.events.filter((e) => e.kind === 'blastSeen')).toHaveLength(1);
+  });
+
+  it('do not stop a bell that takes aim', () => {
+    const g = endure(inFight());
+    hold(g);
+    Object.assign(g.rig, { x: 28, y: CEILING + 1 });
+    g.items.cap = 1;
+    expect(useItem(g, 'cap')).toBe(true);
+    bellAt(g, 1).place = { kind: 'aim', left: 0.6 };
+    run(g, 0.4);
+    expect(g.charges).toHaveLength(1);
+    expect(bellAt(g, 1).x).toBeGreaterThan(23);
+  });
+
+  it.each([
+    ['a bell in the floor from the shaft', 'stuck', 20, CEILING - 2, true], ['a bell in the floor from under the ceiling', 'stuck', 20, CEILING + 1, true],
+    ['a bell in the floor from the row of the hanging ones', 'stuck', 20, CHOIR.hangY - CHOIR.height - 1, true], ['a bell that hangs', 'hang', 20, CEILING + 1, true],
+    ['the floor', 'stuck', 35, CEILING + 1, false], ['a bell that hangs, while another one is down', 'stuck', 20 + CHOIR.spacing, CEILING + 1, false],
+  ] as const)('do nothing when they fall from too high, and the Choir only braces if they reach it: %s', (_, place, x, y, reaches) => {
+    const g = endure(inFight());
+    if (place === 'stuck') stick(g, 20);
+    else hold(g);
+    for (let row = CEILING - 5; row < CEILING; row++) for (const column of [19, 20]) setCell(g.world, column, row, CELL.empty);
+    setFrom(g, x, y);
+    expect(g.boss.braced > 2.9).toBe(reaches);
+    expect(g.events.filter((e) => e.kind === 'blastSeen')).toHaveLength(reaches ? 1 : 0);
+    expect(bossHealth(g)).toEqual([1, 1, 1]);
+    expect(choirOf(g).bells.map((q) => q.place.kind)).toEqual(['hang', place, 'hang']);
+  });
+
+  it('do not reach a bell that hangs from below or from its side', () => {
+    const g = endure(inFight());
+    hold(g);
+    for (const [x, y] of [[bellAt(g, 1).x, CHOIR.hangY + 0.5], [bellAt(g, 1).x + CHOIR.spacing / 2, CHOIR.hangY - 1]] as const) {
+      setFrom(g, x, y);
+      expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'hang', 'hang']);
+      run(g, 3);
+    }
   });
 
   it('are refused by name while it is braced', () => {

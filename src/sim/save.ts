@@ -1,4 +1,4 @@
-import { DIG, RIG, SIGHT, WORLD } from '../config';
+import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
@@ -288,9 +288,13 @@ function parseAction(g: Game, value: Record<string, unknown>): RigAction {
 }
 
 const parseCharge = (c: Record<string, unknown>): Charge => ({
-  x: num(c, 'x'), y: signed(c, 'y'), radius: c['radius'] === 2 ? 2 : 1,
+  // No charge starts higher than the sky, so each one lands in the end.
+  x: num(c, 'x'), y: num(c, 'y', -WORLD.skyCeiling),
+  // In older saves, charges hang still.
+  vy: c['vy'] === undefined ? 0 : num(c, 'vy', 0, RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
   // The Keeper was the only boss when older saves were made.
-  bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse'),
+  bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse', 0, FUSE_SECONDS),
+  seenBelow: c['seenBelow'] === undefined ? FLOOR : num(c, 'seenBelow', -WORLD.skyCeiling),
 });
 
 function parseAttack(value: Record<string, unknown>): Attack {

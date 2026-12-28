@@ -3,7 +3,7 @@ import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import type { Game, GameEvent } from '../sim/state';
-import { clamp, formatEchoes, formatInt, pick } from '../util';
+import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
 
 interface Particle {
@@ -80,7 +80,6 @@ export class Effects {
         this.hintWait = 1.6;
         this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
         return;
-      case 'rockHeld': this.label(event.x, event.y - 0.9, `${event.rock.name} needs a breaching charge`, '#ffd27a', 1.8); return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'echo':
         this.burst(event.x, event.y, 22, ['#d8c4ff', '#ffffff', '#8f7bff'], 3.4, { gravity: -1 });
@@ -103,7 +102,6 @@ export class Effects {
       case 'explosion':
         this.burst(event.x, event.y, 40 * event.radius, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7 + event.radius * 2, { gravity: 2, drag: 3, size: 0.11 });
         this.smoke(event.x, event.y, 16 * event.radius, 'rgba(70,60,80,0.55)');
-        this.addShake(0.25 + event.radius * 0.12);
         return;
       case 'hurt':
         if (event.amount < 0.5) return;
@@ -129,7 +127,7 @@ export class Effects {
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
         return;
-      // onRigEvent draws the first four. The rest have no particles.
+      // onRigEvent shows some of these. The rest have nothing to show.
       case 'job':
       case 'traveled':
       case 'sold':
@@ -138,6 +136,8 @@ export class Effects {
       case 'digStart':
       case 'digRefused':
       case 'chargeSet':
+      case 'blastSeen':
+      case 'rockHeld':
       case 'itemUsed':
       case 'itemRefused':
       case 'radio':
@@ -158,6 +158,11 @@ export class Effects {
       this.burst(x, y + 0.36, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
+    } else if (event.kind === 'explosion') {
+      this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
+    } else if (event.kind === 'blastSeen' || event.kind === 'rockHeld') {
+      // The charge itself can be far below, off the screen.
+      this.label(x, y - 0.7, event.kind === 'blastSeen' ? 'Too high. It saw that coming' : `${event.rock.name} needs a breaching charge`, '#ffd27a', 1.8);
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);

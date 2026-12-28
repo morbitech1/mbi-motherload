@@ -1,4 +1,4 @@
-import { WORLD } from '../config';
+import { RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
 import { bossHealth, canDrillBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
@@ -266,13 +266,26 @@ export class Scene {
     ctx.restore();
   }
 
+  /** A charge can fall far below the lamp, so it shows wherever its cell has light, like the open shaft under the rig. */
   private drawCharges(g: Game, time: number): void {
     const { ctx } = this;
     for (const c of g.charges) {
+      if (sightAt(g, Math.floor(c.x), Math.floor(c.y)) !== 'lit') continue;
       const blink = Math.sin(time * 40) > 0;
+      const width = 0.24 * c.radius;
+      const top = c.y + RIG.halfHeight - 0.3;
+      // The burning fuse leaves a trail, so the eye finds it on its way down.
+      const trail = Math.min(1.4, c.vy * 0.14);
+      const glow = ctx.createLinearGradient(0, top - trail, 0, top);
+      glow.addColorStop(0, 'rgba(255,233,168,0)');
+      glow.addColorStop(1, 'rgba(255,233,168,0.6)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(c.x - 0.07, top - trail, 0.14, trail);
+      ctx.fillStyle = '#1c1420';
+      ctx.fillRect(c.x - width / 2 - 0.05, top - 0.05, width + 0.1, 0.35);
       ctx.fillStyle = '#ef6a5b';
-      ctx.fillRect(c.x - 0.12 * c.radius, c.y + 0.1, 0.24 * c.radius, 0.22);
-      disc(ctx, c.x, c.y + 0.05, blink ? 0.12 : 0.06);
+      ctx.fillRect(c.x - width / 2, top, width, 0.26);
+      disc(ctx, c.x, top - 0.05, blink ? 0.14 : 0.08);
       ctx.fillStyle = '#ffe9a8';
       ctx.fill();
     }

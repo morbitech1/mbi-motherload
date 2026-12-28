@@ -55,7 +55,7 @@ const FIRST = [
   { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The heat tests are done. Keep the thermometer. Nobody wants it back.' },
   { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
   { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
-  { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
+  { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'bossHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'bossFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
 ] as const satisfies readonly RadioMessage[];
@@ -129,7 +129,7 @@ const RETURNS = {
     d80: unknown('...it is building itself again. Heavier.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
     d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Keeper, and it is in a hurry. Set charges one at a time. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
+    wake: quill('That is the Keeper, and it is in a hurry. Set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),
   },
