@@ -1197,8 +1197,9 @@ describe('the places of the controls', () => {
 
           // Arrows stay off everything but the red note. The two small buttons count as one panel.
           const parts = [...new Set(boxes.filter(([name]) => name !== '#toast').map(([name]) => find(name).closest('.corner') ?? find(name)))];
-          const places = parts.map((part, i) => vi.spyOn(part, 'getBoundingClientRect').mockReturnValue(new DOMRect(i, 0, 1, 1)));
-          expect(panelsOnScreen().map((panel) => panel.x), seen).toEqual(expect.arrayContaining([...parts.keys()]));
+          const places = parts.map((part, i) => vi.spyOn(part, 'getBoundingClientRect').mockReturnValue(new DOMRect(i + 1, 0, 1, 1)));
+          // One that is hidden is at 0 here.
+          expect(panelsOnScreen().map((panel) => panel.x).filter((x) => x > 0).sort((a, b) => a - b), seen).toEqual(parts.map((_, i) => i + 1));
           for (const place of places) place.mockRestore();
         }
       }
