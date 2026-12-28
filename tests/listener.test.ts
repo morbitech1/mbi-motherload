@@ -7,7 +7,7 @@ import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, dangerAt } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { hurtListener, isRumbling, LISTENER, listenerHealth, spotSides, type Act, type Listener, type Noise, type Spot } from '../src/sim/listener';
+import { hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, spotSides, type Act, type Listener, type Noise, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf, look, sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
@@ -601,6 +601,15 @@ describe('a charge as bait', () => {
     expect(blastAt(23.5)).toBe(0);
   });
 
+  it('lies on the open throat, and on nothing while the Listener moves', () => {
+    const g = inFight();
+    const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next)).map((platform) => platform.top);
+    expect(top({ kind: 'gape', left: 1, spot: spot(15) })).toEqual([FLOOR_ROW]);
+    expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
+    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false })).toEqual([]);
+    expect(top({ kind: 'sink', left: 1, spot: spot(15), again: false })).toEqual([]);
+  });
+
   it('does nothing if it falls in from the shaft, and the Listener says why', () => {
     const g = inFight();
     open(g, 15, 15, CEILING - 3, TOP);
@@ -729,6 +738,27 @@ describe('a save in the fight with the Listener', () => {
     for (const name of ['wake', 'roam', 'listen', 'come', 'rise', 'burst', 'gape', 'sink', 'stuck true', 'stuck false', 'again true', 'again false', 'blind true', 'blind false', 'heard drill', 'heard charge']) {
       expect(seen, name).toContain(name);
     }
+  });
+
+  const ACTS: readonly Act[] = [
+    { kind: 'wake', left: 7 },
+    { kind: 'roam', left: 3 },
+    { kind: 'listen', left: 1.2 },
+    { kind: 'come', left: 0.3 },
+    ...[false, true].flatMap((is): readonly Act[] => [
+      { kind: 'rise', left: 0.6, spot: spot(20), blind: is },
+      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is },
+      { kind: 'sink', left: 0.5, spot: spot(20), again: is },
+    ]),
+    { kind: 'gape', left: 2, spot: spot(20) },
+  ];
+  it.each(ACTS)('brings back all that it knows in $kind', (now) => {
+    const g = inFight();
+    const all = { x: 11.5, hp: 700, braced: 1.5, quiet: 1, goal: 33, saidHalf: true, heard: { x: 9.5, floor: FLOOR_ROW, what: 'slam' } } as const;
+    Object.assign(act(g, now), all);
+    const { boss } = load(serialize(g));
+    expect(boss).toMatchObject({ ...all, act: now });
+    expect(boss).toEqual(g.boss);
   });
 
   it('loses only the trip when the fight in it makes no sense, and nothing at all over a small thing', () => {
