@@ -96,7 +96,7 @@ describe('the menu that exports', () => {
     button('copy').click();
     await vi.waitFor(() => { expect(text('.good')).toContain('Copied'); });
     const code = copied.mock.calls[0]?.[0] ?? '';
-    expect(button('copy').textContent).toBe(`Copy a code${code.length.toLocaleString('en-US')} letters`);
+    expect(button('copy').textContent).toBe(`Copy a code${code.length.toLocaleString('en-US')} characters`);
     button('file').click();
     expect(await file.content.text()).toBe(code);
     expect(file.name).toMatch(/^gravelheart-\d{4}-\d\d-\d\d\.txt$/);
@@ -169,7 +169,7 @@ describe('the menu that opens a save', () => {
       ['Deepest point of the run', '1,250 m', '150 m'],
       ['Cash of the run', '$5,000', '$60'],
     ]);
-    expect(text()).toContain('It replaces everything on this device');
+    expect(text()).toContain('It replaces everything here');
     expect(document.activeElement).toBe(button('back'));
     expect(stored()).toEqual(before);
     button('back').click();
@@ -393,7 +393,7 @@ describe('a link with a save', () => {
     follow(await sealSave({ ...elsewhere(31, {}, 7, true), note: 'Dig down to the shelf.' }));
     await until('Open this test save?');
     expect(text()).toContain('Dig down to the shelf.');
-    expect(text()).toContain('never touches it');
+    expect(text()).toContain('It never touches your own game');
     expect(text()).not.toContain('On this device');
     expect(stored()).toEqual(before);
     button('place').click();

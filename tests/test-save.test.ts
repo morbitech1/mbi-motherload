@@ -106,7 +106,7 @@ describe('a wrong option', () => {
     ['--items cap=11', '--items cap= takes a whole number from 0 to 10, not "11"'],
     ['--perks kit=2', '--perks kit= takes a whole number from 0 to 1'],
     ['--url example.com', '--url takes an address that starts with http'],
-    [`--note ${'x'.repeat(201)}`, '--note has 201 letters, and it can have 200'],
+    [`--note ${'x'.repeat(201)}`, '--note has 201 characters, and it can have 200'],
   ];
 
   it.each(WRONG)('%s stops with a clear message and writes nothing', async (args, says) => {

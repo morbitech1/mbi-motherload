@@ -103,7 +103,7 @@ export async function showExport(k: TransferHooks, { isTest, playing, back }: Le
       said ? h('p', { class: byHand ? 'bad' : 'good' }, said) : null,
       byHand ? row : null,
       h('button', { class: 'wide primary', key: 'file', onClick: download }, 'Download a file'),
-      h('button', { class: 'wide', key: 'copy', onClick: () => void copy() }, h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} letters`)),
+      h('button', { class: 'wide', key: 'copy', onClick: () => void copy() }, h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} characters`)),
       canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Open a save') : null,
       h('button', { class: 'wide', key: 'back', onClick: back }, 'Back'),
     ],
@@ -158,7 +158,7 @@ const testView = (save: Save, place: () => void, back: () => void): MenuView => 
   title: 'Open this test save?', onClose: back,
   body: [
     save.note ? h('p', {}, save.note) : null,
-    h('p', { class: 'dim' }, 'A test runs next to your own game and never touches it. The last test makes room for this one.'),
+    h('p', { class: 'dim' }, 'It never touches your own game, and replaces the last test.'),
     contents([['In this test', storeOf(save)]]),
     h('button', { class: 'wide primary', key: 'place', onClick: place }, 'Open the test save'),
     h('button', { class: 'wide', key: 'back', onClick: back }, 'Not now'),
@@ -173,7 +173,7 @@ function showReplace(k: TransferHooks, save: Save, place: () => void, back: () =
     title: 'Open this save?', onClose: back,
     body: [
       h('p', {}, hasNothing ? 'There is nothing on this device yet, so nothing gets lost.'
-        : 'It replaces everything on this device: the run, the echoes, the upgrades, and the achievements.'),
+        : 'It replaces everything here, also upgrades and achievements.'),
       contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', store] as const])]),
       hasNothing ? null : h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Keep what is here'),
       hasNothing ? null : h('button', { class: 'wide', key: 'export', onClick: () => void showExport(k, { isTest: false, back: again }) }, 'Export what is here first'),

@@ -43,7 +43,7 @@ What the driver has from earlier runs
   --kept <number>       Echoes to spend. Default: 0
   --perks <list>        Levels of permanent upgrades, for example dig=3,kit=1: ${PERK_IDS.join(', ')}
 The save
-  --note <text>         What to do or to look at. The game shows it. Up to ${MOST_NOTE} letters
+  --note <text>         What to do or to look at. The game shows it. Up to ${MOST_NOTE} characters
   --out <file>          Default: test-save.txt
   --url <address>       Also prints a link that opens the save at this address`;
 
@@ -131,7 +131,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   const beaten = number('beaten', 0, 99) ?? boss;
   const perks = { ...NO_PERKS, ...amounts('perks', o.perks, PERK_IDS, (id) => PERKS[id].levels.length) };
   const note = o.note?.trim() ?? '';
-  if (note.length > MOST_NOTE) throw new WrongOption(`--note has ${note.length} letters, and it can have ${MOST_NOTE}`);
+  if (note.length > MOST_NOTE) throw new WrongOption(`--note has ${note.length} characters, and it can have ${MOST_NOTE}`);
 
   const g = createGame(number('seed', 0, 2 ** 31 - 1) ?? 1, perks, boss);
   const tier = number('tier', 1, TIERS) ?? 1;
@@ -166,7 +166,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
     report: [
       `Seed ${g.seed}, with the ${bossName(boss)} at the bottom. The rig is ${row === null ? 'in town' : `${formatMeters(depthMeters(g))} down, at column ${Math.floor(g.rig.x)}`}.`,
       ...(way > g.rig.fuel ? [`The way home takes about ${Math.ceil(way)} L, and the tank has ${g.rig.fuel} L. The rig cannot get back on its own.`] : []),
-      `The code has ${formatInt(code.length)} letters:`,
+      `The code has ${formatInt(code.length)} characters:`,
       code,
       ...(o.url === undefined ? [] : ['The link:', linkTo(o.url, code)]),
     ],

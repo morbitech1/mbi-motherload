@@ -368,7 +368,7 @@ function controlsView(onClose: () => void): MenuView {
 const boardButton = (back: () => void): HTMLElement =>
   achievementsButton(store, () => openMenu(() => achievementsView(store, back)));
 
-const TEST_TEXT = 'This is a test save, and your own game is untouched.';
+const TEST_TEXT = 'This is a test. Your own game is untouched.';
 
 const moveButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Move a save');
 
@@ -386,13 +386,14 @@ function showTitle(): void {
       h('p', {}, isTest ? `${noteOf(store)} ${TEST_TEXT}` : 'The moon hums at night. Your job is to dig.'),
       saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
       h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'New game'),
+      // Early, because a phone held sideways does not show the last buttons.
+      isTest ? h('button', { class: 'wide', key: 'leave', onClick: () => openPage(false) }, 'Back to your own game') : null,
       profile.echoes > 0 || profile.runsEnded > 0
         ? h('button', { class: 'wide', key: 'perks', onClick: showPerks }, 'Permanent upgrades')
         : null,
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
       moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
-      isTest ? h('button', { class: 'wide', key: 'leave', onClick: () => openPage(false) }, 'Back to your own game') : null,
     ],
   }));
 }

@@ -53,7 +53,7 @@ afterEach(() => {
 
 it('opens with an empty game that says what it is, and has a way back', () => {
   expect(menuTitle()).toBe('Gravelheart');
-  expect(text()).toContain('This is a test save, and your own game is untouched.');
+  expect(text()).toContain('This is a test. Your own game is untouched.');
   expect(text()).not.toContain('Continue');
   button('leave').click();
   expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
@@ -64,14 +64,14 @@ describe('a test save on its own page', () => {
     await open(await testCode(41, 'Look at the lamp.', { cash: 500 }));
     // It is on the right page already.
     expect(openPage).not.toHaveBeenCalled();
-    expect(text()).toContain('Look at the lamp. This is a test save, and your own game is untouched.');
+    expect(text()).toContain('Look at the lamp. This is a test. Your own game is untouched.');
     expect(window.location.search).toBe('?test');
     button('continue').click();
     expect(currentGame()).toMatchObject({ seed: 41, cash: 500 });
     play(1.5);
     currentGame().cash = 650;
     tap('Escape');
-    expect(text()).toContain('Saved just now. This is a test save, and your own game is untouched.');
+    expect(text()).toContain('Saved just now. This is a test. Your own game is untouched.');
     expect(loadGame(slot)).toMatchObject({ kind: 'loaded', game: { cash: 650 } });
     reload();
     button('continue').click();
