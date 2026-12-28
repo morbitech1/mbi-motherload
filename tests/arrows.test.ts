@@ -507,17 +507,25 @@ describe('the places of the arrows', () => {
     expect(moves).toBe(0);
   });
 
-  it('look beside the rig only when it stops, and digging down counts as that', () => {
+  it.each([['drives', 1, 0], ['flies up', 0, 1]])('look beside the rig only when it stops, and not while it %s, however slowly', (_, across, up) => {
     const places: Places = new Map();
     rest(2, three, town(), places, 0, [message()]);
-    let x = 0;
-    for (let i = 0; i < 240; i++) lay(three, town(x += 0.025), places, 1 / 60);
+    const screen = (way: number): Area => ({ ...OPEN, ...town(across * way), top: -9 + up * way, bottom: 3.7 + up * way });
+    // This is 0.6 tiles a second.
+    for (let i = 1; i <= 240; i++) lay(three, screen(i / 100), places, 1 / 60);
     expect(farthest(places)).toBeGreaterThan(5);
-    for (let i = 0; i < 70; i++) lay(three, { ...town(x), bottom: 3.7 + 0.2 * Math.sin(i / 5), top: -9 + 0.2 * Math.sin(i / 5) }, places, 1 / 60);
+    // Digging down moves the rig a bit on the screen, and still counts as a stop.
+    for (let i = 0; i < 70; i++) {
+      const { top, bottom, ...sides } = screen(2.4);
+      lay(three, { ...sides, top: top + 0.2 * Math.sin(i / 5), bottom: bottom + 0.2 * Math.sin(i / 5) }, places, 1 / 60);
+    }
     expect(farthest(places)).toBeLessThan(3);
   });
 
-  it.each([['a message', 1, []], ['the zoom', 1.1, [message()]]] as const)('look beside the rig once after a change of %s, and not because the rig stops', (_, scale, panels) => {
+  it.each([
+    ['a message', 1, []], ['the zoom', 1.1, [message(20)]],
+    ['the width of a panel', 1, [{ ...message(20), right: message(20).right + 0.3 }]], ['the height of a panel', 1, [{ ...message(20), bottom: message(20).bottom + 0.3 }]],
+  ] as const)('look beside the rig once after a change of %s, and not because the rig stops', (_, scale, now) => {
     const places: Places = new Map();
     const free = message(20);
     rest(2, three, town(), places, 0, [free]);
@@ -525,7 +533,6 @@ describe('the places of the arrows', () => {
     rest(0.5, three, town(), places, 0, [message()]);
     rest(3, three, town(), places, 0, [free]);
     expect(farthest(places)).toBeGreaterThan(5);
-    const now = panels.length === 0 ? [] : [free];
     rest(0.9, three, town(), places, 0, now, scale);
     expect(farthest(places)).toBeGreaterThan(5);
     rest(0.2, three, town(), places, 0, now, scale);
@@ -583,6 +590,17 @@ describe('the places of the arrows', () => {
     // The place above it would be better now, and the one on the other side would be better still. A panel far away comes and goes, so it looks.
     for (let dx = 0; dx > -50; dx -= 1) rest(1.2, [below('a', 40, { dx }), below('b', 50, { dx })], {}, places, 0, dx % 2 === 0 ? [] : [message(20)]);
     expect(places.get('b')?.spot.arrow).toEqual(start);
+  });
+
+  it('keep their label on the same side while the rig goes back and forth, and another side is only a bit better', () => {
+    const places: Places = new Map();
+    const seen = new Set<string>();
+    // The target is right of the rig and below it, by turns a bit more to the right and a bit more below.
+    for (let i = 0; i < 1800; i++) {
+      lay([below('a', 40, { dx: 40 + 10 * Math.sin(i / 60) })], {}, places, 1 / 60);
+      seen.add(JSON.stringify(places.get('a')?.spot.place));
+    }
+    expect([...seen]).toEqual([expect.stringContaining('line')]);
   });
 
   it('do not follow the edge of the screen in and out beside the rig', () => {
