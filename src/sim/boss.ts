@@ -1,5 +1,5 @@
 import { bossKind } from '../data/bosses';
-import { blastChoir, bellHealth, choirPlatforms, createChoir, stepChoir, wholeBells, type Choir } from './choir';
+import { bellBody, bellHealth, blastChoir, choirPlatforms, createChoir, stepChoir, wholeBells, type Choir } from './choir';
 import type { Platform } from './arena';
 import { blastKeeper, createKeeper, isEnraged, keeperHealth, keeperPlatforms, stepKeeper, type Keeper } from './keeper';
 import type { Game } from './state';
@@ -21,6 +21,11 @@ export function createBoss(number: number): Boss {
 /** Where the rig can stand on the boss. */
 export function bossPlatforms(boss: Boss): readonly Platform[] {
   return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss);
+}
+
+/** Where a charge can lie on the boss. That is also on a bell that hangs, where the rig cannot stand. */
+export function chargePlatforms(boss: Boss): readonly Platform[] {
+  return boss.kind === 'keeper' ? keeperPlatforms(boss) : wholeBells(boss).map(bellBody);
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */

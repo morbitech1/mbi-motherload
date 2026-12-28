@@ -510,6 +510,41 @@ describe('charges against the Choir', () => {
     expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['stuck', 'hang', 'hang']);
   });
 
+  /** Sets one from here and holds the rig in its place until it has gone off. */
+  const setFrom = (g: Game, x: number, y: number): void => {
+    Object.assign(g.rig, { x, y, vx: 0, vy: 0, grounded: false, onBoss: false });
+    g.items.breach = 1;
+    expect(useItem(g, 'breach')).toBe(true);
+    while (g.charges.length > 0) { step(g, NO_INPUT, DT); Object.assign(g.rig, { x, y, vx: 0, vy: 0 }); }
+  };
+
+  it('land on the crown of a bell in the floor, and break into it', () => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    setFrom(g, 20.8, bell.y - CHOIR.height - 3);
+    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ x: 20.8, y: bell.y - CHOIR.height - RIG.halfHeight });
+    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 140 * CHOIR.blastShare);
+  });
+
+  it('land on a bell that hangs, and only shake it loose', () => {
+    const g = endure(inFight());
+    hold(g);
+    setFrom(g, bellAt(g, 1).x, CHOIR.hangY - CHOIR.height - 3);
+    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ y: CHOIR.hangY - CHOIR.height - RIG.halfHeight });
+    expect(bossHealth(g)).toEqual([1, 1, 1]);
+    expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'shake', 'hang']);
+  });
+
+  it('do not reach a bell that hangs from below or from its side', () => {
+    const g = endure(inFight());
+    hold(g);
+    for (const [x, y] of [[bellAt(g, 1).x, CHOIR.hangY + 0.5], [bellAt(g, 1).x + CHOIR.spacing / 2, CHOIR.hangY - 1]] as const) {
+      setFrom(g, x, y);
+      expect(choirOf(g).bells.map((bell) => bell.place.kind)).toEqual(['hang', 'hang', 'hang']);
+      run(g, 3);
+    }
+  });
+
   it('are refused by name while it is braced', () => {
     const g = endure(inFight());
     stick(g, 20);

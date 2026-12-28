@@ -485,7 +485,7 @@ describe('beating the Keeper without charges', () => {
     wakeBoss(d);
     d.g.items.cap = 1;
     useItem(d.g, 'cap');
-    d.drive(1);
+    d.drive(2);
     wearKeeperDown(d);
     hurtKeeper(d.g, 1);
     d.look();
@@ -554,7 +554,7 @@ describe('beating the Choir on the beat', () => {
 });
 
 describe('a page that closes in the middle', () => {
-  const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(1); };
+  const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(2); };
   const finish = (d: Driver): void => {
     hurtKeeper(d.g, keeperOf(d.g).hp);
     d.look();

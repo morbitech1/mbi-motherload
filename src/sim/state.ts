@@ -52,13 +52,16 @@ export interface Rig {
   mercy: number;
 }
 
+/** It falls like the rig and is as tall and wide, so it lies where the rig that sets it stands. */
 export interface Charge {
   readonly x: number;
-  readonly y: number;
+  y: number;
+  vy: number;
   readonly radius: 1 | 2;
   readonly bossDamage: number;
   /** Index of the hardest rock the charge breaks. */
   readonly maxRock: number;
+  /** Seconds left. At 0 it goes off as soon as it lies on something. */
   fuse: number;
 }
 

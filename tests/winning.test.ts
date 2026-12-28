@@ -395,7 +395,7 @@ describe('a run that is won', () => {
     const again = wearDown(createGame(3));
     again.items.breach = 1;
     Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
-    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01 });
+    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01 });
     const messages = run(again, 1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages).toEqual(['half', 'fall']);
     expect(again.status.kind).toBe('won');

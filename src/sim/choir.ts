@@ -107,12 +107,12 @@ export function createChoir(bossNumber: number): Choir {
   };
 }
 
-const body = (bell: Bell): Platform & { readonly bottom: number } =>
+export const bellBody = (bell: Bell): Platform & { readonly bottom: number } =>
   ({ left: bell.x - CHOIR.halfWidth, right: bell.x + CHOIR.halfWidth, top: bell.y - CHOIR.height, bottom: bell.y });
 
 /** The crown of a bell in the floor, which the rig can stand on. */
 export const choirPlatforms = (c: Choir): readonly Platform[] =>
-  c.bells.filter((bell) => isWhole(bell) && bell.place.kind === 'stuck').map(body);
+  c.bells.filter((bell) => isWhole(bell) && bell.place.kind === 'stuck').map(bellBody);
 
 /** 1 with every bell, and less with each one that is broken and each time the Choir comes back. */
 function pace(g: Game, c: Choir): number {
@@ -146,7 +146,7 @@ function shakeLoose(g: Game, bell: Bell, forked: boolean): void {
 /** A blast breaks into a bell that is down. One that hangs only comes loose, so nobody can win from below. */
 export function blastChoir(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): void {
   if (c.braced > 0) return;
-  const isNear = (bell: Bell): boolean => blastGap(x, y, body(bell)) <= radius + 1;
+  const isNear = (bell: Bell): boolean => blastGap(x, y, bellBody(bell)) <= radius + 1;
   const down = c.bells.find((bell) => isDown(bell) && isNear(bell));
   const first = hangingBells(c, x).find(isNear);
   if (down) {
@@ -285,7 +285,7 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
     case 'fall': {
       place.vy = Math.min(24, place.vy + 60 * dt);
       bell.y += place.vy * dt;
-      const { left, right, top } = body(bell);
+      const { left, right, top } = bellBody(bell);
       const isUnder = rig.x + RIG.halfWidth * 0.6 > left && rig.x - RIG.halfWidth * 0.6 < right;
       if (isUnder && rig.y + RIG.halfHeight > top + 0.5 && rig.y - RIG.halfHeight < bell.y) {
         hitRig(g, 'choir', 32, (rig.x < bell.x ? -1 : 1) * 7, -4);
