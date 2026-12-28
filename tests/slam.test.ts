@@ -6,14 +6,16 @@ import { ORES, RELICS } from '../src/data/ores';
 import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { ROCKS } from '../src/data/rocks';
 import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
+import { slamBoss } from '../src/sim/boss';
 import { step, tremor } from '../src/sim/game';
 import { hurtKeeper, KEEPER, keeperHealth } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { practiceGame } from '../src/sim/practice';
-import { fallDamage, placeRig } from '../src/sim/rig';
+import { digFuel, fallDamage, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
+import { slam } from '../src/sim/slam';
 import { createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
-import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
+import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
 
@@ -65,11 +67,19 @@ describe('a slam', () => {
     const g = above(tiles);
     const events = fall(g, tap(0));
     expect(depth(g)).toBe(rows);
+    expect(kinds(events).filter((kind) => kind === 'slamReady')).toHaveLength(1);
     expect(events.filter((e) => e.kind === 'slam')).toEqual([{ kind: 'slam', x: COLUMN + 0.5, y: GROUND, rows, smashed: false }]);
     // The rig comes to rest at the bottom of the hole, and none of this hurts.
     expect(g.rig.y).toBeCloseTo(GROUND + rows - RIG.halfHeight, 5);
     expect(lostHull(g)).toBe(0);
     expect(g.rig.slamming).toBe(false);
+  });
+
+  it('goes on down into the hole without a stop', () => {
+    const g = above(12);
+    until(g, () => depth(g) > 0, { down: true });
+    // From a stand, three rows would take 0.65 seconds.
+    expect(until(g, () => g.rig.grounded)).toBeCloseTo(0.53, 1);
   });
 
   it('takes a fall of 3 tiles', () => {
@@ -161,6 +171,10 @@ describe('a slam', () => {
     const g = above(12);
     for (let y = GROUND - 40; y < GROUND; y++) for (const x of [COLUMN - 1, COLUMN + 1]) setCell(g.world, x, y, CELL.empty);
     g.rig.x += off;
+    until(g, () => g.rig.y > GROUND - 1, { down: true });
+    g.rig.vx = -off * 5;
+    until(g, () => depth(g) > 0);
+    expect(g.rig).toMatchObject({ x: COLUMN + 0.5, vx: 0 });
     fall(g);
     expect(depth(g)).toBe(3);
     expect(g.rig).toMatchObject({ x: COLUMN + 0.5, y: GROUND + 3 - RIG.halfHeight });
@@ -172,6 +186,15 @@ describe('a slam', () => {
     expect(kinds(fall(g))).toContain('slam');
     expect(g.rig.y).toBeCloseTo(GROUND + 13 - RIG.halfHeight, 5);
     expect(lostHull(g)).toBeGreaterThan(1);
+  });
+
+  it('also stops at a cave that lies higher, and that is no ground that it cannot break', () => {
+    const g = above(12);
+    for (let row = GROUND + 1; row < GROUND + 5; row++) layer(g, row, CELL.empty);
+    until(g, () => getCell(g.world, COLUMN, GROUND) === CELL.empty, { down: true });
+    expect(g.events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1, smashed: false }]);
+    expect(reasons(g.events)).toEqual([]);
+    expect(lostHull(g)).toBe(0);
   });
 
   it('takes the fuel that the drill would take', () => {
@@ -212,6 +235,16 @@ describe('a slam', () => {
     expect(lostHull(none)).toBeGreaterThan(1);
   });
 
+  it('leaves the ground whole when that would take the last drop', () => {
+    const g = above(12);
+    const liters = digFuel(g, GROUND, tileOf(CELL.soil));
+    for (const [fuel, rows] of [[liters, 0], [liters + 0.01, 1]] as const) {
+      g.rig.fuel = fuel;
+      slam(g, { row: GROUND, onBoss: false }, 5);
+      expect(depth(g)).toBe(rows);
+    }
+  });
+
   it('loses what is in the ground, like a blast, and says what that was', () => {
     const g = above(12);
     layer(g, GROUND, oreCell(2));
@@ -234,7 +267,7 @@ describe('a slam', () => {
     const slams = above(12);
     layer(slams, GROUND, cell);
     const events = run(slams, 1.4, { down: true });
-    expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1 }]);
+    expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1, smashed: false }]);
     expect(kinds(events)).toContain(kind);
     const digs = above(12);
     layer(digs, GROUND, cell);
@@ -263,13 +296,14 @@ describe('a slam', () => {
     }
   });
 
-  it('lets a wide rig through where its side stood on the edge of a shaft', () => {
+  it.each([['right', 1, 0.9], ['left', -1, 0.1]])('lets a wide rig through where its %s side stood on the edge of a shaft', (_, side, at) => {
     const g = above(12);
     layer(g, GROUND, CELL.empty);
-    g.rig.x = COLUMN + 0.9;
-    for (let y = GROUND - 40; y < GROUND; y++) setCell(g.world, COLUMN + 1, y, CELL.empty);
+    g.rig.x = COLUMN + at;
+    for (let y = GROUND - 40; y < GROUND; y++) setCell(g.world, COLUMN + side, y, CELL.empty);
     fall(g);
-    expect(getCell(g.world, COLUMN + 1, GROUND)).toBe(CELL.empty);
+    expect(getCell(g.world, COLUMN + side, GROUND)).toBe(CELL.empty);
+    expect(getCell(g.world, COLUMN - side, GROUND)).toBe(CELL.soil);
   });
 });
 
@@ -306,6 +340,7 @@ describe('a slam on rock', () => {
     expect(depth(g)).toBe(soil);
     expect(reasons(events)).toEqual(tiles / 4 > soil ? ['Fall 12 tiles to smash it'] : []);
     expect(kinds(events)).not.toContain('blocked');
+    expect(events.filter((e) => e.kind === 'slam')).toMatchObject(soil > 0 ? [{ rows: soil, smashed: false }] : []);
     if (soil === 0) expect(lostHull(g)).toBeGreaterThan(1);
   });
 
@@ -323,6 +358,15 @@ describe('a slam on rock', () => {
     shelf(g, next(1), GROUND, 4);
     expect(reasons(fall(g, tap(0)))).toEqual([]);
     expect(depth(g)).toBe(2);
+  });
+
+  it.each([['soil', CELL.soil], ['harder rock', rockCell(1)], ['magma', CELL.magma]])('ends with a shelf that is only one row thick, also over %s', (_, below) => {
+    const g = above(30);
+    shelf(g, next(1), GROUND, 1);
+    layer(g, GROUND + 1, below);
+    until(g, () => depth(g) > 0, { down: true });
+    expect(depth(g)).toBe(1);
+    expect(g.events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1, smashed: true }]);
   });
 
   it('goes through rock that the drill cuts, without a scratch', () => {
@@ -376,6 +420,15 @@ describe('Dead weight', () => {
       }
     }
   });
+});
+
+it('a save knows that Down is still held from before the fall', () => {
+  const g = above(14);
+  g.rig.press = 'old';
+  run(g, 0.2, { down: true });
+  const loaded = loadGame({ getItem: () => serialize(g), setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error('save did not load');
+  expect(kinds(fall(loaded.game))).not.toContain('slamReady');
 });
 
 describe('a driver who slams the whole way', () => {
@@ -453,7 +506,7 @@ describe('a slam on the Keeper', () => {
     const g = over(5);
     const k = keeperOf(g);
     const events = fall(g);
-    expect(kinds(events)).toContain('bossSlammed');
+    expect(events.filter((e) => e.kind === 'bossSlammed')).toEqual([{ kind: 'bossSlammed', x: g.rig.x, y: k.y - KEEPER.halfHeight }]);
     expect(keeperHealth(2) - k.hp).toBeCloseTo(CAP_DAMAGE, 0);
     expect(k.braced).toBeCloseTo(BRACE_SECONDS, 1);
     expect(lostHull(g)).toBe(0);
@@ -474,6 +527,15 @@ describe('a slam on the Keeper', () => {
     expect(kinds(events)).toContain('landed');
     expect(kinds(events)).not.toContain('slamReady');
     expect(reasons(events)).toEqual([]);
+  });
+
+  it('does nothing to a boss that does not fight', () => {
+    for (const bossNumber of [1, 2]) for (const mode of ['asleep', 'fallen'] as const) {
+      const g = plainGame(1, bossNumber);
+      g.boss.mode = mode;
+      slamBoss(g, FLOOR);
+      expect(g.events).toEqual([]);
+    }
   });
 
   it('does nothing without the fall', () => {
