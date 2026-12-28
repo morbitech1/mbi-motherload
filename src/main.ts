@@ -37,7 +37,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util'
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'swallowed', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;

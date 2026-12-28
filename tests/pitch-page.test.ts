@@ -7,9 +7,10 @@ import { drawListenerSigns } from '../src/render/listenerArt';
 import { CEILING } from '../src/sim/arena';
 import { LISTENER, type Act } from '../src/sim/listener';
 import { placeRig } from '../src/sim/rig';
+import { loadGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { listenerOf, plainGame } from './helpers';
-import { begin, button, currentGame, play, reload, tap } from './page';
+import { begin, button, currentGame, play, playUntil, reload, tap } from './page';
 import { makeContext } from './recorder';
 
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -101,6 +102,18 @@ describe('the sign of the Listener', () => {
     expect(text('#screen')).toMatch(end);
   });
 
+  it('calls a hole "New hollow" only if it is one now and was none before', () => {
+    const words = (isNew: boolean): readonly string[] => {
+      const fx = new Effects();
+      fx.onEvent({ kind: 'burst', x: 20.5, y: CEILING + 8, stuck: false, isNew });
+      const ctx = makeContext(100, 100);
+      fx.drawLabels(ctx, 1);
+      return ctx.calls.filter(({ name }) => name === 'fillText').map(({ args }) => String(args[0]));
+    };
+    expect(words(true)).toEqual(['New hollow']);
+    expect(words(false)).toEqual([]);
+  });
+
   describe('on the screen', () => {
     afterEach(() => { vi.restoreAllMocks(); });
     const spot = { column: 20, floor: CEILING + 8, top: CEILING + 4 };
@@ -141,6 +154,36 @@ describe('the sign of the Listener', () => {
         Object.defineProperty(real(query), 'matches', { value: query === '(prefers-reduced-motion: reduce)' }));
       expect(shakeIn({ kind: 'roam', left: 3 })).toBe(0);
     });
+  });
+
+  it('is saved at once when it breaks out, when it swallows a charge, and when a hollow falls in', () => {
+    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    const saved = (): Game => {
+      const loaded = loadGame(localStorage);
+      if (loaded.kind !== 'loaded') throw new Error('the save did not load');
+      return loaded.game;
+    };
+    const charge = { x: 20.5, y: spot.floor - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 0, fuse: 0.5, seenBelow: spot.floor } as const;
+    for (const [name, act, charges, after] of [
+      ['a burst', { kind: 'rise', left: 0.02, spot, blind: false }, [], 'burst'],
+      ['a charge', { kind: 'rise', left: 0.02, spot, blind: false }, [charge], 'burst'],
+      ['a cave-in', { kind: 'gape', left: 0.02, spot }, [], 'sink'],
+    ] as const) {
+      const game = meet();
+      Object.assign(game.rig, { x: 5.5, y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });
+      // Right after one of the saves that come every second, so the next one of those is far away.
+      const { hp } = listenerOf(game);
+      listenerOf(game).act = { kind: 'roam', left: 9 };
+      let last = '';
+      play(1);
+      last = localStorage.getItem('gravelheart.save') ?? '';
+      playUntil(() => localStorage.getItem('gravelheart.save') !== last, 2);
+      listenerOf(game).act = { ...act };
+      game.charges.push(...charges.map((it) => ({ ...it })));
+      play(0.05);
+      expect(listenerOf(saved()).act.kind, name).toBe(after);
+      if (charges.length > 0) expect([saved().charges.length, listenerOf(saved()).hp < hp], name).toEqual([0, true]);
+    }
   });
 
   it('comes back in the same act after the page was closed', () => {

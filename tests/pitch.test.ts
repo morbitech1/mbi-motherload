@@ -200,6 +200,12 @@ describe('what Perfect pitch finds', () => {
   });
 
   it('is never something that the driver has seen', () => {
+    const half = inMine();
+    vein(half, 28, ROW + 2, COMMON + 1);
+    expect(nextFind(half)?.what).toBe('ore');
+    // Most of the ore is on the map already, so what is left is not much.
+    for (let y = ROW + 1; y <= ROW + 3; y++) for (const x of [27, 28]) half.seen[y * WORLD.width + x] = 1;
+    expect(nextFind(half)).toBeNull();
     const g = inMine();
     put(g, 21, ROW, 'relic');
     expect(nextFind(g)).toBeNull();
@@ -605,7 +611,6 @@ describe('the arrow of Perfect pitch', () => {
       expect(Math.hypot(mine.arrow.x, mine.arrow.y)).toBeGreaterThan(1.5);
     }
   });
-});
 
   it('lies on the line from the rig to what it found, also when the arrows to jobs are there already', () => {
     let far = 0;
@@ -632,3 +637,4 @@ describe('the arrow of Perfect pitch', () => {
     show(g, { what: 'relic', x: 28, y: ROW });
     expect(pitchTarget(g)[0]).toMatchObject({ isOnLine: true });
   });
+});

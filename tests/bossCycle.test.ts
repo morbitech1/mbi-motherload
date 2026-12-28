@@ -152,6 +152,15 @@ describe('the wins of a driver', () => {
     expect(profileOf(store)).toMatchObject({ bossesBeaten: 3, bossWins: { 3: 4 } });
   });
 
+  it('never go down, also when a tab with an old profile saves later', () => {
+    const store = storeWith({ bossesBeaten: 2, bossWins: { 3: 3 } });
+    const early = loadProfile(store);
+    saveProfile(store, { ...early, bossesBeaten: 5 });
+    saveProfile(store, early);
+    expect(profileOf(store)).toMatchObject({ bossWins: { 3: 5 } });
+    expect(loadProfile(store).bossesBeaten).toBe(5);
+  });
+
   it('work the same way when a fourth boss comes', () => {
     // What a version with four of them would make of wins from now, and what this one makes of its wins.
     expect([winsToday(2, 3), winsToday(3, 3), winsToday(9, 3)]).toEqual([2, 3, 9]);
