@@ -1,0 +1,186 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { BUILDINGS } from '../src/data/buildings';
+import { PART_IDS } from '../src/data/parts';
+import { tremor } from '../src/sim/game';
+import { fuelHome } from '../src/sim/home';
+import { loadProfile } from '../src/sim/profile';
+import { isInGround } from '../src/sim/rig';
+import { loadGame } from '../src/sim/save';
+import { sightAt } from '../src/sim/sight';
+import { maxFuel, maxHull, type Game } from '../src/sim/state';
+import { tileOf } from '../src/sim/tiles';
+import { readSave, storeOf, type Save } from '../src/sim/transfer';
+import { getCell } from '../src/sim/world';
+import { main } from '../tools/makeTestSave';
+import { DT, run } from './helpers';
+
+const folder = mkdtempSync(join(tmpdir(), 'gravelheart-'));
+const file = join(folder, 'save.txt');
+let said: string[] = [];
+const make = (...args: string[]): Promise<number> => { said = []; return main([...args, '--out', file], (line) => said.push(line)); };
+
+afterAll(() => {
+  unlinkSync(file);
+  rmdirSync(folder);
+});
+
+async function open(code: string): Promise<{ save: Save; g: Game }> {
+  const result = await readSave(code);
+  if (result.kind !== 'read') throw new Error(result.reason);
+  const run = loadGame(storeOf(result.save));
+  if (run.kind !== 'loaded') throw new Error(`the run does not open: ${JSON.stringify(run)}`);
+  return { save: result.save, g: run.game };
+}
+
+async function made(...args: string[]): Promise<{ save: Save; g: Game }> {
+  expect(await make(...args), said.join('\n')).toBe(0);
+  return open(readFileSync(file, 'utf8'));
+}
+
+describe('the script for test saves', () => {
+  it('puts every option in the save, and prints the code that it writes', async () => {
+    const { save, g } = await made('--seed', '77', '--boss', '1', '--row', '300', '--column', '8', '--tier', '4', '--drill', '6', '--lamp', '2', '--cash', '1234', '--echoes', '21',
+      '--items', 'cap=3, fork=10', '--beaten', '3', '--kept', '400', '--perks', 'dig=3,kit=1', '--fuel', '30', '--health', '44', '--note', ' Dig down to the shelf. ', '--url', 'https://example.com/game/#top');
+    expect(save).toMatchObject({ isTest: true, note: 'Dig down to the shelf.' });
+    expect(g).toMatchObject({ seed: 77, bossNumber: 1, cash: 1_234, echoes: 21, deepestRow: 301, perks: { dig: 3, kit: 1, jobs: 0 } });
+    expect(g.boss.kind).toBe('choir');
+    expect([Math.floor(g.rig.x), Math.floor(g.rig.y), g.rig.fuel, g.rig.hull]).toEqual([8, 300, 30, 44]);
+    expect(g.upgrades).toEqual({ drill: 5, hull: 3, engine: 3, tank: 3, cooling: 3, bay: 3, lamp: 1 });
+    // The kit is the one from the permanent upgrade.
+    expect(g.items).toEqual({ jerrycan: 0, foam: 0, cap: 3, breach: 0, slingshot: 0, recall: 0, outpost: 1, fork: 10 });
+    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 400, bossesBeaten: 3, runsEnded: 3, perks: { dig: 3, kit: 1 } });
+    const code = readFileSync(file, 'utf8');
+    expect(said).toContain(code);
+    expect(said).toContain(`https://example.com/game/#save=${code}`);
+    expect(said[1]).toBe('Seed 77, with the Choir at the bottom. The rig is 1,505\u00a0m down, at column 8.');
+  });
+
+  it('makes a new rig in town without any option', async () => {
+    const { save, g } = await made();
+    expect(g).toMatchObject({ seed: 1, bossNumber: 0, cash: 20, echoes: 0, deepestRow: 0 });
+    expect(g.rig).toMatchObject({ x: WORLD.spawnX, y: -RIG.halfHeight, fuel: 12, hull: 20 });
+    expect(g.jobs).toHaveLength(3);
+    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 0, bossesBeaten: 0 });
+    expect((await made('--column', '3')).g.rig.x).toBe(3.5);
+  });
+
+  it('takes the number of the boss from the bosses beaten, and the other way around', async () => {
+    const [byBoss, byBeaten] = [await made('--boss', '3'), await made('--beaten', '3')];
+    for (const { save, g } of [byBoss, byBeaten]) expect([g.bossNumber, loadProfile(storeOf(save)).bossesBeaten]).toEqual([3, 3]);
+  });
+
+  it('runs from the command line', async () => {
+    const out = execFileSync(process.execPath, ['tools/test-save.mjs', '--row', '40', '--note', 'From the command line.', '--out', file], { cwd: `${import.meta.dirname}/..`, encoding: 'utf8' });
+    const code = readFileSync(file, 'utf8');
+    expect(out).toContain(code);
+    expect((await open(code)).save.note).toBe('From the command line.');
+    const failed = (): string => { try { execFileSync(process.execPath, ['tools/test-save.mjs', '--rows', '40'], { cwd: `${import.meta.dirname}/..`, encoding: 'utf8' }); return 'worked'; } catch (error) { return `${Reflect.get(Object(error), 'status')} ${Reflect.get(Object(error), 'stdout')}`; } };
+    expect(failed()).toMatch(/^1 Unknown option '--rows'/);
+  }, 30_000);
+});
+
+describe('a wrong option', () => {
+  beforeAll(async () => { await make('--seed', '5'); });
+
+  const WRONG: readonly (readonly [args: string, says: string])[] = [
+    ['--deep 5', "Unknown option '--deep'"],
+    ['300', "Unexpected argument '300'"],
+    ['--row', "Option '--row' argument"],
+    ['--row 0', '--row takes a whole number from 1 to 517, not "0"'],
+    ['--row 518', 'from 1 to 517'],
+    ['--row 1.5', 'not "1.5"'],
+    ['--column 40', '--column takes a whole number from 0 to 39'],
+    ['--tier 0', '--tier takes a whole number from 1 to 6'],
+    ['--drill 7', '--drill takes a whole number from 1 to 6'],
+    ['--cash lots', 'not "lots"'],
+    ['--cash=-5', 'not "-5"'],
+    ['--fuel 13', '--fuel takes a whole number from 1 to 12'],
+    ['--health 21', '--health takes a whole number from 1 to 20'],
+    ['--items rope=1', '--items does not know "rope=1". It takes a list such as jerrycan=1'],
+    ['--items cap', 'takes a whole number from 0 to 10, not ""'],
+    ['--items cap=11', '--items cap= takes a whole number from 0 to 10, not "11"'],
+    ['--perks kit=2', '--perks kit= takes a whole number from 0 to 1'],
+    ['--url example.com', '--url takes an address that starts with http'],
+    [`--note ${'x'.repeat(201)}`, '--note has 201 letters, and it can have 200'],
+  ];
+
+  it.each(WRONG)('%s stops with a clear message and writes nothing', async (args, says) => {
+    const before = readFileSync(file, 'utf8');
+    expect(await make(...args.split(' '))).toBe(1);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(says);
+    expect(said[0]).toContain('npm run test-save -- --help');
+    expect(readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('is also a file that nobody can write', async () => {
+    expect(await main(['--out', join(folder, 'missing', 'save.txt')], (line) => said.push(line))).toBe(1);
+    expect(said.at(-1)).toMatch(/^--out does not work: .*no such file or directory/);
+  });
+
+  it('is easy to find in the help, which names every option', async () => {
+    expect(await make('--help')).toBe(0);
+    for (const name of ['seed', 'boss', 'row', 'column', 'tier', 'fuel', 'health', 'cash', 'echoes', 'items', 'beaten', 'kept', 'perks', 'note', 'out', 'url', ...PART_IDS]) expect(said[0], name).toMatch(new RegExp(`--${name}|\\b${name}\\b`));
+  });
+});
+
+describe('a rig that starts underground', () => {
+  /** Flies up the shaft and then sideways to the hole in the ground, as a player would. */
+  function flyHome(g: Game): void {
+    const exits = Array.from({ length: WORLD.width }, (_, x) => x).filter((x) => getCell(g.world, x, 0) === 0);
+    for (let t = 0; t < 200 && g.rig.y > -1 && g.status.kind === 'active'; t += DT) {
+      const target = g.rig.y > 1.9 ? Math.floor(g.rig.x) + 0.5 : (exits.sort((a, b) => Math.abs(a - g.rig.x) - Math.abs(b - g.rig.x))[0] ?? 0) + 0.5;
+      const gap = target - g.rig.x;
+      run(g, DT / 2, { up: true, left: gap < -0.08, right: gap > 0.08 });
+    }
+  }
+
+  const PLACES = [1, 2, 3, 4, 40, 200, 517].flatMap((row) => [0, 6, 13, 19, 25, 36, 39].map((column) => [row, column] as const));
+
+  it.each(PLACES)('stands in an open cave at row %i and column %i, and stays there', async (row, column) => {
+    const { g } = await made('--seed', String(row * 40 + column), '--tier', '5', '--row', String(row), '--column', String(column));
+    expect(isInGround(g, g.rig.x, g.rig.y)).toBe(false);
+    for (let x = Math.max(0, column - 3); x <= Math.min(39, column + 3); x++) {
+      for (let y = Math.max(1, row - 3); y <= row; y++) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(0);
+      expect(tileOf(getCell(g.world, x, row + 1)).kind).toBe('soil');
+    }
+    for (const b of BUILDINGS) for (let x = b.x; x < b.x + b.width; x++) expect(tileOf(getCell(g.world, x, 0)).kind).toBe('foundation');
+    const { y } = g.rig;
+    const events = run(g, 1);
+    expect(g.rig.y).toBeCloseTo(y, 1);
+    expect(g.rig.grounded).toBe(true);
+    expect(g.rig.hull).toBe(maxHull(g));
+    // No bonus for a way down that nobody drove, and no messages about it.
+    expect(g.cash).toBe(20);
+    expect(events.filter((e) => e.kind === 'radio' && e.message.trigger.kind === 'depth')).toEqual([]);
+  });
+
+  it.each([[40, 19], [200, 6], [517, 25], [517, 0]])('gets home from row %i and column %i on less than the tank it has, also after tremors', async (row, column) => {
+    const { g } = await made('--tier', '5', '--row', String(row), '--column', String(column));
+    const way = fuelHome(g);
+    expect(way).toBeGreaterThan(0);
+    expect(way).toBeLessThan(maxFuel(g));
+    for (let y = 1; y <= row; y++) expect(sightAt(g, column, y), `row ${y}`).not.toBe('unseen');
+    for (let i = 0; i < 20; i++) tremor(g);
+    flyHome(g);
+    expect(g.status.kind).toBe('active');
+    expect(g.rig.y).toBeLessThan(0);
+    expect(said.join()).not.toContain('cannot get back');
+  });
+
+  it('comes with a word about a tank that is too small for the way home', async () => {
+    await made('--row', '400');
+    expect(said.join('\n')).toMatch(/The way home takes about \d+ L, and the tank has 12 L\. The rig cannot get back on its own\./);
+  });
+
+  it('digs on into the chamber from the last row', async () => {
+    const { g } = await made('--tier', '5', '--row', '517', '--boss', '1');
+    run(g, 6, { down: true });
+    expect(g.boss.mode).toBe('fighting');
+  });
+});

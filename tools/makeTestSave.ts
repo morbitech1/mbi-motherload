@@ -173,13 +173,21 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   };
 }
 
+function write(file: string, code: string): void {
+  try {
+    writeFileSync(file, code);
+  } catch (error) {
+    throw new WrongOption(`--out does not work: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** Returns the exit code. */
 export async function main(args: readonly string[], say: (line: string) => void = console.log): Promise<number> {
   try {
     const options = parse(args);
     if (options.help) { say(HELP); return 0; }
     const { code, file, report } = await makeTestSave(options);
-    writeFileSync(file, code);
+    write(file, code);
     say(`Wrote ${file}.`);
     for (const line of report) say(line);
     return 0;
