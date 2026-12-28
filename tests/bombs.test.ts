@@ -226,12 +226,15 @@ describe('a charge from above', () => {
 });
 
 describe('a charge in the fight with the Keeper', () => {
-  it('lands on its back from above, and breaks into it', () => {
+  // How far the drawn shell is below the top of the back, and past its side the floor.
+  it.each([[0, 0], [1, 0.16], [-1.76, 0.6], [2, 0.91], [2.14, 1.2], [2.35, 2 * KEEPER.halfHeight]])('lands on its shell from above, %d tiles from the middle, and breaks into it', (side, lower) => {
     const g = withKeeper();
-    const charge = drop(g, keeperOf(g).x + 2, on(backOf(g)) - 2, 'breach');
+    const charge = drop(g, keeperOf(g).x + side, on(backOf(g)) - 2, 'breach');
     keeperOf(g).attack = { kind: 'spines', left: 1e6 };
     const { events } = watch(g, 3);
-    expect(blasts(events)).toEqual([{ x: charge.x, y: on(backOf(g)) }]);
+    const [blast] = blasts(events);
+    expect(blast?.x).toBe(charge.x);
+    expect(Math.abs((blast?.y ?? 0) - on(backOf(g)) - lower)).toBeLessThan(0.15);
     expect(keeperOf(g).hp).toBe(KEEPER.maxHp - 140);
   });
 

@@ -1,6 +1,6 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
-import { approach, clamp, pick } from '../util';
+import { approach, clamp, lerp, pick } from '../util';
 import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
@@ -109,6 +109,21 @@ export function createChoir(bossNumber: number): Choir {
 
 export const bellBody = (bell: Bell): Platform & { readonly bottom: number } =>
   ({ left: bell.x - CHOIR.halfWidth, right: bell.x + CHOIR.halfWidth, top: bell.y - CHOIR.height, bottom: bell.y });
+
+/** The outline of a bell, from the middle of the crown to the lip. The mouth is at y 0. */
+export const BELL_SIDE: readonly (readonly [number, number])[] = [
+  [0, -CHOIR.height], [0.3, -CHOIR.height], [0.62, -CHOIR.height * 0.86], [0.7, -CHOIR.height * 0.42], [CHOIR.halfWidth * 0.86, -CHOIR.height * 0.14], [CHOIR.halfWidth, 0],
+];
+
+/** The outline of every whole bell at this column, also of one that hangs. A charge lies on it there. */
+export const outlinesAt = (c: Choir, x: number): readonly Platform[] =>
+  wholeBells(c).filter((bell) => Math.abs(x - bell.x) < CHOIR.halfWidth).map((bell) => {
+    const far = Math.abs(x - bell.x);
+    const next = BELL_SIDE.findIndex(([out]) => out > far);
+    const [x0, y0] = pick(BELL_SIDE, next - 1);
+    const [x1, y1] = pick(BELL_SIDE, next);
+    return { ...bellBody(bell), top: bell.y + lerp(y0, y1, (far - x0) / (x1 - x0)) };
+  });
 
 /** The crown of a bell in the floor, which the rig can stand on. */
 export const choirPlatforms = (c: Choir): readonly Platform[] =>

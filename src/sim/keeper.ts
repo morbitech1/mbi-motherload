@@ -54,6 +54,15 @@ export function keeperPlatforms(k: Keeper): readonly Platform[] {
   return [{ left: k.x - KEEPER.halfWidth, right: k.x + KEEPER.halfWidth, top: k.y - KEEPER.halfHeight }];
 }
 
+/** Half the width of the shell, which is a bit less than what the drill and a blast reach. */
+const SHELL_HALF = 2.26;
+
+/** The shell as it is drawn: half an ellipse. A charge lies on it at this column. */
+export function shellAt(k: Keeper, x: number): readonly Platform[] {
+  const lower = 1 - Math.sqrt(Math.max(0, 1 - ((x - k.x) / SHELL_HALF) ** 2));
+  return keeperPlatforms(k).map(({ top }) => ({ left: k.x - SHELL_HALF, right: k.x + SHELL_HALF, top: top + lower * KEEPER.halfHeight }));
+}
+
 export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   // A rig that was lost in this same step has not won.
   if (k.mode !== 'fighting' || g.status.kind !== 'active') return;

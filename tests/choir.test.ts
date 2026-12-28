@@ -520,11 +520,13 @@ describe('charges against the Choir', () => {
     while (g.charges.length > 0) { step(g, NO_INPUT, DT); Object.assign(g.rig, { x, y, vx: 0, vy: 0 }); }
   };
 
-  it('land on the crown of a bell in the floor, and break into it', () => {
+  // How far the outline of the bell is below its crown there.
+  it.each([[0, 0], [0.25, 0], [-0.46, 0.16], [0.62, 0.32], [-0.66, 0.83], [0.9, 1.78]])('land on a bell in the floor, on its outline %d tiles from the middle, and break into it', (side, lower) => {
     const g = endure(inFight());
     const bell = stick(g, 20);
-    setFrom(g, 20.8, bell.y - CHOIR.height - 3);
-    expect(g.events.find((e) => e.kind === 'explosion')).toMatchObject({ x: 20.8, y: bell.y - CHOIR.height - RIG.halfHeight });
+    setFrom(g, 20 + side, bell.y - CHOIR.height - 3);
+    const blast = g.events.find((e) => e.kind === 'explosion');
+    expect(blast?.y).toBeCloseTo(bell.y - CHOIR.height - RIG.halfHeight + lower, 1);
     expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 140 * CHOIR.blastShare);
   });
 

@@ -60,7 +60,7 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
   if (isInGround(g, charge.x, charge.y)) return true;
   const feet = charge.y + RIG.halfHeight;
   charge.vy = Math.min(RIG.terminalFall, charge.vy + RIG.gravity * dt);
-  const end = landing(g, charge.x, feet, feet + charge.vy * dt, chargePlatforms(g.boss));
+  const end = landing(g, charge.x, feet, feet + charge.vy * dt, chargePlatforms(g.boss, charge.x));
   if (end) Object.assign(charge, { y: end.row - RIG.halfHeight, vy: 0 });
   else charge.y += charge.vy * dt;
   return end !== null;

@@ -1,8 +1,8 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind } from '../data/bosses';
-import { bellBody, bellHealth, choirBlast, choirPlatforms, createChoir, stepChoir, wholeBells, type Choir } from './choir';
+import { bellBody, bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, type Platform } from './arena';
-import { createKeeper, isEnraged, keeperBlast, keeperHealth, keeperPlatforms, stepKeeper, type Keeper } from './keeper';
+import { createKeeper, isEnraged, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import type { Game } from './state';
 
 export type Boss = Keeper | Choir;
@@ -24,9 +24,9 @@ export function bossPlatforms(boss: Boss): readonly Platform[] {
   return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss);
 }
 
-/** Where a charge can lie on the boss. That is also on a bell that hangs, where the rig cannot stand. */
-export function chargePlatforms(boss: Boss): readonly Platform[] {
-  return boss.kind === 'keeper' ? keeperPlatforms(boss) : wholeBells(boss).map(bellBody);
+/** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
+export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
+  return boss.kind === 'keeper' ? shellAt(boss, x) : outlinesAt(boss, x);
 }
 
 /** A charge falls this far while its fuse burns. */
@@ -37,7 +37,8 @@ const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
  * that is nearest to the side. So nobody can bomb a boss from where it cannot hit back.
  */
 export function isTooHigh({ boss }: Game, x: number, y: number): boolean {
-  const [nearest] = chargePlatforms(boss).toSorted((a, b) => Math.abs(a.left + a.right - 2 * x) - Math.abs(b.left + b.right - 2 * x));
+  const parts = boss.kind === 'keeper' ? keeperPlatforms(boss) : wholeBells(boss).map(bellBody);
+  const [nearest] = parts.toSorted((a, b) => Math.abs(a.left + a.right - 2 * x) - Math.abs(b.left + b.right - 2 * x));
   return nearest !== undefined && nearest.top - (y + RIG.halfHeight) > FUSE_FALL;
 }
 
