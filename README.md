@@ -50,7 +50,7 @@ If Cloudflare does not publish or delete a preview, the job fails, and its error
 | --- | --- |
 | Left, Right, A, D | Drive. Push against a wall to dig sideways. |
 | Up, W, Space | Fly. The rig cannot dig upward. |
-| Down, S | Dig down. |
+| Down, S | Dig down. In the air, slam the ground, once you have beaten the Keeper. |
 | E, Enter | Enter a building, or travel to and from an outpost. |
 | 1 to 8 | Use an item. Each item keeps its number, and its icon shows while you have one. |
 | C, Tab | Open the cargo bay. |
@@ -59,7 +59,7 @@ If Cloudflare does not publish or delete a preview, the job fails, and its error
 | +, -, mouse wheel | Zoom in or out. |
 | Left mouse button | Steer. Hold it where the rig should go. |
 
-You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. A dashed ring means that the press does nothing. Below and to the side means sideways only. A boss is no ground to dig in, so there a finger on the rig or below it drills at once, also one that was there when you landed. When the boss is gone from below you, press again to dig.
+You can steer with a finger or the mouse. Press the game and hold, and the rig goes toward that point: left, right, up, or up and sideways. A short tap moves it about one tile, or digs the tile next to it. To dig down, press right below the rig while it stands on the ground, and hold until the ring at your finger is full. That takes a quarter of a second. A finger that already steers never digs down, so lift it and press again. A dashed ring means that the press does nothing. Below and to the side means sideways only. A boss is no ground to dig in, so there a finger on the rig or below it drills at once, also one that was there when you landed. When the boss is gone from below you, press again to dig. In the air, a press below the rig only says where to land. Once you have beaten the Keeper, it slams the ground instead, when the ring at your finger is full.
 
 On a phone or tablet, the game also shows a joypad on the right, and an icon on the left for each kind of item you have. Next to the items are buttons for the cargo bay and pause. Where you can enter a building or travel, the middle of the joypad turns yellow. Tap it to go in. If you prefer to steer with your left thumb, open the pause menu and choose **Joypad**. The controls then swap sides, and the device remembers it. Pinch with two fingers to zoom. It works upright and sideways.
 
@@ -95,9 +95,12 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
 - Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. If that way leads through ground you have not seen, the shortest one that you have seen stays open too. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
+- The first win over the Keeper brings a move that you keep in every run: **Dead weight**. Press down while you fall. After 3 tiles, arrows under the rig show that it is ready. It breaks one row for every 4 tiles you fell, up to three, and the landing does no damage. Down that you held when you left the ground does not count, and flying up calls it off.
+- A slam uses as much fuel as drilling the same tiles, and never the last of it. After 12 tiles or more, the arrows turn white. Then it also breaks a whole shelf of rock one kind harder than your drill cuts, but the rig takes the damage of a normal landing. Harder rock stops it, and that hurts too. Ore, relics, and echoes on the way are lost. Magma and gas hurt and stop the slam. Buildings and outposts stay whole.
 - The boss waits in the chamber at 2,600 m. After a blast it braces for three seconds. You cannot set another charge in that time, and its health bar is gray. If you set one more than three tiles above the boss, or above a bell of the Choir that it falls onto, the boss sees it coming, braces, and takes no damage. That is also so when the bell drops after you have set it. A blast that does not reach it changes nothing. Once you are 60 m above the chamber, it heals.
 - The Keeper is one large rig of stone. Land on its back and drill, and get off when the spines glow.
 - The Choir is three crystal bells that hang too high for the drill. A bell drops where the rig is and sticks in the floor for a few seconds. Step aside, land on it, and drill. A bell that turns white sings. Its notes fly at the rig in a fan with one gap, and you get through there. Each broken bell makes the others faster. When the hum stops, the bells go dark and the floor glows. A shock follows, and only a rig in the air is safe from it. A bell in the floor carries the shock too.
+- A slam on a white bell breaks its song. The bell drops with the rig on it and stays down longer than one that a fork brings down, but another one sings at once. A slam on a bell that hangs only shakes it loose, and then the bells ring for 16 seconds, as after a fork. A slam on a bell in the floor takes a third of its full health, once each time it is down. On the back of the Keeper, a slam counts like a blast cap.
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
@@ -122,6 +125,8 @@ Add `?practice=keeper` or `?practice=choir` to the address of the game, for exam
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
 To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list.
+
+To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with the boss number of the run. The Controls page needs a line in `controlsView` in `src/main.ts`.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 
