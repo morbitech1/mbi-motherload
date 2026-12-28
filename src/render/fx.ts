@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
+import { drillNeed } from '../data/rocks';
 import { STRATA, stratumIndexAt } from '../data/strata';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
@@ -78,7 +79,7 @@ export class Effects {
       case 'blocked':
         if (!event.rock || this.hintWait > 0) return;
         this.hintWait = 1.6;
-        this.label(event.x, event.y - 0.7, `${event.rock.name} needs ${pick(PARTS.drill.tiers, event.rock.minDrill).name}`, '#ffd27a', 1.6);
+        this.label(event.x, event.y - 0.7, drillNeed(event.rock), '#ffd27a', 1.6);
         return;
       case 'bayFull': this.label(event.x, event.y - 0.5, 'Cargo bay full', '#ef6a5b'); return;
       case 'lost': this.label(event.x, event.y - 0.5, `${event.what} lost`, '#ef6a5b'); return;

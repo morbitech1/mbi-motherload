@@ -99,6 +99,9 @@ describe('the hint after a hard landing', () => {
       expect(drop(tiles, true, 0), `${tiles} tiles`).toBeGreaterThan(1);
       expect([rows(), told()]).toEqual([broken, '']);
     }
+    // Rock that is two kinds too hard says which drill it needs.
+    expect(drop(14, true, 1)).toBeGreaterThan(1);
+    expect([rows(), told()]).toEqual([0, '']);
   });
 });
 

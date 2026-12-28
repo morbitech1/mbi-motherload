@@ -315,8 +315,7 @@ describe('a slam on rock', () => {
     const events = fall(g, tap(0));
     expect(depth(g)).toBe(0);
     expect(lostHull(g)).toBeGreaterThan(1);
-    expect(events.find((e) => e.kind === 'blocked')).toEqual({ kind: 'blocked', x: COLUMN + 0.5, y: GROUND, rock: ROCKS[next(1) + 1] });
-    expect(reasons(events)).toEqual([]);
+    expect(reasons(events)).toEqual(['Ironstone needs Twin-cone bore']);
   });
 
   it('breaks as thick as a shelf is, and no more', () => {

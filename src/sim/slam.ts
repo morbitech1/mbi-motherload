@@ -1,6 +1,6 @@
 import { RIG, SLAM } from '../config';
 import { hasMove } from '../data/moves';
-import { ROCKS, SHELF_ROWS } from '../data/rocks';
+import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp } from '../util';
 import { slamBoss } from './boss';
 import { digFuel, fallDamage, land, openHeat } from './rig';
@@ -99,7 +99,7 @@ function slamGround(g: Game, row: number, speed: number): void {
   const isTooHard = y < end && tile.kind !== 'empty' && !isDiggable(tile, drill);
   if (isTooHard) {
     if (tile.kind !== 'rock') why = 'This ground does not break';
-    else if (tile.index !== nextRock) g.events.push({ kind: 'blocked', x: x + 0.5, y, rock: tile.rock });
+    else if (tile.index !== nextRock) why = drillNeed(tile.rock);
     else if (!canSmash(tiles)) why = `Fall ${SLAM.smashFall} tiles to smash it`;
     else while (y < top + SHELF_ROWS && tile.kind === 'rock' && tile.index === nextRock && breakNext());
   }
