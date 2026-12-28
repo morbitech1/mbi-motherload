@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ECHO } from '../src/data/echoes';
-import { CAP_DAMAGE } from '../src/data/items';
+import { ITEMS } from '../src/data/items';
 import { ORES, RELICS } from '../src/data/ores';
 import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { ROCKS } from '../src/data/rocks';
@@ -263,12 +263,15 @@ describe('a slam', () => {
     expect(g.stats.tilesDug).toBe(0);
   });
 
-  it.each([['magma', CELL.magma], ['gas', CELL.gas]] as const)('hurts at %s like the drill, and stops there', (kind, cell) => {
+  it.each([['magma', CELL.magma, 46], ['gas', CELL.gas, 78]] as const)('hurts at %s like the drill, and stops there', (kind, cell, damage) => {
     const slams = above(12);
     layer(slams, GROUND, cell);
     const events = run(slams, 1.4, { down: true });
     expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1, smashed: false }]);
-    expect(kinds(events)).toContain(kind);
+    expect(events.filter((e) => e.kind === kind)).toEqual([{ kind, x: COLUMN + 0.5, y: GROUND + 0.5 }]);
+    expect(events.filter((e) => e.kind === 'hurt')).toMatchObject([{ cause: kind }]);
+    // Without any cooling.
+    expect(lostHull(slams)).toBeCloseTo(damage, 1);
     const digs = above(12);
     layer(digs, GROUND, cell);
     putInCell(digs, COLUMN, GROUND - 1);
@@ -507,7 +510,8 @@ describe('a slam on the Keeper', () => {
     const k = keeperOf(g);
     const events = fall(g);
     expect(events.filter((e) => e.kind === 'bossSlammed')).toEqual([{ kind: 'bossSlammed', x: g.rig.x, y: k.y - KEEPER.halfHeight }]);
-    expect(keeperHealth(2) - k.hp).toBeCloseTo(CAP_DAMAGE, 0);
+    expect(keeperHealth(2) - k.hp).toBeCloseTo(50, 0);
+    expect(ITEMS.cap.effect).toMatchObject({ bossDamage: 50 });
     expect(k.braced).toBeCloseTo(BRACE_SECONDS, 1);
     expect(lostHull(g)).toBe(0);
     // One more while it is braced does nothing, and says why.
