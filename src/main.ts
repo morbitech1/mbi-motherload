@@ -104,7 +104,7 @@ let refusedAgo = Infinity;
 const page = String(Math.random());
 
 const transfer: TransferHooks = {
-  isTest, page, openMenu, refresh: () => menu.refresh(),
+  isTest, page, openMenu, refresh: () => menu.refresh(), watchMenu: () => menu.watch(),
   arrive: (toTest) => {
     if (practice === null && toTest === isTest) showStart();
     else openPage(toTest);
@@ -383,7 +383,7 @@ function showTitle(): void {
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
-      h('p', {}, isTest ? `${noteOf(store)} ${TEST_TEXT}` : 'The moon hums at night. Your job is to dig.'),
+      isTest ? h('p', { class: 'note' }, `${noteOf(store)} ${TEST_TEXT}`) : h('p', {}, 'The moon hums at night. Your job is to dig.'),
       saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
       h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'New game'),
       // Early, because a phone held sideways does not show the last buttons.

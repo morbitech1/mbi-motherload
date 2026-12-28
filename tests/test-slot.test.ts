@@ -113,9 +113,33 @@ describe('a test save on its own page', () => {
     Object.assign(navigator, { clipboard: { writeText: copied } });
     button('move').click();
     await until('Move a save');
+    // A test save does open again after its run has ended.
+    expect(text()).toContain('It is a test save on the other device as well.');
+    expect(text()).not.toContain('never opens');
+    let name = '';
+    Object.assign(URL, { createObjectURL: () => 'blob:save', revokeObjectURL: () => {} });
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download; });
+    button('file').click();
+    download.mockRestore();
+    expect(name).toMatch(/^gravelheart-test-\d{4}-\d\d-\d\d\.txt$/);
+    expect(text('.good')).toContain(name);
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     expect(await readSave(copied.mock.calls[0]?.[0] ?? '')).toMatchObject({ kind: 'read', save: { isTest: true, note: 'Try the fork.' } });
+  });
+
+  it('breaks a long word in its note, so a phone shows all of it', async () => {
+    const note = `https://example.com/${'x'.repeat(150)}`;
+    follow(await testCode(45, note));
+    await until('Open this test save?');
+    const [asked] = document.querySelectorAll('#screen .menu-body p');
+    expect(asked?.textContent).toBe(note);
+    expect(getComputedStyle(asked!).getPropertyValue('overflow-wrap')).toBe('anywhere');
+    button('place').click();
+    const [title] = document.querySelectorAll('#screen .menu-body p');
+    expect(title?.textContent).toContain(note);
+    expect(getComputedStyle(title!).getPropertyValue('overflow-wrap')).toBe('anywhere');
+    await open(await testCode(43));
   });
 
   it('sends a save of the real game to the real game, with what is there', async () => {
@@ -123,7 +147,7 @@ describe('a test save on its own page', () => {
     saveGame(store, createGame(44));
     follow(await sealSave(collectSave(store, false)));
     await until('Open this save?');
-    expect(text()).toContain('$777');
+    expect(text()).toContain('You lose 12 echoes of the run here.');
     expect(text()).toContain('34');
     button('place').click();
     expect(openPage).toHaveBeenCalledExactlyOnceWith(false);

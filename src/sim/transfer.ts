@@ -34,6 +34,27 @@ export type ReadResult =
   | { readonly kind: 'read'; readonly save: Save }
   | { readonly kind: 'refused'; readonly reason: Refusal };
 
+/** The parts of a store that this version can find, but not read. A newer one may have written them. */
+export type Unreadable = 'run' | 'profile';
+const COPIES: Readonly<Record<Unreadable, readonly [from: string, to: string]>> = {
+  run: [SAVE_KEY, `${SAVE_KEY}.unreadable`],
+  profile: [PROFILE_KEY, UNREADABLE_KEY],
+};
+
+export function unreadableIn(store: SaveStore): readonly Unreadable[] {
+  const parts: Unreadable[] = [];
+  if (loadGame(store).kind === 'broken') parts.push('run');
+  if (store.getItem(PROFILE_KEY) !== null && !readStored(store)) parts.push('profile');
+  return parts;
+}
+
+/** Everything that a save would replace, as one text, or null if there is nothing. It changes when another tab writes. */
+export function storedIn(store: SaveStore): string | null {
+  const texts = [SAVE_KEY, PROFILE_KEY, WIN_KEY].map((key) => store.getItem(key));
+  return texts.every((text) => text === null) ? null : JSON.stringify(texts);
+}
+
+/** Whether a save has nothing in it. A store can still hold something then, which nobody can read. */
 export const isEmpty = ({ run, profile, win }: Save): boolean => run === null && profile === null && win === null;
 
 /** Lets everything that reads the browser's storage read a save instead. */
@@ -160,15 +181,14 @@ function writeAll(store: SaveStore, texts: readonly (readonly [key: string, text
 }
 
 /**
- * Puts a save in the place of everything in a store. A test save starts over each time. Other tabs that have the
- * same store open can no longer save after that. Returns why it did not, and nothing has changed then.
+ * Puts a save in the place of everything in a store, and keeps a copy of what nobody can read. A test save starts
+ * over each time. Other tabs that have the same store open can no longer save after that. Returns why it did not, and nothing has changed then.
  */
 export function placeSave(store: SaveStore, save: Save, page: string): Refusal | null {
   const reason = refusalFor(store, save);
   if (reason) return reason;
-  const old = store.getItem(PROFILE_KEY);
   const isStored = writeAll(store, [
-    ...(old !== null && !readStored(store) ? [[UNREADABLE_KEY, old] as const] : []),
+    ...unreadableIn(store).map((part) => [COPIES[part][1], store.getItem(COPIES[part][0])] as const),
     [SAVE_KEY, save.run],
     [PROFILE_KEY, save.isTest ? save.profile : withEndedSeeds(store, save)],
     [WIN_KEY, save.win],

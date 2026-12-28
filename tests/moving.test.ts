@@ -158,19 +158,28 @@ describe('the menu that opens a save', () => {
   const rows = (): string[][] => [...document.querySelectorAll('#screen tr')].map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace('\u00a0', ' ')));
 
   it('shows both sides first, and keeps this device as it is until you replace it', async () => {
+    const profile = loadProfile(localStorage);
+    saveProfile(localStorage, { ...profile, perks: { ...profile.perks, dig: 5, jobs: 3 }, achievements: { depth100: { at: 1, run: null } } });
+    saveGame(localStorage, Object.assign(createGame(11), { cash: 60, deepestRow: 30, playTime: 300, echoes: 17 }));
+    const earned = Object.keys(loadProfile(localStorage).achievements).length;
+    expect(earned).toBeGreaterThan(0);
     const before = stored();
     await paste(await sealSave(elsewhere(21)));
     await until('Open this save?');
     expect(rows()).toEqual([
       ['', 'In this save', 'On this device'],
       ['Echoes to spend', '90', '34'],
+      ['Upgrade levels', '0', '8'],
+      ['Achievements', '0', String(earned)],
       ['Bosses beaten', '1', '0'],
-      ['Runs ended', '4', '2'],
-      ['Deepest point of the run', '1,250 m', '150 m'],
-      ['Cash of the run', '$5,000', '$60'],
+      ['Time in the run', '0 h 10 min', '0 h 5 min'],
+      ['Depth of the run', '1,250 m', '150 m'],
+      ['Echoes in the run', '0', '17'],
     ]);
-    expect(text()).toContain('It replaces everything here');
+    expect(text()).toContain('It replaces everything on this device.');
+    expect(text('.bad')).toBe('You lose 17 echoes of the run here. To keep them, export what is here first.');
     expect(document.activeElement).toBe(button('back'));
+    expect([...document.querySelectorAll('#screen .primary')]).toEqual([button('back')]);
     expect(stored()).toEqual(before);
     button('back').click();
     expect(menuTitle()).toBe('Open a save');
@@ -220,10 +229,162 @@ describe('the menu that opens a save', () => {
     await until('Open this save?');
     expect(text()).toContain('There is nothing on this device yet');
     expect(rows()[0]).toEqual(['', 'In this save']);
+    expect(document.querySelector('#screen .bad')).toBeNull();
     expect(keys()).toEqual(['place', 'back']);
     expect(document.activeElement).toBe(button('place'));
     button('place').click();
     expect(button('continue')).toBeDefined();
+  });
+
+  const fallen = (g: Game): Game => { g.boss.mode = 'fallen'; return g; };
+  const RUNS: readonly [name: string, here: () => Game, there: () => Save, says: string | null][] = [
+    ['one echo', () => Object.assign(createGame(11), { echoes: 1 }), () => elsewhere(21, { echoes: 40 }), 'You lose 1 echo of the run here. To keep it, export what is here first.'],
+    ['no echoes', () => createGame(11), () => elsewhere(21), null],
+    ['a boss that has fallen', () => fallen(Object.assign(createGame(11), { echoes: 3 })), () => elsewhere(21), 'You lose 503 echoes of the run here.'],
+    ['the same run, further on', () => Object.assign(createGame(11), { echoes: 5 }), () => elsewhere(11, { echoes: 5 }), 'Both are the same run.'],
+    ['the same run, with fewer echoes', () => Object.assign(createGame(11), { echoes: 9 }), () => elsewhere(11, { echoes: 5 }), 'You lose 4 echoes of the run here.'],
+    ['a run that has ended elsewhere', () => Object.assign(createGame(11), { echoes: 9 }), () => {
+      const store = makeStore();
+      saveProfile(store, { ...loadProfile(store), echoes: 9, endedSeeds: [11] });
+      return collectSave(store, false);
+    }, 'The run here has ended on another device, so it ends here too.'],
+  ];
+
+  it.each(RUNS)('says what happens to a run here with %s', async (_, here, there, says) => {
+    saveGame(localStorage, here());
+    await paste(await sealSave(there()));
+    await until('Open this save?');
+    const said = [...document.querySelectorAll('#screen p')].map((p) => p.textContent ?? '');
+    expect(said[0]).toBe('It replaces everything on this device.');
+    if (says === null) expect(said).toHaveLength(1);
+    else expect(said[1]).toContain(says);
+  });
+
+  /** What another tab does while this one asks. */
+  function playElsewhere(g: Game): void {
+    takeSave(localStorage, 'another tab');
+    saveGame(localStorage, g);
+  }
+
+  it('asks again if another tab has started a run since it said that nothing gets lost', async () => {
+    localStorage.clear();
+    reload('kill');
+    await paste(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    expect(text()).toContain('nothing gets lost');
+    playElsewhere(Object.assign(createGame(77), { cash: 9_999, playTime: 3_600, echoes: 8 }));
+    const before = stored();
+    button('place').click();
+    expect(menuTitle()).toBe('Open this save?');
+    expect(stored()).toEqual(before);
+    expect(text()).toContain('Another tab has changed what is on this device. Look again.');
+    expect(text()).not.toContain('nothing gets lost');
+    expect(text()).toContain('You lose 8 echoes');
+    expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', '1 h 0 min']);
+    expect(document.activeElement).toBe(button('back'));
+    button('place').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 21 } });
+  });
+
+  it('asks again if the run here went on or its echoes were spent in another tab, and refuses the save if it is the older one now', async () => {
+    const code = await sealSave(elsewhere(11, { playTime: 301 }));
+    await paste(code);
+    await until('Open this save?');
+    expect(text()).toContain('Both are the same run.');
+    saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 4 });
+    button('place').click();
+    expect(text()).toContain('Look again');
+    expect(rows()[1]).toEqual(['Echoes to spend', '90', '4']);
+    playElsewhere(Object.assign(createGame(11), { playTime: 400 }));
+    const before = stored();
+    button('place').click();
+    expect(menuTitle()).toBe('Save not opened');
+    expect(text()).toContain('going on later, not for going back');
+    expect(stored()).toEqual(before);
+    expect(holdsSave(localStorage, 'another tab')).toBe(true);
+  });
+
+  it('looks at the device again after an export', async () => {
+    await paste(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    button('export').click();
+    await until('Move a save');
+    playElsewhere(Object.assign(createGame(77), { playTime: 7_200 }));
+    button('back').click();
+    expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', '2 h 0 min']);
+    button('place').click();
+    expect(menuTitle()).toBe('Gravelheart');
+  });
+
+  it('counts a run that this version cannot read as something, and keeps a copy of it', async () => {
+    const newer = '{"version":2,"seed":5}';
+    localStorage.setItem('gravelheart.save', newer);
+    await paste(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    expect(text()).not.toContain('nothing gets lost');
+    expect(text('.bad')).toBe('This version of the game cannot read the run here. An export leaves that out. If you replace it, a copy stays in this browser.');
+    expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', 'Not readable']);
+    button('export').click();
+    await until('Move a save');
+    expect(text()).toContain('This takes along your echoes, upgrades, and achievements.');
+    expect(text('.bad')).toBe('This version of the game cannot read the run here. That stays behind.');
+    button('back').click();
+    button('place').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(localStorage.getItem('gravelheart.save.unreadable')).toBe(newer);
+  });
+
+  it('does not offer to export a device with nothing but such a run, or echoes that nobody can read', async () => {
+    localStorage.clear();
+    localStorage.setItem('gravelheart.save', '{"version":2}');
+    localStorage.setItem('gravelheart.profile', '[]');
+    reload('kill');
+    await paste(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    expect(text('.bad')).toContain('cannot read the run and the echoes, upgrades, and achievements here');
+    expect(rows().map((row) => row[2])).toEqual(['On this device', 'Not readable', '', '', '', 'Not readable', '', '']);
+    expect(keys()).toEqual(['back', 'place']);
+  });
+
+  it('starts at the top, so nobody misses what gets lost', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await paste(await sealSave(elsewhere(21)));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    for (const [title, isTest] of [['Open this save?', false], ['Open this test save?', true]] as const) {
+      follow(await sealSave(elsewhere(21, {}, 5, isTest)));
+      await until(title);
+      expect(focus, title).toHaveBeenLastCalledWith({ preventScroll: true });
+    }
+    focus.mockRestore();
+  });
+
+  it('does not open over something else that the player went to in the meantime', async () => {
+    button('move').click();
+    button('continue').click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(menuTitle()).toBeNull();
+    tap('Escape');
+    button('title').click();
+    await paste(await sealSave(elsewhere(21)));
+    button('close').click();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(menuTitle()).toBe('Gravelheart');
+  });
+
+  it('lets Up and Down leave the line with the code', async () => {
+    await goToOpen();
+    const at = (element: Element, top: number): void => { element.getBoundingClientRect = () => new DOMRect(0, top, 300, 40); };
+    at(button('pick'), 0);
+    at(field(), 60);
+    at(button('paste'), 120);
+    field().focus();
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(button('paste'));
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(field());
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('pick'));
   });
 
   const WRONG: readonly [name: string, make: () => Promise<string>, says: string][] = [
@@ -364,10 +525,10 @@ describe('a link with a save', () => {
     button('continue').click();
     putInCell(currentGame(), 10, 50);
     play(0.1);
-    currentGame().cash = 4_242;
+    Object.assign(currentGame(), { cash: 4_242, echoes: 6 });
     follow(await sealSave(elsewhere(21)));
     await until('Open this save?');
-    expect(rowOf('Cash of the run')).toBe('Cash of the run$5,000$4,242');
+    expect(rowOf('Echoes in the run')).toBe('Echoes in the run06');
     play(3);
     expect(menuTitle()).toBe('Open this save?');
     button('back').click();

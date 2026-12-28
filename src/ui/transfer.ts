@@ -1,10 +1,11 @@
 import { WORLD } from '../config';
+import { PERK_IDS } from '../data/perks';
 import { loadProfile } from '../sim/profile';
 import { loadGame, type SaveStore } from '../sim/save';
 import { canSeal } from '../sim/seal';
-import { collectSave, isEmpty, placeSave, readSave, refusalFor, sealSave, storeOf, type Refusal, type Save } from '../sim/transfer';
-import type { Game } from '../sim/state';
-import { formatCash, formatInt, formatMeters } from '../util';
+import { keptEchoes, type Game } from '../sim/state';
+import { collectSave, isEmpty, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Refusal, type Save, type Unreadable } from '../sim/transfer';
+import { formatEchoes, formatInt, formatMeters, formatTime } from '../util';
 import { h } from './dom';
 import type { MenuView } from './menu';
 import { slotFor } from './slot';
@@ -16,6 +17,8 @@ export interface TransferHooks {
   readonly page: string;
   readonly openMenu: (render: () => MenuView) => void;
   readonly refresh: () => void;
+  /** Tells later whether the menu that is open now still is. */
+  readonly watchMenu: () => () => boolean;
   /** Goes to the title of the game that a save was put in. */
   readonly arrive: (isTest: boolean) => void;
 }
@@ -34,6 +37,12 @@ const REFUSALS: Readonly<Record<Refusal, string>> = {
   older: 'This device has been further in the same run. A save is for going on later, not for going back.',
   notStored: 'The browser refused to store it. Check that this site may keep data, then try again.',
 };
+
+const UNREADABLE: Readonly<Record<Unreadable, string>> = { run: 'the run', profile: 'the echoes, upgrades, and achievements' };
+
+/** Says what this version cannot read here, and what happens to it. Null if it can read everything. */
+const aboutUnreadable = (parts: readonly Unreadable[], then: string): HTMLElement | null =>
+  (parts.length === 0 ? null : h('p', { class: 'bad' }, `This version of the game cannot read ${parts.map((part) => UNREADABLE[part]).join(' and ')} here. ${then}`));
 
 function showRefusal(k: TransferHooks, reason: Refusal, back: () => void): void {
   k.openMenu(() => ({
@@ -72,10 +81,14 @@ export interface Leaving {
  */
 export async function showExport(k: TransferHooks, { isTest, playing, back }: Leaving, canOpen = false): Promise<void> {
   if (!canSeal()) { showRefusal(k, 'insecure', back); return; }
+  const isStillThere = k.watchMenu();
   const save = collectSave(slotFor(isTest), isTest, playing);
+  // The run on the screen counts, and not the one that is stored.
+  const unreadable = unreadableIn(slotFor(isTest)).filter((part) => part !== 'run' || !playing);
   if (canOpen && isEmpty(save)) { showImport(k, back); return; }
   // Before the menu opens, because a browser copies and downloads only right after a click.
   const code = await sealSave(save);
+  if (!isStillThere()) return;
   const name = `gravelheart-${isTest ? 'test-' : ''}${new Date().toISOString().slice(0, 10)}.txt`;
   const { row, input } = textLine('Code', code);
   let said = '';
@@ -99,7 +112,8 @@ export async function showExport(k: TransferHooks, { isTest, playing, back }: Le
   k.openMenu(() => ({
     title: 'Move a save', onClose: back,
     body: [
-      h('p', { class: 'dim' }, `This takes along your ${save.run === null ? '' : 'run, '}echoes, upgrades, and achievements. They stay here too, but a run that ends on a device never opens there again.`),
+      h('p', { class: 'dim' }, `This takes along your ${save.run === null ? '' : 'run, '}echoes, upgrades, and achievements. They stay here too${isTest ? '. It is a test save on the other device as well.' : ', but a run that ends on a device never opens there again.'}`),
+      aboutUnreadable(unreadable, 'That stays behind.'),
       said ? h('p', { class: byHand ? 'bad' : 'good' }, said) : null,
       byHand ? row : null,
       h('button', { class: 'wide primary', key: 'file', onClick: download }, 'Download a file'),
@@ -115,11 +129,11 @@ function showImport(k: TransferHooks, back: () => void): void {
   const again = (): void => showImport(k, back);
   const picker = Object.assign(h('input'), { type: 'file', hidden: true });
   picker.setAttribute('aria-label', 'Save file');
-  picker.addEventListener('change', async () => {
+  picker.addEventListener('change', () => {
     const file = picker.files?.[0];
     if (!file) return;
     if (file.size > MOST_BYTES) showRefusal(k, 'foreign', again);
-    else void openSave(k, await file.text(), again);
+    else void openSave(k, file.text(), again);
   });
   const form = h('form', {}, row, h('button', { class: 'wide', key: 'paste', onClick: () => void openSave(k, input.value, again) }, 'Open the code'));
   form.addEventListener('submit', (e) => {
@@ -138,10 +152,16 @@ function showImport(k: TransferHooks, back: () => void): void {
 }
 
 /** Reads a save and shows what is in it. Nothing changes until the player says so. */
-export async function openSave(k: TransferHooks, text: string, back: () => void): Promise<void> {
-  const result = await readSave(text);
-  if (result.kind === 'refused') { showRefusal(k, result.reason, back); return; }
-  const { save } = result;
+export async function openSave(k: TransferHooks, text: string | Promise<string>, back: () => void): Promise<void> {
+  const isStillThere = k.watchMenu();
+  const result = await readSave(await text);
+  if (!isStillThere()) return;
+  if (result.kind === 'refused') showRefusal(k, result.reason, back);
+  else ask(k, result.save, back);
+}
+
+/** `isAgain` is for when another tab has changed what is on this device since the last time. */
+function ask(k: TransferHooks, save: Save, back: () => void, isAgain = false): void {
   const store = slotFor(save.isTest);
   const reason = refusalFor(store, save);
   if (reason) { showRefusal(k, reason, back); return; }
@@ -151,13 +171,13 @@ export async function openSave(k: TransferHooks, text: string, back: () => void)
     else k.arrive(save.isTest);
   };
   if (save.isTest) k.openMenu(() => testView(save, place, back));
-  else showReplace(k, save, place, back);
+  else showReplace(k, { save, place, back, isAgain });
 }
 
 const testView = (save: Save, place: () => void, back: () => void): MenuView => ({
-  title: 'Open this test save?', onClose: back,
+  title: 'Open this test save?', className: 'compare', startsAtTop: true, onClose: back,
   body: [
-    save.note ? h('p', {}, save.note) : null,
+    save.note ? h('p', { class: 'note' }, save.note) : null,
     h('p', { class: 'dim' }, 'It never touches your own game, and replaces the last test.'),
     contents([['In this test', storeOf(save)]]),
     h('button', { class: 'wide primary', key: 'place', onClick: place }, 'Open the test save'),
@@ -165,36 +185,70 @@ const testView = (save: Save, place: () => void, back: () => void): MenuView => 
   ],
 });
 
-function showReplace(k: TransferHooks, save: Save, place: () => void, back: () => void): void {
-  const store = slotFor(false);
-  const hasNothing = isEmpty(collectSave(store, false));
-  const again = (): void => showReplace(k, save, place, back);
-  k.openMenu(() => ({
-    title: 'Open this save?', onClose: back,
-    body: [
-      h('p', {}, hasNothing ? 'There is nothing on this device yet, so nothing gets lost.'
-        : 'It replaces everything here, also upgrades and achievements.'),
-      contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', store] as const])]),
-      hasNothing ? null : h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Keep what is here'),
-      hasNothing ? null : h('button', { class: 'wide', key: 'export', onClick: () => void showExport(k, { isTest: false, back: again }) }, 'Export what is here first'),
-      h('button', { class: hasNothing ? 'wide primary' : 'wide', key: 'place', onClick: place }, hasNothing ? 'Open the save' : 'Replace it'),
-      hasNothing ? h('button', { class: 'wide', key: 'back', onClick: back }, 'Not now') : null,
-    ],
-  }));
+interface Question {
+  readonly save: Save;
+  readonly place: () => void;
+  readonly back: () => void;
+  readonly isAgain: boolean;
 }
+
+function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question): void {
+  const store = slotFor(false);
+  /** What was on this device when the menu last told about it. */
+  let shown: string | null = null;
+  const replace = (): void => {
+    if (storedIn(store) === shown) place();
+    else ask(k, save, back, true);
+  };
+  k.openMenu(() => {
+    const hasExport = !isEmpty(collectSave(store, false));
+    shown = storedIn(store);
+    const hasNothing = shown === null;
+    return {
+      title: 'Open this save?', className: 'compare', startsAtTop: true, onClose: back,
+      body: [
+        isAgain ? h('p', { class: 'bad' }, 'Another tab has changed what is on this device. Look again.') : null,
+        h('p', {}, hasNothing ? 'There is nothing on this device yet, so nothing gets lost.' : 'It replaces everything on this device.'),
+        aboutUnreadable(unreadableIn(store), 'An export leaves that out. If you replace it, a copy stays in this browser.'),
+        aboutRun(store, storeOf(save)),
+        contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', store] as const])]),
+        hasNothing ? null : h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Keep what is here'),
+        hasExport ? h('button', { class: 'wide', key: 'export', onClick: () => void showExport(k, { isTest: false, back: () => ask(k, save, back) }) }, 'Export what is here first') : null,
+        h('button', { class: hasNothing ? 'wide primary' : 'wide', key: 'place', onClick: replace }, hasNothing ? 'Open the save' : 'Replace it'),
+        hasNothing ? h('button', { class: 'wide', key: 'back', onClick: back }, 'Not now') : null,
+      ],
+    };
+  });
+}
+
+/** What happens to the run here when a save takes its place. Null if the menu says enough about it. */
+function aboutRun(here: SaveStore, there: SaveStore): HTMLElement | null {
+  const [run, other] = [loadGame(here), loadGame(there)];
+  if (run.kind !== 'loaded') return null;
+  const { seed } = run.game;
+  if (loadProfile(there).endedSeeds.includes(seed)) return h('p', {}, 'The run here has ended on another device, so it ends here too.');
+  const same = other.kind === 'loaded' && other.game.seed === seed ? other.game : null;
+  const lost = keptEchoes(run.game) - (same ? keptEchoes(same) : 0);
+  if (lost > 0) return h('p', { class: 'bad' }, `You lose ${formatEchoes(lost)} of the run here. To keep ${lost === 1 ? 'it' : 'them'}, export what is here first.`);
+  return same && h('p', {}, 'Both are the same run.');
+}
+
+const CONTENTS = ['Echoes to spend', 'Upgrade levels', 'Achievements', 'Bosses beaten', 'Time in the run', 'Depth of the run', 'Echoes in the run'];
 
 /** What is in each of these, side by side. */
 function contents(sides: readonly (readonly [name: string, store: SaveStore])[]): HTMLElement {
   const columns = sides.map(([, store]) => {
-    const { echoes, bossesBeaten, runsEnded } = loadProfile(store);
+    const { echoes, perks, achievements, bossesBeaten } = loadProfile(store);
     const run = loadGame(store);
     return [
-      formatInt(echoes), formatInt(bossesBeaten), formatInt(runsEnded),
-      ...(run.kind === 'loaded' ? [`${formatMeters(run.game.deepestRow * WORLD.metersPerRow)}`, formatCash(run.game.cash)] : ['No run', 'None']),
+      ...(unreadableIn(store).includes('profile') ? ['Not readable', '', '', '']
+        : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, bossesBeaten].map(formatInt)),
+      ...(run.kind === 'loaded' ? [formatTime(run.game.playTime), formatMeters(run.game.deepestRow * WORLD.metersPerRow), formatInt(run.game.echoes)]
+        : [run.kind === 'broken' ? 'Not readable' : 'No run', '', '']),
     ];
   });
   const row = (label: string, cells: readonly string[], tag: 'th' | 'td' = 'td'): HTMLElement => h('tr', {}, h('th', {}, label), ...cells.map((cell) => h(tag, {}, cell)));
   return h('table', { class: 'contents' },
     row('', sides.map(([name]) => name), 'th'),
-    ...['Echoes to spend', 'Bosses beaten', 'Runs ended', 'Deepest point of the run', 'Cash of the run'].map((label, i) => row(label, columns.map((column) => column[i] ?? ''))));
+    ...CONTENTS.map((label, i) => row(label, columns.map((column) => column[i] ?? ''))));
 }

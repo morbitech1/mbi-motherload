@@ -5,6 +5,8 @@ export interface MenuView {
   readonly title: string;
   readonly className?: string;
   readonly body: (Node | null)[];
+  /** Starts at the top, also if that leaves the main button out of view. For text that the player has to see first. */
+  readonly startsAtTop?: boolean;
   /** Runs on Escape. Leave it out for menus the player has to answer. */
   readonly onClose?: () => void;
 }
@@ -65,6 +67,12 @@ export class MenuHost {
     this.refresh(true);
   }
 
+  /** Tells later whether the player is still in the menu that is open now, for work that takes a moment. */
+  watch(): () => boolean {
+    const { render } = this;
+    return () => this.render === render;
+  }
+
   close(): void {
     this.render = null;
     this.view = null;
@@ -98,7 +106,7 @@ export class MenuHost {
     if (body && place) body.scrollTop = place.scroll;
     const buttons = this.buttons();
     const same = place?.key ? buttons.find((b) => b.dataset['key'] === place.key) : undefined;
-    (same ?? this.startButton())?.focus({ preventScroll: !fresh });
+    (same ?? this.startButton())?.focus({ preventScroll: !fresh || view.startsAtTop === true });
   }
 
   /** The main button. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */

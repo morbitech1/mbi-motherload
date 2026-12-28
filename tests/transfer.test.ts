@@ -5,7 +5,7 @@ import { hasSave, holdsSave, loadGame, saveGame, serialize, takeSave, type SaveS
 import { seal } from '../src/sim/seal';
 import { createGame, maxFuel, maxHull, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
-import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
+import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, type Save } from '../src/sim/transfer';
 import { loadWin } from '../src/sim/win';
 import { setCell } from '../src/sim/world';
 import * as worlds from '../src/sim/world';
@@ -42,6 +42,16 @@ function state(g: Game): unknown {
   const data = JSON.parse(serialize(g));
   Object.assign(data.rig, { thrusting: null, driving: null });
   return data;
+}
+
+/** Has room for this many letters, as a real one does. */
+function small(store: TestStore, room: number): TestStore {
+  const { data } = store;
+  return { ...store, setItem: (key, value) => {
+    const used = [...data].reduce((sum, [k, text]) => sum + (k === key ? 0 : text.length), 0);
+    if (used + value.length > room) throw new Error('storage is full');
+    data.set(key, value);
+  } };
 }
 
 const contents = (store: TestStore): ReadonlyMap<string, string> => new Map(store.data);
@@ -102,6 +112,15 @@ describe('a run that goes from one device to another', () => {
     for (const key of ['zoom', 'steering']) expect(there.getItem(`gravelheart.${key}`)).toBeNull();
   });
 
+  it('is not all that makes an export worth it', () => {
+    expect(isEmpty(collectSave(makeStore(), false))).toBe(true);
+    const store = makeStore();
+    store.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 0 }));
+    expect(isEmpty(collectSave(store, false))).toBe(false);
+    expect(isEmpty(collectSave(device(null, 3), false))).toBe(false);
+    expect(isEmpty(collectSave(device(game(5)), false))).toBe(false);
+  });
+
   it('takes the place of what was there, also if the save has no run', async () => {
     const there = device(game(6), 40);
     there.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 0 }));
@@ -149,6 +168,36 @@ describe('what nobody can read', () => {
     there.removeItem('gravelheart.profile');
     placeSave(there, await pack(device(null, 17)), 'page');
     expect(there.getItem('gravelheart.profile.unreadable')).toBe('broken');
+  });
+
+  it('keeps a copy of a run too, or changes nothing if there is no room for that', async () => {
+    const newer = `{"version":2,"later":"${'x'.repeat(5_000)}"}`;
+    const save = await pack(device(game(5)));
+    const there = device(null, 15);
+    there.setItem('gravelheart.save', newer);
+    expect(unreadableIn(there)).toEqual(['run']);
+    const before = contents(there);
+    expect(placeSave(small(there, newer.length + save.run!.length), save, 'page')).toBe('notStored');
+    expect(contents(there)).toEqual(before);
+    expect(placeSave(there, save, 'page')).toBeNull();
+    expect(there.getItem('gravelheart.save.unreadable')).toBe(newer);
+    expect(unreadableIn(there)).toEqual([]);
+    // The next one finds a run that is fine, and leaves that copy alone.
+    placeSave(there, await pack(device(game(6))), 'page');
+    expect(there.getItem('gravelheart.save.unreadable')).toBe(newer);
+  });
+
+  it('still counts as something on the device', () => {
+    const store = makeStore();
+    expect(storedIn(store)).toBeNull();
+    store.setItem('gravelheart.zoom', '1');
+    expect(storedIn(store)).toBeNull();
+    const seen = new Set([null]) as Set<string | null>;
+    for (const [key, value] of [['save', '{"version":2}'], ['profile', '[]'], ['win', 'x'], ['save', '{"version":3}']]) {
+      store.setItem(`gravelheart.${key}`, value ?? '');
+      seen.add(storedIn(store));
+    }
+    expect(seen.size).toBe(5);
   });
 
   it('is refused as a run, and nothing changes', async () => {
@@ -212,6 +261,18 @@ describe('a run that has ended', () => {
     expect(placeSave(third, copy, 'page')).toBe('ended');
   });
 
+  it('does not cost what only a newer version knows, on whichever side it ended', async () => {
+    for (const [endedHere, endedThere] of [[[1], []], [[], [2]], [[1], [2]]] as const) {
+      const [here, there] = [device(null, 9), device(null, 5)];
+      saveProfile(here, { ...loadProfile(here), endedSeeds: endedHere });
+      saveProfile(there, { ...loadProfile(there), endedSeeds: endedThere });
+      const profile = { ...JSON.parse(here.getItem('gravelheart.profile') ?? ''), badges: ['later'], perks: { dig: 9, later: 2 } };
+      here.setItem('gravelheart.profile', JSON.stringify(profile));
+      expect(placeSave(there, await pack(here), 'page')).toBeNull();
+      expect(JSON.parse(there.getItem('gravelheart.profile') ?? '')).toEqual({ ...profile, endedSeeds: [...endedHere, ...endedThere] });
+    }
+  });
+
   it('is not in an export, although its save is still there', () => {
     const here = device(null);
     const g = game(5);
@@ -262,16 +323,6 @@ describe('an older copy of a run', () => {
 });
 
 describe('a browser that refuses to store a save', () => {
-  /** Has room for this many letters, as a real one does. */
-  function small(store: TestStore, room: number): TestStore {
-    const { data } = store;
-    return { ...store, setItem: (key, value) => {
-      const used = [...data].reduce((sum, [k, text]) => sum + (k === key ? 0 : text.length), 0);
-      if (used + value.length > room) throw new Error('storage is full');
-      data.set(key, value);
-    } };
-  }
-
   it('changes nothing, whichever part it refuses', async () => {
     const here = device(game(5), 120);
     here.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1, deepestRow: 534, playTime: 60, echoes: 2 }));
