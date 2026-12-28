@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from '../src/config';
+import { SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
@@ -43,6 +43,8 @@ describe('the radio in every run', () => {
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(3, 'd470')).toMatch(/fall on a white one/);
+    // The first shelves are where it helps most.
+    for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
     expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
   });
