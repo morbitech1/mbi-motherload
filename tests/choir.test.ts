@@ -757,7 +757,7 @@ describe('a slam on the Choir', () => {
   const sung = (i: number, left = 5): Turn => ({ kind: 'sing', bell: i, left });
   const wasted = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hitWasted' ? [e.why] : []));
 
-  it('breaks the song of a white bell, which drops with the rig on it and stays down for longer than a forked one', () => {
+  it('breaks the song of a white bell, which drops with the rig on it and stays down as long as a forked one', () => {
     const g = endure(inFight());
     hold(g, sung(1));
     over(g, bellAt(g, 1).x + 0.3, CROWN);
@@ -775,8 +775,7 @@ describe('a slam on the Choir', () => {
     expect(rode).toBeGreaterThan(0.2);
     expect([bell.place.kind, bell.hp, choirOf(g).notes.length]).toEqual(['stuck', CHOIR.bellHp, 0]);
     expect(g.rig.hull).toBe(hull);
-    expect(until(g, () => { hold(g); return bell.place.kind === 'rise'; }, {}, 9)).toBeCloseTo(CHOIR.riddenSeconds, 1);
-    expect(CHOIR.riddenSeconds).toBeGreaterThan(CHOIR.forkedSeconds);
+    expect(until(g, () => { hold(g); return bell.place.kind === 'rise'; }, {}, 9)).toBeCloseTo(CHOIR.forkedSeconds, 1);
   });
 
   // Or a rig could come down the shaft, break a song, drill for a moment, and be back up before anything can hit it.
@@ -789,12 +788,19 @@ describe('a slam on the Choir', () => {
     const { turn } = choirOf(g);
     expect(turn.kind).toBe('sing');
     expect(turn.kind === 'sing' && turn.bell).not.toBe(1);
-    expect(until(g, () => choirOf(g).notes.length > 0)).toBeLessThan(CHOIR.singSeconds + 0.05);
+    // The rig rides down, leaves a charge, and goes. The notes come long before it is back above the bells.
+    until(g, () => bellAt(g, 1).place.kind === 'stuck');
+    g.items.breach = 1;
+    expect(useItem(g, 'breach')).toBe(true);
+    until(g, () => choirOf(g).notes.length > 0, { up: true });
+    expect(g.rig.y).toBeGreaterThan(CROWN + 2.5);
   });
 
   it('is no safe way to win from the shaft: every stay that is worth anything gets hit', () => {
-    for (const seconds of [0.7, 0.9, 1.2]) {
+    // With a charge, the driver leaves it on the bell and goes as soon as a person can.
+    for (const [seconds, charges] of [[0.7, 0], [0.9, 0], [1.2, 0], [0.1, 9]] as const) {
       const g = inFight();
+      g.items.breach = charges;
       for (let y = CEILING - 6; y < CEILING; y++) for (const x of [18, 19, 20, 21]) setCell(g.world, x, y, CELL.empty);
       hold(g, { kind: 'rest', left: 1 });
       placeRig(g, 20, CEILING - 1);
@@ -802,15 +808,16 @@ describe('a slam on the Choir', () => {
       const fly = (y: number): Partial<Controls> => ({ up: g.rig.y + g.rig.vy * 0.12 > y, left: g.rig.x > 20.2, right: g.rig.x < 19.8 });
       let onFor = 0;
       let isDone = false;
-      for (let t = 0; t < 60 && g.status.kind === 'active'; t += DT) {
+      for (let t = 0; t < 110 && g.status.kind === 'active'; t += DT) {
         const c = choirOf(g);
         g.rig.fuel = maxFuel(g);
         const isDown = c.bells.some((bell) => !['hang', 'rise'].includes(bell.place.kind));
         if (!isDown) isDone = false;
         onFor = g.rig.onBoss ? onFor + DT : 0;
+        if (g.rig.onBoss && c.bells.some((bell) => bell.place.kind === 'stuck')) useItem(g, 'breach');
         const white = c.turn.kind === 'sing' ? bellAt(g, c.turn.bell) : null;
         let input: Partial<Controls> = fly(isDown || c.notes.length > 0 || c.bells.some((bell) => bell.place.kind === 'rise') ? CEILING - 1.5 : CEILING + 0.6);
-        if (g.rig.onBoss && onFor < seconds + 0.45 && !isDone) input = { down: true };
+        if (g.rig.onBoss && onFor < seconds + 0.42 && !isDone) input = { down: true };
         else if (g.rig.onBoss) isDone = true;
         else if (!isDown && white && (g.rig.press === 'new' || g.rig.y < CROWN - 5)) input = { down: true, left: g.rig.x > white.x + 0.2, right: g.rig.x < white.x - 0.2 };
         step(g, { ...NO_INPUT, ...input }, DT);
