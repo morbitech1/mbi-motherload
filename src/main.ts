@@ -10,7 +10,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
-import { resumeRadio, startRadio, step, useItem } from './sim/game';
+import { heardRadio, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
@@ -79,7 +79,7 @@ const scene = new Scene(canvas, zooms[way]);
 const fx = new Effects();
 const sound = new Sound();
 const menu = new MenuHost();
-const radio = new RadioPanel();
+const radio = new RadioPanel((message) => heardRadio(game, message));
 const toast = new Toast();
 const banner = new AchievementBanner(() => sound.unlock());
 
@@ -154,6 +154,9 @@ function closeMenu(): void {
   sound.click();
 }
 
+/** How many bosses the driver has beaten. A run also knows of the ones before it, if the profile is gone. */
+const wins = (): number => practice ?? Math.max(loadProfile(store).bossesBeaten, game.bossNumber);
+
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
   game = next;
@@ -163,6 +166,7 @@ function begin(next: Game): void {
     watch = watched.watch;
     banner.addEarlier(watched.earlier.length);
   }
+  game.bossesBeaten = wins(); // After the achievements, because an old run can still prove a win.
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -313,7 +317,7 @@ function confirmNew(): void {
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
-  const canSlam = hasMove(practice ?? loadProfile(store).bossesBeaten, 'slam');
+  const canSlam = hasMove(wins(), 'slam');
   const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill. Anything inside is lost`) : [];
   return {
     title: 'Controls', onClose,
@@ -753,7 +757,7 @@ function frame(now: number): void {
 
   if (running) {
     const { action, grounded, press, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: !grounded && press !== 'new' && hasMove(game.bossNumber, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: !grounded && press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);

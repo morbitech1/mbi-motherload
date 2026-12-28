@@ -33,7 +33,7 @@ export function armSlam(g: Game): void {
   const { rig } = g;
   if (rig.grounded) endFall(rig);
   else if (rig.vy <= 0) Object.assign(rig, { fallFrom: rig.y, slamming: false });
-  if (rig.slamming || rig.press !== 'new' || fallen(rig) < SLAM.minFall || g.status.kind !== 'active' || !hasMove(g.bossNumber, 'slam')) return;
+  if (rig.slamming || rig.press !== 'new' || fallen(rig) < SLAM.minFall || g.status.kind !== 'active' || !hasMove(g.bossesBeaten, 'slam')) return;
   rig.slamming = true;
   g.events.push({ kind: 'slamReady' });
 }

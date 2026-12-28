@@ -15,7 +15,6 @@ export const MOVES = {
   slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill. Anything inside is lost.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
-/** `bossesBeaten` is also the number of the boss of a run, because each win puts the next boss at the bottom. */
 export const hasMove = (bossesBeaten: number, id: MoveId): boolean => bossesBeaten > BOSS_KINDS.indexOf(MOVES[id].from);
 
 /** The moves that a win over this boss brings. A boss that comes back brings none. */

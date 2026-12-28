@@ -16,9 +16,7 @@ describe('the radio in every run', () => {
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
-    // The one about the ballast is for a driver who has it.
-    const ballast = { id: 'ballast', trigger: { kind: 'move' } };
-    for (const number of NUMBERS) expect(rules(number)).toEqual(number === 0 ? rules(0) : [...rules(0), ballast]);
+    for (const number of NUMBERS) expect(rules(number)).toEqual(rules(0));
     expect(new Set(radioFor(0).map((message) => message.id)).size).toBe(radioFor(0).length);
   });
 
@@ -45,7 +43,8 @@ describe('the radio in every run', () => {
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(3, 'd470')).toMatch(/fall on a white one/);
-    expect(radioFor(0).map((message) => message.text).join('\n')).not.toMatch(/ballast/);
+    // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
+    expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
   });
 
   it('says before the fight what a win costs and what it pays', () => {

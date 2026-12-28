@@ -1,11 +1,12 @@
 import { bossKind, isReturn, type BossKind } from './bosses';
 import type { JobKind } from './jobs';
+import type { MoveId } from './moves';
 import type { PartId } from './parts';
 
 export type RadioTrigger =
   | { readonly kind: 'start' }
   /** A run goes on that is older than a move that its driver has. */
-  | { readonly kind: 'move' }
+  | { readonly kind: 'move'; readonly move: MoveId }
   /**
    * `drill` is the lowest drill tier that gets the message, counted from 0. A cheap rig with a few fuel cans
    * can dive far, so a big bonus waits for a better drill. It does not come after the boss has fallen, in a run
@@ -146,15 +147,15 @@ const RETURNS = {
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;
 
 const BALLAST: RadioMessage = {
-  id: 'ballast', trigger: { kind: 'move' },
+  id: 'ballast', trigger: { kind: 'move', move: 'slam' },
   ...quill('My old ballast is bolted under your rig. A desk has no use for it. Press down while you fall. After 3 tiles, you break the ground that you land on. After 12, you smash rock one kind too hard for your drill. Ore, relics, and echoes in the way are lost.'),
 };
 
 const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), BALLAST];
 
-const SETS = { first: FIRST, choir: retell(CHOIR), keeperAgain: retell({ ...LATER, ...RETURNS.keeper }), choirAgain: retell({ ...LATER, ...RETURNS.choir }) };
+const SETS = { first: [...FIRST, BALLAST], choir: retell(CHOIR), keeperAgain: retell({ ...LATER, ...RETURNS.keeper }), choirAgain: retell({ ...LATER, ...RETURNS.choir }) };
 
-/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver has done. The one about the ballast needs a win over the Keeper. */
+/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver has done. */
 export function radioFor(bossNumber: number): readonly RadioMessage[] {
   if (bossNumber === 0) return SETS.first;
   if (!isReturn(bossNumber)) return SETS.choir;

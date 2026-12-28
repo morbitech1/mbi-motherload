@@ -11,7 +11,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { pick } from '../src/util';
 import { choirOf, plainGame } from './helpers';
-import { begin, button, down, play, reload, rigOnScreen, up } from './page';
+import { begin, button, currentGame, down, menuTitle, play, reload, rigOnScreen, tap, up } from './page';
 
 const COLUMN = 20;
 const GROUND = 60;
@@ -267,6 +267,99 @@ describe('a slam with a finger', () => {
   });
 });
 
+const shown = (key: string): HTMLElement | null => document.querySelector<HTMLElement>(`#screen:not([hidden]) button[data-key="${key}"]`);
+function editSave(change: (save: Record<string, any>) => void): void {
+  const save = JSON.parse(localStorage.getItem('gravelheart.save') ?? '');
+  change(save);
+  localStorage.setItem('gravelheart.save', JSON.stringify(save));
+}
+
+// Back then a win did not end the run, and a run did not know the number of its boss. It counts as one with the first boss.
+describe('a run from before bosses had numbers', () => {
+  /** Leaves such a run on the page, with what the driver had won by then. */
+  function leave(hasFallen: boolean, achievements: Record<string, unknown> | null): void {
+    start(14, 0);
+    placeRig(game, COLUMN + 0.5, -RIG.halfHeight);
+    game.radioLog.push('start');
+    reload();
+    editSave((save) => {
+      for (const key of ['bossNumber', 'fight']) delete save[key];
+      for (const key of ['fallFrom', 'press', 'slamming', 'onBoss']) delete save.rig[key];
+      Object.assign(save, { keeperFallen: hasFallen, endingDue: false });
+      save.rig.onKeeper = false;
+      delete save.feats.shocked;
+      delete save.items.fork;
+    });
+    localStorage.removeItem('gravelheart.profile');
+    if (achievements) localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 1, endedSeeds: [77], achievements, oresSold: [], relicsFound: [] }));
+    reload('kill');
+  }
+  const BEAT = { beat: { at: 1_798_451_676_501, run: { number: 1, seconds: 900 } } };
+  /** What the Controls page says, what comes over the radio, and how many rows a slam from 14 tiles breaks. */
+  function look(): { readonly hasLine: boolean; readonly told: number; readonly broken: number } {
+    button('continue').click();
+    shown('resume')?.click();
+    play(1);
+    const told = Number(!find('#radio').hidden && /ballast/.test(find('#radio p').textContent));
+    game = currentGame();
+    tap('Escape');
+    button('controls').click();
+    const hasLine = find('.keys').textContent.includes('Dead weight');
+    button('ok').click();
+    tap('Escape');
+    expect(menuTitle()).toBeNull();
+    placeRig(game, COLUMN + 0.5, GROUND - 14 - RIG.halfHeight);
+    play(0.05);
+    tap('ArrowDown');
+    down('ArrowDown');
+    play(0.05);
+    up('ArrowDown');
+    land();
+    return { hasLine, told, broken: rows() };
+  }
+  const HAS = { hasLine: true, told: 1, broken: 3 };
+
+  it.each<[string, boolean, Record<string, unknown> | null]>([
+    ['goes on after the win', true, BEAT],
+    ['goes on after the win, and its profile is gone', true, null],
+    ['began after the win', false, BEAT],
+  ])('has the move and hears about it if it %s', (_, hasFallen, achievements) => {
+    leave(hasFallen, achievements);
+    expect(look()).toEqual(HAS);
+    // It is still a run with the Keeper, and the save says no more than before.
+    expect([game.bossNumber, game.boss.kind, game.boss.mode]).toEqual([0, 'keeper', hasFallen ? 'fallen' : 'asleep']);
+    reload();
+    expect(JSON.parse(localStorage.getItem('gravelheart.save') ?? '')).not.toHaveProperty('bossesBeaten');
+  });
+
+  it('slams with a finger too', () => {
+    leave(false, BEAT);
+    button('continue').click();
+    shown('resume')?.click();
+    game = currentGame();
+    for (let i = 0; i < 90; i++) { placeRig(game, COLUMN + 0.5, GROUND - 14 - RIG.halfHeight); play(1 / 60); }
+    point('pointerdown', 0, 3);
+    play(0.3);
+    expect(fill()).toBe(1);
+    point('pointerup', 0, 3);
+    land();
+    expect(rows()).toBe(3);
+  });
+
+  it('has no move if the driver has beaten nobody', () => {
+    leave(false, {});
+    expect(look()).toEqual({ hasLine: false, told: 0, broken: 0 });
+  });
+
+  it('is not the only one that knows of wins: one with the second boss has the move without a profile', () => {
+    start(14, 1);
+    placeRig(game, COLUMN + 0.5, -RIG.halfHeight);
+    reload();
+    localStorage.removeItem('gravelheart.profile');
+    expect(look()).toEqual(HAS);
+  });
+});
+
 describe('the words about Dead weight', () => {
   const beaten = (bossesBeaten: number): void => {
     localStorage.clear();
@@ -301,7 +394,6 @@ describe('the words about Dead weight', () => {
     }
   });
 
-  const shown = (key: string): HTMLElement | null => document.querySelector<HTMLElement>(`#screen:not([hidden]) button[data-key="${key}"]`);
   /** Plays for some seconds after a click on this button, and says what comes over the radio. */
   function heard(key: string, seconds: number): readonly string[] {
     button(key).click();
@@ -313,6 +405,8 @@ describe('the words about Dead weight', () => {
     }
     return [...seen];
   }
+  /** Seconds until the message about the ballast goes away. */
+  const READ = 12.5;
   const TOLD = /^My old ballast is .*Press down while you fall\..*3 tiles.*12.*smash.*lost\.$/;
 
   it.each([[0, 0], [1, 1], [2, 1], [3, 1], [6, 1]])('come over the radio in a run with boss %d that is older than the move, times %d', (bossNumber, times) => {
@@ -320,9 +414,32 @@ describe('the words about Dead weight', () => {
     placeRig(game, 20, -RIG.halfHeight);
     game.radioLog.push('start');
     reload();
-    expect(heard('continue', 2)).toEqual(times > 0 ? [expect.stringMatching(TOLD)] : []);
+    expect(heard('continue', READ)).toEqual(times > 0 ? [expect.stringMatching(TOLD)] : []);
     reload('kill');
     expect(heard('continue', 2)).toEqual([]);
+  });
+
+  it('come over the radio again until the driver had the time to read them', () => {
+    start();
+    placeRig(game, 20, -RIG.halfHeight);
+    reload();
+    for (const leave of [() => { tap('Escape'); button('title').click(); }, () => reload('kill'), () => reload()]) {
+      expect(heard('continue', READ - 3)).toEqual([expect.stringMatching(TOLD)]);
+      leave();
+    }
+    expect(heard('continue', READ)).toHaveLength(1);
+    tap('Escape');
+    button('title').click();
+    expect(heard('continue', 2)).toEqual([]);
+  });
+
+  it('do not come over the radio when the rig of that run is lost', () => {
+    start();
+    placeRig(game, 20, -RIG.halfHeight);
+    reload();
+    editSave((save) => { save.rig.hull = 0; });
+    expect(heard('continue', 4)).toEqual([]);
+    expect(menuTitle()).toBe('Rig lost');
   });
 
   it('come with the first message of a new run, and then not again', () => {

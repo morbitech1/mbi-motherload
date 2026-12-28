@@ -230,6 +230,9 @@ export class RadioPanel {
   private queue: RadioMessage[] = [];
   private current: { message: RadioMessage; age: number; typed: HTMLElement; rest: HTMLElement } | null = null;
 
+  /** `onHeard` gets each message that stood there until its time was up. */
+  constructor(private readonly onHeard: (message: RadioMessage) => void = () => {}) {}
+
   /** Messages during the fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
     if (message.trigger.kind.startsWith('boss')) this.clear();
@@ -259,6 +262,7 @@ export class RadioPanel {
     if (this.current.age > message.text.length / 48 + 6.5) {
       this.current = null;
       this.root.hidden = true;
+      this.onHeard(message);
     }
   }
 }

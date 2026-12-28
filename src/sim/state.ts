@@ -184,6 +184,11 @@ export interface Game {
   readonly outposts: Outpost[];
   /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
   readonly bossNumber: number;
+  /**
+   * How many bosses the driver has beaten by now, which decides about their moves. The page sets it from the profile, because
+   * a run from before bosses had numbers counts as one with the first boss. It is not in the save.
+   */
+  bossesBeaten: number;
   readonly boss: Boss;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
@@ -258,6 +263,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
     bossNumber,
+    bossesBeaten: bossNumber,
     boss: createBoss(bossNumber),
     radioLog: [],
     perks,
