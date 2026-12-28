@@ -530,6 +530,14 @@ describe('charges against the Choir', () => {
     expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 140 * CHOIR.blastShare);
   });
 
+  it.each([[3.2, true], [3.5, false]])('fall onto a bell in the floor from %d rows above it, and break into it: %s', (rows, counts) => {
+    const g = endure(inFight());
+    const bell = stick(g, 20);
+    setFrom(g, 20, bell.y - CHOIR.height - RIG.halfHeight - rows);
+    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - (counts ? 140 * CHOIR.blastShare : 0));
+    expect(g.events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
+  });
+
   it('land on a bell that hangs, and only shake it loose', () => {
     const g = endure(inFight());
     hold(g);
