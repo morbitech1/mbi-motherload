@@ -21,8 +21,8 @@ const RELIC = { color: '#ffd45e', label: 'Relic' } as const;
 const ECHO = { color: '#c9b2ff', label: 'Echo' } as const;
 /** What Perfect pitch points at has this key. */
 const PITCH_KEY = 'pitch';
-/** Half the size of its arrow, with the dots in front of it. */
-const SPLINTER_SIZE = 0.52;
+/** Half the size of its arrow, which is bigger than the others. */
+const SPLINTER_SIZE = 0.48;
 /** Seconds in which it comes and goes. */
 const FADE = 0.25;
 /** Anything closer than this needs no arrow, if the rig's light shows it. */
@@ -30,25 +30,21 @@ const NEAR = 5;
 /** How many tiles closer another marker has to be to get the arrow of a survey. Without this, it would switch back and forth between two. */
 const CLOSER = 2;
 
-/** A splinter with a light side and a dark side, and dots that run ahead of it. Nothing else on the screen has this shape. */
+/** A drop with its point ahead and a hole in the round end, like a pin on a map. The other arrows have a notch and no hole. */
 function drawSplinter(ctx: Ctx, color: string): void {
-  poly(ctx, [[0.24, 0], [-0.26, -0.2], [-0.46, 0], [-0.26, 0.2]]);
+  ctx.beginPath();
+  ctx.arc(-0.12, 0, 0.26, 1.05, Math.PI * 2 - 1.05);
+  ctx.lineTo(0.44, 0);
+  ctx.closePath();
   ctx.lineWidth = 0.1;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.fill();
-  poly(ctx, [[0.24, 0], [-0.26, -0.2], [-0.46, 0]]);
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  disc(ctx, -0.12, 0, 0.12);
+  ctx.fillStyle = color === DANGER_COLOR ? '#fff' : INK;
   ctx.fill();
-  for (const [x, size] of [[0.36, 0.065], [0.48, 0.045]] as const) {
-    disc(ctx, x, 0, size);
-    ctx.lineWidth = 0.05;
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.fill();
-  }
 }
 
 function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale: number): void {
