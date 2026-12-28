@@ -33,7 +33,7 @@ export function outpostProblem(g: Game): string | null {
   const row = Math.floor(rig.y);
   if (row < OUTPOST.minRow) return `Outposts work from ${(OUTPOST.minRow + 1) * WORLD.metersPerRow} m down`;
   if (row > OUTPOST.maxRow) return 'Too close to the chamber';
-  if (!rig.grounded || rig.onKeeper || rig.action.kind !== 'free') return 'Stand still on the ground first';
+  if (!rig.grounded || rig.onBoss || rig.action.kind !== 'free') return 'Stand still on the ground first';
   if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
   // The floor gets sealed. That would close the shaft next to a ledge, or bury what is there for good.
   const below = tileOf(getCell(world, x, row + 1)).kind;

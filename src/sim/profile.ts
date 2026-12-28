@@ -2,7 +2,8 @@ import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
-import type { Game } from './state';
+import { hasWon, keptEchoes, type Game } from './state';
+import { keepWin } from './win';
 
 const KEY = 'gravelheart.profile';
 /** Where a profile goes that nobody can read, so the next write does not destroy it. */
@@ -21,6 +22,8 @@ export interface Profile {
   readonly echoes: number;
   readonly perks: Readonly<Record<PerkId, number>>;
   readonly runsEnded: number;
+  /** The next run gets the boss with this number. A run that is lost does not change it. */
+  readonly bossesBeaten: number;
   /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
   readonly endedSeeds: readonly number[];
   readonly achievements: Unlocks;
@@ -29,7 +32,7 @@ export interface Profile {
   readonly relicsFound: readonly number[];
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bossesBeaten: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
 
@@ -71,12 +74,15 @@ export function loadProfile(store: SaveStore): Profile {
   const levels = isRecord(data['perks']) ? data['perks'] : {};
   const perks = { ...NO_PERKS };
   for (const id of PERK_IDS) perks[id] = count(levels[id], PERKS[id].levels.length);
+  const achievements = parseUnlocks(data['achievements']);
   return {
     echoes: count(data['echoes']),
     perks,
     runsEnded: count(data['runsEnded']),
+    // A profile from before bosses were counted says it with the achievement.
+    bossesBeaten: Math.max(count(data['bossesBeaten']), achievements.beat ? 1 : 0),
     endedSeeds: numbers(data['endedSeeds']),
-    achievements: parseUnlocks(data['achievements']),
+    achievements,
     oresSold: kinds(data['oresSold'], ORES.length),
     relicsFound: kinds(data['relicsFound'], RELICS.length),
   };
@@ -98,6 +104,7 @@ export function saveProfile(store: SaveStore, profile: Profile): boolean {
     store.setItem(KEY, JSON.stringify({
       ...data, ...profile,
       perks,
+      bossesBeaten: Math.max(profile.bossesBeaten, count(data?.['bossesBeaten'])),
       achievements: { ...others('achievements'), ...profile.achievements },
       oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
       relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
@@ -143,19 +150,24 @@ export function dropEndedSave(store: SaveStore): void {
 }
 
 /**
- * Ends a run for good and keeps its echoes. The profile is written first and names the run, so the
+ * Ends a run for good and keeps its echoes, with the ones for its boss if it fell. The profile is written first and names the run, so the
  * echoes count once and the save stays closed even if the page goes away before the save is erased.
  * Another tab may have put a different run in the save. That one stays.
+ * The end of a run that was won waits until the driver has seen it.
  * Returns false if the browser refused to store the echoes. The save is still there then.
  */
 export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
-  const kept = hasEnded(store, g) || saveProfile(store, {
+  const isPaid = hasEnded(store, g);
+  const kept = isPaid || saveProfile(store, {
     ...profile,
-    echoes: profile.echoes + g.echoes,
+    echoes: profile.echoes + keptEchoes(g),
     runsEnded: profile.runsEnded + 1,
+    // The number of the boss and not one more than before, so a second tab with the same boss cannot skip the next one.
+    bossesBeaten: Math.max(profile.bossesBeaten, g.boss.mode === 'fallen' ? g.bossNumber + 1 : 0),
     endedSeeds: [...profile.endedSeeds, g.seed],
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);
+  if (kept && !isPaid && hasWon(g)) keepWin(store, g);
   return kept;
 }

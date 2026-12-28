@@ -1,8 +1,9 @@
 import { TOWN_RESERVE } from '../config';
+import type { BossKind } from './bosses';
 
 /** The order is the order on the board. Profiles store these names, so do not change one. */
 export const ACHIEVEMENT_IDS = [
-  'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'edges',
+  'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'hum', 'choir', 'offbeat', 'edges',
   'sale', 'tiles', 'ores', 'relics', 'job', 'tenJobs', 'payday', 'outpost', 'allOutposts',
   'echo', 'bigEcho', 'runEnded', 'topPart', 'allParts', 'fumes', 'scraps', 'landing', 'lost',
 ] as const;
@@ -11,9 +12,9 @@ export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
 /** What a driver has to do. The numbers in the texts below have to match these. */
 export type Goal =
   | { readonly kind: 'depth'; readonly row: number }
-  | { readonly kind: 'keeperAwake' }
-  /** `quiet` means that no charge went off during the fight. */
-  | { readonly kind: 'keeperBeaten'; readonly quiet: boolean }
+  | { readonly kind: 'bossAwake'; readonly boss: BossKind }
+  /** `without` is what must not happen in the fight: a charge that goes off, or a shock from the floor that hits the rig. */
+  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' }
   /** Both edges of the map in one trip, at this row or deeper. */
   | { readonly kind: 'edges'; readonly row: number }
   | { readonly kind: 'sale' }
@@ -52,9 +53,12 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   depth1000: { name: 'Warm underfoot', how: 'You reached 1,000 m, where the magma starts.', goal: { kind: 'depth', row: 200 } },
   depth1600: { name: 'Company record', how: 'You reached 1,600 m.', goal: { kind: 'depth', row: 320 } },
   depth2000: { name: 'Close enough to feel it', how: 'You reached 2,000 m.', goal: { kind: 'depth', row: 400 } },
-  wake: { name: 'Sorry to wake you', how: 'You broke into the chamber at 2,600 m and woke the Keeper.', goal: { kind: 'keeperAwake' } },
-  beat: { name: 'Nine years late', how: 'You beat the Keeper and got Quill out.', goal: { kind: 'keeperBeaten', quiet: false } },
-  quiet: { name: 'No loud noises', how: 'You beat the Keeper with the drill alone. No charge went off in the fight.', goal: { kind: 'keeperBeaten', quiet: true } },
+  wake: { name: 'Sorry to wake you', how: 'You broke into the chamber at 2,600 m and woke the Keeper.', goal: { kind: 'bossAwake', boss: 'keeper' } },
+  beat: { name: 'Nine years late', how: 'You beat the Keeper and got Quill out.', goal: { kind: 'bossBeaten', boss: 'keeper' } },
+  quiet: { name: 'No loud noises', how: 'You beat the Keeper with the drill alone. No charge went off in the fight.', goal: { kind: 'bossBeaten', boss: 'keeper', without: 'charge' } },
+  hum: { name: 'Three part harmony', how: 'You broke into the chamber at 2,600 m and found the Choir.', goal: { kind: 'bossAwake', boss: 'choir' } },
+  choir: { name: 'A moment of silence', how: 'You beat the Choir and broke all three bells.', goal: { kind: 'bossBeaten', boss: 'choir' } },
+  offbeat: { name: 'Never on the beat', how: 'You beat the Choir, and the shock from the floor never hit you.', goal: { kind: 'bossBeaten', boss: 'choir', without: 'shock' } },
   edges: { name: 'Wall to wall', how: 'You touched the left and the right edge of the map in one trip, both at 100 m or deeper.', goal: { kind: 'edges', row: 20 } },
   sale: { name: 'Open for business', how: 'You sold your first ore at the assay office.', goal: { kind: 'sale' } },
   tiles: { name: 'Moving the moon', how: 'You dug 1,000 tiles in one run.', goal: { kind: 'tiles', count: 1_000 } },

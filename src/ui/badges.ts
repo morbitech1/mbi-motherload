@@ -15,6 +15,10 @@ const depth = (tip: number, color: string): string =>
 /** The Keeper, with crystals on its back. */
 const KEEPER = '<path d="M1.5 21.5 2.5 12l3.7 3L7.5 6l3 5L12.5 1.5 15 11l3-5 .5 9 3.5-3 .5 9.5z" fill="#d93a72"/>';
 
+/** One bell of the Choir. */
+const bell = (x: number, y: number, size: number, color: string): string =>
+  `<path d="M${x - 0.25 * size} ${y - size}h${0.5 * size}l${0.18 * size} ${0.62 * size} ${0.24 * size} ${0.38 * size}h${-1.34 * size}l${0.24 * size} ${-0.38 * size}z" fill="${color}"/>`;
+
 const gem = (row: number, column: number, color: string): string =>
   `<path d="M${12 + (column - row / 2) * 5.8} ${1 + row * 5.6}l2.4 2.5-2.4 2.5-2.4-2.5z" fill="${color}" stroke-width="0.8"/>`;
 
@@ -51,6 +55,11 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
   beat: `${KEEPER}<path class="cut" d="M6 15l3.5 3.5M9.5 15 6 18.5M14.5 15l3.5 3.5M18 15l-3.5 3.5" fill="none" stroke-width="1.6"/>`,
   quiet: '<rect x="8.8" y="9" width="6.4" height="10.5" rx="1" fill="#ef6a5b"/><path d="M12 9c0-3 4-1.5 4-4.5" fill="none" stroke-width="1.6"/>'
     + '<path class="gap" d="M5 19 19 5" fill="none" stroke-width="4.4"/><circle cx="12" cy="12" r="10" fill="none" stroke="#f2b14a" stroke-width="2.2"/><path d="M5 19 19 5" fill="none" stroke="#f2b14a" stroke-width="2.2"/>',
+  hum: '<path d="M1.5 2.5h21" fill="none" stroke-width="2"/><path d="M5 2.5v5M12 2.5V10M19 2.5v5" fill="none"/>'
+    + `${bell(5, 15, 7.5, '#d93a72')}${bell(19, 15, 7.5, '#d93a72')}${bell(12, 19, 9.5, '#ff9dbb')}<circle cx="12" cy="20.8" r="1.6" fill="#ffd98a"/>`,
+  choir: `${bell(12, 21.5, 19, '#d93a72')}<path class="cut" d="M12.5 2.5 9.5 8l4.5 4-4 4 2.5 5.5" fill="none" stroke-width="1.8"/>`,
+  offbeat: `<path d="M1.5 21.5 3 17l2 3 2-4.5 2.5 4 2.5-4 2.5 4L17 15.5 19 20l2-3 1.5 4.5z" fill="#ff9a4a"/>`
+    + `<path class="gap" d="M4 12.5h16" fill="none" stroke-width="1.4" stroke-dasharray="2 2"/>${bell(12, 10.5, 9, '#ff9dbb')}`,
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'
     + '<path d="M7.5 12.5h9M10.5 9 7 12.5l3.5 3.5M13.5 9 17 12.5 13.5 16" fill="none" stroke="#f2b14a" stroke-width="2"/>',
   sale: '<path d="M12 2.5v18.5M7.5 21.5h9" fill="none" stroke-width="2"/><path d="M4.5 6.5 19.5 4.5" fill="none" stroke-width="1.6"/>'

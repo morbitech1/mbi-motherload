@@ -32,7 +32,7 @@ await import('../src/main');
 // The page starts its own clock while it loads, so this one has to start after it.
 let now = performance.now();
 const dev: {
-  readonly game: Game; begin(game: Game): void; showTitle(): void; rigOnScreen(): RigOnScreen;
+  readonly game: Game; begin(game: Game): void; showStart(): void; rigOnScreen(): RigOnScreen;
 } = Reflect.get(window, 'dev');
 
 export const currentGame = (): Game => dev.game;
@@ -45,11 +45,11 @@ export function begin(game: Game): Game {
   return game;
 }
 
-/** Closes the page and opens the title of a new one, which knows only what the browser has stored. */
+/** Closes the page and opens a new one, which knows only what the browser has stored. */
 export function reload(how: 'close' | 'kill' = 'close'): void {
   if (how === 'close') window.dispatchEvent(new Event('pagehide'));
   dev.begin(createGame(0));
-  dev.showTitle();
+  dev.showStart();
 }
 
 /** Lets the page run for some seconds of game time. */
@@ -73,6 +73,27 @@ export function playHalfStep(): void {
 export function holdPhone(way: 'sideways' | 'upright'): void {
   const [on, off] = way === 'upright' ? ['portrait', 'landscape'] : ['landscape', 'portrait'];
   style.textContent = css.replaceAll(`(orientation: ${on})`, 'all').replaceAll(`(orientation: ${off})`, 'not all');
+}
+
+/** Turns on the styles for a window of this size, which jsdom does not look at, and the others off. */
+export function fitWindow(width: number, height: number): void {
+  Object.assign(window, { innerWidth: width, innerHeight: height });
+  const orientation = width >= height ? 'landscape' : 'portrait';
+  const ratio = (text: string): number => { const [w = NaN, h = NaN] = text.split('/').map(Number); return w / h; };
+  const fits = (condition: string): boolean => {
+    const [, name, value = ''] = /^\((.+): (.+)\)$/.exec(condition.trim()) ?? [];
+    switch (name) {
+      case 'min-width': return width >= Number.parseFloat(value);
+      case 'max-width': return width <= Number.parseFloat(value);
+      case 'max-height': return height <= Number.parseFloat(value);
+      case 'min-aspect-ratio': return width / height >= ratio(value);
+      case 'orientation': return value === orientation;
+      case 'prefers-reduced-motion': return false;
+      default: throw new Error(`no idea what ${condition} means`);
+    }
+  };
+  style.textContent = css.replace(/@media ([^{]+) \{/g, (_, query: string) =>
+    `@media ${query.split(',').some((part) => part.split(' and ').every(fits)) ? 'all' : 'not all'} {`);
 }
 
 let armed: Element | null = null;

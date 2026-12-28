@@ -1,4 +1,5 @@
 import { RIG, WORLD } from '../config';
+import { bossReward, type BossKind } from '../data/bosses';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import type { JobKind } from '../data/jobs';
@@ -12,7 +13,8 @@ import { NO_LOOK, refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
-import { createKeeper, type Keeper } from './keeper';
+import { createBoss, type Boss } from './boss';
+import type { AttackKind } from './keeper';
 import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
@@ -40,13 +42,13 @@ export interface Rig {
   vy: number;
   facing: -1 | 1;
   grounded: boolean;
-  onKeeper: boolean;
+  onBoss: boolean;
   thrusting: boolean;
   driving: boolean;
   action: RigAction;
   fuel: number;
   hull: number;
-  /** Seconds left in which the Keeper cannot hurt the rig again. */
+  /** Seconds left in which the boss cannot hurt the rig again. */
   mercy: number;
 }
 
@@ -54,16 +56,18 @@ export interface Charge {
   readonly x: number;
   readonly y: number;
   readonly radius: 1 | 2;
-  readonly keeperDamage: number;
+  readonly bossDamage: number;
   /** Index of the hardest rock the charge breaks. */
   readonly maxRock: number;
   fuse: number;
 }
 
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'keeper' | 'scuttle';
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
 
 export type Status =
   | { readonly kind: 'active' }
+  /** The boss has fallen. Nothing can hurt the rig anymore, and nothing it does counts. */
+  | { readonly kind: 'won' }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 
 export interface Stats {
@@ -83,8 +87,10 @@ export interface Feats {
   rightEdge: number;
   /** Used a slingshot, and not hurt since. */
   flung: boolean;
-  /** A charge went off since the Keeper woke up. */
+  /** A charge went off since the boss woke up. */
   blasted: boolean;
+  /** The shock of the Choir hit the rig since the Choir woke up. */
+  shocked: boolean;
 }
 
 export type GameEvent =
@@ -113,10 +119,16 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'keeperWindup'; readonly attack: string }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
-  | { readonly kind: 'keeperHurt'; readonly x: number; readonly y: number }
-  | { readonly kind: 'keeperFell'; readonly x: number; readonly y: number }
+  | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
+  | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }
+  /** The hush of the Choir is over, and the floor is dangerous. */
+  | { readonly kind: 'shock' }
+  /** The shock hit the rig. */
+  | { readonly kind: 'shocked' }
+  | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
+  | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 
 export interface Game {
@@ -145,7 +157,9 @@ export interface Game {
   /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
   readonly rocksCut: number[];
   readonly outposts: Outpost[];
-  readonly keeper: Keeper;
+  /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
+  readonly bossNumber: number;
+  readonly boss: Boss;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -165,7 +179,7 @@ export interface Game {
   jobsTrip: number;
   tremorIn: number;
   tremorLeft: number;
-  /** The Keeper has fallen, and the player has not seen the ending through yet. */
+  /** Only in a run from when a win did not end it: the boss has fallen, and the player has not seen the ending through yet. */
   endingDue: boolean;
   playTime: number;
 }
@@ -192,7 +206,7 @@ export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight -
 export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
-export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
+export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0): Game {
   const world = generateWorld(seed);
   const g: Game = {
     seed,
@@ -200,11 +214,11 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     seen: new Uint8Array(world.cells.length),
     rig: {
       x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
-      grounded: true, onKeeper: false, thrusting: false, driving: false,
+      grounded: true, onBoss: false, thrusting: false, driving: false,
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
-    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit') },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],
@@ -217,11 +231,12 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS): Game {
     },
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
-    keeper: createKeeper(),
+    bossNumber,
+    boss: createBoss(bossNumber),
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -253,8 +268,36 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.rig.hull <= 0) wreck(g, cause);
 }
 
+/** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
+export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pushY: number): boolean {
+  const { rig } = g;
+  if (rig.mercy > 0) return false;
+  rig.mercy = 0.9;
+  rig.vx = pushX;
+  rig.vy = pushY;
+  damageRig(g, damage, by);
+  return true;
+}
+
+/** Asks for the status as it is now. A step can change it halfway. */
+export const hasWon = (g: Pick<Game, 'status'>): boolean => g.status.kind === 'won';
+
 export function wreck(g: Game, cause: WreckCause): void {
   if (g.status.kind !== 'active') return;
   g.status = { kind: 'wrecked', cause };
   g.events.push({ kind: 'wrecked', cause });
 }
+
+/** Ends the run with the fall of the boss, which is at this place. */
+export function win(g: Game, x: number, y: number): void {
+  const { rig } = g;
+  g.status = { kind: 'won' };
+  rig.mercy = 0;
+  // A dig has no end anymore, so the rig goes back to where it started.
+  if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY, action: { kind: 'free' } });
+  g.events.push({ kind: 'bossFell', x, y });
+}
+
+/** What the driver keeps when the run ends now: the echoes found, and the ones for the boss if it has fallen. */
+export const bossEchoes = (g: Pick<Game, 'boss' | 'bossNumber'>): number => (g.boss.mode === 'fallen' ? bossReward(g.bossNumber) : 0);
+export const keptEchoes = (g: Pick<Game, 'boss' | 'bossNumber' | 'echoes'>): number => g.echoes + bossEchoes(g);

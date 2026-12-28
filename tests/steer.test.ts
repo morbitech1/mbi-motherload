@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
+import { CHOIR, hurtBell } from '../src/sim/choir';
+import { KEEPER } from '../src/sim/keeper';
 import { sightAt } from '../src/sim/sight';
 import { NO_INPUT, wreck, type Controls, type Game } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
-import { plainGame, putInCell } from './helpers';
+import { choirOf, keeperOf, plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, mouseClick, play, playHalfStep, reload, rigOnScreen, tap, up } from './page';
 
 let game: Game;
@@ -97,7 +100,7 @@ describe('the direction of a press', () => {
   const OFF: Dig = { kind: 'off' };
   const WAITING: Dig = { kind: 'waiting', left: 0.1, inAir: 0 };
   /** A rig that stands, and a finger that moves. */
-  const MOVES = { isStanding: true, moved: 100 };
+  const MOVES = { isStanding: true, isOnBoss: false, moved: 100 };
   const read = (degrees: number, before?: Controls): Controls => steerControls(...at(degrees), OFF, before);
 
   it.each([
@@ -171,11 +174,44 @@ describe('the direction of a press', () => {
   });
 
   it('stays down for a finger so close to the rig that a small wobble changes the angle a lot', () => {
-    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, moved: 11 }).kind).toBe('waiting');
-    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, moved: 13 })).toEqual(OFF);
-    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, moved: 22 }).kind).toBe('down');
-    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, moved: 26 })).toEqual(OFF);
-    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, moved: 0 })).toEqual(OFF);
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 11 }).kind).toBe('waiting');
+    expect(nextDig(WAITING, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 13 })).toEqual(OFF);
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 22 }).kind).toBe('down');
+    expect(nextDig({ kind: 'down' }, ...at(120, 0.6), 0.02, { isStanding: true, isOnBoss: false, moved: 26 })).toEqual(OFF);
+    expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, isOnBoss: false, moved: 0 })).toEqual(OFF);
+  });
+
+  describe('of a rig on a boss', () => {
+    const DRILLS: Dig = { kind: 'boss' };
+    const STATES: readonly Dig[] = [{ kind: 'new' }, OFF, WAITING, { kind: 'down' }, DRILLS];
+    const ON_BOSS = { ...MOVES, isOnBoss: true };
+
+    it('is down at once for any finger below the rig, also for one that slid there or came with the rig', () => {
+      for (const dig of STATES) {
+        for (const degrees of [180, 150, -146]) expect(nextDig(dig, ...at(degrees), 0.02, ON_BOSS), `${dig.kind} ${degrees}`).toEqual(DRILLS);
+      }
+      expect(steerControls(...at(170), DRILLS)).toEqual({ ...NO_INPUT, down: true });
+    });
+
+    it('leaves the sides and the way up free, and is down for a finger on the rig, which cannot steer', () => {
+      for (const dig of STATES) {
+        for (const degrees of [135, -135, 90, 45, 0]) {
+          const next = nextDig(dig, ...at(degrees), 0.02, ON_BOSS);
+          expect(next, `${dig.kind} ${degrees}`).toEqual(OFF);
+          expect(steerControls(...at(degrees), next)).toEqual(read(degrees));
+          expect(read(degrees)).not.toEqual(NO_INPUT);
+        }
+        for (const degrees of [180, 90, 0]) expect(nextDig(dig, ...at(degrees, 0.45), 0.02, ON_BOSS), `${dig.kind} ${degrees}`).toEqual(DRILLS);
+      }
+      // A finger on the border does not switch it on and off.
+      expect(nextDig(DRILLS, ...at(140), 0.02, ON_BOSS)).toEqual(DRILLS);
+      expect(nextDig(OFF, ...at(140), 0.02, ON_BOSS)).toEqual(OFF);
+    });
+
+    it('is over for good when the boss is gone from below the rig', () => {
+      for (const isStanding of [true, false]) expect(nextDig(DRILLS, ...at(180), 0.02, { ...MOVES, isStanding })).toEqual(OFF);
+      expect(secondsTo(DRILLS, 180)).toBe(Infinity);
+    });
   });
 });
 
@@ -744,6 +780,173 @@ describe('digging down with a press', () => {
     for (let t = 0; t < 1; t += 0.05) { pass(0.05); slide(1.4, 2.8); }
     expect(game.rig.x).toBeCloseTo(20.5);
     expect(game.stats.tilesDug).toBe(0);
+  });
+});
+
+describe('pressing on a boss', () => {
+  const FLOOR = WORLD.soilRows + WORLD.chamberRows;
+  const onLowestRow = (x: number): boolean => !isDug(x, FLOOR - 1);
+  const idle = (): boolean => find('.steer-mark').classList.contains('idle');
+  const fill = (): string => find('.steer-mark').style.getPropertyValue('--fill');
+
+  /**
+   * Both bosses, with the rig a bit above the place where it can stand on them. They do nothing on their own. The
+   * lowest row of the chamber is full of soil here, so a press that digs there shows.
+   */
+  const BOSSES = [
+    ['the Keeper', () => {
+      const k = keeperOf(game);
+      Object.assign(k, { mode: 'fighting', x: 20.5, attack: { kind: 'windup', next: 'shards', left: 1e6 } });
+      return { top: k.y - KEEPER.halfHeight, health: () => k.hp, leave: () => { k.x = 32; } };
+    }],
+    ['a bell', () => {
+      const c = choirOf(game);
+      const [bell] = c.bells;
+      if (!bell) throw new Error('no bell');
+      Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => { bell.place = { kind: 'rise' }; } };
+    }],
+    ['a bell that breaks', () => {
+      const c = choirOf(game);
+      const [bell] = c.bells;
+      if (!bell) throw new Error('no bell');
+      Object.assign(c, { mode: 'fighting', turn: { kind: 'rest', left: 1e6 } });
+      Object.assign(bell, { x: 20.5, y: CHOIR.stuckY, place: { kind: 'stuck', left: 1e6, forked: false } });
+      return { top: bell.y - CHOIR.height, health: () => bell.hp, leave: () => hurtBell(game, c, bell, 1e6) };
+    }],
+  ] as const;
+
+  /** Starts the fight, with the rig this many tiles above the boss. */
+  function meet(name: string, setUp: (typeof BOSSES)[number][1], height: number): ReturnType<typeof setUp> {
+    start();
+    // Another seed than the other tests, so none of them shows the achievements of this one.
+    game = plainGame(2, name === 'the Keeper' ? 0 : 1);
+    game.upgrades.engine = 4;
+    Object.assign(game.rig, { fuel: 1e6, hull: 1e6, mercy: 1e9 });
+    game.radioLog.push('d470');
+    for (let x = 0; x < WORLD.width; x++) setCell(game.world, x, FLOOR - 1, CELL.soil);
+    const boss = setUp();
+    Object.assign(game.rig, { x: 20.5, y: boss.top - 0.36 - height, vx: 0, vy: 0, grounded: false });
+    begin(game);
+    pass(1 / 60);
+    return boss;
+  }
+
+  it.each(BOSSES)('drills %s as soon as the rig lands, with a finger that was there before', (name, setUp) => {
+    const boss = meet(name, setUp, 1.5);
+    press(0.3, 3);
+    pass(0.3);
+    expect(game.rig.onBoss).toBe(false);
+    const full = boss.health();
+    for (let t = 0; t < 1 && !game.rig.onBoss; t += 1 / 60) pass(1 / 60);
+    expect(game.rig.onBoss).toBe(true);
+    pass(2 / 60);
+    expect(boss.health()).toBeLessThan(full);
+    expect([fill(), idle(), isShown('.steer-arrow')]).toEqual(['1', false, true]);
+  });
+
+  it.each(BOSSES)('drills %s with a finger that slides below the rig, and with a new one', (name, setUp) => {
+    const boss = meet(name, setUp, 0.02);
+    pass(0.2);
+    // The rig does not move yet, because this can still be the first finger of a pinch.
+    press(0, -0.7);
+    pass(0.05);
+    const full = boss.health();
+    slide(-0.4, 1);
+    pass(0.07);
+    const before = boss.health();
+    expect(before).toBeLessThan(full);
+    lift(-0.4, 1);
+    pass(0.5);
+    const rest = boss.health();
+    pass(0.5);
+    expect(boss.health()).toBe(rest);
+    press(0.4, 1);
+    pass(0.12);
+    expect(boss.health()).toBeLessThan(rest);
+  });
+
+  it('drills a bell that the rig flew to, with the finger that showed the way', () => {
+    const boss = meet('a bell', BOSSES[1][1], 1.2);
+    // Next to the wall the camera stands still, so the rig comes to the finger.
+    const [bell] = choirOf(game).bells;
+    Object.assign(bell!, { x: 3.4 });
+    Object.assign(game.rig, { x: 1.4, y: boss.top - 1.56, vx: 0, vy: 0, grounded: false });
+    begin(game);
+    const finger = resting(2, 2);
+    press(2, 2);
+    for (let t = 0; t < 1.5; t += 0.1) { pass(0.1); slide(0, 0, finger); }
+    expect(game.rig.onBoss).toBe(true);
+    expect(boss.health()).toBeLessThan(CHOIR.bellHp);
+  });
+
+  it.each(BOSSES)('never digs the ground with the same finger once %s is gone, only with a new one', (name, setUp) => {
+    const boss = meet(name, setUp, 0.02);
+    press(0, 3);
+    pass(0.5);
+    expect(game.rig.onBoss).toBe(true);
+    const finger = resting(0, 3);
+    boss.leave();
+    for (let t = 0; t < 3; t += 0.1) {
+      pass(0.1);
+      slide(0, 0, finger);
+      expect(onLowestRow(20), t.toFixed(1)).toBe(true);
+    }
+    expect(game.rig).toMatchObject({ grounded: true, onBoss: false, action: { kind: 'free' } });
+    expect([fill(), idle(), isShown('.steer-arrow')]).toEqual(['0', true, false]);
+    lift(0, 0, finger);
+    press(0, 2);
+    pass(0.2);
+    expect(game.rig.action.kind).toBe('free');
+    pass(0.1);
+    expect(game.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+  });
+
+  const TURNS = [
+    ['the Keeper', { kind: 'stalk', left: 1e6 }], ['the Keeper', { kind: 'windup', next: 'spines', left: 1e6 }], ['the Keeper', { kind: 'spines', left: 1e6 }],
+    ['a bell', { kind: 'rest', left: 1e6 }], ['a bell', { kind: 'sing', bell: 1, left: 1e6 }], ['a bell', { kind: 'hush', left: 1e6 }], ['a bell', { kind: 'shock', left: 1e6 }],
+  ] as const;
+  it.each(TURNS)('lets the rig off %s at once, to the side and up, during %o', (name, turn) => {
+    for (const [x, y] of [[2, 0], [-2, 0], [2.5, 2.3], [-2.5, 2.3], [0, -2], [2, -2]] as const) {
+      const [, setUp] = BOSSES.find(([boss]) => boss === name)!;
+      meet(name, setUp, 0.02);
+      Object.assign(game.boss, name === 'the Keeper' ? { attack: { ...turn } } : { turn: { ...turn } });
+      press(0, 1.5);
+      pass(0.3);
+      expect(game.rig.onBoss).toBe(true);
+      slide(x, y);
+      pass(2 / 60);
+      const { vx, thrusting } = game.rig;
+      expect([Math.sign(vx), thrusting], `${x}, ${y}`).toEqual([Math.sign(x), y < 0]);
+      for (let t = 0; t < 1; t += 0.05) { pass(0.05); slide(x, y); }
+      expect(game.rig.onBoss, `${x}, ${y}`).toBe(false);
+      lift(x, y);
+    }
+  });
+
+  it('changes nothing on the floor next to a boss', () => {
+    meet('a bell', BOSSES[1][1], 0.02);
+    Object.assign(game.rig, { x: 26.5, y: FLOOR - 1.36, vx: 0, vy: 0 });
+    pass(0.5);
+    press(3, 0);
+    pass(0.1);
+    slide(0, 2);
+    pass(2);
+    expect(onLowestRow(26)).toBe(true);
+    expect([fill(), idle()]).toEqual(['0', true]);
+  });
+
+  it('leaves a press that just misses the joypad without any effect', () => {
+    const boss = meet('a bell', BOSSES[1][1], 0.02);
+    pass(0.2);
+    const { x, y } = rigOnScreen();
+    find('.stick').getBoundingClientRect = () => new DOMRect(x + 39, y + 90, 156, 156);
+    const full = boss.health();
+    press(0, 0, { ...FINGER, clientX: x + 20, clientY: y + 130 });
+    pass(0.5);
+    expect(boss.health()).toBe(full);
+    expect(idle()).toBe(true);
   });
 });
 

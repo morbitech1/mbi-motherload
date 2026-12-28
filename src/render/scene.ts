@@ -1,5 +1,6 @@
 import { WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
+import { bossHealth, canDrillBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
@@ -15,6 +16,7 @@ import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
 import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
+import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
@@ -31,6 +33,16 @@ const PAINT_TIME = 4;
 export interface HiddenLight {
   readonly lit: number;
   readonly shown: number;
+}
+
+function drawBoss(ctx: Ctx, g: Game, time: number): void {
+  if (g.boss.kind === 'keeper') drawKeeper(ctx, g.boss, time);
+  else drawChoir(ctx, g.boss, bossHealth(g), time);
+}
+
+function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
+  if (g.boss.kind === 'keeper') drawKeeperAttacks(ctx, g.boss, time);
+  else drawChoirAttacks(ctx, g.boss, time);
 }
 
 export class Scene {
@@ -219,12 +231,12 @@ export class Scene {
       }
       drawTown(ctx, time, near, text);
     }
-    if (chamberVisible) this.drawInSight(g, () => drawKeeper(ctx, g.keeper, time));
+    if (chamberVisible) this.drawInSight(g, () => drawBoss(ctx, g, time));
     if (!hideRig) drawJobSites(ctx, g, time);
     drawOutposts(ctx, g, time);
     this.drawCharges(g, time);
     if (!hideRig) this.drawRigAt(g, time, dt);
-    if (chamberVisible) this.drawInSight(g, () => drawKeeperAttacks(ctx, g.keeper, time));
+    if (chamberVisible) this.drawInSight(g, () => drawBossAttacks(ctx, g, time));
     fx.draw(ctx);
 
     this.drawGlow(g, left, top, time);
@@ -270,7 +282,7 @@ export class Scene {
     const { ctx } = this;
     const { rig } = g;
     const digging = rig.action.kind === 'digging' ? rig.action.dir : null;
-    const drillingKeeper = rig.onKeeper && g.keeper.mode === 'fighting';
+    const drillingBoss = canDrillBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
     ctx.save();
@@ -278,7 +290,7 @@ export class Scene {
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
-      dig: digging ?? (drillingKeeper ? 'down' : null),
+      dig: digging ?? (drillingBoss ? 'down' : null),
       thrusting: rig.thrusting,
       driving: rig.driving,
       time,

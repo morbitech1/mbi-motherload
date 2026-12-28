@@ -51,11 +51,11 @@ export function lightOf(g: Game): Light {
   };
 }
 
-/** The Keeper's chamber is one open room, so a rig in it sees all of it. */
+/** The chamber of the boss is one open room, so a rig in it sees all of it. */
 export const inChamber = (g: Game): boolean => g.rig.y > WORLD.soilRows;
 
 /** The chamber also stays lit during a fight, because the rig can hide in the shaft above it. */
-export const isChamberLit = (g: Game): boolean => inChamber(g) || g.keeper.mode === 'fighting';
+export const isChamberLit = (g: Game): boolean => inChamber(g) || g.boss.mode === 'fighting';
 
 /** Where a point lies in the lamp's light: 0 is the rig, and 1 is the edge. */
 export const lampDistance = (g: Game, { across, upDown }: Light, x: number, y: number): number =>

@@ -1,24 +1,26 @@
 import { MAX_ITEM_STACK, PRICES, SIGHT, TREMOR, WORLD } from '../config';
+import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
-import { RADIO, WAGES_FOR_QUILL, type RadioTrigger } from '../data/radio';
+import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastKeeper, stepKeeper, wouldWasteCharge } from './keeper';
+import { blastBoss, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
+import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
-import { cargoUnits, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
+import { cargoUnits, hasWon, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
 
 function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
-  for (const message of RADIO) {
+  for (const message of radioFor(g.bossNumber)) {
     if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
     g.radioLog.push(message.id);
     g.cash += message.bonus ?? 0;
@@ -31,7 +33,7 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 // ---- Charges and tremors ----------------------------------------------------
 
 /** Clears a square, and one more tile straight down so the smallest charge gets through a whole shelf. */
-function explode(g: Game, { x, y, radius, keeperDamage, maxRock }: Charge): void {
+function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
@@ -49,7 +51,7 @@ function explode(g: Game, { x, y, radius, keeperDamage, maxRock }: Charge): void
   }
   g.events.push({ kind: 'explosion', x, y, radius });
   if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
-  blastKeeper(g, x, y, radius, keeperDamage);
+  blastBoss(g, x, y, radius, bossDamage);
 }
 
 function stepCharges(g: Game, dt: number): void {
@@ -92,7 +94,7 @@ export function tremor(g: Game): void {
 
 function stepTremor(g: Game, dt: number): void {
   g.tremorLeft = Math.max(0, g.tremorLeft - dt);
-  if (g.deepestRow < TREMOR.minDeepestRow || g.keeper.mode === 'fighting') return;
+  if (g.deepestRow < TREMOR.minDeepestRow || g.boss.mode === 'fighting') return;
   g.tremorIn -= dt;
   if (g.tremorIn > 0) return;
   g.tremorIn = TREMOR.minGap + g.rng() * (TREMOR.maxGap - TREMOR.minGap);
@@ -102,7 +104,13 @@ function stepTremor(g: Game, dt: number): void {
 // ---- Main step ---------------------------------------------------------------
 
 export function step(g: Game, input: Controls, dt: number): void {
-  if (g.status.kind !== 'active') return;
+  if (g.status.kind === 'wrecked') return;
+  if (hasWon(g)) {
+    // The driver can still move and look around until the story comes.
+    stepRig(g, input, dt);
+    look(g);
+    return;
+  }
   g.playTime += dt;
   stepRig(g, input, dt);
   look(g);
@@ -110,17 +118,16 @@ export function step(g: Game, input: Controls, dt: number): void {
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
   stepCharges(g, dt);
-  const before = g.keeper.mode;
-  stepKeeper(g, input.down, dt);
-  if (before === 'asleep' && g.keeper.mode === 'fighting') sendRadio(g, (t) => t.kind === 'keeperWakes');
-  if (g.keeper.mode === 'fighting' && !g.keeper.saidHalf && g.keeper.hp < 650) {
-    g.keeper.saidHalf = true;
-    sendRadio(g, (t) => t.kind === 'keeperHalf');
+  const before = g.boss.mode;
+  stepBoss(g, input.down, dt);
+  if (before === 'asleep' && g.boss.mode === 'fighting') sendRadio(g, (t) => t.kind === 'bossWakes');
+  if (g.boss.mode === 'fighting' && !g.boss.saidHalf && isHalfBeaten(g)) {
+    g.boss.saidHalf = true;
+    sendRadio(g, (t) => t.kind === 'bossHalf');
   }
-  if (g.keeper.mode === 'fallen' && !g.radioLog.includes('fall')) {
-    sendRadio(g, (t) => t.kind === 'keeperFalls');
-    g.cash += WAGES_FOR_QUILL;
-    g.endingDue = true;
+  if (hasWon(g)) {
+    sendRadio(g, (t) => t.kind === 'bossFalls');
+    return;
   }
   stepTremor(g, dt);
   if (g.status.kind === 'active') stepGear(g);
@@ -128,7 +135,7 @@ export function step(g: Game, input: Controls, dt: number): void {
   const row = rigRow(g);
   noteDepth(g, row);
   sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
-    && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.keeper.mode !== 'fallen')));
+    && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.boss.mode !== 'fallen')));
 }
 
 // ---- Items -------------------------------------------------------------------
@@ -155,8 +162,8 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
-      if (wouldWasteCharge(g)) return refuse('The Keeper is braced. One blast at a time');
-      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, keeperDamage: effect.keeperDamage, maxRock: effect.maxRock, fuse: 0.7 });
+      if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
+      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: 0.7 });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
     case 'fling':
@@ -168,6 +175,12 @@ export function useItem(g: Game, id: ItemId): boolean {
       if (atSurface) return refuse('You are already up top');
       rideHome(g);
       break;
+    case 'fork': {
+      const problem = forkProblem(g);
+      if (problem) return refuse(problem);
+      strikeFork(g);
+      break;
+    }
     case 'outpost': {
       const problem = outpostProblem(g);
       if (problem) return refuse(problem);
@@ -265,6 +278,9 @@ export function buyPart(g: Game, id: PartId, tier: number): boolean {
   return true;
 }
 
+/** Only the Choir answers a tuning fork, so the store has none in the other runs. */
+export const isOffered = (g: Game, id: ItemId): boolean => id !== 'fork' || g.boss.kind === 'choir';
+
 /** What the next one costs, or null when the driver cannot hold more. */
 export function itemPrice(g: Game, id: ItemId): number | null {
   if (id === 'outpost') return g.items.outpost > 0 ? null : kitPrice(g);
@@ -273,7 +289,7 @@ export function itemPrice(g: Game, id: ItemId): number | null {
 
 export function buyItem(g: Game, id: ItemId): boolean {
   const price = itemPrice(g, id);
-  if (price === null || g.cash < price) return false;
+  if (price === null || g.cash < price || !isOffered(g, id)) return false;
   g.cash -= price;
   g.items[id] += 1;
   return true;

@@ -9,7 +9,7 @@ const setTouch = (on: boolean): void => { document.body.classList.toggle('touch'
 export type Side = 'left' | 'right';
 export const joypadSide = (): Side => (document.body.classList.contains('lefty') ? 'left' : 'right');
 
-const SIDE_KEY = 'gravelheart.joypad';
+export const SIDE_KEY = 'gravelheart.joypad';
 
 /** Each device remembers its own side. Anything unreadable means right. */
 export function loadSide(store: SaveStore): void {
@@ -30,7 +30,7 @@ export function switchSide(store: SaveStore): void {
 /** Whether the joypad has stepped back, because the player steers by touching the game. */
 export const joypadIsAway = (): boolean => document.body.classList.contains('joypad-away');
 
-const STEERING_KEY = 'gravelheart.steering';
+export const STEERING_KEY = 'gravelheart.steering';
 
 /** What this device remembers about the joypad. Null means that it never stepped back here. */
 function storedSteering(store: SaveStore): string | null {

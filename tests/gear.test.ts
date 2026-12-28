@@ -5,7 +5,7 @@ import { JOB_LEVEL } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { NO_PERKS, PERKS, perkValue } from '../src/data/perks';
-import { RADIO } from '../src/data/radio';
+import { radioFor } from '../src/data/radio';
 import { ROCKS } from '../src/data/rocks';
 import { buyPart, orePrice, sellAll, useItem } from '../src/sim/game';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearPay, gearStep, gearToBringHome, goalAmount, openGearJobs, tierNeeded } from '../src/sim/gear';
@@ -638,7 +638,7 @@ describe('equipment jobs', () => {
   it('end after the last one, and one message says so', () => {
     for (const id of PART_IDS) {
       const g = atStep(id, 5);
-      const last = RADIO.find((m) => m.trigger.kind === 'gearDone' && m.trigger.part === id);
+      const last = radioFor(0).find((m) => m.trigger.kind === 'gearDone' && m.trigger.part === id);
       expect(last?.text.length).toBeLessThan(120);
       const sent = (): string[] => run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
       run(g, 0.1);
