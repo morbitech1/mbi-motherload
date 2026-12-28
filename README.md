@@ -109,7 +109,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 You can take your run, echoes, upgrades, and achievements to another device or another address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
 
 1. On the first device, select **Move a save** on the title or in the pause menu.
-2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 characters with a run in it.
+2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 to 15,000 characters with a run in it, and more after a long run.
 3. On the other device, select **Move a save** on the title, then **Open a save** if the menu shows it.
 4. Choose the file or paste the code. The game shows what is in the save and what is on the device, and says what you would lose.
 5. Select **Replace it**. Until then, nothing changes. To keep what is on the device, select **Export what is here first**.
