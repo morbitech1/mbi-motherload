@@ -28,7 +28,16 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
   }
 }
 
-export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'start');
+/** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
+export function startRadio(g: Game): void {
+  sendRadio(g, (t) => t.kind === 'start');
+  for (const { id, trigger } of radioFor(g.bossNumber)) if (trigger.kind === 'move') g.radioLog.push(id);
+}
+
+/** Tells about a move that came into the game after this run had started. */
+export function resumeRadio(g: Game): void {
+  if (g.status.kind === 'active') sendRadio(g, (t) => t.kind === 'move');
+}
 
 // ---- Charges and tremors ----------------------------------------------------
 

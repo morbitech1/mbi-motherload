@@ -261,8 +261,43 @@ describe('the words about Dead weight', () => {
       expect(open('controls').includes('Down in the air'), `${count} beaten`).toBe(has);
       beaten(count);
       const perks = open('perks');
-      expect(perks.includes('Won from bosses')).toBe(has);
-      expect(/Dead weight.*3 tiles.*From the Keeper/s.test(perks)).toBe(has);
+      expect(perks.includes('Won from bosses')).toBe(count > 0);
+      expect(/Dead weight.*3 tiles.*12.*smash rock.*lost.*From the Keeper/s.test(perks)).toBe(count > 0);
+    }
+  });
+
+  const shown = (key: string): HTMLElement | null => document.querySelector<HTMLElement>(`#screen:not([hidden]) button[data-key="${key}"]`);
+  /** Plays for some seconds after a click on this button, and says what comes over the radio. */
+  function heard(key: string, seconds: number): readonly string[] {
+    button(key).click();
+    const seen = new Set<string>();
+    for (let t = 0; t < seconds; t += 0.5) {
+      shown('resume')?.click();
+      play(0.5);
+      if (!find('#radio').hidden) seen.add(find('#radio p').textContent);
+    }
+    return [...seen];
+  }
+  const TOLD = /^My old ballast is .*Press down while you fall\..*3 tiles.*12.*smash.*lost\.$/;
+
+  it.each([[0, 0], [1, 1], [2, 1], [3, 1], [6, 1]])('come over the radio in a run with boss %d that is older than the move, times %d', (bossNumber, times) => {
+    start(14, bossNumber);
+    placeRig(game, 20, -RIG.halfHeight);
+    game.radioLog.push('start');
+    reload();
+    expect(heard('continue', 2)).toEqual(times > 0 ? [expect.stringMatching(TOLD)] : []);
+    reload('kill');
+    expect(heard('continue', 2)).toEqual([]);
+  });
+
+  it('come with the first message of a new run, and then not again', () => {
+    for (const count of [1, 2, 3]) {
+      beaten(count);
+      reload('kill');
+      // A second message would come once the first one is gone.
+      expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*press down while you fall/)]);
+      reload();
+      expect(heard('continue', 2)).toEqual([]);
     }
   });
 });

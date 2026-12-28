@@ -16,7 +16,9 @@ describe('the radio in every run', () => {
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
-    for (const number of NUMBERS) expect(rules(number)).toEqual(rules(0));
+    // The one about the ballast is for a driver who has it.
+    const ballast = { id: 'ballast', trigger: { kind: 'move' } };
+    for (const number of NUMBERS) expect(rules(number)).toEqual(number === 0 ? rules(0) : [...rules(0), ballast]);
     expect(new Set(radioFor(0).map((message) => message.id)).size).toBe(radioFor(0).length);
   });
 
@@ -39,6 +41,7 @@ describe('the radio in every run', () => {
   it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
     expect(bossStory(0).join('\n')).toMatch(/Quill unbolts the old ballast.*under yours/s);
     expect(say(1, 'start')).toMatch(/press down while you fall.*ballast/);
+    for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*press down while you fall/);
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(3, 'd470')).toMatch(/fall on a white one/);

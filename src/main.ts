@@ -10,7 +10,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
-import { startRadio, step, useItem } from './sim/game';
+import { resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
@@ -245,6 +245,7 @@ function continueSaved(): void {
   switch (result.kind) {
     case 'loaded': {
       begin(result.game);
+      resumeRadio(game);
       const { rig, status } = game;
       const waits = rig.grounded && rig.y <= 0 && rig.action.kind === 'free';
       if (result.oldRules) showNewRule();
