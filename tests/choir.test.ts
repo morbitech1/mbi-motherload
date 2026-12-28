@@ -667,7 +667,7 @@ describe('the tuning fork', () => {
     expect(refusal(g)).toBe('One bell is loose already');
     until(g, () => choirOf(g).bells.every((bell) => bell.place.kind === 'hang'), {}, 12);
     hold(g);
-    expect(refusal(g)).toBe('The bells still ring from the last fork');
+    expect(refusal(g)).toBe('The bells still ring from the last hit');
     until(g, () => choirOf(g).ringing === 0, {}, CHOIR.ringSeconds);
     hold(g);
     for (const bell of choirOf(g).bells) bell.place = { kind: 'rise' };
