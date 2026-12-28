@@ -532,19 +532,17 @@ describe('the scene', () => {
         return at < 0;
       });
     };
-    const [one, two, three] = [added(3), added(8), added(12)];
-    // Each row has a mark of its own, below the one before it.
-    const forOneRow = two.length - one.length;
-    expect(forOneRow).toBeGreaterThan(0);
-    expect(three.length - two.length).toBe(forOneRow);
-    const bottoms = [one, two, three].map((pieces) => Math.max(...pieces.map(({ bottom }) => bottom)));
-    expect(bottoms).toEqual([...new Set(bottoms)].sort((a, b) => a - b));
-    expect(added(7.9)).toEqual(one);
-    expect(added(11.9)).toEqual(two);
-    // From 12 tiles, all of it turns white. Only the outline keeps its color.
-    const [gold, white] = [two, three].map((pieces) => new Set(pieces.map(({ color }) => color)));
-    expect([gold?.has('#ffffff'), white?.has('#ffffff')]).toEqual([false, true]);
-    expect([...gold ?? []].filter((color) => white?.has(color))).toHaveLength(1);
+    /** The marks of one color that hang below the rig, from the top down. */
+    const marks = (tiles: number, color: string): readonly number[] =>
+      added(tiles).filter((piece) => piece.color === color && piece.bottom > RIG.halfHeight).map(({ bottom }) => bottom);
+    for (const [tiles, gold, white] of [[3, 1, 0], [7.9, 1, 0], [8, 2, 0], [11.9, 2, 0], [12, 0, 3], [30, 0, 3]] as const) {
+      expect([marks(tiles, '#ffc14d').length, marks(tiles, '#ffffff').length], `${tiles} tiles`).toEqual([gold, white]);
+    }
+    // One below the other, or nobody could count them.
+    expect(new Set(marks(12, '#ffffff')).size).toBe(3);
+    // The ballast itself turns white too, and only the outline keeps its color.
+    const colors = (tiles: number): readonly unknown[] => [...new Set(added(tiles).map(({ color }) => color))];
+    expect(colors(8).filter((color) => colors(12).includes(color))).toHaveLength(1);
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {

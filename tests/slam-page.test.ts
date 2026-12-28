@@ -392,6 +392,9 @@ describe('the words about Dead weight', () => {
       const perks = open('perks');
       expect(perks.includes('Won from bosses')).toBe(count > 0);
       expect(/Dead weight.*3 tiles.*12.*smash rock.*lost.*From the Keeper/s.test(perks)).toBe(count > 0);
+      // Nobody can buy it.
+      const list = [...document.querySelectorAll('#screen h3')].find((title) => title.textContent === 'Won from bosses')?.nextElementSibling;
+      expect(list?.querySelectorAll('button').length).toBe(count > 0 ? 0 : undefined);
     }
   });
 

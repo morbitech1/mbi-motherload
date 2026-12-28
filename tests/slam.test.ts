@@ -413,6 +413,7 @@ describe('a slam on rock', () => {
     expect(depth(g)).toBe(2);
     expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
     expect(kinds(events)).not.toContain('blocked');
+    expect(kinds(events)).not.toContain('lost');
   });
 
   it('also breaks the soil on top of the shelf', () => {
@@ -431,19 +432,22 @@ describe('a slam on rock', () => {
     // With a tap, because a key that is still down would try to dig, and then the drill says what it needs.
     const events = fall(g, tap(0));
     expect(depth(g)).toBe(soil);
-    expect(reasons(events)).toEqual(tiles / 4 > soil ? ['Fall 12 tiles to smash it'] : []);
+    const isStopped = tiles / 4 > soil;
+    expect(reasons(events)).toEqual(isStopped ? ['Fall 12 tiles to smash it'] : []);
+    expect(lostHull(g) > 1).toBe(isStopped);
     expect(kinds(events)).not.toContain('blocked');
     expect(events.filter((e) => e.kind === 'slam')).toMatchObject(soil > 0 ? [{ rows: soil, smashed: false }] : []);
-    if (soil === 0) expect(lostHull(g)).toBeGreaterThan(1);
   });
 
   it('that is two kinds too hard stops it from any height, hurts, and says which drill it needs', () => {
-    const g = above(30);
-    shelf(g, next(1) + 1);
-    const events = fall(g, tap(0));
-    expect(depth(g)).toBe(0);
-    expect(lostHull(g)).toBeGreaterThan(1);
-    expect(reasons(events)).toEqual(['Ironstone needs Twin-cone bore']);
+    for (const soil of [0, 2]) {
+      const g = above(30);
+      shelf(g, next(1) + 1, GROUND + soil);
+      const events = fall(g, tap(0));
+      expect(depth(g)).toBe(soil);
+      expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
+      expect(reasons(events)).toEqual(['Ironstone needs Twin-cone bore']);
+    }
   });
 
   it('breaks as thick as a shelf is, and no more', () => {

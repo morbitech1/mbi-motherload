@@ -768,7 +768,10 @@ describe('a slam on the Choir', () => {
     expect(rode).toBeCloseTo(until(other, () => bellAt(other, 1).place.kind === 'stuck'), 1);
     expect([bell.place.kind, bell.hp, choirOf(g).notes.length]).toEqual(['stuck', CHOIR.bellHp, 0]);
     expect(g.rig.hull).toBe(hull);
-    expect(until(g, () => { hold(g); return bell.place.kind === 'rise'; }, {}, 9)).toBeCloseTo(CHOIR.forkedSeconds, 1);
+    // The bells do not ring after this, so a fork or a slam can call the next one.
+    expect(choirOf(g).ringing).toBe(0);
+    expect(until(g, () => { hold(g); return bell.place.kind === 'rise'; }, {}, 9)).toBeCloseTo(6.5, 1);
+    expect(CHOIR.forkedSeconds).toBe(6.5);
   });
 
   it('leaves a rig alone that flies off the bell while it drops', () => {
@@ -875,6 +878,8 @@ describe('a slam on the Choir', () => {
     expect(events.map((e) => e.kind)).not.toContain('songBroken');
     // It is no fork, so this one does not stay down longer.
     expect(choirOf(g).bells.map((bell) => bell.place)).toMatchObject([{ kind: 'hang' }, { kind: 'shake', forked: false }, { kind: 'hang' }]);
+    expect(CHOIR.ringSeconds).toBe(16);
+    expect(choirOf(g).ringing).toBeCloseTo(CHOIR.ringSeconds, 1);
     expect(bossHealth(g)).toEqual([1, 1, 1]);
     expect(g.rig.vy).toBeLessThan(-5);
     expect([g.rig.onBoss, g.rig.grounded]).toEqual([false, false]);
@@ -882,6 +887,11 @@ describe('a slam on the Choir', () => {
     let top = from;
     until(g, () => { top = Math.min(top, g.rig.y); return g.rig.vy > 0; });
     expect(from - top).toBeCloseTo(1.1, 0);
+    // That keeps the rig out from under the bell.
+    g.rig.mercy = 0;
+    const fell = until(g, () => { hold(g); return bellAt(g, 1).place.kind === 'stuck'; }, {}, 3);
+    expect(fell).toBeGreaterThan(0.1);
+    expect(hurtBy(g.events)).toEqual([]);
     // While the bells ring, neither a slam nor a fork calls down another one.
     hold(g);
     for (const bell of choirOf(g).bells) Object.assign(bell, { y: CHOIR.hangY, place: { kind: 'hang' } });
@@ -933,6 +943,7 @@ describe('a slam on the Choir', () => {
       over(g, 20, touch);
       expect(slam(g).filter((e) => e.kind === 'bossHurt')).toEqual([{ kind: 'bossHurt', x: 20, y: bell.y - CHOIR.height }]);
       expect(bell.hp).toBeCloseTo(full * 2 / 3, 5);
+      expect(choirOf(g).ringing).toBe(0);
       over(g, 20, touch);
       expect(wasted(slam(g))).toEqual(['It takes one slam while it is down']);
       expect(bell.hp).toBeCloseTo(full * 2 / 3, 5);
