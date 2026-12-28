@@ -112,6 +112,18 @@ describe('beating the boss', () => {
     expect(currentGame().seed).not.toBe(1);
   });
 
+  it.each([['a win', () => beat(game)], ['a lost rig', () => wreck(game, 'fall')]])('takes the last message off the screen before the permanent upgrades after %s', (_, end) => {
+    game.echoes = 9;
+    end();
+    startRadio(game);
+    play(6.5);
+    readOn();
+    const radio = document.querySelector<HTMLElement>('#radio')!;
+    expect(radio.hidden).toBe(false);
+    click('perks');
+    expect(radio.hidden).toBe(true);
+  });
+
   it('leaves no job or arrow on the screen that asks for a way home', () => {
     const job = game.jobs[0]!;
     job.accepted = true;

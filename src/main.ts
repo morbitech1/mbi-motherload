@@ -580,6 +580,7 @@ function confirmScuttle(): void {
 function showPerks(): void {
   phase = 'title';
   hud.show(false);
+  radio.clear(); // The run is over, and its last message would stick out from behind this menu.
   openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: confirmNew, close: showTitle }));
 }
 
