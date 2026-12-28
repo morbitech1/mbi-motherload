@@ -157,7 +157,7 @@ export function pitchTarget(g: Game, last?: Target): Target[] {
   }
   const { find, left } = pitch;
   if (!find || left <= 0) return [];
-  return [{ key: PITCH_KEY, dx: find.x + 0.5 - rig.x, dy: find.y + 0.5 - rig.y, cell: [find.x, find.y], size: SPLINTER_SIZE, ...looksOf(g, find) }];
+  return [{ key: PITCH_KEY, dx: find.x + 0.5 - rig.x, dy: find.y + 0.5 - rig.y, cell: [find.x, find.y], size: SPLINTER_SIZE, isOnLine: true, ...looksOf(g, find) }];
 }
 
 /** It fades in and out while it points to a find. A warning is there at once. */

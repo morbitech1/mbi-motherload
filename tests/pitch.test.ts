@@ -606,3 +606,29 @@ describe('the arrow of Perfect pitch', () => {
     }
   });
 });
+
+  it('lies on the line from the rig to what it found, also when the arrows to jobs are there already', () => {
+    let far = 0;
+    for (let turn = 0; turn < 24; turn++) for (const off of [-0.25, 0, 0.25]) for (const reach of [7, 14]) {
+      const at = (angle: number, long: number): { readonly dx: number; readonly dy: number } => ({ dx: Math.cos(angle) * long, dy: Math.sin(angle) * long });
+      const angle = (turn / 24) * Math.PI * 2;
+      const jobs: readonly Target[] = [
+        { key: 'survey', ...at(angle + off, 12), cell: [0, 0], color: '#fff' }, { key: 'gallery', ...at(angle - off * 2, 20), cell: [0, 0], color: '#fff', name: 'Gallery ' },
+      ];
+      const pitch: Target = { key: 'pitch', ...at(angle, reach), cell: [0, 0], color: '#fff', label: 'Amberlite', size: 0.48, isOnLine: true };
+      const places: Places = new Map();
+      layPointers(jobs, 1, [], places, Infinity);
+      const mine = layPointers([...jobs, pitch], 1, [], places, 1 / 60).find(({ target }) => target.key === 'pitch');
+      if (!mine) throw new Error('it has no place');
+      const aside = Math.abs(mine.arrow.x * Math.sin(angle) - mine.arrow.y * Math.cos(angle));
+      expect(aside, `${turn} ${off} ${reach}`).toBeLessThan(0.01);
+      far = Math.max(far, Math.hypot(mine.arrow.x, mine.arrow.y));
+    }
+    // It goes further out for that, but not out of a small screen.
+    expect(far).toBeGreaterThan(2.6);
+    expect(far).toBeLessThan(5.4);
+    const g = inMine();
+    put(g, 28, ROW, 'relic');
+    show(g, { what: 'relic', x: 28, y: ROW });
+    expect(pitchTarget(g)[0]).toMatchObject({ isOnLine: true });
+  });

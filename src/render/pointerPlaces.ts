@@ -20,6 +20,8 @@ export interface Target {
   readonly size?: number;
   /** It is right under the rig or right over it, so its arrow is there too. */
   readonly isUpright?: boolean;
+  /** Its arrow stays on the line to it, further out than the others if they are in the way. Beside that, it would seem to mark something else. */
+  readonly isOnLine?: boolean;
   /** The hit that it warns of. */
   readonly danger?: Danger;
 }
@@ -68,13 +70,16 @@ const SPEED = 15;
 
 /** A place for an arrow. */
 type Place =
-  /** On the line from the rig to its target. `x` and `y` say on which side its label is. */
-  | { readonly kind: 'line'; readonly x: number; readonly y: number }
+  /** On the line from the rig to its target, so far out. `x` and `y` say on which side its label is. */
+  | { readonly kind: 'line'; readonly out: number; readonly x: number; readonly y: number }
   /** In a column on one side of the rig, with the label on the outside, or under the arrow. */
   | { readonly kind: 'beside'; readonly side: number; readonly out: number; readonly row: number; readonly isUnder: boolean }
   /** Right under the rig, or right over it. It points straight up or down from there. */
   | { readonly kind: 'upright'; readonly side: number };
-const ON_LINE: readonly Place[] = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => ({ kind: 'line', x, y }));
+const lineAt = (out: number): readonly Place[] => ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).map(([x, y]) => ({ kind: 'line', out, x, y }));
+const ON_LINE = lineAt(REACH);
+/** For an arrow that has to stay on its line. */
+const FURTHER_OUT = [2.9, 3.3, 3.7, 4.1, 4.5, 4.9, 5.3].flatMap(lineAt);
 /** The columns go past a message that covers the rig itself, at the end of the town. */
 const BESIDE: readonly Place[] = [1.9, 4.6, 7.3, 10, 12.7].flatMap((out) => [1, -1].flatMap((side) =>
   [0, 0.65, -0.65, 1.3, -1.3, 1.95, -1.95, 2.6, -2.6].flatMap((row) => [false, true].map((isUnder): Place => ({ kind: 'beside', side, out, row, isUnder })))));
@@ -158,13 +163,13 @@ function spotAt(target: Target, place: Place, scale: number, covers: readonly Ar
   switch (place.kind) {
     case 'line': {
       // An arrow stops short of its target, or it would point away from a close one.
-      const wanted = Math.min(REACH, far / scale - Math.max(closest, 0.3 + 0.4 / scale));
+      const wanted = Math.min(place.out, far / scale - Math.max(closest, 0.3 + 0.4 / scale));
       const label = { x: place.x * aside, y: place.y * under };
       const reach = reachFrom(0, label, ahead, wanted);
       if (reach < Math.max(closest, Math.min(wanted, CLEAR))) return null;
       const isFull = reach === wanted;
       // One that something keeps closer would soon have to go again, so any place beside the rig is better.
-      const cost = (isFull ? 0 : 50) - place.x * ahead.x - place.y * ahead.y;
+      const cost = (isFull ? 0 : target.isOnLine ? 3 : 50) + (place.out - REACH) - place.x * ahead.x - place.y * ahead.y;
       return { place, limit: isFull ? Infinity : reach, arrow: { x: ahead.x * reach, y: ahead.y * reach }, label, cost };
     }
     case 'beside': {
@@ -210,6 +215,7 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
   const rig = areaAt(0, 0, 0.4, 0.4);
   const view = nextView([...before.values()][0]?.view, covers, scale, dt);
   for (const [i, target] of targets.entries()) {
+    const known = target.isOnLine ? [...PLACES, ...FURTHER_OUT] : PLACES;
     const last = before.get(target.key);
     /** The cost of going to a spot. The way there counts too, so an arrow that has to move does not go far. */
     const costOf = ({ arrow, cost }: Spot): number => cost + (last ? Math.hypot(arrow.x - last.spot.arrow.x, arrow.y - last.spot.arrow.y) * 0.3 : 0);
@@ -231,7 +237,7 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
       ?? bestNew(ON_LINE.filter((place) => (better.get(place) ?? 0) >= WAIT))
       ?? (last?.spot.place.kind === 'beside' && (view.rest ?? 0) >= WAIT ? bestNew(BESIDE, last.spot.cost - BETTER) : undefined)
       ?? (last && best([last.spot.place], taken, 0, last.spot.limit))
-      ?? bestNew(PLACES) ?? best(PLACES, taken, 0);
+      ?? bestNew(known) ?? best(known, taken, 0);
     if (!spot) continue;
     taken.push(...areasOf(target, spot));
     // An arrow does not go over the rig to the other side. It appears there.
