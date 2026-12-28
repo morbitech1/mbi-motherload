@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { GALLERY } from '../src/data/jobs';
-import { RADIO } from '../src/data/radio';
+import type { RadioMessage } from '../src/data/radio';
 import { Fog } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { aimOf, chooseRoom, EVERYWHERE, labelOf, layPointers, type Places, type Pointer, type Room, type Target } from '../src/render/pointerPlaces';
@@ -15,7 +15,7 @@ import type { Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { RadioPanel } from '../src/ui/hud';
-import { makeRng, pick } from '../src/util';
+import { makeRng } from '../src/util';
 import { plainGame, putInCell, run } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
@@ -653,7 +653,7 @@ describe('the room for arrows', () => {
 it('gives a message its full size from the first letter, so it does not push arrows away line by line', () => {
   document.body.insertAdjacentHTML('beforeend', '<div id="radio" hidden></div>');
   const radio = new RadioPanel();
-  const message = pick(RADIO, 0);
+  const message: RadioMessage = { id: 'test', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Dig up ore, and sell it at the assay office.' };
   const typed = (): string => {
     const text = document.querySelector('#radio p')?.cloneNode(true);
     if (!(text instanceof HTMLElement)) throw new Error('no message');
