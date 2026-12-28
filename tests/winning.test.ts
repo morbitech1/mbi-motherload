@@ -99,7 +99,11 @@ describe('beating the boss', () => {
     expect(has('resume')).toBe(false);
     tap('Escape');
     expect(menuTitle()).toBe('You beat the Keeper');
+    const hud = document.querySelector<HTMLElement>('#hud')!;
+    expect(hud.hidden).toBe(false);
     click('perks');
+    // The line about the win belongs to the run that is over.
+    expect(hud.hidden).toBe(true);
     expect(text('.menu-body')).toContain('509 echoes');
     expect(text('.menu-body')).toMatch(/get echoes .*digging.* beating a boss/);
     click('start');
@@ -131,6 +135,7 @@ describe('beating the boss', () => {
     const sign = document.querySelector<HTMLElement>('.boss')!;
     expect(sign.hidden).toBe(false);
     expect(sign.textContent).toBe(`The ${name}`);
+    expect(sign.className).toBe('boss');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
     expect(text('.echoes')).toBe('9 echoes');
     if (name === 'Keeper') beat(game); else beatChoir(game);
@@ -138,6 +143,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBeNull();
     expect(sign.hidden).toBe(false);
     expect(sign.textContent).toBe(`You beat the ${name}+${reward === 1000 ? '1,000' : reward} echoes`);
+    expect(sign.classList).toContain('won');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)')).toHaveLength(0);
     expect(text('.echoes')).toBe(`${reward === 1000 ? '1,009' : reward + 9} echoes`);
   });
@@ -161,6 +167,7 @@ describe('beating the boss', () => {
     wearChoirDown(game);
     play(0.1);
     expect(text('.boss')).toBe('The Choir');
+    expect(document.querySelector('.boss')!.classList).not.toContain('won');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
   });
 
@@ -170,6 +177,7 @@ describe('beating the boss', () => {
     readOn();
     play(5);
     click('title');
+    expect(document.querySelector<HTMLElement>('#hud')!.hidden).toBe(true);
     reload();
     expect(profile()).toMatchObject({ echoes: 500, runsEnded: 1, bossesBeaten: 1 });
   });

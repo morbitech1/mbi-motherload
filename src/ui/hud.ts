@@ -164,10 +164,11 @@ export class Hud {
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
     this.updateJobs(g);
-    // After the last hit, the win takes the place of the health until the story starts.
+    // After the last hit, the win takes the place of the health.
     const isWon = hasWon(g);
     this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
+    this.boss.classList.toggle('won', isWon);
     setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber)}`);
     this.bossTracks.hidden = isWon;
     setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { ACHIEVEMENT_IDS } from '../src/data/achievements';
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
@@ -1013,6 +1013,12 @@ describe('the places of the controls', () => {
     return [['.corner .tool', back], ['.enter', { ...enter, bottom: enter.top + px('.enter', 'height') }]];
   }
 
+  /** What lies on something else or runs off the screen. The label belongs to the joypad. */
+  const clashes = (boxes: readonly [string, Box][], [width, height]: Size): string[] => boxes.flatMap(([name, place], i) => [
+    place.left < 0 || place.right > width || place.top < 0 || place.bottom > height ? `${name} off the screen` : '',
+    ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
+  ]).filter((problem) => problem && problem !== '.stick and .stick-label');
+
   const jobRows = (): number => document.querySelectorAll('.job').length;
   /** Everything on the screen, with the jobs on the page, all items, and $999,999,999. */
   function layout(screen: Size): Map<string, Box> {
@@ -1187,6 +1193,65 @@ describe('the places of the controls', () => {
       expect(wrong, text).toEqual([]);
     }
     expect(getComputedStyle(find('.jobs')).display).toBe('none');
+  });
+
+  /** The longest name of an achievement, in the banner. */
+  const NOTICE = `Achievement ${Object.values(ACHIEVEMENTS).map(({ name }) => name).reduce((a, b) => (b.length > a.length ? b : a))}`;
+  /** After a win: the line about it, the last message, and an achievement that the win has unlocked. */
+  function winSigns(screen: Size, text: string): [string, Box][] {
+    for (const selector of ['.boss', '#radio', '#banner']) find(selector).hidden = false;
+    find('.boss').classList.add('won');
+    find('#radio').textContent = `Quill ${text}`;
+    find('#banner').textContent = NOTICE;
+    const icon = px('#banner', 'padding-left') + px('#banner', 'gap') + (usesTouch() ? 28 : 36);
+    return ['#radio', '#banner'].map((selector): [string, Box] => {
+      const { left, right } = box(selector, screen, 0);
+      const count = linesIn(selector, right - left - (selector === '#banner' ? icon : 0));
+      return [selector, box(selector, screen, Math.max(lines(count, selector), selector === '#banner' && !usesTouch() ? 36 + 16 : 0) + 4)];
+    });
+  }
+  const LAST_WORDS = [0, 1, 2, 3].map((number) => radioFor(number).find((message) => message.id === 'fall')?.text ?? '');
+
+  it.each(WINDOWS)('leave a place of its own to an achievement that comes with a win, on a computer, at %i x %i', (width, height) => {
+    game.echoes = 123;
+    tap('ArrowLeft');
+    play(0.1);
+    fitWindow(width, height);
+    const screen: Size = [width, height];
+    const slots = document.querySelectorAll('.slot').length - 1;
+    for (const text of LAST_WORDS) {
+      expect(text).not.toBe('');
+      const signs = winSigns(screen, text);
+      const small = getComputedStyle(find('.echoes')).display === 'none';
+      const boxes = [...signs,
+        ['.gauges', box('.gauges', screen, lines(3, '.gauge', '.gauges') + 2 * px('.gauges', 'gap'), px('.gauges', 'width'))],
+        ['.purse', box('.purse', screen, lines(1, '.cash', '.purse') + lines(1, '.depth') + px('.depth', 'margin-top') + (small ? 0 : lines(1, '.stratum') + lines(1, '.echoes') + px('.echoes', 'margin-top')), width <= 720 ? 120 : 170)],
+        ['.boss', box('.boss', screen, lines(2, '.boss'), width > 1100 ? 420 : undefined)],
+        ['.hotbar', box('.hotbar', screen, px('.slot', 'height'), slots * px('.slot', 'width') + (slots - 1) * px('.hotbar', 'gap'))],
+      ] as [string, Box][];
+      expect(clashes(boxes, screen), text).toEqual([]);
+    }
+  });
+
+  it.each(['sideways', 'upright'] as const)('leave a place of its own to an achievement that comes with a win, on a phone held %s', (way) => {
+    game.echoes = 123;
+    play(0.1);
+    holdPhone(way);
+    find('#toast').hidden = true;
+    for (const [width, height] of SCREENS[way]) {
+      Object.assign(window, { innerWidth: width, innerHeight: height });
+      const screen: Size = [width, height];
+      for (const text of LAST_WORDS) {
+        const signs = winSigns(screen, text);
+        const boxes = new Map([...layout(screen), ...signs]).set('.boss', box('.boss', screen, lines(2, '.boss')));
+        const tile = tileSize(width, height);
+        const { sides, bottom } = coveredByControls();
+        const rig = { left: sides, right: width - sides, top: height / 2 - RIG.halfHeight * tile, bottom: height - bottom };
+        const seen = `${text} at ${width} x ${height}`;
+        expect(clashes([...boxes], screen), seen).toEqual([]);
+        expect([...boxes].filter(([, place]) => overlap(place, rig)).map(([name]) => name), seen).toEqual([]);
+      }
+    }
   });
 
   const PASSING = new Set(['#radio', '#toast', '#banner']);
