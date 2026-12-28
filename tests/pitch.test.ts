@@ -336,14 +336,12 @@ describe('the red arrow in a fight', () => {
     const keeper = inFight(0);
     const k = keeperOf(keeper);
     Object.assign(k, { x: 30, attack: { kind: 'windup', next: 'slam', left: 0.5 } });
-    expect(dangerAt(keeper)).toEqual({ x: 30, y: k.y });
+    expect(dangerAt(keeper)).toMatchObject({ x: 30, y: k.y });
     // Once it is in the air, the ground below it counts.
-    Object.assign(k, { attack: { kind: 'slam' } });
-    expect(dangerAt(keeper)).toEqual({ x: 30, y: FLOOR });
+    Object.assign(k, { attack: { kind: 'slam', vy: 0 } });
+    expect(dangerAt(keeper)).toMatchObject({ x: 30, y: FLOOR });
     Object.assign(k, { attack: { kind: 'windup', next: 'rockfall', left: 0.5 } });
-    expect(dangerAt(keeper)).toEqual({ x: keeper.rig.x, y: CEILING });
-    Object.assign(k, { attack: { kind: 'windup', next: 'spines', left: 0.5 } });
-    expect(dangerAt(keeper)).toEqual({ x: keeper.rig.x, y: k.y - KEEPER.halfHeight });
+    expect(dangerAt(keeper)).toMatchObject({ x: keeper.rig.x, y: CEILING });
     Object.assign(k, { attack: { kind: 'stalk', left: 5 }, rocks: [] });
     expect(dangerAt(keeper)).toBeNull();
 
@@ -352,10 +350,129 @@ describe('the red arrow in a fight', () => {
     c.turn = { kind: 'rest', left: 9 };
     expect(dangerAt(choir)).toBeNull();
     Object.assign(c.bells[1]!, { x: 21, place: { kind: 'shake', left: 0.5, forked: false } });
-    expect(dangerAt(choir)).toEqual({ x: 21, y: c.bells[1]!.y - CHOIR.height / 2 });
+    expect(dangerAt(choir)).toMatchObject({ x: 21, y: c.bells[1]!.y - CHOIR.height / 2 });
     Object.assign(c.bells[1]!, { place: { kind: 'hang' } });
     c.turn = { kind: 'hush', left: 0.5 };
-    expect(dangerAt(choir)).toEqual({ x: choir.rig.x, y: FLOOR });
+    expect(dangerAt(choir)).toMatchObject({ x: choir.rig.x, y: FLOOR });
+  });
+
+  describe('stays while something can still hit the rig, and goes once that has passed', () => {
+    /** A Keeper that does nothing for a while, far away from the rig in column 20. */
+    const calm = (edit: (g: Game, k: Keeper) => void): Game => {
+      const g = inFight(0);
+      const k = keeperOf(g);
+      Object.assign(k, { x: 33, attack: { kind: 'stalk', left: 9 }, shards: [], waves: [], rocks: [] });
+      edit(g, k);
+      return g;
+    };
+    const Y = FLOOR - 0.36;
+
+    it('for the spines while they are out, on its shell and over it', () => {
+      const on = (x: number, y: number, attack: Attack): Game => calm((g, k) => { Object.assign(k, { x: 20, attack }); Object.assign(g.rig, { x, y, onBoss: x === 20, grounded: x === 20 }); });
+      const shell = FLOOR - 2 * KEEPER.halfHeight;
+      for (const attack of [{ kind: 'windup', next: 'spines', left: 0.5 }, { kind: 'spines', left: 0.5 }] as const) {
+        expect(dangerAt(on(20, shell - 0.36, attack)), attack.kind).toMatchObject({ x: 20, y: shell });
+        expect(dangerAt(on(21.5, shell - 1.5, attack)), attack.kind).toMatchObject({ x: 21.5, y: shell });
+        // They do not reach a rig beside it.
+        expect(dangerAt(on(24.5, Y, attack)), attack.kind).toBeNull();
+      }
+    });
+
+    it('for shards and notes while they come closer', () => {
+      const shards = (...list: readonly Partial<Shard>[]): Game => calm((_, k) => { k.shards.push(...list.map((shard) => ({ x: 26, y: Y - 1, vx: -7.5, vy: 0, left: 4, ...shard }))); });
+      expect(dangerAt(shards({ y: Y - 0.3 }))).toMatchObject({ x: 26, y: Y - 0.3 });
+      expect(dangerAt(shards({ x: 18.8, y: Y }))).toBeNull();
+      expect(dangerAt(shards({ vx: 7.5 }))).toBeNull();
+      // This one goes by far over the rig.
+      expect(dangerAt(shards({ x: 21, y: Y - 9 }))).toBeNull();
+      const choir = inFight(1);
+      const c = choirOf(choir);
+      c.turn = { kind: 'rest', left: 9 };
+      const note = { x: 25, y: Y, vx: -5, vy: 0 };
+      c.notes.push(note);
+      expect(dangerAt(choir)).toMatchObject({ x: 25, y: Y });
+      note.x = 19;
+      expect(dangerAt(choir)).toBeNull();
+    });
+
+    it('for a wave while it runs toward the rig, unless the rig is too high up', () => {
+      const wave = (x: number, up = 0): Game => calm((g, k) => { k.waves.push({ x, dir: -1, left: 3 }); g.rig.y -= up; });
+      expect(dangerAt(wave(26))).toMatchObject({ x: 26 });
+      expect(dangerAt(wave(19))).toBeNull();
+      expect(dangerAt(wave(22, 5))).toBeNull();
+      expect(dangerAt(wave(29, 1))).toMatchObject({ x: 29 });
+    });
+
+    it('for a rock over the rig, also while it falls', () => {
+      const rock = (x: number, y: number, warn = 0): Game => calm((_, k) => { k.rocks.push({ x, y, vy: 5, warn }); });
+      expect(dangerAt(rock(20.5, CEILING + 0.4, 0.5))).toMatchObject({ x: 20.5 });
+      expect(dangerAt(rock(20.5, FLOOR - 5))).toMatchObject({ x: 20.5, y: FLOOR - 5 });
+      expect(dangerAt(rock(27, FLOOR - 5))).toBeNull();
+      const high = rock(20.5, FLOOR - 5);
+      high.rig.y = FLOOR - 7;
+      expect(dangerAt(high)).toBeNull();
+    });
+
+    it('for the Keeper itself, right beside the rig', () => {
+      const beside = (gap: number): Game => calm((_, k) => { k.x = 20 + KEEPER.halfWidth + gap; });
+      expect(dangerAt(beside(0.8))).toMatchObject({ x: expect.closeTo(23.2, 5) });
+      expect(dangerAt(beside(2))).toBeNull();
+    });
+
+    it('for a bell only while it falls near the rig, and not while the rig rides on it', () => {
+      const falling = (dx: number, ridden: boolean, kind: 'fall' | 'shake' = 'fall'): Game => {
+        const g = inFight(1);
+        const c = choirOf(g);
+        c.turn = { kind: 'rest', left: 9 };
+        Object.assign(c.bells[1]!, { x: 20 + dx, place: kind === 'fall' ? { kind, vy: 5, forked: false, ridden } : { kind, left: 0.5, forked: false } });
+        return g;
+      };
+      expect(dangerAt(falling(0, false))).toMatchObject({ x: 20 });
+      expect(dangerAt(falling(1.5, false))).toMatchObject({ x: 21.5 });
+      expect(dangerAt(falling(8, false))).toBeNull();
+      expect(dangerAt(falling(8, false, 'shake'))).toBeNull();
+      expect(dangerAt(falling(0, true))).toBeNull();
+    });
+
+    it('points at what comes first, and does not switch back and forth between two', () => {
+      const g = calm((_, k) => { k.shards.push({ x: 26, y: Y, vx: -7.5, vy: 0, left: 4 }, { x: 15, y: Y, vx: 7.5, vy: 0, left: 4 }); });
+      const [right, left] = keeperOf(g).shards;
+      const first = dangerAt(g);
+      expect(first).toMatchObject({ x: 15, what: left });
+      // Now the other one is a little closer.
+      Object.assign(right!, { x: 24.9 });
+      expect(dangerAt(g)).toMatchObject({ what: right });
+      expect(dangerAt(g, first)).toMatchObject({ what: left });
+      Object.assign(right!, { x: 22.5 });
+      expect(dangerAt(g, first)).toMatchObject({ what: right });
+    });
+  });
+
+  it.each([['the Keeper', 0], ['the Choir', 1]] as const)('is there at 9 of 10 hits on a driver who stays near %s, and never jumps to and fro', (_, number) => {
+    let [hits, unseen, jumps] = [0, 0, 0];
+    for (let seed = 1; seed <= 4; seed++) {
+      const g = inFight(number);
+      g.rng.state = seed * 104729;
+      const places: Places = new Map();
+      const ctx = makeContext(100, 100);
+      const aims: { readonly at: number; readonly key: object | undefined }[] = [];
+      for (let t = 0; t < 45; t += DT) {
+        Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
+        if (g.boss.kind === 'keeper') g.boss.hp = seed % 2 ? 1300 : 400;
+        drawPointers(ctx, g, 1, () => [], places, DT);
+        ctx.calls.length = 0;
+        const aim = places.get('pitch')?.target.danger?.what;
+        if (aims.at(-1)?.key !== aim) aims.push({ at: t, key: aim });
+        const middle = g.boss.kind === 'keeper' ? g.boss.x : choirOf(g).bells[1]!.x;
+        step(g, { ...NO_INPUT, left: middle < g.rig.x - 0.1, right: middle > g.rig.x + 0.1 }, DT);
+        for (const event of g.events.splice(0)) if (event.kind === 'hurt') { hits += 1; if (!aim) unseen += 1; }
+      }
+      // From one thing to another and back again within a quarter of a second.
+      jumps += aims.filter(({ at, key }, i) => key && aims[i - 2]?.key === key && at - aims[i - 1]!.at < 0.25).length;
+    }
+    expect(hits).toBeGreaterThan(20);
+    expect(unseen / hits).toBeLessThanOrEqual(0.1);
+    expect(jumps).toBe(0);
   });
 
   it('is only for a driver with the move, and only while the fight lasts', () => {
@@ -381,7 +498,7 @@ describe('the red arrow in a fight', () => {
       const g = inFight(1);
       const c = choirOf(g);
       c.turn = { kind: 'rest', left: 9 };
-      Object.assign(c.bells[1]!, { x: g.rig.x + dx, y: g.rig.y + dy + CHOIR.height / 2, place: { kind: 'shake', left: 0.5, forked: false } });
+      Object.assign(c.bells[1]!, { x: g.rig.x + dx, y: g.rig.y + dy + CHOIR.height / 2, place: { kind: 'aim', left: 0.5 } });
       const ctx = makeContext(100, 100);
       drawPointers(ctx, g, scale, () => covers);
       const [x = NaN, y = NaN] = ctx.calls.find(({ name }) => name === 'translate')?.args.map(Number) ?? [];

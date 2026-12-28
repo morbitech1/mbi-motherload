@@ -1,4 +1,5 @@
 import { RIG, WORLD } from '../config';
+import type { Danger } from '../sim/arena';
 import { clamp } from '../util';
 
 /** Something an arrow points at, measured in tiles from the rig. */
@@ -19,6 +20,8 @@ export interface Target {
   readonly size?: number;
   /** It is right under the rig or right over it, so its arrow is there too. */
   readonly isUpright?: boolean;
+  /** The hit that it warns of. */
+  readonly danger?: Danger;
 }
 
 export const distance = (t: Target): number => Math.hypot(t.dx, t.dy);

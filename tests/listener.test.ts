@@ -288,7 +288,7 @@ describe('where and when it comes up', () => {
     until(g, () => kindOf(g) === 'rise');
     expect(spotOf(g)).toEqual(spot(25));
     const danger = dangerAt(g);
-    expect(danger).toEqual({ x: 25.5, y: expect.any(Number) });
+    expect(danger).toMatchObject({ x: 25.5 });
     expect(danger?.y).toBeGreaterThan(FLOOR_ROW);
     expect(until(g, () => kindOf(g) === 'burst')).toBeCloseTo(LISTENER.riseSeconds, 1);
     expect(LISTENER.riseSeconds).toBeGreaterThan(1);
@@ -523,7 +523,7 @@ describe('when the rumble stops', () => {
     expect(until(g, () => kindOf(g) === 'burst')).toBeLessThan(1);
   });
 
-  describe.each([[1, 'a slow drill'], [2, 'a better drill'], [4, 'a fast drill']] as const)('with drill %d, %s', (drill) => {
+  describe.each([[1, 'a slow drill'], [2, 'a better drill'], [4, 'a fast drill']] as const)('with drill %d, %s', (drill, _) => {
     const digAt = (listened: number): Game => {
       const g = inFight(25.5);
       g.upgrades.drill = drill;
@@ -558,7 +558,7 @@ describe('when the rumble stops', () => {
     const g = inFight(25.5);
     g.upgrades.drill = 0;
     startDig(g, { right: true });
-    if (g.rig.action.kind === 'digging') g.rig.action.duration = 5;
+    if (g.rig.action.kind === 'digging') g.rig.action = { ...g.rig.action, duration: 5 };
     act(g, { kind: 'listen', left: LISTENER.listenSeconds });
     expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENER.listenSeconds, 1);
     run(g, 2 * DT);

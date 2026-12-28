@@ -35,8 +35,34 @@ export interface BlastHit {
   readonly strike: () => void;
 }
 
-/** Where the next hit of a boss comes from, while a sign of it shows. */
-export interface Danger { readonly x: number; readonly y: number }
+/** Something of a boss that can still hit the rig, from the first sign of it until it has passed. */
+export interface Danger {
+  readonly x: number;
+  readonly y: number;
+  /** About how many seconds until it can. What only comes close is later than what comes right at the rig. */
+  readonly soon: number;
+  /** The thing itself, so that an arrow knows it again. */
+  readonly what: object;
+}
+
+/** Tiles a second that a rig gets aside. What it cannot reach in time cannot hit it. */
+const ASIDE = 6;
+
+/** Something that flies in a straight line, or null once it has passed the rig, or if it goes by too far away. */
+export function flying({ rig }: Game, what: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number }): Danger | null {
+  const { x, y, vx, vy } = what;
+  const speed = Math.hypot(vx, vy) || 1;
+  const [dx, dy] = [rig.x - x, rig.y - y];
+  const ahead = (dx * vx + dy * vy) / speed;
+  // A bit more than the size of the rig and of the thing.
+  const past = Math.max(0, Math.abs(dx * vy - dy * vx) / speed - 0.7);
+  const soon = Math.max(0, ahead) / speed;
+  return ahead < -0.7 || past > ASIDE * soon ? null : { x, y, soon: soon + past / ASIDE, what };
+}
+
+/** Seconds that a fall of so many rows takes. */
+export const fallSeconds = (rows: number, vy: number, gravity: number): number =>
+  rows <= 0 ? 0 : (Math.sqrt(vy ** 2 + 2 * gravity * rows) - vy) / gravity;
 
 /** How far a blast is outside of something this large, by the longer side of the way. */
 export function blastGap(x: number, y: number, at: Platform & { readonly bottom: number }): number {

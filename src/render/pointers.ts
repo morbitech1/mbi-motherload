@@ -144,16 +144,16 @@ function looksOf(g: Game, { what, x, y }: Find): { readonly color: string; reado
   }
 }
 
-/** What the splinter turns to: the next hit in a fight, and otherwise what it has found. */
-export function pitchTarget(g: Game): Target[] {
+/** What the splinter turns to: the next hit in a fight, and otherwise what it has found. `last` is what it was in the last frame. */
+export function pitchTarget(g: Game, last?: Target): Target[] {
   const { rig, pitch } = g;
   if (!hasMove(g.bossesBeaten, 'pitch') || g.status.kind !== 'active' || g.boss.mode === 'fallen') return [];
   if (g.boss.mode === 'fighting') {
-    const danger = dangerAt(g);
+    const danger = dangerAt(g, last?.danger);
     if (!danger) return [];
     const [dx, dy] = [danger.x - rig.x, danger.y - rig.y];
     const isUpright = Math.abs(dx) < UPRIGHT_WITHIN && Math.abs(dy) > Math.abs(dx);
-    return [{ key: PITCH_KEY, dx, dy, cell: [Math.floor(danger.x), Math.floor(danger.y)], color: DANGER_COLOR, label: '', size: isUpright ? UPRIGHT_SIZE : SPLINTER_SIZE, isUpright }];
+    return [{ key: PITCH_KEY, dx, dy, cell: [Math.floor(danger.x), Math.floor(danger.y)], color: DANGER_COLOR, label: '', size: isUpright ? UPRIGHT_SIZE : SPLINTER_SIZE, isUpright, danger }];
   }
   const { find, left } = pitch;
   if (!find || left <= 0) return [];
@@ -170,7 +170,7 @@ const strengthOf = ({ boss, pitch: { left } }: Game): number =>
  */
 export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () => readonly Area[] = () => [], places: Places = new Map(), dt = Infinity): void {
   // The splinter comes last, so the others keep their places.
-  const targets = [...pointerTargets(g, places), ...pitchTarget(g)];
+  const targets = [...pointerTargets(g, places), ...pitchTarget(g, places.get(PITCH_KEY)?.target)];
   const covers = targets.length > 0 ? readCovers() : [];
   for (const pointer of layPointers(targets, scale, covers, places, dt)) {
     ctx.save();

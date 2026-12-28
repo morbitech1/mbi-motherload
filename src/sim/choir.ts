@@ -1,7 +1,7 @@
 import { RIG, SLAM, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, lerp, pick } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 /**
@@ -138,13 +138,24 @@ export const outlinesAt = (c: Choir, x: number): readonly Platform[] =>
 export const choirPlatforms = (c: Choir, isSlamming: boolean): readonly Platform[] =>
   wholeBells(c).filter(({ place }) => (place.kind === 'fall' ? place.ridden : place.kind === 'stuck' || isSlamming)).map(bellBody);
 
-/** Where the next hit comes from: the bell over the rig, the floor, or the bell that is about to sing. A falling bell comes first. */
-export function choirDanger(c: Choir, x: number): Danger | null {
-  const falling = c.bells.find((bell) => isWhole(bell) && (bell.place.kind === 'aim' || bell.place.kind === 'shake' || (bell.place.kind === 'fall' && !bell.place.ridden)));
-  if (falling) return { x: falling.x, y: falling.y - CHOIR.height / 2 };
-  if (isQuiet(c)) return { x, y: FLOOR };
+/** Everything of the Choir that can still hit the rig: the bell over it, the floor, the bell that is about to sing, and its notes. */
+export function choirDangers(g: Game, c: Choir): readonly Danger[] {
+  const { rig } = g;
+  const dangers = c.notes.flatMap((note) => flying(g, note) ?? []);
+  const middle = (bell: Bell): Pick<Danger, 'x' | 'y'> => ({ x: bell.x, y: bell.y - CHOIR.height / 2 });
+  for (const bell of wholeBells(c)) {
+    const { place } = bell;
+    if (place.kind !== 'aim' && place.kind !== 'shake' && place.kind !== 'fall') continue;
+    if (place.kind === 'fall' && place.ridden) continue;
+    // It follows the rig only while it takes aim. After that, a rig that has moved away is safe.
+    if (place.kind !== 'aim' && Math.abs(bell.x - rig.x) > CHOIR.halfWidth + 1.5) continue;
+    const wait = place.kind === 'fall' ? 0 : place.left + (place.kind === 'aim' ? CHOIR.shakeSeconds : 0);
+    dangers.push({ ...middle(bell), soon: wait + fallSeconds(rig.y - bell.y, place.kind === 'fall' ? place.vy : 0, 60), what: bell });
+  }
+  if (isQuiet(c)) dangers.push({ x: rig.x, y: FLOOR, soon: c.turn.kind === 'hush' ? c.turn.left : 0, what: c.turn });
   const singer = c.turn.kind === 'sing' ? c.bells[c.turn.bell] : undefined;
-  return singer ? { x: singer.x, y: singer.y - CHOIR.height / 2 } : null;
+  if (singer) dangers.push({ ...middle(singer), soon: c.turn.left + Math.hypot(rig.x - singer.x, rig.y - singer.y) / 5, what: c.turn });
+  return dangers;
 }
 
 /** 1 with every bell, and less with each one that is broken and each time the Choir comes back. */

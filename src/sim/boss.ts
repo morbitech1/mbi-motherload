@@ -1,10 +1,10 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
-import { bellHealth, choirBlast, choirDanger, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
+import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
-import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDanger, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDanger, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, Game } from './state';
 
 export type Boss = Keeper | Choir | Listener;
@@ -80,19 +80,29 @@ export function makeNoise(g: Game, what: Noise, x: number, row: number): void {
 /** Whether the boss is on its way to swallow this charge. Its fuse waits for that. */
 export const isBossBait = ({ boss }: Game, charge: Charge): boolean => boss.kind === 'listener' && isBait(boss, charge);
 
-/** Where the next hit comes from, or null while no sign of one shows. */
-export function dangerAt(g: Game): Danger | null {
+function dangersOf(g: Game): readonly Danger[] {
   const { boss } = g;
-  if (boss.mode !== 'fighting') return null;
   switch (boss.kind) {
-    case 'keeper': return keeperDanger(g, boss);
-    case 'choir': return choirDanger(boss, g.rig.x);
-    case 'listener': return listenerDanger(boss);
+    case 'keeper': return keeperDangers(g, boss);
+    case 'choir': return choirDangers(g, boss);
+    case 'listener': return listenerDangers(boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
     }
   }
+}
+
+/** The arrow only leaves something for another thing that hits this many seconds earlier. Without this, it would switch back and forth between two shards. */
+const SOONER = 0.2;
+
+/** Where the next hit comes from, or null while nothing can hit the rig. `last` is what this was before. */
+export function dangerAt(g: Game, last: Danger | null = null): Danger | null {
+  if (g.boss.mode !== 'fighting') return null;
+  const dangers = [...dangersOf(g)].sort((a, b) => a.soon - b.soon);
+  const [first] = dangers;
+  const same = last && dangers.find(({ what }) => what === last.what);
+  return (same && first && same.soon - first.soon < SOONER ? same : first) ?? null;
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */

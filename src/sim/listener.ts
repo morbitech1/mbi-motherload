@@ -135,16 +135,16 @@ export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
 
 /** The next hit, from the moment that its sign shows. It comes from so far below the floor that an arrow to it points down when it is under the rig. */
 const FROM_BELOW = 2.5;
-export function listenerDanger({ act }: Listener): Danger | null {
+export function listenerDangers({ act }: Listener): readonly Danger[] {
   switch (act.kind) {
     case 'rise':
-    case 'burst': return { x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW };
-    case 'gape': return act.left <= LISTENER.closeSeconds ? { x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW } : null;
+    case 'burst':
+    case 'gape': return act.kind === 'gape' && act.left > LISTENER.closeSeconds ? [] : [{ x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW, soon: act.left, what: act }];
     case 'wake':
     case 'roam':
     case 'listen':
     case 'come':
-    case 'sink': return null;
+    case 'sink': return [];
     default: {
       const _exhaustive: never = act;
       return _exhaustive;
