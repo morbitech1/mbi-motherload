@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERK_IDS, PERKS } from '../src/data/perks';
 import { buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
+import { seal } from '../src/sim/seal';
 import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
 import { collectSave, leaveRun, placeSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
 import { CELL } from '../src/sim/tiles';
@@ -560,6 +561,7 @@ describe('the menu that opens a save', () => {
 
   it.each(WRONG)('refuses one that is %s, says why, and changes nothing', async (_, make, says) => {
     const before = stored();
+    ['signed, but with a run that is no JSON', () => seal({ isTest: true, run: 'no JSON' }), 'damaged, cut off, or changed'],
     const code = await make();
     await paste(code);
     await until('Save not opened');

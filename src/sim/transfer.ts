@@ -123,7 +123,13 @@ function parseSave(content: unknown): ReadResult {
 
 export async function readSave(text: string): Promise<ReadResult> {
   const unsealed = await unseal(text);
-  return unsealed.kind === 'open' ? parseSave(unsealed.content) : { kind: 'refused', reason: unsealed.fault };
+  if (unsealed.kind !== 'open') return { kind: 'refused', reason: unsealed.fault };
+  try {
+    return parseSave(unsealed.content);
+  } catch {
+    // A signed test save can still hold a run that is no JSON.
+    return { kind: 'refused', reason: 'damaged' };
+  }
 }
 
 function readLeft(store: SaveStore): Record<string, unknown> {

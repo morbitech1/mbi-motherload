@@ -256,7 +256,9 @@ describe('what nobody can read', () => {
   });
 
   it('is refused if it is signed and still no save', async () => {
-    for (const content of [null, 5, [], {}, { isTest: 'no' }]) expect(await readSave(await seal(content))).toEqual({ kind: 'refused', reason: 'damaged' });
+    for (const content of [null, 5, [], {}, { isTest: 'no' }, { isTest: true, run: 'no JSON' }, { isTest: true, run: '{"seed":5,"world":"%"}' }]) {
+      expect(await readSave(await seal(content))).toEqual({ kind: 'refused', reason: 'damaged' });
+    }
     // Only a text can be a part.
     expect(await readSave(await seal({ isTest: false, note: 7, run: 5, profile: {}, win: [] }))).toEqual({ kind: 'read', save: { isTest: false, note: '', run: null, profile: null, win: null } });
   });
