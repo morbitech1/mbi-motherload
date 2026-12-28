@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { GALLERY } from '../src/data/jobs';
 import type { RadioMessage } from '../src/data/radio';
 import { Fog } from '../src/render/fog';
@@ -304,14 +305,16 @@ describe('the arrows around the rig', () => {
     expect([299, 300, 299, 302].map(rowAt)).toEqual([279, 279, 279, 319]);
   });
 
-  it('has no arrows in a fight, and has them back after it', () => {
-    const g = plainGame();
+  it.each(BOSS_KINDS)('has no arrows in a fight with the %s, and has them back after it', (kind) => {
+    const g = plainGame(1, BOSS_KINDS.indexOf(kind));
+    expect(g.boss.kind).toBe(kind);
     putInCell(g, 20, 300);
     survey(g, [20, 330]);
     g.outposts.push({ x: 20, row: 280 });
     expect(drawnPointers(g, 1)).toHaveLength(2);
     g.boss.mode = 'fighting';
     expect(drawnPointers(g, 1)).toHaveLength(0);
+    // A run from before a win ended it goes on after the boss has fallen.
     g.boss.mode = 'fallen';
     expect(drawnPointers(g, 1)).toHaveLength(2);
   });

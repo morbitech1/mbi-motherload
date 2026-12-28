@@ -66,6 +66,8 @@ describe('the page with ?practice=choir', () => {
       breakAll();
       play(1);
       expect(hasBanner()).toBe(false);
+      expect(document.querySelector('.boss')?.textContent).toBe('You beat the Choir');
+      expect(document.querySelector<HTMLElement>('.echoes')?.hidden).toBe(true);
       play(3);
       expect(menuTitle()).toBe('Practice: the Choir');
       expect(screen()).toMatch(/You beat the Choir in \d/);
