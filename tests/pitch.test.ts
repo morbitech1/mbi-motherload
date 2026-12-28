@@ -205,7 +205,11 @@ describe('what Perfect pitch finds', () => {
     g.pitch.find = first;
     expect(nextFind(g)).toEqual(first);
     put(g, 13, ROW, 'ore', BEST);
-    expect(nextFind(g)).toMatchObject({ what: 'ore' });
+    const best = nextFind(g);
+    expect(best).toMatchObject({ what: 'ore' });
+    // Also if that is worth less.
+    g.pitch.find = best;
+    expect(nextFind(g)).toEqual(first);
   });
 
   it('is never something that the driver has seen', () => {
