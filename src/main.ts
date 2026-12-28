@@ -580,7 +580,6 @@ function confirmScuttle(): void {
 function showPerks(): void {
   phase = 'title';
   hud.show(false);
-  radio.clear(); // The run is over, and its last message would stick out from behind this menu.
   openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: confirmNew, close: showTitle }));
 }
 
@@ -762,7 +761,10 @@ function frame(now: number): void {
   }
   if ((running || phase === 'wrecked') && endTimer > 0) {
     endTimer -= dt;
-    if (endTimer <= 0) afterEnd();
+    if (endTimer <= 0) {
+      if (game.status.kind !== 'active') radio.clear(); // The last message would stick out from behind the menus.
+      afterEnd();
+    }
   }
   if (!menu.isOpen) fx.step(dt);
   toast.update(dt);

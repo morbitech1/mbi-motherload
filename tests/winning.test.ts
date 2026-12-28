@@ -112,14 +112,17 @@ describe('beating the boss', () => {
     expect(currentGame().seed).not.toBe(1);
   });
 
-  it.each([['a win', () => beat(game)], ['a lost rig', () => wreck(game, 'fall')]])('takes the last message off the screen before the permanent upgrades after %s', (_, end) => {
+  it.each([['a win', () => beat(game)], ['a lost rig', () => wreck(game, 'fall')]])('takes the last message off the screen before the menus after %s', (_, end) => {
     game.echoes = 9;
     end();
     startRadio(game);
-    play(6.5);
-    readOn();
+    play(1.5);
     const radio = document.querySelector<HTMLElement>('#radio')!;
     expect(radio.hidden).toBe(false);
+    play(5);
+    expect(menuTitle()).not.toBeNull();
+    expect(radio.hidden).toBe(true);
+    readOn();
     click('perks');
     expect(radio.hidden).toBe(true);
   });
@@ -627,8 +630,11 @@ describe('a run from before a win ended it', () => {
 
   it('shows an ending that is still to come, and then goes on in town', () => {
     begin(oldWin(game));
+    startRadio(game);
     play(7);
     expect(menuTitle()).toBe('Under the crystal');
+    // This run goes on, so its last message does too.
+    expect(document.querySelector<HTMLElement>('#radio')?.hidden).toBe(false);
     for (let page = 0; page < bossStory(0).length - 1; page++) click(`next${page}`);
     expect(text('.menu-body')).toContain('You can keep digging. When it ends, you get 500 echoes for the Keeper.');
     readOn();
