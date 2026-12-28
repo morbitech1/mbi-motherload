@@ -267,6 +267,13 @@ describe('the menu that opens a save', () => {
     expect(currentGame()).toMatchObject({ seed: 21, cash: 5_000 });
   });
 
+  it('shows the story of a win in it right away, if nobody has seen that yet', async () => {
+    await paste(await sealSave({ ...elsewhere(21), win: JSON.stringify({ seed: 3, bossNumber: 0 }) }));
+    await until('Open this save?');
+    button('place').click();
+    expect(menuTitle()).toBe('You beat the Keeper');
+  });
+
   it('exports what is here first, and comes back with the same question', async () => {
     await paste(await sealSave(elsewhere(21)));
     await until('Open this save?');

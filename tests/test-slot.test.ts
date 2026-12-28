@@ -4,7 +4,7 @@ import { buyPerk, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { hurtKeeper } from '../src/sim/keeper';
-import { collectSave, readSave, sealSave } from '../src/sim/transfer';
+import { collectSave, readSave, sealSave, storeOf } from '../src/sim/transfer';
 import { isTestPage, openPage, pageAddress, slotFor, testStore } from '../src/ui/slot';
 import { WORLD } from '../src/config';
 import { makeTestSave } from '../tools/makeTestSave';
@@ -151,6 +151,21 @@ describe('a test save on its own page', () => {
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     expect(await readSave(copied.mock.calls[0]?.[0] ?? '')).toMatchObject({ kind: 'read', save: { isTest: true, note: 'Try the fork.' } });
+  });
+
+  it('is what the pause menu exports, and never the own game', async () => {
+    await open(await testCode(43, 'Try the fork.'));
+    button('continue').click();
+    play(0.1);
+    tap('Escape');
+    button('move').click();
+    await until('Move a save');
+    button('copy').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    const result = await readSave(copied.mock.calls[0]?.[0] ?? '');
+    if (result.kind !== 'read') throw new Error(result.reason);
+    expect(result.save).toMatchObject({ isTest: true, note: 'Try the fork.' });
+    expect(loadGame(storeOf(result.save))).toMatchObject({ kind: 'loaded', game: { seed: 43 } });
   });
 
   it('breaks a long word in its note, so a phone shows all of it', async () => {

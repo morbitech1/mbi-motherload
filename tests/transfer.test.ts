@@ -513,6 +513,13 @@ describe('a test save', () => {
 
   it('tells worlds apart by the same number as ever, or older ones would not open', async () => {
     const g = game(5);
+  it('takes a win along whose end nobody has seen', async () => {
+    const [slot, there] = [device(game(5)), makeStore()];
+    slot.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1 }));
+    expect(placeSave(there, await pack(slot, true), 'page')).toBeNull();
+    expect(loadWin(there)?.bossNumber).toBe(1);
+  });
+
     const { cells } = worlds.generateWorld(5);
     const unsealed = await unseal(await sealSave(collectSave(device(g), true)));
     expect(unsealed).toMatchObject({ kind: 'open', content: { check: cells.reduce((sum, cell) => (sum * 31 + cell) | 0, 0) } });
