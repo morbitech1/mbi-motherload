@@ -9,7 +9,6 @@ import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
 import { drawPointers } from '../src/render/pointers';
-import { drawBallast } from '../src/render/rigArt';
 import { Scene } from '../src/render/scene';
 import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
@@ -497,51 +496,55 @@ describe('the scene', () => {
     });
   });
 
-  it('hangs the ballast under a rig that slams, with an arrow for each row, and all white once it can smash a shelf', () => {
-    const drawn = (tiles: number, slamming = true): { readonly arrows: number; readonly white: boolean; readonly plate: unknown } => {
+  it('shows under a rig that slams how many rows will break, and by its color that it can smash a shelf', () => {
+    interface Piece { readonly color: unknown; readonly bottom: number }
+    /** All that is painted while a rig falls, piece by piece. */
+    const painted = (tiles: number, slamming: boolean): readonly Piece[] => {
       const canvas = document.createElement('canvas');
       const scene = new Scene(canvas);
       const g = gameAt(10, 60);
       Object.assign(g.rig, { grounded: false, fallFrom: g.rig.y - tiles, slamming });
       scene.snapTo(g);
-      const colors: unknown[] = [];
-      const ctx = contextOf(canvas);
-      // An arrow is the only line from 0.2 left of the rig to its middle to 0.2 right of it.
-      let points: unknown[] = [];
-      let arrows = 0;
-      let plate: unknown = null;
-      const watched = new Proxy(ctx, {
-        get: (target, key) => {
-          if (key === 'beginPath') points = [];
-          if (key === 'moveTo' || key === 'lineTo') return (x: number) => { points.push(x); };
-          if (key === 'stroke' && points.join() === '-0.2,0,0.2') return () => { arrows += 0.5; colors.push(Reflect.get(target, 'strokeStyle')); };
-          if (key === 'fill' && points.join() === '-0.42,0.42,0.3,-0.3') return () => { plate = Reflect.get(target, 'fillStyle'); };
-          return Reflect.get(target, key);
+      const pieces: Piece[] = [];
+      let bottom = -Infinity;
+      const watched = new Proxy(contextOf(canvas), {
+        get: (real, key) => {
+          const value: unknown = Reflect.get(real, key);
+          if (typeof value !== 'function') return value;
+          return (...args: readonly unknown[]): unknown => {
+            if (key === 'beginPath') bottom = -Infinity;
+            else if (key === 'stroke' || key === 'fill') pieces.push({ color: key === 'fill' ? real.fillStyle : real.strokeStyle, bottom });
+            else if (typeof args[1] === 'number') bottom = Math.max(bottom, args[1]);
+            return Reflect.apply(value, real, args);
+          };
         },
       });
       Object.assign(scene, { ctx: watched });
       frame(scene, g);
-      return { arrows, white: colors.includes('#ffffff'), plate };
+      return pieces;
     };
-    expect(drawn(20, false)).toEqual({ arrows: 0, white: false, plate: null });
-    const { plate } = drawn(3);
-    expect(plate).not.toBeNull();
-    expect(drawn(3)).toEqual({ arrows: 1, white: false, plate });
-    expect(drawn(8)).toEqual({ arrows: 2, white: false, plate });
-    expect(drawn(11.9)).toEqual({ arrows: 2, white: false, plate });
-    expect(drawn(12)).toMatchObject({ arrows: 3, white: true });
-    expect(drawn(12).plate).not.toBe(plate);
-  });
-
-  it('draws the arrows of the ballast below each other, and the air that rushes past it', () => {
-    const drawn = (time: number): readonly Call[] => { const ctx = makeContext(100, 100); drawBallast(ctx, 3, false, time); return ctx.calls; };
-    const starts = (time: number, isOne: (x: number) => boolean): readonly unknown[] => drawn(time).filter(({ name, args: [x] }) => name === 'moveTo' && typeof x === 'number' && isOne(x)).map(({ args: [, y] }) => y);
-    expect(new Set(starts(0, (x) => x === -0.2)).size).toBe(3);
-    const air = (time: number): readonly unknown[] => starts(time, (x) => Math.abs(x) > 0.45);
-    expect(air(0)).toHaveLength(4);
-    air(0.05).forEach((y, i) => expect(y).not.toBe(air(0)[i]));
-    const count = (name: string): number => drawn(0).filter((call) => call.name === name).length;
-    expect([count('save'), count('restore')]).toEqual([1, 1]);
+    /** What the slam adds to the picture. */
+    const added = (tiles: number): readonly Piece[] => {
+      const rest = painted(tiles, false).map((piece) => JSON.stringify(piece));
+      return painted(tiles, true).filter((piece) => {
+        const at = rest.indexOf(JSON.stringify(piece));
+        if (at >= 0) rest.splice(at, 1);
+        return at < 0;
+      });
+    };
+    const [one, two, three] = [added(3), added(8), added(12)];
+    // Each row has a mark of its own, below the one before it.
+    const forOneRow = two.length - one.length;
+    expect(forOneRow).toBeGreaterThan(0);
+    expect(three.length - two.length).toBe(forOneRow);
+    const bottoms = [one, two, three].map((pieces) => Math.max(...pieces.map(({ bottom }) => bottom)));
+    expect(bottoms).toEqual([...new Set(bottoms)].sort((a, b) => a - b));
+    expect(added(7.9)).toEqual(one);
+    expect(added(11.9)).toEqual(two);
+    // From 12 tiles, all of it turns white. Only the outline keeps its color.
+    const [gold, white] = [two, three].map((pieces) => new Set(pieces.map(({ color }) => color)));
+    expect([gold?.has('#ffffff'), white?.has('#ffffff')]).toEqual([false, true]);
+    expect([...gold ?? []].filter((color) => white?.has(color))).toHaveLength(1);
   });
 
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
