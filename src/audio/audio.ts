@@ -3,7 +3,7 @@ import { CEILING } from '../sim/arena';
 import { canDrillBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
 import { stratumIndexAt } from '../data/strata';
-import { clamp, pick } from '../util';
+import { clamp, nearness, pick } from '../util';
 
 interface Loop { readonly gain: GainNode; readonly filter: BiquadFilterNode }
 
@@ -162,7 +162,7 @@ export class Sound {
   buy(): void { this.tone(300, 600, 0.12, 0.18, 'square'); this.tone(600, 900, 0.16, 0.14, 'triangle', 0.1); }
   unlock(): void { [0, 4, 9, 16].forEach((s, i) => this.tone(587 * 2 ** (s / 12), 587 * 2 ** (s / 12), 0.34, 0.12, 'triangle', i * 0.09)); }
 
-  onEvent(event: GameEvent): void {
+  onEvent(event: GameEvent, { rig }: Game): void {
     switch (event.kind) {
       case 'ore': {
         const base = 392 * 2 ** (event.index / 12);
@@ -186,7 +186,13 @@ export class Sound {
       case 'hurt': if (event.amount >= 0.5) this.tone(180, 70, 0.2, 0.3, 'sawtooth'); return;
       case 'magma': this.hiss(2200, 0.6, 0.4); return;
       case 'gas': this.hiss(1600, 0.9, 0.8); this.tone(120, 35, 0.6, 0.5, 'sine'); return;
-      case 'explosion': this.hiss(1100, 0.8 + event.radius * 0.2, 0.9); this.tone(100, 28, 0.7, 0.7, 'sine'); return;
+      case 'explosion': {
+        const near = nearness(Math.hypot(event.x - rig.x, event.y - rig.y));
+        if (near === 0) return;
+        this.hiss(1100, 0.8 + event.radius * 0.2, 0.9 * near);
+        this.tone(100, 28, 0.7, 0.7 * near, 'sine');
+        return;
+      }
       case 'chargeSet': [0, 0.2, 0.4, 0.55].forEach((d) => this.tone(1200, 1200, 0.05, 0.12, 'square', d)); return;
       case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;

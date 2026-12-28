@@ -713,7 +713,7 @@ function drainEvents(): boolean {
   for (const event of game.events) {
     fx.onEvent(event);
     fx.onRigEvent(game, event);
-    sound.onEvent(event);
+    sound.onEvent(event, game);
     switch (event.kind) {
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;

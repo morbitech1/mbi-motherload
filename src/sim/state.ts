@@ -102,7 +102,7 @@ export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
   /** A charge went off and was too weak for this rock. */
-  | { readonly kind: 'rockHeld'; readonly x: number; readonly y: number; readonly rock: Rock }
+  | { readonly kind: 'rockHeld'; readonly rock: Rock }
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   /** Near town, the rig does not start a dig that would empty its tank. Comes at every step while the key is down. */
   | { readonly kind: 'digRefused' }

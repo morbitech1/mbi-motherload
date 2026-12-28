@@ -234,7 +234,7 @@ export class Scene {
     if (chamberVisible) this.drawInSight(g, () => drawBoss(ctx, g, time));
     if (!hideRig) drawJobSites(ctx, g, time);
     drawOutposts(ctx, g, time);
-    if (g.charges.length > 0) this.drawInSight(g, () => this.drawCharges(g, time));
+    this.drawCharges(g, time);
     if (!hideRig) this.drawRigAt(g, time, dt);
     if (chamberVisible) this.drawInSight(g, () => drawBossAttacks(ctx, g, time));
     fx.draw(ctx);
@@ -266,9 +266,11 @@ export class Scene {
     ctx.restore();
   }
 
+  /** A charge can fall far below the lamp, so it shows wherever its cell has light, like the open shaft under the rig. */
   private drawCharges(g: Game, time: number): void {
     const { ctx } = this;
     for (const c of g.charges) {
+      if (sightAt(g, Math.floor(c.x), Math.floor(c.y)) !== 'lit') continue;
       const blink = Math.sin(time * 40) > 0;
       const width = 0.24 * c.radius;
       const top = c.y + RIG.halfHeight - 0.3;

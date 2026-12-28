@@ -50,7 +50,7 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock, tooHigh }: Charge
     }
   }
   g.events.push({ kind: 'explosion', x, y, radius });
-  if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
+  if (held) g.events.push({ kind: 'rockHeld', rock: held });
   blastBoss(g, x, y, radius, bossDamage, tooHigh);
 }
 
