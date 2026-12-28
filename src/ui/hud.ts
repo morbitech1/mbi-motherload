@@ -150,7 +150,9 @@ export class Hud {
       slot.root.hidden = hidden;
       this.sinceMove = 0;
     }
-    this.prompt.hidden = entry === null;
+    // In town it keeps its place, or the arrows there would move at every building.
+    this.prompt.hidden = !entry && rig.y >= 0;
+    this.prompt.style.visibility = entry ? '' : 'hidden';
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
     this.updateJobs(g);

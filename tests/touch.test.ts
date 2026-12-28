@@ -1043,6 +1043,18 @@ describe('the places of the controls', () => {
     return boxes;
   }
 
+  it('keep the place of the prompt free in town, so arrows do not move at every building', () => {
+    tap('ArrowLeft');
+    const promptAt = (x: number, y: number): string => {
+      Object.assign(game.rig, { x, y, vx: 0, vy: 0, grounded: true });
+      play(0.05);
+      const { display, visibility } = getComputedStyle(find('.prompt'));
+      return display === 'none' ? 'gone' : visibility;
+    };
+    // At a building, between two, and in the ground.
+    expect([promptAt(10, -RIG.halfHeight), promptAt(WORLD.spawnX, -RIG.halfHeight), promptAt(20.5, 40.64)]).toEqual(['visible', 'hidden', 'gone']);
+  });
+
   it('match what arrows stay off on a computer, where only the items and the prompt are in their way', () => {
     tap('ArrowLeft');
     const covered = (x: number, y: number, grounded = true): number => {
