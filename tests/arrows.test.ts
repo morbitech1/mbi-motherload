@@ -350,6 +350,18 @@ describe('the arrows around the rig', () => {
     expect(markerAt(20.7)).toBe(30);
   });
 
+  it('has no arrows in a fight, and has them back after it', () => {
+    const g = plainGame();
+    putInCell(g, 20, 300);
+    survey(g, [20, 330]);
+    g.outposts.push({ x: 20, row: 280 });
+    expect(drawnPointers(g, 1)).toHaveLength(2);
+    g.keeper.mode = 'fighting';
+    expect(drawnPointers(g, 1)).toHaveLength(0);
+    g.keeper.mode = 'fallen';
+    expect(drawnPointers(g, 1)).toHaveLength(2);
+  });
+
   it('keeps enough room for every label', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
