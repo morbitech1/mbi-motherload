@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { GEAR, type GearGoal } from '../src/data/gear';
 import { JOB_LEVEL } from '../src/data/jobs';
@@ -21,9 +21,6 @@ import { comeHome, DT, finishGear, plainGame, putInCell, run } from './helpers';
 const STEPS = PART_IDS.flatMap((id) => GEAR[id].map((step, at) => ({ id, at, ...step })));
 /** Whether a goal starts over with every trip. */
 const isPerTrip = (goal: GearGoal): boolean => goal.kind !== 'rock' && goal.kind !== 'light';
-
-// Some tests play every job of every line, and a busy machine takes long for that.
-vi.setConfig({ testTimeout: 20_000 });
 
 /** What the driver has seen from some row down. */
 const seenFrom = (g: Game, row: number): Uint8Array => g.seen.subarray(row * WORLD.width, WORLD.soilRows * WORLD.width);
