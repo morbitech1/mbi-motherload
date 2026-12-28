@@ -19,7 +19,7 @@ export interface RigMotion {
   readonly isStanding: boolean;
   /** Whether it stands on a boss that the drill hurts now. */
   readonly isOnBoss: boolean;
-  /** Whether it is in the air, and a press would turn its fall into a slam. */
+  /** Whether a press in the air would turn its fall into a slam. */
   readonly canSlam: boolean;
   /** Tiles per second downward, or 0. */
   readonly fallSpeed: number;
