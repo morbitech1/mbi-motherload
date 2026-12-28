@@ -52,14 +52,19 @@ export interface Rig {
   mercy: number;
 }
 
+/** It falls like the rig and is as tall and wide, so it lies where the rig that sets it stands. */
 export interface Charge {
   readonly x: number;
-  readonly y: number;
+  y: number;
+  vy: number;
   readonly radius: 1 | 2;
   readonly bossDamage: number;
   /** Index of the hardest rock the charge breaks. */
   readonly maxRock: number;
+  /** Seconds left. At 0 it goes off as soon as it lies on something. */
   fuse: number;
+  /** It was set so high that it does nothing to a boss, or to a bell, whose top is below this row at the blast. */
+  readonly seenBelow: number;
 }
 
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
@@ -97,7 +102,7 @@ export type GameEvent =
   | { readonly kind: 'digStart'; readonly x: number; readonly y: number }
   | { readonly kind: 'dug'; readonly x: number; readonly y: number }
   /** A charge went off and was too weak for this rock. */
-  | { readonly kind: 'rockHeld'; readonly x: number; readonly y: number; readonly rock: Rock }
+  | { readonly kind: 'rockHeld'; readonly rock: Rock }
   | { readonly kind: 'blocked'; readonly x: number; readonly y: number; readonly rock: Rock | null }
   /** Near town, the rig does not start a dig that would empty its tank. Comes at every step while the key is down. */
   | { readonly kind: 'digRefused' }
@@ -110,6 +115,8 @@ export type GameEvent =
   | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
   | { readonly kind: 'landed'; readonly speed: number }
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
+  /** The boss saw a charge coming from high up, and braced for it. */
+  | { readonly kind: 'blastSeen' }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }
   | { readonly kind: 'itemRefused'; readonly reason: string }

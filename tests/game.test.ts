@@ -9,10 +9,10 @@ import { buyFuel, buyItem, buyPart, buyRepair, sellAll, step, takeCharity, tremo
 import { blastBoss } from '../src/sim/boss';
 import { KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
-import { cargoUnits, createGame, maxFuel, NO_INPUT, type Game } from '../src/sim/state';
+import { cargoUnits, createGame, maxFuel, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { oldWin, plainGame, putInCell, run, keeperOf, hurtKeeper } from './helpers';
+import { DT, oldWin, plainGame, putInCell, run, keeperOf, hurtKeeper } from './helpers';
 
 function memoryStore(): SaveStore {
   const data = new Map<string, string>();
@@ -475,6 +475,17 @@ describe('the Keeper', () => {
     oldWin(g);
     expect(useItem(g, id)).toBe(true);
     expect(useItem(g, id)).toBe(true);
+  });
+
+  it.each([['is soft on its back', 0, 0], ['hurts on the floor beside it', 8, 1]])('a hard landing %s', (_, side, hurts) => {
+    const g = inChamber();
+    const k = keeperOf(g);
+    k.attack = { kind: 'stalk', left: 1e6 };
+    Object.assign(g.rig, { x: k.x + side, y: WORLD.soilRows + 1, vy: RIG.terminalFall, mercy: 1e9, grounded: false });
+    const events: GameEvent[] = [];
+    while (!g.rig.grounded) events.push(...run(g, DT));
+    expect(g.rig.onBoss).toBe(side === 0);
+    expect(events.filter((e) => e.kind === 'hurt')).toHaveLength(hurts);
   });
 
   it('does not brace for a blast out of reach', () => {

@@ -5,6 +5,9 @@ export const smoothstep = (a: number, b: number, v: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/** How much of something the driver notices from this many tiles away, from 1 close by down to 0. */
+export const nearness = (tiles: number): number => 1 - smoothstep(10, 40, tiles);
+
 export const approach = (v: number, target: number, amount: number): number =>
   v < target ? Math.min(target, v + amount) : Math.max(target, v - amount);
 

@@ -6,6 +6,7 @@ import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
+import type { Platform } from './arena';
 import { bossPlatforms } from './boss';
 import {
   baySize, cargoUnits, damageRig, damageTaken, loadRatio, partValue, wreck,
@@ -52,6 +53,14 @@ function moveX(g: Game, dx: number): void {
   }
 }
 
+/** What stops a fall, for something as wide as the rig: the top of a boss, or the ground. Null while it is in the air. */
+export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[]): { readonly row: number; readonly onBoss: boolean } | null {
+  const back = platforms.find(({ left, right, top }) => x > left && x < right && feetBefore <= top + 0.3 && feet >= top);
+  if (back) return { row: back.top, onBoss: true };
+  const cell = Math.floor(feet);
+  return rowHit(g, x, cell) ? { row: cell, onBoss: false } : null;
+}
+
 function land(g: Game, speed: number): void {
   if (speed > 2) g.events.push({ kind: 'landed', speed });
   if (speed > RIG.safeLanding) damageRig(g, (speed - RIG.safeLanding) * RIG.landingDamagePerSpeed, 'fall');
@@ -64,22 +73,14 @@ function moveY(g: Game, dy: number): void {
   rig.grounded = false;
   rig.onBoss = false;
   if (dy >= 0) {
-    const back = bossPlatforms(g.boss).find(({ left, right, top }) => rig.x > left && rig.x < right && feetBefore <= top + 0.3 && rig.y + HH >= top);
-    if (back) {
-      rig.y = back.top - HH;
-      rig.vy = 0;
-      rig.grounded = true;
-      rig.onBoss = true;
-      return;
-    }
-    const cell = Math.floor(rig.y + HH);
-    if (rowHit(g, rig.x, cell)) {
-      const speed = rig.vy;
-      rig.y = cell - HH;
-      rig.vy = 0;
-      rig.grounded = true;
-      land(g, speed);
-    }
+    const end = landing(g, rig.x, feetBefore, rig.y + HH, bossPlatforms(g.boss));
+    if (!end) return;
+    const speed = rig.vy;
+    rig.y = end.row - HH;
+    rig.vy = 0;
+    rig.grounded = true;
+    rig.onBoss = end.onBoss;
+    if (!end.onBoss) land(g, speed);
   } else {
     const cell = Math.floor(rig.y - HH);
     if (rowHit(g, rig.x, cell)) { rig.y = cell + 1 + HH; rig.vy = 0; }

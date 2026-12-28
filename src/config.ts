@@ -32,6 +32,9 @@ export const RIG = {
   landingDamagePerSpeed: 2.4,
 } as const;
 
+/** A charge goes off this long after it was set, or later, when it lands. */
+export const FUSE_SECONDS = 0.7;
+
 /** Liters per second. */
 export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as const;
 

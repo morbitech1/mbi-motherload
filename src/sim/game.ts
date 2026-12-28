@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES, SIGHT, TREMOR, WORLD } from '../config';
+import { FUSE_SECONDS, MAX_ITEM_STACK, PRICES, RIG, SIGHT, TREMOR, WORLD } from '../config';
 import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
@@ -8,10 +8,10 @@ import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
-import { placeRig, rideHome, stepRig } from './rig';
+import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
 import { cargoUnits, hasWon, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -33,7 +33,7 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 // ---- Charges and tremors ----------------------------------------------------
 
 /** Clears a square, and one more tile straight down so the smallest charge gets through a whole shelf. */
-function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
+function explode(g: Game, { x, y, radius, bossDamage, maxRock, seenBelow }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
@@ -50,17 +50,28 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
     }
   }
   g.events.push({ kind: 'explosion', x, y, radius });
-  if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
-  blastBoss(g, x, y, radius, bossDamage);
+  if (held) g.events.push({ kind: 'rockHeld', rock: held });
+  blastBoss(g, x, y, radius, bossDamage, seenBelow);
+}
+
+/** Lets a charge fall straight down, and says whether it lies on something. */
+function dropCharge(g: Game, charge: Charge, dt: number): boolean {
+  // The rig can set one while it digs, and then the charge stays in the ground until the hole is open.
+  if (isInGround(g, charge.x, charge.y)) return true;
+  const feet = charge.y + RIG.halfHeight;
+  charge.vy = Math.min(RIG.terminalFall, charge.vy + RIG.gravity * dt);
+  const end = landing(g, charge.x, feet, feet + charge.vy * dt, chargePlatforms(g.boss, charge.x));
+  if (end) Object.assign(charge, { y: end.row - RIG.halfHeight, vy: 0 });
+  else charge.y += charge.vy * dt;
+  return end !== null;
 }
 
 function stepCharges(g: Game, dt: number): void {
-  for (const charge of g.charges) {
-    charge.fuse -= dt;
-    if (charge.fuse <= 0) explode(g, charge);
-  }
-  for (let i = g.charges.length - 1; i >= 0; i--) {
-    if ((g.charges[i]?.fuse ?? 0) <= 0) g.charges.splice(i, 1);
+  for (const charge of [...g.charges]) {
+    charge.fuse = Math.max(0, charge.fuse - dt);
+    if (!dropCharge(g, charge, dt) || charge.fuse > 0) continue;
+    g.charges.splice(g.charges.indexOf(charge), 1);
+    explode(g, charge);
   }
 }
 
@@ -109,6 +120,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     // The driver can still move and look around until the story comes.
     stepRig(g, input, dt);
     look(g);
+    stepCharges(g, dt);
     return;
   }
   g.playTime += dt;
@@ -163,7 +175,7 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
       if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
-      g.charges.push({ x: rig.x, y: rig.y, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: 0.7 });
+      g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, seenBelow: chargeLimit(g, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
     case 'fling':

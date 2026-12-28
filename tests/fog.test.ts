@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
+import { ROCKS } from '../src/data/rocks';
 import { Fog, shadeAt } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { buildGroundSprites } from '../src/render/ground';
@@ -12,9 +13,10 @@ import { Terrain } from '../src/render/terrain';
 import { textScale } from '../src/render/view';
 import type { Job } from '../src/sim/jobs';
 import { sightAt } from '../src/sim/sight';
-import { createGame, type Game } from '../src/sim/state';
+import { createGame, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
+import { pick } from '../src/util';
 import { plainGame, putInCell, run, keeperOf } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call, type Recorded } from './recorder';
 
@@ -345,6 +347,90 @@ describe('the scene', () => {
     expect(clips(WORLD.soilRows - 1, 'fighting')).toBe(clips(WORLD.soilRows + 5, 'fighting'));
   });
 
+  describe('draws a charge', () => {
+    const drawn = (y: number, vy: number, x = 14.3, g = gameAt(10, 60)) => {
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      scene.snapTo(g);
+      g.charges.push({ x, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1, seenBelow: 1e3 });
+      const { calls } = contextOf(canvas);
+      calls.length = 0;
+      frame(scene, g);
+      // How many edges cut what is drawn right now, for each save() that is open.
+      const cuts = [0];
+      const parts = calls.flatMap(({ name, args }) => {
+        if (name === 'save') cuts.push(cuts.at(-1) ?? 0);
+        if (name === 'restore') cuts.pop();
+        if (name === 'clip') cuts.push((cuts.pop() ?? 0) + 1);
+        const [left = 0, top = 0, w = 0, h = 0] = args.map(Number);
+        const isPart = name === 'fillRect' && cuts.at(-1) === 0 && w < 1 && left < x && left + w > x && Math.abs(top - y) < 3;
+        return isPart ? [{ top, bottom: top + h }] : [];
+      });
+      return { isShown: parts.length > 0, top: Math.min(...parts.map((p) => p.top)), bottom: Math.max(...parts.map((p) => p.bottom)) };
+    };
+
+    it('on the ground and not in it, with a trail while it falls', () => {
+      const lying = drawn(61 - RIG.halfHeight, 0);
+      expect(lying.bottom).toBeCloseTo(61, 6);
+      const falling = drawn(61 - RIG.halfHeight, 9);
+      expect(falling.bottom).toBeCloseTo(61, 6);
+      expect(falling.top).toBeLessThan(lying.top - 0.5);
+    });
+
+    it.each([[3, true], [5.9, true], [7.5, false]])('that falls %d rows below the rig in an open shaft, with a lamp that is almost out: %s', (rows, isShown) => {
+      const g = gameAt(10, 300);
+      for (let y = 300; y < 330; y++) setCell(g.world, 10, y, CELL.empty);
+      expect(drawn(g.rig.y + rows, 9, 10.5, g).isShown).toBe(isShown);
+    });
+
+    it('only where there is light: of the lamp, of an outpost, or in the chamber', () => {
+      const y = 61 - RIG.halfHeight;
+      expect(drawn(y, 0).isShown).toBe(true);
+      expect(drawn(y, 0, 30.5).isShown).toBe(false);
+      const g = gameAt(10, 60);
+      g.outposts.push({ x: 30, row: 60 });
+      expect(drawn(y, 0, 30.5, g).isShown).toBe(true);
+      const inFight = gameAt(10, WORLD.soilRows + 5);
+      expect(drawn(WORLD.soilRows + 12, 0, 16.5, inFight).isShown).toBe(true);
+    });
+
+    it('not in the dark, also where the driver has been before', () => {
+      const g = gameAt(10, 60);
+      g.seen.fill(1);
+      expect(sightAt(g, 30, 60)).toBe('remembered');
+      expect(drawn(61 - RIG.halfHeight, 0, 30.5, g).isShown).toBe(false);
+    });
+
+    const play = (g: Game, events: readonly GameEvent[]): Effects => {
+      const fx = new Effects();
+      for (const event of events) { fx.onEvent(event); fx.onRigEvent(g, event); }
+      return fx;
+    };
+
+    it.each<[string, GameEvent]>([
+      ['Too high. It saw that coming', { kind: 'blastSeen' }],
+      ['Obsidian needs a breaching charge', { kind: 'rockHeld', rock: pick(ROCKS, 2) }],
+    ])('and says at the rig what is wrong, because the charge can be off the screen: %s', (text, event) => {
+      const g = gameAt(10, 60);
+      const ctx = makeContext(100, 100);
+      play(g, [event]).drawLabels(ctx, 1);
+      const shown = ctx.calls.findIndex((c) => c.name === 'fillText' && c.args[0] === text);
+      const [x, y] = ctx.calls.slice(0, shown).filter((c) => c.name === 'translate').at(-1)?.args ?? [];
+      expect(x).toBeCloseTo(g.rig.x, 6);
+      expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
+    });
+
+    it('and shakes the screen less from further away', () => {
+      const g = gameAt(10, 60);
+      const [near, close, far, gone] = [0, 8, 25, 60].map((rows) => play(g, [{ kind: 'explosion', x: 10.5, y: 60.5 + rows, radius: 1 }]).shake);
+      expect(near).toBeCloseTo(0.37);
+      expect(close).toBe(near);
+      expect(far).toBeGreaterThan(0.05);
+      expect(far).toBeLessThan(0.3);
+      expect(gone).toBe(0);
+    });
+  });
+
   it('glides to a new zoom, and paints new sprites only when it rests there', () => {
     const canvas = document.createElement('canvas');
     const scene = new Scene(canvas);
@@ -415,7 +501,7 @@ describe('the scene', () => {
     const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
       ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
       ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
-      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1 }); }],
+      ['a charge', (g) => { g.charges.push({ x: 18, y: g.rig.y + 2, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1, seenBelow: 1e3 }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
       ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
       ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
