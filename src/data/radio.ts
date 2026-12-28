@@ -69,7 +69,7 @@ const unknown = (text: string): Line => ({ from: 'Unknown signal', text });
 
 /** The run after Quill came home, with the Choir at the bottom. */
 const CHOIR: Readonly<Record<MessageId, Line>> = {
-  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks.'),
+  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall, and to let their ballast do the rest.'),
   d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
   d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Everything else goes around.'),
   dark: quill('You are below the depth of your lamp now, so it lights less and less from here. The Works sells lamps that reach deeper. I have had enough of the dark for both of us.'),
@@ -80,7 +80,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And Odds & Ends has tuning forks now. Take a few along if you mean to go to the bottom. Crystal answers them.'),
   d320: bellwether('1,600 meters. Bonus sent. Quill has stopped typing and is listening to your microphone. I have never seen them sit this still.'),
   d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Here is an advance from head office. Put it into the hull first. One falling bell takes a third of a thin one.'),
-  d470: quill('They hang too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it. Break all three and this run ends. It pays more echoes this time, so spend your cash first.'),
+  d470: quill('They hang too high for your drill. Wait under one and it drops on you. So step aside, land on it, and drill. A tuning fork brings one down when you want it. A white one is about to sing. Fall on its crown with my ballast and it comes down under you. Break all three and this run ends. It pays more echoes this time, so spend your cash first.'),
   echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. One of the buyers wrote to say thank you. We framed it.'),
@@ -128,7 +128,7 @@ const RETURNS = {
   keeper: {
     d80: unknown('...it is building itself again. Heavier.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
-    d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges. My ballast hurts its back as much as a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill('That is the Keeper, and it is in a hurry. Set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),
@@ -136,7 +136,7 @@ const RETURNS = {
   choir: {
     d80: unknown('...three of us again. When we stop, get off the floor.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take a few tuning forks along if you mean to go to the bottom.'),
-    d470: quill('The Choir is below you again, and it sings faster. Let a bell drop beside you, or bring one down with a tuning fork. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Choir is below you again, and it sings faster. Let a bell drop beside you, bring one down with a tuning fork, or fall on a white one. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill('That is the Choir, all three of them. A white bell sings, so look for the gap in its notes. Let a bell drop beside you and drill it. When the hum stops and the floor glows, be in the air.'),
     half: quill('One bell is gone. The others get faster from here.'),
     fall: quill('Quiet again. I give it a week.'),

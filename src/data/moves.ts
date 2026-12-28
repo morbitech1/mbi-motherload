@@ -7,11 +7,17 @@ export type MoveId = (typeof MOVE_IDS)[number];
 export interface Move {
   readonly name: string;
   readonly from: BossKind;
+  /** What it does. It stands in the summary of the win and with the permanent upgrades. */
+  readonly does: string;
 }
 
-export const MOVES: Readonly<Record<MoveId, Move>> = {
-  slam: { name: 'Dead weight', from: 'keeper' },
-};
+export const MOVES = {
+  slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles or more, the rig breaks the ground that it lands on.' },
+} as const satisfies Readonly<Record<MoveId, Move>>;
 
-/** `bossesBeaten` is also the `bossNumber` of a run, so no save has to say which moves a driver has. */
+/** `bossesBeaten` is also the number of the boss of a run, because each win puts the next boss at the bottom. */
 export const hasMove = (bossesBeaten: number, id: MoveId): boolean => bossesBeaten > BOSS_KINDS.indexOf(MOVES[id].from);
+
+/** The moves that a win over this boss brings. A boss that comes back brings none. */
+export const movesFrom = (bossNumber: number): readonly Move[] =>
+  MOVE_IDS.filter((id) => BOSS_KINDS.indexOf(MOVES[id].from) === bossNumber).map((id) => MOVES[id]);

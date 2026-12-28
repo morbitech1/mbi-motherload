@@ -19,6 +19,8 @@ export interface RigMotion {
   readonly isStanding: boolean;
   /** Whether it stands on a boss that the drill hurts now. */
   readonly isOnBoss: boolean;
+  /** Whether it is in the air and can turn its fall into a slam. */
+  readonly canSlam: boolean;
   /** Tiles per second downward, or 0. */
   readonly fallSpeed: number;
 }
@@ -40,7 +42,7 @@ const DIG_WOBBLE = 8;
 const DIG_OUT = 42;
 /** A finger that digs still rests this many pixels from where it landed. */
 const DIG_REST = 24;
-/** Seconds until a finger that landed straight below the rig digs. They only count while the rig stands. */
+/** Seconds until a finger that landed straight below the rig digs, or slams from the air. Those for a dig only count while the rig stands. */
 const DIG_WAIT = 0.25;
 /** A press this many seconds before the rig lands still digs. An earlier one only says where to land. */
 const MAX_AIR = 0.15;
@@ -51,6 +53,8 @@ export type Dig =
   | { readonly kind: 'off' }
   | { readonly kind: 'waiting'; readonly left: number; readonly inAir: number }
   | { readonly kind: 'down' }
+  /** Slams the ground below. The rig stops there, and only a new press digs. */
+  | { readonly kind: 'slam' }
   /** Drills the boss below the rig. A boss moves on, so this never turns into a dig. */
   | { readonly kind: 'boss' };
 
@@ -66,7 +70,7 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
  */
 export function nextDig(
   dig: Dig, x: number, y: number, dt: number,
-  { isStanding, isOnBoss, moved }: { readonly isStanding: boolean; readonly isOnBoss: boolean; readonly moved: number },
+  { isStanding, isOnBoss, canSlam, moved }: Pick<RigMotion, 'isStanding' | 'isOnBoss' | 'canSlam'> & { readonly moved: number },
 ): Dig {
   const fromDown = 180 - degreesFromUp(x, y);
   const isAway = Math.hypot(x, y) >= NEAR;
@@ -76,9 +80,15 @@ export function nextDig(
     case 'off': return dig;
     case 'waiting':
       if (moved > MAX_SLIP && fromDown > DIG_IN + DIG_WOBBLE) return OFF;
-      if (!isStanding) return dig.inAir + dt > MAX_AIR ? OFF : { ...dig, inAir: dig.inAir + dt };
+      if (!isStanding) {
+        const inAir = dig.inAir + dt;
+        if (canSlam) return inAir > DIG_WAIT ? { kind: 'slam' } : { ...dig, inAir };
+        return inAir > MAX_AIR ? OFF : { ...dig, inAir };
+      }
+      if (dig.inAir > MAX_AIR) return OFF;
       return dig.left > dt ? { ...dig, left: dig.left - dt } : { kind: 'down' };
     case 'down': return moved > DIG_REST && fromDown > DIG_OUT ? OFF : dig;
+    case 'slam': return isStanding || (moved > DIG_REST && fromDown > DIG_OUT) ? OFF : dig;
     case 'boss': return OFF;
     default: {
       const _exhaustive: never = dig;
@@ -87,9 +97,13 @@ export function nextDig(
   }
 }
 
+const isDrilling = ({ kind }: Dig): boolean => kind === 'down' || kind === 'slam' || kind === 'boss';
+/** How much of its wait a dig or a slam has behind it, from 0 to 1. The ring at the finger shows this. */
+const waited = (dig: Dig): number => dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(isDrilling(dig));
+
 /** Turns the finger's place into the same controls as the arrow keys. `before` is what it asked for in the last frame. */
 export function steerControls(x: number, y: number, dig: Dig, before: Controls = NO_INPUT): Controls {
-  if (dig.kind === 'down' || dig.kind === 'boss') return { ...NO_INPUT, down: true };
+  if (isDrilling(dig)) return { ...NO_INPUT, down: true };
   if (dig.kind === 'waiting' || Math.hypot(x, y) < (isMoving(before) ? ARRIVED : NEAR)) return NO_INPUT;
   const fromUp = degreesFromUp(x, y);
   const wasSideways = before.left || before.right;
@@ -275,7 +289,7 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, fallSpeed }: RigMotion, dt: number): Controls {
+  update(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed }: RigMotion, dt: number): Controls {
     this.rig = rig;
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
@@ -293,7 +307,7 @@ export class Steer {
     const { at } = press;
     const seen = isOnBoss ? rig : press.rig;
     // A press that was meant for the joypad does nothing on a boss either.
-    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, (at.y - seen.y) / seen.tile, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, moved: distance(press.from, at) });
+    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, (at.y - seen.y) / seen.tile, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at) });
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
     const keepsBraking = fallSpeed > 0 && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
     const isWaiting = press.lifted === null && press.age < secondsToWait(press);
@@ -365,7 +379,7 @@ export class Steer {
     this.mark.classList.toggle('by-finger', byFinger);
     this.mark.classList.toggle('idle', dig.kind === 'off' && !isMoving(controls) && !willEnter);
     this.mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
-    this.mark.style.setProperty('--fill', dig.kind === 'waiting' ? (1 - dig.left / DIG_WAIT).toFixed(2) : dig.kind === 'down' || dig.kind === 'boss' ? '1' : '0');
+    this.mark.style.setProperty('--fill', String(Math.round(waited(dig) * 100) / 100));
     const [dx, dy] = [Number(right) - Number(left), Number(down) - Number(up)];
     this.arrow.hidden = dx === 0 && dy === 0;
     const angle = Math.atan2(dy, dx);

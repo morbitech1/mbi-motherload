@@ -1,6 +1,7 @@
 import { LOW_FRACTION } from './config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
+import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
@@ -36,7 +37,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util'
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
@@ -311,6 +312,8 @@ function confirmNew(): void {
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
+  const canSlam = hasMove(practice ?? loadProfile(store).bossesBeaten, 'slam');
+  const slam = (key: string): HTMLElement[] => canSlam ? row(`${key} in the air`, 'Dead weight. After a fall of 3 tiles or more, the rig breaks the ground that it lands on') : [];
   return {
     title: 'Controls', onClose,
     body: [
@@ -319,6 +322,7 @@ function controlsView(onClose: () => void): MenuView {
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
             ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
+            ...slam('Hold below it'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -326,6 +330,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
             ...row('Joypad up', 'Fly. You cannot dig upward'),
             ...row('Joypad down', 'Dig down'),
+            ...slam('Joypad down'),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
@@ -336,6 +341,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
           ...row('Down', 'Dig down'),
+          ...slam('Down'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...row('1 to 8', 'Use an item'),
@@ -555,6 +561,7 @@ function showWin(win: Win): void {
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', bossReward(win.bossNumber)),
+      ...movesFrom(win.bossNumber).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name}. `), does, ' You keep it in every run.')),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
@@ -721,7 +728,8 @@ function drainEvents(): boolean {
         if (refusedAgo > NEW_TRY) toast.show('Not enough fuel to dig. Fill up first.');
         refusedAgo = 0;
         break;
-      case 'hurt': if (event.cause === 'fall') toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
+      // A slam that smashes a shelf hurts on purpose, so there is nothing to learn from it.
+      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
         if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber)} in ${Math.round(game.playTime)} seconds.`));
@@ -744,7 +752,7 @@ function frame(now: number): void {
 
   if (running) {
     const { action, grounded, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: !grounded && hasMove(game.bossNumber, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);
