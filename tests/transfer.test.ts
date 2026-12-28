@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { useItem } from '../src/sim/game';
 import { cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, serialize, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
@@ -71,6 +72,14 @@ describe('a run that goes from one device to another', () => {
   const MOMENTS: readonly [name: string, make: () => Game, isThere: (g: Game) => boolean, input: Partial<Controls>][] = [
     ['a dig', () => { const g = rig(200); setCell(g.world, 14, 201, CELL.soil); run(g, 0.2, { down: true }); return g; }, (g) => g.rig.action.kind === 'digging', { down: true }],
     ['a fall', () => { const g = rig(200); for (let y = 201; y < 215; y++) setCell(g.world, 14, y, CELL.empty); run(g, 0.5); return g; }, (g) => g.rig.vy > 3 && !g.rig.grounded, {}],
+    ['the fall of a charge', () => {
+      const g = rig(200, 1);
+      for (let y = 201; y < 260; y++) for (const x of [14, 15]) setCell(g.world, x, y, CELL.empty);
+      g.items.breach = 1;
+      useItem(g, 'breach');
+      run(g, 0.4);
+      return g;
+    }, (g) => (g.charges[0]?.vy ?? 0) > 3 && g.charges[0]!.seenBelow < 210, {}],
     ['a fight with the Keeper', () => { const g = rig(300); Object.assign(g.rig, { y: WORLD.soilRows + 4 }); run(g, 5, { up: true }); return g; }, (g) => g.boss.mode === 'fighting', { up: true }],
     ['a fight with the Choir', () => { const g = rig(300, 1); Object.assign(g.rig, { y: WORLD.soilRows + 4 }); run(g, 5, { up: true }); return g; }, (g) => g.boss.mode === 'fighting', { up: true }],
   ];
@@ -323,34 +332,82 @@ describe('an older copy of a run', () => {
 });
 
 describe('a browser that refuses to store a save', () => {
-  it('changes nothing, whichever part it refuses', async () => {
-    const here = device(game(5), 120);
-    here.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1, deepestRow: 534, playTime: 60, echoes: 2 }));
-    const save = await pack(here);
-    let refusals = 0;
-    for (let writes = 0; writes < 8; writes++) {
-      const there = device(game(6), 40);
-      const before = contents(there);
-      let left = writes;
-      let refused = false;
-      const real = there.setItem.bind(there);
-      there.setItem = (key, value) => { if (!refused && left-- <= 0) { refused = true; throw new Error('no'); } real(key, value); };
-      const reason = placeSave(there, save, 'page');
-      if (reason === null) { expect(writes).toBeGreaterThan(3); break; }
-      refusals += 1;
-      expect(reason).toBe('notStored');
-      expect(contents(there), `after ${writes} writes`).toEqual(before);
+  /** A store that takes this many writes and then refuses one, or all of them. */
+  function refusing(store: TestStore, writes: number, forGood: boolean): TestStore {
+    let count = 0;
+    return { ...store, setItem: (key, value) => {
+      const n = count++;
+      if (forGood ? n >= writes : n === writes) throw new Error('no');
+      store.data.set(key, value);
+    } };
+  }
+
+  const WITH_RUN: readonly [name: string, run: Game | null][] = [['with a run', game(5)], ['without a run', null]];
+
+  it.each(WITH_RUN)('keeps the run here and tells the truth, whichever write it refuses, for a save %s', async (_, g) => {
+    const from = device(g, 120);
+    from.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1, deepestRow: 534, playTime: 60, echoes: 2 }));
+    const save = await pack(from);
+    const done = device(game(6), 40);
+    placeSave(done, save, 'page');
+    const parts = (texts: ReadonlyMap<string, string>): unknown[] => ['save', 'profile', 'win', 'left'].map((key) => texts.get(`gravelheart.${key}`));
+    for (const forGood of [true, false]) {
+      const results = new Set<string | null>();
+      for (let writes = 0; writes < 12; writes++) {
+        const there = device(game(6), 40);
+        const before = contents(there);
+        const result = placeSave(refusing(there, writes, forGood), save, 'page');
+        results.add(result);
+        const after = contents(there);
+        const name = `${forGood ? 'all' : 'one'} after ${writes} writes`;
+        if (result === 'notStored') expect(after, name).toEqual(before);
+        else if (result === null) expect(parts(after), name).toEqual(parts(done.data));
+        else {
+          // Each part is the old one or the new one, and the run did not go away for nothing.
+          expect(after, name).not.toEqual(before);
+          parts(after).forEach((part, i) => expect([parts(before)[i], parts(done.data)[i]], name).toContain(part));
+          expect(hasSave(there), name).toBe(true);
+        }
+      }
+      expect(results).toEqual(new Set(forGood ? ['notStored', 'halfStored', null] : [null]));
     }
-    expect(refusals).toBeGreaterThan(3);
   });
 
-  it('changes nothing if it stores nothing at all', async () => {
-    const save = await pack(device(game(5), 120));
+  it.each(WITH_RUN)('changes nothing if it stores nothing at all, for a save %s', async (_, g) => {
+    const save = await pack(device(g, 120));
     const there = device(game(6), 40);
     const before = contents(there);
     there.full = true;
     expect(placeSave(there, save, 'page')).toBe('notStored');
     expect(contents(there)).toEqual(before);
+  });
+
+  it('puts everything else back if it refuses to take one of the old texts again', async () => {
+    const save = await pack(device(game(5), 120));
+    const there = device(game(6), 40);
+    const before = contents(there);
+    // It takes the run and the profile of the save, and then neither the rest nor the profile from before.
+    const odd: TestStore = { ...there, setItem: (key, value) => {
+      if (key === 'gravelheart.left' || value === before.get('gravelheart.profile')) throw new Error('no');
+      there.data.set(key, value);
+    } };
+    expect(placeSave(odd, save, 'page')).toBe('halfStored');
+    expect(there.getItem('gravelheart.save')).toBe(before.get('gravelheart.save'));
+    expect(loadProfile(there).echoes).toBe(120);
+  });
+
+  it('gets the room of the run that goes away if it is only full, and puts that back if it is still too little', async () => {
+    const from = device(null);
+    const size = serialize(game(6)).length;
+    from.setItem('gravelheart.profile', JSON.stringify({ echoes: 120, later: 'x'.repeat(size + 3_000) }));
+    const save = await pack(from);
+    for (const [room, reason] of [[1_000, null], [-1_000, 'notStored']] as const) {
+      const there = device(game(6), 40);
+      const before = contents(there);
+      expect(placeSave(small(there, save.profile!.length + room), save, 'page')).toBe(reason);
+      if (reason) expect(contents(there)).toEqual(before);
+      else expect([hasSave(there), loadProfile(there).echoes]).toEqual([false, 120]);
+    }
   });
 
   it('changes nothing if the room runs out halfway', async () => {

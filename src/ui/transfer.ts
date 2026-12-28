@@ -36,7 +36,11 @@ const REFUSALS: Readonly<Record<Refusal, string>> = {
   ended: 'The run in this save has already ended on this device. A run ends once.',
   older: 'This device has been further in the same run. A save is for going on later, not for going back.',
   notStored: 'The browser refused to store it. Check that this site may keep data, then try again.',
+  halfStored: 'The browser stored only a part of this save, and then refused to put back what was here. Check that this site may keep data, then open the save again.',
 };
+
+/** For what is not about the save, or has changed something here. */
+const TITLES: Readonly<Partial<Record<Refusal, string>>> = { insecure: 'Needs an https address', halfStored: 'Only partly stored' };
 
 const UNREADABLE: Readonly<Record<Unreadable, string>> = { run: 'the run', profile: 'the echoes, upgrades, and achievements' };
 
@@ -46,9 +50,9 @@ const aboutUnreadable = (parts: readonly Unreadable[], then: string): HTMLElemen
 
 function showRefusal(k: TransferHooks, reason: Refusal, back: () => void): void {
   k.openMenu(() => ({
-    title: reason === 'insecure' ? 'Needs an https address' : 'Save not opened', onClose: back,
+    title: TITLES[reason] ?? 'Save not opened', onClose: back,
     body: [
-      h('p', {}, `${REFUSALS[reason]}${reason === 'insecure' ? '' : ' Nothing on this device has changed.'}`),
+      h('p', {}, `${REFUSALS[reason]}${reason in TITLES ? '' : ' Nothing on this device has changed.'}`),
       h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Back'),
     ],
   }));

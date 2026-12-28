@@ -28,7 +28,9 @@ export type Refusal =
   | 'unreadable'
   | 'ended'
   | 'older'
-  | 'notStored';
+  | 'notStored'
+  /** The browser took a part of the save, then refused the rest and also what was there before. */
+  | 'halfStored';
 
 export type ReadResult =
   | { readonly kind: 'read'; readonly save: Save }
@@ -121,10 +123,15 @@ function readLeft(store: SaveStore): Record<string, unknown> {
   }
 }
 
+function runIn(store: SaveStore): Game | null {
+  const result = loadGame(store);
+  return result.kind === 'loaded' ? result.game : null;
+}
+
 /** How far this device has been in each run that did not end on it, with the one that is on it now. */
 function farthest(store: SaveStore): Record<string, unknown> {
-  const here = loadGame(store);
-  return { ...readLeft(store), ...(here.kind === 'loaded' && { [here.game.seed]: here.game.playTime }) };
+  const here = runIn(store);
+  return { ...readLeft(store), ...(here && { [here.seed]: here.playTime }) };
 }
 
 /** Call this before a new game takes the place of a run. An older copy of that run would take it back in time. */
@@ -161,33 +168,55 @@ function withEndedSeeds(store: SaveStore, save: Save): string | null {
   return seeds.size === 0 ? save.profile : JSON.stringify({ ...readStored(storeOf(save)), endedSeeds: [...seeds] });
 }
 
-/** Writes all of these or none. */
-function writeAll(store: SaveStore, texts: readonly (readonly [key: string, text: string | null])[]): boolean {
+type Texts = readonly (readonly [key: string, text: string | null])[];
+
+function put(store: SaveStore, key: string, text: string | null): void {
+  if (text === null) store.removeItem(key);
+  else store.setItem(key, text);
+}
+
+/** Writes these in turn. If the browser refuses one, it takes the same steps back, so a full store has room for each. */
+function write(store: SaveStore, texts: Texts): 'notStored' | 'halfStored' | null {
   const before: [key: string, text: string | null][] = [];
   try {
     for (const [key, text] of texts) {
       const old = store.getItem(key);
-      if (text === null) store.removeItem(key);
-      else store.setItem(key, text);
-      before.push([key, old]);
+      put(store, key, text);
+      before.unshift([key, old]);
     }
-    return true;
+    return null;
   } catch {
-    // The new texts go first, so the old ones have the room that they had.
-    for (const [key] of before) store.removeItem(key);
-    for (const [key, text] of before) if (text !== null) store.setItem(key, text);
-    return false;
+    let isBack = true;
+    for (const [key, text] of before) {
+      try {
+        put(store, key, text);
+      } catch {
+        isBack = false;
+      }
+    }
+    return isBack ? 'notStored' : 'halfStored';
   }
+}
+
+/** Writes all of these or none. What goes away goes last, because the browser may refuse all the rest. */
+function writeAll(store: SaveStore, texts: Texts): 'notStored' | 'halfStored' | null {
+  const gone = texts.filter(([, text]) => text === null);
+  const kept = texts.filter(([, text]) => text !== null);
+  const problem = write(store, [...kept, ...gone]);
+  if (problem !== 'notStored') return problem;
+  // A store that is only full needs the room of what goes away. An empty text is a write too, so one that refuses everything loses nothing.
+  return write(store, [...gone.map(([key]) => [key, ''] as const), ...kept, ...gone]);
 }
 
 /**
  * Puts a save in the place of everything in a store, and keeps a copy of what nobody can read. A test save starts
- * over each time. Other tabs that have the same store open can no longer save after that. Returns why it did not, and nothing has changed then.
+ * over each time. Other tabs that have the same store open can no longer save after that. Returns why it did not. Nothing has changed then,
+ * except after 'halfStored'.
  */
 export function placeSave(store: SaveStore, save: Save, page: string): Refusal | null {
   const reason = refusalFor(store, save);
   if (reason) return reason;
-  const isStored = writeAll(store, [
+  const problem = writeAll(store, [
     ...unreadableIn(store).map((part) => [COPIES[part][1], store.getItem(COPIES[part][0])] as const),
     [SAVE_KEY, save.run],
     [PROFILE_KEY, save.isTest ? save.profile : withEndedSeeds(store, save)],
@@ -195,9 +224,8 @@ export function placeSave(store: SaveStore, save: Save, page: string): Refusal |
     [NOTE_KEY, save.note || null],
     [LEFT_KEY, save.isTest ? null : JSON.stringify(farthest(store))],
   ]);
-  if (!isStored) return 'notStored';
-  takeSave(store, page);
-  return null;
+  if (!problem) takeSave(store, page);
+  return problem;
 }
 
 export const noteOf = (store: SaveStore): string => store.getItem(NOTE_KEY) ?? '';

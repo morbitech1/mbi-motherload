@@ -487,6 +487,27 @@ describe('the menu that opens a save', () => {
     expect(stored()).toEqual(before);
   });
 
+  it('does not say that nothing has changed if the browser also refuses to put back what was here', async () => {
+    await paste(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    const real = Storage.prototype.setItem;
+    let writes = 0;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (writes++ > 0) throw new Error('full');
+      real.call(this, key, value);
+    });
+    button('place').click();
+    vi.restoreAllMocks();
+    expect(menuTitle()).toBe('Only partly stored');
+    expect(text()).toBe('The browser stored only a part of this save, and then refused to put back what was here. Check that this site may keep data, then open the save again.Back');
+    button('back').click();
+    // The same save opens now, and puts everything in order.
+    follow(await sealSave(elsewhere(21)));
+    await until('Open this save?');
+    button('place').click();
+    expect(loadProfile(localStorage).echoes).toBe(90);
+  });
+
   it('works with the keyboard alone, and lets you type every letter', async () => {
     await goToOpen();
     expect(field().labels?.[0]?.textContent).toBe('Code or link');
