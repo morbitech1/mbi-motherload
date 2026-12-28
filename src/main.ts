@@ -398,6 +398,25 @@ function showTitle(): void {
   }));
 }
 
+const openLink = (linked: string): void => void openSave(transfer, linked, showStart);
+
+/** For a link that comes while the page has a run that is not stored. Without the question, that run would be gone. */
+function confirmLink(linked: string): void {
+  const keep = (): void => {
+    if (phase === 'playing') { showPause(); return; }
+    endTimer = 0;
+    afterEnd();
+  };
+  openMenu(() => ({
+    title: 'Drop your run?', onClose: keep,
+    body: [
+      h('p', { class: 'bad' }, 'The browser refused to store your run. If you open the save from this link now, you lose everything since your run was last stored.'),
+      h('button', { class: 'wide primary', key: 'keep', onClick: keep }, 'Keep my run'),
+      h('button', { class: 'wide', key: 'drop', onClick: () => { showTitle(); openLink(linked); } }, 'Quit without saving, and open the link'),
+    ],
+  }));
+}
+
 /**
  * What a new page opens with. A save in the address comes first, and then the end of a won run if the last page
  * closed before the driver had seen it.
@@ -405,7 +424,7 @@ function showTitle(): void {
 function showStart(): void {
   showTitle();
   const linked = takeLinkedSave();
-  if (linked !== null) { void openSave(transfer, linked, showStart); return; }
+  if (linked !== null) { openLink(linked); return; }
   const win = practice === null ? loadWin(store) : null;
   if (!win) return;
   openMenu(() => ({
@@ -484,7 +503,10 @@ function showPause(): void {
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       boardButton(showPause),
       ...settings(),
-      moveButton(() => void showExport(transfer, { isTest, playing: game, back: showPause })),
+      moveButton(() => {
+        if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
+        else void showExport(transfer, { isTest, playing: game, back: showPause });
+      }),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
@@ -827,8 +849,9 @@ window.addEventListener('blur', leavePage);
 // A link that opens in a tab with the game changes the end of its address and nothing else.
 window.addEventListener('hashchange', () => {
   if (!hasLinkedSave()) return;
-  if (phase === 'playing') save();
-  showStart();
+  // Practice has nothing to lose, and a run that another tab has taken is stored there.
+  if (practice !== null || phase === 'title' || (phase === 'playing' && save()) || isTaken()) showStart();
+  else confirmLink(takeLinkedSave() ?? '');
 });
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.
 window.addEventListener('pointerup', () => sound.start());

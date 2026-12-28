@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { loadProfile, saveProfile } from '../src/sim/profile';
+import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { collectSave, placeSave, readSave, sealSave, storeOf, type Save } from '../src/sim/transfer';
@@ -139,6 +139,23 @@ describe('the menu that exports', () => {
     expect(run).toMatchObject({ kind: 'loaded', game: { cash: 12_345 } });
     tap('Escape');
     expect(menuTitle()).toBe('Paused');
+  });
+
+  it('has no run in it that another tab has ended or gone on with since the pause menu opened', async () => {
+    for (const [title, playOn] of [
+      ['Open in another tab', () => { saveGame(localStorage, Object.assign(createGame(11), { playTime: 900 })); }],
+      ['This run has ended', () => { const g = createGame(11); g.status = { kind: 'wrecked', cause: 'gas' }; cashIn(localStorage, g); }],
+    ] as const) {
+      button('continue').click();
+      play(0.1);
+      tap('Escape');
+      expect(menuTitle()).toBe('Paused');
+      takeSave(localStorage, 'another tab');
+      playOn();
+      button('move').click();
+      expect(menuTitle()).toBe(title);
+      button('title').click();
+    }
   });
 
   it('says why there is none on a page without https', async () => {
@@ -537,6 +554,62 @@ describe('a link with a save', () => {
   });
 
   const rowOf = (label: string): string => [...document.querySelectorAll('#screen tr')].map((row) => row.textContent ?? '').find((row) => row.startsWith(label)) ?? '';
+
+  const refuse = (): void => { vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); }); };
+
+  it('does not drop a run that the browser refused to store, unless you say so', async () => {
+    button('continue').click();
+    play(0.1);
+    refuse();
+    currentGame().cash = 50_000;
+    const code = await sealSave(elsewhere(21));
+    for (const key of ['keep', 'close']) {
+      follow(code);
+      expect(menuTitle()).toBe('Drop your run?');
+      expect(text('.bad')).toContain('you lose everything since your run was last stored');
+      expect(window.location.href).not.toContain('save');
+      expect(document.activeElement).toBe(button('keep'));
+      button(key).click();
+      expect(menuTitle()).toBe('Paused');
+      expect(currentGame().cash).toBe(50_000);
+    }
+    button('resume').click();
+    play(0.1);
+    expect(currentGame().cash).toBe(50_000);
+    follow(code);
+    button('drop').click();
+    await until('Open this save?');
+    vi.restoreAllMocks();
+    button('back').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    button('continue').click();
+    expect(currentGame().cash).toBe(60);
+  });
+
+  it('does not drop the end of a run either, but one that is stored needs no question', async () => {
+    const code = await sealSave(elsewhere(21));
+    const lose = (): void => {
+      button('continue').click();
+      play(0.1);
+      currentGame().echoes = 7;
+      damageRig(currentGame(), 1_000, 'gas');
+    };
+    lose();
+    refuse();
+    play(0.1);
+    follow(code);
+    expect(menuTitle()).toBe('Drop your run?');
+    button('keep').click();
+    expect(menuTitle()).toBe('Echoes not stored');
+    vi.restoreAllMocks();
+    button('retry').click();
+    expect(menuTitle()).toBe('Rig lost');
+    play(5);
+    expect(menuTitle()).toBe('Rig lost');
+    expect(loadProfile(localStorage).echoes).toBe(34 + 7);
+    follow(code);
+    await until('Open this save?');
+  });
 
   it('leaves any other end of the address alone', () => {
     button('continue').click();
