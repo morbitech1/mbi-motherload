@@ -199,7 +199,7 @@ function setText(el: HTMLElement, text: string): void {
 export class RadioPanel {
   private readonly root = byId('radio');
   private queue: RadioMessage[] = [];
-  private current: { message: RadioMessage; age: number; body: HTMLElement } | null = null;
+  private current: { message: RadioMessage; age: number; typed: HTMLElement; rest: HTMLElement } | null = null;
 
   /** Messages during the Keeper fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
@@ -213,17 +213,20 @@ export class RadioPanel {
     if (!this.current) {
       const message = this.queue.shift();
       if (!message) return;
-      const body = h('p', {});
+      // What is still to come takes its place already, so a message does not grow and push arrows away line by line.
+      const [typed, rest] = [h('span'), h('span', { style: 'visibility: hidden' })];
       const from = h('div', { class: 'radio-from' }, message.from);
       if (message.bonus) from.append(h('span', { class: 'radio-bonus' }, `+${formatCash(message.bonus)}`));
-      this.root.replaceChildren(from, body);
+      this.root.replaceChildren(from, h('p', {}, typed, rest));
       this.root.classList.toggle('stranger', message.from !== 'Bellwether');
       this.root.hidden = false;
-      this.current = { message, age: 0, body };
+      this.current = { message, age: 0, typed, rest };
     }
-    const { message, body } = this.current;
+    const { message, typed, rest } = this.current;
     this.current.age += dt;
-    setText(body, message.text.slice(0, Math.ceil(this.current.age * 48)));
+    const letters = Math.ceil(this.current.age * 48);
+    setText(typed, message.text.slice(0, letters));
+    setText(rest, message.text.slice(letters));
     if (this.current.age > message.text.length / 48 + 6.5) {
       this.current = null;
       this.root.hidden = true;

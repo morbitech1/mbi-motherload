@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS } from '../src/data/items';
 import { GALLERY } from '../src/data/jobs';
+import { RADIO } from '../src/data/radio';
 import { Fog } from '../src/render/fog';
 import { Effects } from '../src/render/fx';
 import { aimOf, EVERYWHERE, labelOf, layPointers, type Places, type Pointer, type Room, type Target } from '../src/render/pointerPlaces';
@@ -15,6 +16,8 @@ import type { Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { coveredForArrows } from '../src/ui/touch';
+import { RadioPanel } from '../src/ui/hud';
+import { pick } from '../src/util';
 import { plainGame, putInCell, run } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
@@ -561,6 +564,25 @@ describe('where arrows go when there is little room', () => {
     }
     expect(arrows).toBeGreaterThan(300);
   });
+});
+
+it('gives a message its full size from the first letter, so it does not push arrows away line by line', () => {
+  document.body.insertAdjacentHTML('beforeend', '<div id="radio" hidden></div>');
+  const radio = new RadioPanel();
+  const message = pick(RADIO, 0);
+  const typed = (): string => {
+    const text = document.querySelector('#radio p')?.cloneNode(true);
+    if (!(text instanceof HTMLElement)) throw new Error('no message');
+    expect(text.textContent).toBe(message.text);
+    for (const part of text.querySelectorAll('span')) if (part.style.visibility === 'hidden') part.remove();
+    return text.textContent ?? '';
+  };
+  radio.push(message);
+  radio.update(0.1);
+  expect(typed()).toBe(message.text.slice(0, 5));
+  radio.update(message.text.length / 48);
+  expect(typed()).toBe(message.text);
+  document.getElementById('radio')?.remove();
 });
 
 /** An arrow and its label as the scene drew them, in CSS pixels. Both boxes have half their size. */
