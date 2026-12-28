@@ -46,7 +46,8 @@ const REACH = 2.5;
 const CLEAR = 1.6;
 /** The room that a new spot needs around it. Without it, an arrow that only just fits would come and go. */
 const SPARE = 0.3;
-/** For how many seconds a place on the line to its target has to be free before an arrow comes back to it. Messages can follow each other. */
+/** An arrow only leaves a free place for one that has cost this much less for `WAIT` seconds. Messages can follow each other. */
+const BETTER = 2;
 const WAIT = 1;
 /** How fast arrows and labels follow their spot, in units a second. A new spot can be far away. */
 const SPEED = 15;
@@ -80,10 +81,10 @@ export interface Pointer extends Pose {
   readonly target: Target;
 }
 /**
- * The arrows in the last frame, by the key of each target. For one that made room, `free` has the seconds that each
- * place on its line has been free.
+ * The arrows in the last frame, by the key of each target. `better` has the places that are clearly better than where an
+ * arrow is, and for how many seconds they have been.
  */
-export type Places = Map<string, Pointer & { readonly spot: Spot; readonly free: ReadonlyMap<Place, number> }>;
+export type Places = Map<string, Pointer & { readonly spot: Spot; readonly better: ReadonlyMap<Place, number> }>;
 
 const labelWidth = (t: Target): number => labelOf(t).length * 0.07;
 const areasOf = (target: Target, { arrow, label }: Pose): [arrow: Area, label: Area] =>
@@ -152,8 +153,8 @@ function toward(from: Point, to: Point, dt: number): Point {
 
 /**
  * Finds a spot for every arrow and its label. The targets come nearest first. An arrow stays where it is until something
- * covers it. Then it makes room, and comes back once there has been enough room on the line to its target for a while.
- * `covers` is what lies over the ground, and `places` holds what this found in the last frame, `dt` seconds ago.
+ * covers it, or until another place has been clearly better for a while. `covers` is what lies over the ground, and
+ * `places` holds what this found in the last frame, `dt` seconds ago.
  */
 export function layPointers(targets: readonly Target[], scale: number, covers: readonly Area[], places: Places, dt: number): Pointer[] {
   const before = new Map(places);
@@ -176,11 +177,13 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
     // An arrow that moves leaves the others where they are, if there is room elsewhere.
     const all = [...taken, ...targets.slice(i + 1).flatMap((t) => { const other = before.get(t.key); return other ? areasOf(other.target, other.spot) : []; })];
     const bestNew = (among: readonly Place[]): Spot | undefined => best(among, all, SPARE);
-    const free = new Map<Place, number>();
-    if (last && last.spot.limit < Infinity) {
-      for (const place of ON_LINE) if (bestNew([place])?.limit === Infinity) free.set(place, (last.free.get(place) ?? 0) + dt);
+    const better = new Map<Place, number>();
+    // An arrow on its line only looks at that line. No place beside the rig costs less than 4.6, so most others do too.
+    if (last) for (const place of last.spot.place.kind === 'line' || last.spot.cost < 4.6 + BETTER ? ON_LINE : PLACES) {
+      const spot = bestNew([place]);
+      if (spot && spot.cost + BETTER < last.spot.cost) better.set(place, (last.better.get(place) ?? 0) + dt);
     }
-    const spot = bestNew(ON_LINE.filter((place) => (free.get(place) ?? 0) >= WAIT))
+    const spot = bestNew([...better].flatMap(([place, seconds]) => (seconds >= WAIT ? place : [])))
       ?? (last && best([last.spot.place], taken, 0, last.spot.limit))
       ?? bestNew(PLACES) ?? best(PLACES, taken, 0);
     if (!spot) continue;
@@ -188,7 +191,7 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
     // An arrow does not go over the rig to the other side. It appears there.
     const from = last && last.arrow.x * spot.arrow.x + last.arrow.y * spot.arrow.y > -1 ? last : null;
     places.set(target.key, {
-      target, spot, free,
+      target, spot, better,
       arrow: from ? toward(from.arrow, spot.arrow, dt) : spot.arrow,
       label: from ? toward(from.label, spot.label, dt) : spot.label,
     });

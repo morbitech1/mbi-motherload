@@ -469,6 +469,41 @@ describe('the places of the arrows', () => {
     for (let i = 0; i < 5; i++) expect(there(0.5, 6), `message ${i}`).toBe(false);
   });
 
+  it.each([['long', 5.4, 5], ['short', 2.6, 4]])('come back beside the rig a second after a %s message kept them far away', (_, right, least) => {
+    const targets = [below('a', 40), below('b', 50, { name: 'Gallery ' }), below('c', 60, { name: 'Ore ' })];
+    // The left end of the town, on a screen of 1280 x 720. The message covers the rig itself.
+    const screen = { left: -1.5, right: 21, top: -9, bottom: 3.7 };
+    const message: Area = { left: -1.3, right, top: -0.9, bottom: 2.2 };
+    const places: Places = new Map();
+    const reaches = (pointers: readonly Pointer[]): number[] => pointers.map(({ arrow }) => Math.hypot(arrow.x, arrow.y));
+    const start = Math.max(...reaches(lay(targets, screen, places)));
+    expect(start).toBeLessThan(3);
+    const away = Math.max(...reaches(rest(2, targets, screen, places, 0, [message])));
+    expect(away).toBeGreaterThan(least);
+    expect(Math.max(...reaches(rest(0.9, targets, screen, places)))).toBeCloseTo(away, 1);
+    expect(Math.max(...reaches(rest(3, targets, screen, places)))).toBeLessThan(3);
+  });
+
+  it('do not leave the sides of the rig for a place that is only a bit better', () => {
+    const places: Places = new Map();
+    lay([below('a', 40), below('b', 50)], {}, places);
+    const start = places.get('b')?.spot.arrow;
+    // The place above it would be better now, and the one on the other side would be better still.
+    for (let dx = 0; dx > -50; dx -= 1) rest(1.2, [below('a', 40, { dx }), below('b', 50, { dx })], {}, places);
+    expect(places.get('b')?.spot.arrow).toEqual(start);
+  });
+
+  it('look at the panels a few times only while nothing changes', () => {
+    let reads = 0;
+    const panel = { right: 9, top: 5, bottom: 6, get left(): number { reads++; return 8; } };
+    const targets = [below('a', 40), below('b', 50), below('c', 60), below('d', -50)];
+    const places: Places = new Map();
+    lay(targets, {}, places, Infinity, [panel]);
+    const start = reads;
+    lay(targets, {}, places, 1 / 60, [panel]);
+    expect(reads - start).toBeLessThan(start / 10);
+  });
+
   it('do not change while the edge of the screen moves back and forth', () => {
     const targets = [below('a', 40), below('b', 50), below('c', 60), below('d', 70, { dx: 8, name: 'Gallery ' })];
     for (let edge = 1.2; edge < 6; edge += 0.04) {
