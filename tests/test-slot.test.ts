@@ -81,6 +81,16 @@ describe('a test save on its own page', () => {
     expect(currentGame().cash).toBe(650);
   });
 
+  it('shows what is in it, and changes nothing if you say no', async () => {
+    await open(await testCode(41));
+    follow(await testCode(46));
+    await until('Open this test save?');
+    expect(text('table')).toContain('Echoes to spend50');
+    button('back').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(loadGame(slot)).toMatchObject({ kind: 'loaded', game: { seed: 41 } });
+  });
+
   it('counts echoes, upgrades, and a win, and starts over when you open it again', async () => {
     const code = await testCode(42, '', { echoes: 6 });
     await open(code);
@@ -244,9 +254,15 @@ describe('the slot for test saves', () => {
     expect(device.data).toEqual(before);
   });
 
-  it('is only for an address that asks for it', () => {
+  it('is only for an address that asks for it', async () => {
     for (const search of ['?test', '?a=1&test', '?test=1']) expect(isTestPage(search), search).toBe(true);
     for (const search of ['', '?', '?tests', '?a=test', '?practice=choir']) expect(isTestPage(search), search).toBe(false);
     expect([true, false].map(pageAddress)).toEqual(['/?test', '/']);
+    const { openPage: open } = await vi.importActual<typeof import('../src/ui/slot')>('../src/ui/slot');
+    const assign = vi.fn();
+    vi.stubGlobal('window', { location: { pathname: '/', assign } });
+    open(true);
+    vi.unstubAllGlobals();
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/?test');
   });
 });

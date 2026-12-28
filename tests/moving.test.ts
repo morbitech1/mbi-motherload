@@ -525,6 +525,7 @@ describe('the menu that opens a save', () => {
 
   it('waits on if the player picks no file, and shows only its own button for that', async () => {
     await goToOpen();
+    expect(text()).toContain('Nothing changes before you have seen what is in it.');
     expect(picking().hidden).toBe(true);
     const failed = vi.fn();
     window.addEventListener('error', failed);
