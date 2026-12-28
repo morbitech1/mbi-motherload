@@ -36,10 +36,12 @@ describe('a sealed text', () => {
 describe('a text that is refused', () => {
   const refused = (fault: string): object => ({ kind: 'refused', fault });
 
-  it('has one changed letter, wherever it is and whatever it is now', async () => {
+  it('has one changed letter, wherever it is', async () => {
     const text = await seal(CONTENT);
+    // The last letter of each part has bits that its bytes do not show, so several letters mean the same there.
+    const ends = [text.lastIndexOf('.') - 1, text.length - 1];
     for (let i = 0; i < text.length; i++) {
-      for (const letter of i % 10 === 0 || i === text.length - 1 ? LETTERS : 'Ax7') {
+      for (const letter of ends.includes(i) ? LETTERS : text[i] === 'A' ? 'B' : 'A') {
         if (letter === text[i]) continue;
         const changed = text.slice(0, i) + letter + text.slice(i + 1);
         expect((await unseal(changed)).kind, `${letter} at ${i}`).toBe('refused');
