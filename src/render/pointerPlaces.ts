@@ -202,7 +202,7 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
     const all = [...taken, ...targets.slice(i + 1).flatMap((t) => { const other = before.get(t.key); return other ? areasOf(other.target, other.spot) : []; })];
     const bestNew = (among: readonly Place[], most?: number): Spot | undefined => best(among, all, SPARE, Infinity, most);
     const better = new Map<Place, number>();
-    // Beside the rig, a better place would only be covered again when the rig goes on past a panel.
+    // While the rig drives on past a panel, a better place beside it would soon be covered again. So only the line counts.
     if (last) for (const place of ON_LINE) if (bestNew([place], last.spot.cost - BETTER)) better.set(place, (last.better.get(place) ?? 0) + dt);
     const spot = bestNew(ON_LINE.filter((place) => (better.get(place) ?? 0) >= WAIT))
       ?? (last?.spot.place.kind === 'beside' && (view.rest ?? 0) >= WAIT ? bestNew(BESIDE, last.spot.cost - BETTER) : undefined)
