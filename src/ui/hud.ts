@@ -7,7 +7,7 @@ import { STRATA, stratumIndexAt } from '../data/strata';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { bossHealth, wouldWasteCharge } from '../sim/boss';
-import { baySize, cargoUnits, depthMeters, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
+import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h, onPress } from './dom';
 import { controlIcon, itemIcon } from './icons';
@@ -77,7 +77,8 @@ export class Hud {
   private readonly prompt = h('button', { class: 'prompt' });
   private readonly bossName = h('span', {});
   private readonly bossTracks = h('div', { class: 'boss-tracks' });
-  private readonly boss = h('div', { class: 'boss' }, this.bossName, this.bossTracks);
+  private readonly bossPay = h('div', { class: 'boss-pay' });
+  private readonly boss = h('div', { class: 'boss' }, this.bossName, this.bossTracks, this.bossPay);
   private readonly jobs = h('div', { class: 'panel jobs' });
   private jobsShown = '';
   private readonly slots = new Map<ItemId, Slot>();
@@ -141,8 +142,10 @@ export class Hud {
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
     setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
 
-    this.echoes.hidden = g.echoes === 0;
-    setText(this.echoes, formatEchoes(g.echoes));
+    // A boss that has fallen counts at once, but not in practice.
+    const echoes = this.isPractice ? g.echoes : keptEchoes(g);
+    this.echoes.hidden = echoes === 0;
+    setText(this.echoes, formatEchoes(echoes));
 
     this.sinceMove += dt;
     for (const [id, slot] of this.slots) {
@@ -161,9 +164,13 @@ export class Hud {
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
     this.updateJobs(g);
-    this.boss.hidden = g.boss.mode !== 'fighting';
+    // After the last hit, the win takes the place of the health until the story starts.
+    const isWon = hasWon(g);
+    this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
-    setText(this.bossName, `The ${bossName(g.bossNumber)}`);
+    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber)}`);
+    this.bossTracks.hidden = isWon;
+    setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');
     const health = bossHealth(g);
     while (this.bossTracks.childElementCount > health.length) this.bossTracks.lastElementChild?.remove();
     while (this.bossTracks.childElementCount < health.length) this.bossTracks.append(h('div', { class: 'boss-track' }, h('div', { class: 'boss-fill' })));
@@ -180,7 +187,7 @@ export class Hud {
   }
 
   private updateJobs(g: Game): void {
-    if (this.isPractice || g.status.kind === 'won') { this.jobs.hidden = true; this.jobsShown = ''; return; }
+    if (this.isPractice || hasWon(g)) { this.jobs.hidden = true; this.jobsShown = ''; return; }
     const jobs = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };
