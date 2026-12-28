@@ -314,7 +314,7 @@ function confirmNew(): void {
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
   const canSlam = hasMove(practice ?? loadProfile(store).bossesBeaten, 'slam');
-  const slam = (key: string): HTMLElement[] => canSlam ? row(`${key} in the air`, 'Dead weight. After a fall of 3 tiles or more, the rig breaks the ground that it lands on') : [];
+  const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill. Anything inside is lost`) : [];
   return {
     title: 'Controls', onClose,
     body: [
@@ -323,7 +323,7 @@ function controlsView(onClose: () => void): MenuView {
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
             ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
-            ...slam('Hold below it'),
+            ...slam('Hold below the rig'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -331,7 +331,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
             ...row('Joypad up', 'Fly. You cannot dig upward'),
             ...row('Joypad down', 'Dig down'),
-            ...slam('Joypad down'),
+            ...slam('Push down'),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
@@ -342,7 +342,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', 'Fly. You cannot dig upward'),
           ...row('Down', 'Dig down'),
-          ...slam('Down'),
+          ...slam('Press down'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...row('1 to 8', 'Use an item'),
@@ -562,7 +562,7 @@ function showWin(win: Win): void {
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', bossReward(win.bossNumber)),
-      ...movesFrom(win.bossNumber).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name}. `), does, ' You keep it in every run.')),
+      ...movesFrom(win.bossNumber).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),

@@ -213,6 +213,23 @@ describe('a slam with a finger', () => {
     expect(game.rig.action.kind).toBe('free');
   });
 
+  it('needs time for the ring before the landing. A press that comes too late for it does not dig either', () => {
+    const fall = (tiles: number): number => { start(tiles); let t = 0; while (!game.rig.grounded) { play(1 / 60); t += 1 / 60; } return t; };
+    const whole = fall(8);
+    // Shorter than 0.15 seconds, it is a press for the ground that the rig is about to reach.
+    for (const [before, broken] of [[0.2, 0], [0.08, 1]] as const) {
+      start(8);
+      play(whole - before);
+      expect(game.rig.grounded).toBe(false);
+      point('pointerdown', 0, 2);
+      land();
+      expect(rows()).toBe(0);
+      play(0.7);
+      expect(rows() > 0 || game.rig.action.kind === 'digging', `${before} s`).toBe(broken > 0);
+      lift();
+    }
+  });
+
   it('starts no dig when the fall was too short for it', () => {
     start(2.5);
     point('pointerdown', 0, 3);
@@ -254,11 +271,26 @@ describe('the words about Dead weight', () => {
   };
   const open = (key: string): string => { reload('kill'); button(key).click(); return find('#screen').textContent ?? ''; };
 
-  it('stand on the Controls page and with the permanent upgrades, once the Keeper has fallen', () => {
+  it.each([
+    ['keys', [], 'Press down'],
+    ['the joypad', ['touch'], 'Push down'],
+    ['a finger', ['touch', 'joypad-away'], 'Hold below the rig'],
+  ])('stand on the Controls page for %s, once the Keeper has fallen', (_, classes, how) => {
     for (const count of [0, 1, 2]) {
       beaten(count);
-      const has = count > 0;
-      expect(open('controls').includes('Down in the air'), `${count} beaten`).toBe(has);
+      reload('kill');
+      document.body.classList.remove('touch', 'joypad-away');
+      document.body.classList.add(...classes);
+      button('controls').click();
+      const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === 'In the air')?.nextElementSibling?.textContent;
+      expect(line?.startsWith(`${how} for Dead weight.`), `${count} beaten`).toBe(count > 0 ? true : undefined);
+      if (line) expect(line).toMatch(/3 tiles.*break the ground.*12.*smash rock.*lost$/);
+      document.body.classList.remove('touch', 'joypad-away');
+    }
+  });
+
+  it('stand with the permanent upgrades, once the Keeper has fallen', () => {
+    for (const count of [0, 1, 2]) {
       beaten(count);
       const perks = open('perks');
       expect(perks.includes('Won from bosses')).toBe(count > 0);

@@ -12,7 +12,7 @@ export interface Move {
 }
 
 export const MOVES = {
-  slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles or more, the rig breaks the ground that it lands on.' },
+  slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill. Anything inside is lost.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
 /** `bossesBeaten` is also the number of the boss of a run, because each win puts the next boss at the bottom. */

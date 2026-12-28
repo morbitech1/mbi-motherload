@@ -96,7 +96,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(text('.stats')).toBe('Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500');
     expect(text('.menu-body')).toContain('Something else waits at the bottom');
-    expect(text('.menu-body')).toMatch(/You got Dead weight\..*Press down while you fall.*3 tiles.*in every run/);
+    expect(text('.menu-body')).toMatch(/You got Dead weight for every run\..*Press down while you fall.*3 tiles.*12.*smash rock.*lost/);
     expect(document.activeElement).toBe(button('perks'));
     expect(has('resume')).toBe(false);
     tap('Escape');
