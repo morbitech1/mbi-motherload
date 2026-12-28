@@ -9,6 +9,7 @@ import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
 import { slamBoss } from '../src/sim/boss';
 import { step, tremor } from '../src/sim/game';
 import { FuelWatch, fuelToTurnBack } from '../src/sim/home';
+import type { Job } from '../src/sim/jobs';
 import { hurtKeeper, KEEPER, keeperHealth } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { practiceGame } from '../src/sim/practice';
@@ -57,6 +58,12 @@ function depth(g: Game): number {
   let rows = 0;
   while (getCell(g.world, COLUMN, GROUND + rows) === CELL.empty) rows += 1;
   return rows;
+}
+/** The gallery on the board. */
+function galleryOf(g: Game): Extract<Job, { kind: 'gallery' }> {
+  const job = g.jobs.find((j) => j.kind === 'gallery');
+  if (job?.kind !== 'gallery') throw new Error('no gallery');
+  return job;
 }
 const kinds = (events: readonly GameEvent[]): readonly string[] => events.map((e) => e.kind);
 const lostHull = (g: Game): number => maxHull(g) - g.rig.hull;
@@ -312,6 +319,38 @@ describe('a slam', () => {
     expect(kinds(fall(above(12)))).not.toContain('lost');
     expect(g.cargo.every((units) => units === 0)).toBe(true);
     expect(g.echoes).toBe(0);
+  });
+
+  it.each<[string, number, (g: Game) => number | undefined]>([
+    ['the tiles of a trip', CELL.soil, (g) => g.trip.tiles],
+    ['all tiles dug', CELL.soil, (g) => g.stats.tilesDug],
+    ['the ore of a trip', oreCell(2), (g) => g.trip.mined[2]],
+    ['the magma of a trip', CELL.magma, (g) => g.trip.heat],
+    ['the rock cut', rockCell(0), (g) => g.rocksCut[0]],
+    ['the tiles of a gallery', CELL.soil, (g) => galleryOf(g).dug],
+    ['the width of a gallery', CELL.soil, (g) => galleryOf(g).columns.length],
+    ['the ore of a delivery', oreCell(2), (g) => g.jobs.flatMap((job) => (job.kind === 'delivery' ? job.place?.found ?? [] : []))[0]],
+  ])('does not count for %s. The drill does', (_, cell, count) => {
+    const g = (drill: number): Game => {
+      const game = above(12, 1, drill);
+      game.jobs.splice(0, game.jobs.length,
+        { kind: 'gallery', fromRow: GROUND, tiles: 30, width: 20, dug: 0, columns: [], pay: 1, accepted: true },
+        { kind: 'delivery', ore: 2, units: 9, place: { fromRow: GROUND, side: null, found: [0] }, pay: 1, accepted: true },
+      );
+      layer(game, GROUND, cell);
+      return game;
+    };
+    const digs = g(2);
+    putInCell(digs, COLUMN, GROUND - 1);
+    until(digs, () => depth(digs) > 0, { down: true });
+    expect(count(digs)).toBe(1);
+    // The first drill smashes the boulder, and the other one cuts it.
+    for (const drill of [1, 2]) {
+      const slams = g(drill);
+      until(slams, () => depth(slams) > 0, { down: true });
+      run(slams, DT);
+      expect(count(slams), `drill tier ${drill}`).toBe(0);
+    }
   });
 
   it.each([['magma', CELL.magma, 46], ['gas', CELL.gas, 78]] as const)('hurts at %s like the drill, and stops there', (kind, cell, damage) => {
