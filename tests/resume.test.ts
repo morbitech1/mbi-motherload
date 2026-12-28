@@ -237,7 +237,7 @@ describe('a reload at any moment', () => {
     expect(getCell(copy.world, 10, 61)).toBe(CELL.empty);
   });
 
-  it.each([['far above it', { x: 9, y: -1e9 }], ['beside it', { x: 90, y: 1 }], ['below it', { x: 9, y: 1e9 }], ['with an odd speed', { x: 9, y: 0, vy: -1e9 }]])('gets rid of a charge that a save puts outside the world, %s', (_, odd) => {
+  it.each([['far above it', { x: 9, y: -1e9 }], ['beside it', { x: 90, y: 1 }], ['below it', { x: 9, y: 1e9 }], ['with an odd speed', { x: 9, y: -3, vy: -1e9 }]])('gets rid of a charge that a save puts outside the world, %s', (_, odd) => {
     const copy = reload(plainGame(), (data) => { data['charges'] = [{ vy: 0, radius: 1, bossDamage: 1, maxRock: 1, fuse: 1, ...odd }]; });
     expect(copy.charges).toHaveLength(1);
     expect(run(copy, 5).filter((e) => e.kind === 'explosion')).toHaveLength(1);

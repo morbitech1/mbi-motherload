@@ -288,8 +288,8 @@ function parseAction(g: Game, value: Record<string, unknown>): RigAction {
 }
 
 const parseCharge = (c: Record<string, unknown>): Charge => ({
-  // Inside the world, every charge lands in the end.
-  x: num(c, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth), y: num(c, 'y', -WORLD.skyCeiling, WORLD.soilRows + WORLD.chamberRows - RIG.halfHeight),
+  // No charge starts higher than the sky, so each one lands in the end.
+  x: num(c, 'x'), y: num(c, 'y', -WORLD.skyCeiling),
   // In older saves, charges hang still.
   vy: c['vy'] === undefined ? 0 : num(c, 'vy', 0, RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
   // The Keeper was the only boss when older saves were made.

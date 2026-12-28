@@ -72,18 +72,18 @@ describe('a charge in the air', () => {
     expect(far).toBeGreaterThan(20);
   });
 
-  it('does not take over the speed of the rig', () => {
+  it.each([['flies off', { up: true, right: true }], ['falls', { right: true }]])('starts to fall from rest, also when the rig %s', (_, input) => {
     const g = plainGame();
     digShaft(g, 10, 50, 90, 5);
     Object.assign(g.rig, { x: 10.5, y: 60.5, grounded: false, fuel: 1e6 });
-    run(g, 0.4, { up: true, right: true });
+    run(g, 0.4, input);
     g.items.cap = 1;
     useItem(g, 'cap');
     const [charge] = g.charges;
     const { x, y } = g.rig;
     run(g, 0.2);
     expect(charge?.x).toBe(x);
-    expect(charge?.y).toBeGreaterThan(y);
+    expect(charge?.y).toBeCloseTo(y + 0.5 * RIG.gravity * 0.2 ** 2, 1);
   });
 
   it.each([
@@ -190,6 +190,19 @@ describe('a charge from above', () => {
     for (let dy = 0; dy < SHELF_ROWS; dy++) expect(getCell(g.world, 10, 60 + dy)).toBe(CELL.empty);
   });
 
+  it('falls into the hole of the one before it, so several go deeper than one', () => {
+    const depth = (count: number): number => {
+      const g = plainGame();
+      putInCell(g, 10, 50);
+      for (let i = 0; i < count; i++) drop(g, 10.5, on(51));
+      watch(g, 9);
+      let row = 51;
+      while (getCell(g.world, 10, row) === CELL.empty) row += 1;
+      return row - 51;
+    };
+    expect([1, 2, 3].map(depth)).toEqual([2, 4, 6]);
+  });
+
   it('stops at the floor of an outpost and leaves it whole', () => {
     const g = plainGame();
     digShaft(g, 10, 40, 60);
@@ -263,10 +276,22 @@ describe('a charge in the fight with the Keeper', () => {
     expect(blasts(watch(g, 3).events)).toEqual([{ x: 10.5, y: on(CEILING - 3) }]);
     expect(g.boss.braced).toBe(0);
     const early = plainGame();
-    digShaft(early, 10, 50, 70);
-    drop(early, 10.5, 50.5);
-    expect(watch(early, 5).events.map((e) => e.kind)).not.toContain('blastSeen');
-    expect(early.boss.braced).toBe(0);
+    digShaft(early, 10, CEILING - 10, CEILING - 1);
+    drop(early, 10.5, CEILING - 5);
+    expect(blasts(watch(early, 5).events)).toEqual([{ x: 10.5, y: on(FLOOR) }]);
+    expect(early.boss).toMatchObject({ mode: 'asleep', braced: 0 });
+  });
+
+  it('still counts when the Keeper only steps out from under it', () => {
+    const g = withKeeper();
+    const k = keeperOf(g);
+    k.attack = { kind: 'spines', left: 1e6 };
+    drop(g, k.x, on(backOf(g)), 'breach');
+    Object.assign(g.rig, { x: 3 });
+    watch(g, 0.6);
+    k.x += KEEPER.halfWidth + 1;
+    expect(blasts(watch(g, 3).events)[0]?.y).toBe(on(FLOOR));
+    expect(k.hp).toBe(KEEPER.maxHp - 140);
   });
 
   it('falls and goes off after a win too, and nothing happens to the rig', () => {
