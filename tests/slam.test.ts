@@ -3,7 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ECHO } from '../src/data/echoes';
 import { ITEMS } from '../src/data/items';
 import { ORES, RELICS } from '../src/data/ores';
-import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
+import { NO_PERKS, PERK_IDS, PERKS, perkValue } from '../src/data/perks';
 import { ROCKS } from '../src/data/rocks';
 import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
 import { slamBoss } from '../src/sim/boss';
@@ -270,9 +270,9 @@ describe('a slam', () => {
   });
 
   it('breaks only what the tank can pay for, says so, and never empties it', () => {
-    const spent = (fuel: number, cell: number = CELL.soil): Game => {
+    const spent = (fuel: number, cell: number = CELL.soil, rows = 1): Game => {
       const g = above(12);
-      layer(g, GROUND, cell);
+      for (let i = 0; i < rows; i++) layer(g, GROUND + i, cell);
       until(g, () => g.rig.slamming && g.rig.y >= GROUND - 1.5, { down: true });
       g.rig.fuel = fuel;
       expect(reasons(fall(g, {}))).toEqual(['Not enough fuel to break it']);
@@ -290,7 +290,9 @@ describe('a slam', () => {
     // Boulders are the next rock for this drill, so it is not the rock that stops it.
     const rock = spent(liters * 0.6, rockCell(0));
     expect(depth(rock)).toBe(0);
-    for (const g of [some, none, rock]) { expect(g.status.kind).toBe('active'); expect(g.rig.fuel).toBeGreaterThan(0); }
+    const halfShelf = spent(liters * 1.5, rockCell(0), 2);
+    expect(depth(halfShelf)).toBe(1);
+    for (const g of [some, none, rock, halfShelf]) { expect(g.status.kind).toBe('active'); expect(g.rig.fuel).toBeGreaterThan(0); }
     expect(lostHull(none)).toBeGreaterThan(1);
   });
 
@@ -414,6 +416,16 @@ describe('a slam on rock', () => {
     expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(TERMINAL)), 5);
     expect(kinds(events)).not.toContain('blocked');
     expect(kinds(events)).not.toContain('lost');
+  });
+
+  it('hurts less with the armor upgrade', () => {
+    const g = above(12);
+    Object.assign(g, { perks: { ...g.perks, armor: 1 } });
+    shelf(g, next(1));
+    fall(g);
+    expect(depth(g)).toBe(2);
+    expect(lostHull(g)).toBeCloseTo(fallDamage(TERMINAL) * (1 - perkValue(g.perks, 'armor')), 5);
+    expect(lostHull(g)).toBeLessThan(fallDamage(TERMINAL));
   });
 
   it('also breaks the soil on top of the shelf', () => {

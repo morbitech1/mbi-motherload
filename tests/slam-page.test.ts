@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { RIG } from '../src/config';
+import { radioFor } from '../src/data/radio';
 import { CEILING } from '../src/sim/arena';
 import { CHOIR } from '../src/sim/choir';
 import { placeRig } from '../src/sim/rig';
@@ -381,7 +382,7 @@ describe('the words about Dead weight', () => {
       button('controls').click();
       const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === 'In the air')?.nextElementSibling?.textContent;
       expect(line?.startsWith(`${how} for Dead weight.`), `${count} beaten`).toBe(count > 0 ? true : undefined);
-      if (line) expect(line).toMatch(/3 tiles.*break the ground.*12.*smash rock.*lost$/);
+      if (line) expect(line).toMatch(/3 tiles.*break the ground.*12.*smash rock.*about 8 hull.*lost$/);
       document.body.classList.remove('touch', 'joypad-away');
     }
   });
@@ -391,7 +392,7 @@ describe('the words about Dead weight', () => {
       beaten(count);
       const perks = open('perks');
       expect(perks.includes('Won from bosses')).toBe(count > 0);
-      expect(/Dead weight.*3 tiles.*12.*smash rock.*lost.*From the Keeper/s.test(perks)).toBe(count > 0);
+      expect(/Dead weight.*3 tiles.*12.*smash rock.*about 8 hull.*lost.*From the Keeper/s.test(perks)).toBe(count > 0);
       // Nobody can buy it.
       const list = [...document.querySelectorAll('#screen h3')].find((title) => title.textContent === 'Won from bosses')?.nextElementSibling;
       expect(list?.querySelectorAll('button').length).toBe(count > 0 ? 0 : undefined);
@@ -410,7 +411,7 @@ describe('the words about Dead weight', () => {
     return [...seen];
   }
   /** Seconds until the message about the ballast goes away. */
-  const READ = 12.5;
+  const READ = Math.ceil((radioFor(0).find(({ id }) => id === 'ballast')?.text.length ?? 0) / 48 + 7);
   const TOLD = /^My old ballast is .*Press down while you fall\..*3 tiles.*12.*smash.*lost\.$/;
 
   it.each([[0, 0], [1, 1], [2, 1], [3, 1], [6, 1]])('come over the radio in a run with boss %d that is older than the move, times %d', (bossNumber, times) => {

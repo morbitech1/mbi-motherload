@@ -74,7 +74,7 @@ const unknown = (text: string): Line => ({ from: 'Unknown signal', text });
 const CHOIR: Readonly<Record<MessageId, Line>> = {
   start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall in a deep shaft. Their ballast does the rest.'),
   d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
-  d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Your ballast does it too, after a fall of 12 tiles. Everything else goes around.'),
+  d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Your ballast does it too, after a fall of 12 tiles, but that costs about 8 hull. Everything else goes around.'),
   dark: quill('You are below the depth of your lamp now, so it lights less and less from here. The Works sells lamps that reach deeper. I have had enough of the dark for both of us.'),
   d60: quill('300 meters. Get an outpost kit from Odds & Ends before you fly all of that again. I flew it for months. Nobody told me what the landing pad was for.'),
   d80: unknown('...there are three of us. When we hum, dig. When we stop, get off the floor.'),
@@ -105,7 +105,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
   start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.'),
   d20: bellwether('100 meters. Bonus sent.'),
-  d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles. Or go around.'),
+  d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles, which costs about 8 hull. Or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
   d60: bellwether('300 meters. An outpost kit saves you the flight.'),
   d100: quill('500 meters. Bonus sent. The form comes with your name printed on it now.'),
@@ -148,7 +148,7 @@ const RETURNS = {
 
 const BALLAST: RadioMessage = {
   id: 'ballast', trigger: { kind: 'move', move: 'slam' },
-  ...quill('My old ballast is bolted under your rig. A desk has no use for it. Press down while you fall. After 3 tiles, you break the ground that you land on. After 12, you smash rock one kind too hard for your drill. Ore, relics, and echoes in the way are lost.'),
+  ...quill('My old ballast is bolted under your rig. A desk has no use for it. Press down while you fall. After 3 tiles, you break the ground that you land on. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Ore, relics, and echoes in the way are lost.'),
 };
 
 const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), BALLAST];

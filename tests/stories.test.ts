@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { SLAM, WORLD } from '../src/config';
+import { RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
+import { fallDamage } from '../src/sim/rig';
 import { createGame } from '../src/sim/state';
 import { choirOf, keeperOf, plainGame, putInCell, run } from './helpers';
 
@@ -45,6 +46,8 @@ describe('the radio in every run', () => {
     expect(say(3, 'd470')).toMatch(/fall on a white one/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
+    // A smash costs hull, and a driver who does not know that can lose the run with it.
+    for (const number of NUMBERS) for (const id of number === 0 ? ['ballast'] : ['ballast', 'd45']) expect(say(number, id), `${number} ${id}`).toContain(`about ${Math.round(fallDamage(RIG.terminalFall))} hull`);
     // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
     expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
   });
