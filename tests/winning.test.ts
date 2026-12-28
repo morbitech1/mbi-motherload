@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossReward } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
 import { bossStory } from '../src/data/stories';
@@ -341,6 +341,16 @@ describe('an ending that the page closed on', () => {
     reload();
     expect(menuTitle()).toBe('You beat the Choir');
     expect(text('.menu-body')).toContain('750 echoes');
+  });
+
+  it('brings a move only the first time that a boss falls', () => {
+    for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
+      localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, deepestRow: 534, playTime: 60, echoes: 0 }));
+      reload();
+      click('summary');
+      expect(menuTitle()).toBe(`You beat the ${bossName(bossNumber)}`);
+      expect(text('.menu-body').includes('You got'), `boss ${bossNumber}`).toBe(bossNumber === 0);
+    }
   });
 
   it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}'])(
