@@ -8,7 +8,7 @@ import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargePlatforms, isHalfBeaten, isTooHigh, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
@@ -33,7 +33,7 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 // ---- Charges and tremors ----------------------------------------------------
 
 /** Clears a square, and one more tile straight down so the smallest charge gets through a whole shelf. */
-function explode(g: Game, { x, y, radius, bossDamage, maxRock, tooHigh }: Charge): void {
+function explode(g: Game, { x, y, radius, bossDamage, maxRock, seenBelow }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
@@ -51,7 +51,7 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock, tooHigh }: Charge
   }
   g.events.push({ kind: 'explosion', x, y, radius });
   if (held) g.events.push({ kind: 'rockHeld', rock: held });
-  blastBoss(g, x, y, radius, bossDamage, tooHigh);
+  blastBoss(g, x, y, radius, bossDamage, seenBelow);
 }
 
 /** Lets a charge fall straight down, and says whether it lies on something. */
@@ -175,7 +175,7 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
       if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
-      g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, tooHigh: isTooHigh(g, rig.x, rig.y) });
+      g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, seenBelow: chargeLimit(g, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
     case 'fling':
