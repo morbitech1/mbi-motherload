@@ -54,12 +54,12 @@ const isShowing = (g: Game): boolean => pitchTarget(g).length > 0;
 
 describe('what Perfect pitch finds', () => {
   it('is a relic, an echo, or one of the best ores of that depth, and nothing else', () => {
-    for (const [what, find] of [
-      [['relic'], 'relic'], [['echo'], 'echo'], [['ore', BEST], 'ore'], [['ore', 0], null], [['gas'], null], [['magma'], null],
+    for (const [what, index, find] of [
+      ['relic', 0, 'relic'], ['echo', 0, 'echo'], ['ore', BEST, 'ore'], ['ore', 0, null], ['gas', 0, null], ['magma', 0, null],
     ] as const) {
       const g = inMine();
-      put(g, 28, ROW, ...(what as Parameters<typeof cellOf>));
-      expect(nextFind(g), what.join(' ')).toEqual(find && { what: find, x: 28, y: ROW });
+      put(g, 28, ROW, what, index);
+      expect(nextFind(g), `${what} ${index}`).toEqual(find && { what: find, x: 28, y: ROW });
     }
   });
 
@@ -328,9 +328,9 @@ describe('the arrow of Perfect pitch', () => {
 
   it('says what it found, in a color of its own for each', () => {
     const g = inMine();
-    const looks = ([['relic'], ['echo'], ['ore', BEST]] as const).map((what) => {
-      put(g, 28, ROW, ...(what as Parameters<typeof cellOf>));
-      show(g, { what: what[0], x: 28, y: ROW });
+    const looks = (['relic', 'echo', 'ore'] as const).map((what) => {
+      put(g, 28, ROW, what, what === 'ore' ? BEST : 0);
+      show(g, { what, x: 28, y: ROW });
       const [target] = pitchTarget(g);
       return [target?.label, target?.color] as const;
     });
