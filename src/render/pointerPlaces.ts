@@ -174,13 +174,14 @@ export function layPointers(targets: readonly Target[], scale: number, covers: r
         .sort((a, b) => costOf(a) - costOf(b))[0];
     // An arrow that moves leaves the others where they are, if there is room elsewhere.
     const all = [...taken, ...targets.slice(i + 1).flatMap((t) => { const other = before.get(t.key); return other ? areasOf(other.target, other.spot) : []; })];
+    const bestNew = (among: readonly Place[]): Spot | undefined => best(among, all, SPARE);
     const free = new Map<Place, number>();
     if (last && last.spot.limit < Infinity) {
-      for (const place of ON_LINE) if (best([place], all, SPARE)?.limit === Infinity) free.set(place, (last.free.get(place) ?? 0) + dt);
+      for (const place of ON_LINE) if (bestNew([place])?.limit === Infinity) free.set(place, (last.free.get(place) ?? 0) + dt);
     }
-    const spot = best(ON_LINE.filter((place) => (free.get(place) ?? 0) >= WAIT), all, SPARE)
+    const spot = bestNew(ON_LINE.filter((place) => (free.get(place) ?? 0) >= WAIT))
       ?? (last && best([last.spot.place], taken, 0, last.spot.limit))
-      ?? best(PLACES, all, SPARE) ?? best(PLACES, taken, 0);
+      ?? bestNew(PLACES) ?? best(PLACES, taken, 0);
     if (!spot) continue;
     taken.push(...areasOf(target, spot));
     // An arrow does not go over the rig to the other side. It appears there.
