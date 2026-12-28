@@ -75,7 +75,8 @@ export interface Charge {
   readonly seenBelow: number;
 }
 
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
+/** What broke the rig. The Listener comes for a noise, or for the `hum` of the engine if there was none. */
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | 'hum' | BossKind;
 
 export type Status =
   | { readonly kind: 'active' }
@@ -330,7 +331,7 @@ export function endFall(rig: Rig): void {
 }
 
 /** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
-export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pushY: number): boolean {
+export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
   if (rig.mercy > 0) return false;
   rig.mercy = 0.9;

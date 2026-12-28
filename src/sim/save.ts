@@ -388,7 +388,7 @@ function parseAct(value: Record<string, unknown>): Act {
     case 'listen':
     case 'come': return { kind, left };
     case 'rise': return { kind, left, spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
-    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true };
+    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true, blind: value['blind'] === true };
     case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')) };
     case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')), again: value['again'] === true };
     default: throw new SaveError('unknown act of the Listener');

@@ -170,15 +170,15 @@ function drawHeard(ctx: Ctx, l: Listener, time: number): void {
   }
 }
 
-/** The place that it is about to fill turns red from below, and is full when it bursts out. The ground in it breaks. */
-function drawCracks(ctx: Ctx, world: World, spot: Spot, part: number, time: number): void {
+/** The place that it is about to fill turns red from below, and is full when it bursts out. The ground in it breaks. If it comes `blind`, its teeth are shut. */
+function drawCracks(ctx: Ctx, world: World, spot: Spot, part: number, time: number, blind: boolean): void {
   const { left, right } = spotSides(spot);
   const top = spot.floor - part * (spot.floor - spot.top);
   ctx.fillStyle = `rgba(239,74,74,${0.17 + 0.07 * Math.sin(time * 24)})`;
   ctx.fillRect(left, spot.top, right - left, FLOOR - spot.top);
   ctx.fillRect(left, top, right - left, FLOOR - top);
   ctx.lineJoin = 'round';
-  for (const [width, color] of [[0.2, 'rgba(26,15,32,0.8)'], [0.1, '#ffb08a']] as const) {
+  for (const [width, color] of [[0.2, 'rgba(26,15,32,0.8)'], [0.1, blind ? '#dfe6ff' : '#ffb08a']] as const) {
     for (let i = 0; i < 4; i++) {
       let x = left + 0.35 + i * 0.77;
       ctx.beginPath();
@@ -196,7 +196,7 @@ function drawCracks(ctx: Ctx, world: World, spot: Spot, part: number, time: numb
   }
   // The corners of the place, so it is clear how far away is far enough.
   ctx.lineWidth = 0.12;
-  ctx.strokeStyle = '#ff8f80';
+  ctx.strokeStyle = blind ? '#dfe6ff' : '#ff8f80';
   for (const [x, side] of [[left, 1], [right, -1]] as const) {
     ctx.beginPath();
     ctx.moveTo(x + side * 0.5, spot.top);
@@ -207,6 +207,18 @@ function drawCracks(ctx: Ctx, world: World, spot: Spot, part: number, time: numb
     ctx.lineTo(x + side * 0.5, spot.floor);
     ctx.stroke();
   }
+  if (!blind) return;
+  for (const [width, color] of [[0.26, INK], [0.12, TOOTH]] as const) {
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) {
+      const at = [left + 0.4 + (i / 8) * (right - left - 0.8), spot.floor + (i % 2 === 0 ? -0.18 : 0.18)] as const;
+      if (i === 0) ctx.moveTo(...at);
+      else ctx.lineTo(...at);
+    }
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
 }
 
 /** The signs of it. These go over the darkness, because the lamp does not reach most of them. */
@@ -215,5 +227,5 @@ export function drawListenerSigns(ctx: Ctx, { rig, world }: Game, l: Listener, t
   const { act } = l;
   if (act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'listen') drawGroundLines(ctx, l, rig, time);
   drawHeard(ctx, l, time);
-  if (act.kind === 'rise') drawCracks(ctx, world, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time);
+  if (act.kind === 'rise') drawCracks(ctx, world, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time, act.blind);
 }

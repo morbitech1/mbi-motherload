@@ -71,7 +71,7 @@ export type Act =
   | { kind: 'come'; left: number }
   /** The sign before it bursts out. `blind` is for when it goes for the engine. Then it keeps its throat shut. */
   | { kind: 'rise'; left: number; readonly spot: Spot; readonly blind: boolean }
-  | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly again: boolean }
+  | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly again: boolean; readonly blind: boolean }
   /** It hangs in a hollow with its throat open. */
   | { kind: 'gape'; left: number; readonly spot: Spot }
   /** Goes back into the ground, and comes up `again` under the rig if it is frantic and has missed. */
@@ -273,12 +273,12 @@ function swallow(g: Game, l: Listener, spot: Spot): void {
 }
 
 /** Hits the rig if any of it is in these columns, between these rows. */
-function strike(g: Game, spot: Spot, top: number, bottom: number): void {
+function strike(g: Game, spot: Spot, top: number, bottom: number, blind: boolean): void {
   const { rig } = g;
   const { left, right } = spotSides(spot);
   const grace = RIG.halfWidth * 0.6;
   if (rig.x + grace <= left || rig.x - grace >= right || rig.y + RIG.halfHeight <= top || rig.y - RIG.halfHeight >= bottom) return;
-  if (!hitRig(g, 'listener', LISTENER.damage, (rig.x < middleOf(spot) ? -1 : 1) * 7, -4)) return;
+  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, (rig.x < middleOf(spot) ? -1 : 1) * 7, -4)) return;
   g.events.push({ kind: 'caught' });
   // A dig goes on to its end. The push would only throw the rig around after that.
   if (rig.action.kind === 'digging') Object.assign(rig, { vx: 0, vy: 0 });
@@ -292,7 +292,7 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   l.x = middleOf(spot);
   g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow && isHollow(g.world, spot) });
   swallow(g, l, spot);
-  return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, again: !blind && isFrantic(g, l) };
+  return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, again: !blind && isFrantic(g, l), blind };
 }
 
 /** A hollow falls in once it has hung there. The ways out of the chamber stay open, and so does the ground around the rig. */
@@ -347,7 +347,7 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       return act.stuck ? { kind: 'gape', left: LISTENER.gapeSeconds, spot: act.spot } : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: act.again };
     case 'gape':
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
-      strike(g, act.spot, act.spot.floor - 1.6, act.spot.floor + 1);
+      strike(g, act.spot, act.spot.floor - 1.6, act.spot.floor + 1, false);
       caveIn(g, act.spot);
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: false };
     case 'sink': return act.again && isInArena(g) ? rise(g, l, LISTENER.quickSeconds, spotUnder(g), true) : roam(g, l);
@@ -377,7 +377,7 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
   act.left -= dt;
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
-  if (act.kind === 'burst') strike(g, act.spot, act.spot.top, FLOOR);
+  if (act.kind === 'burst') strike(g, act.spot, act.spot.top, FLOOR, act.blind);
   if (act.left <= 0) l.act = nextAct(g, l, act);
 
   if (!rig.onBoss || !drilling || l.act.kind !== 'gape') return;

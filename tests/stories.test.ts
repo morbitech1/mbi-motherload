@@ -14,7 +14,7 @@ const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*spines.*slams/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
-  listener: /noise.*move away.*red arrow.*comes up.*hollow.*throat.*open.*drill it.*rumble stops.*no noise/is,
+  listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');

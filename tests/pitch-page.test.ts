@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG } from '../src/config';
 import { radioFor } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
+import { drawListenerSigns } from '../src/render/listenerArt';
 import { CEILING } from '../src/sim/arena';
 import { LISTENER, type Act } from '../src/sim/listener';
 import { placeRig } from '../src/sim/rig';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { listenerOf, plainGame } from './helpers';
 import { begin, button, currentGame, play, reload, tap } from './page';
+import { makeContext } from './recorder';
 
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
 const setProfile = (profile: Record<string, unknown>): void => {
@@ -84,6 +86,21 @@ describe('the sign of the Listener', () => {
     expect(document.querySelector('.boss')?.classList.contains('listening')).toBe(false);
   });
 
+  it.each([
+    ['the engine', true, 'The Listener hears your engine', /came for the hum of your engine.*two silent pauses/],
+    ['a noise', false, 'The Listener', /heard you/],
+  ] as const)('says that it comes for %s, before it does and after it broke the rig', (_, blind, name, end) => {
+    const game = meet();
+    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    listenerOf(game).act = { kind: 'rise', left: 0.5, spot, blind };
+    Object.assign(game.rig, { y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });
+    play(0.1);
+    expect(text('.boss > span')).toBe(name);
+    Object.assign(game.rig, { mercy: 0, hull: 1 });
+    play(4);
+    expect(text('#screen')).toMatch(end);
+  });
+
   describe('on the screen', () => {
     afterEach(() => { vi.restoreAllMocks(); });
     const spot = { column: 20, floor: CEILING + 8, top: CEILING + 4 };
@@ -102,6 +119,20 @@ describe('the sign of the Listener', () => {
       expect(shakeIn({ kind: 'roam', left: 3 }, 2)).toBeLessThan(near);
       expect(shakeIn({ kind: 'rise', left: 1, spot, blind: false })).toBeGreaterThan(0);
       expect(shakeIn({ kind: 'listen', left: 1 })).toBe(0);
+    });
+
+    it('looks different when it comes for the engine: another color, and teeth that are shut', () => {
+      const looks = (blind: boolean): { readonly colors: ReadonlySet<unknown>; readonly lines: number } => {
+        const game = meet();
+        listenerOf(game).act = { kind: 'rise', left: 0.5, spot, blind };
+        const ctx = makeContext(100, 100);
+        const colors = new Set<unknown>();
+        drawListenerSigns(new Proxy(ctx, { set: (on, key, value) => { if (key === 'strokeStyle') colors.add(value); return Reflect.set(on, key, value); } }), game, listenerOf(game), 0);
+        return { colors, lines: ctx.calls.filter(({ name }) => name === 'lineTo').length };
+      };
+      const [heard, blind] = [looks(false), looks(true)];
+      expect([...blind.colors]).not.toEqual([...heard.colors]);
+      expect(blind.lines).toBeGreaterThan(heard.lines);
     });
 
     it('does not shake for somebody who asks for less motion', () => {

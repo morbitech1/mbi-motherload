@@ -135,7 +135,7 @@ describe('the chamber of the Listener', () => {
     const g = inFight(6.5);
     open(g, 28, 36);
     g.seen.fill(0);
-    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false }, { kind: 'gape', left: 1e6, spot: spot(32) }] satisfies Act[]) {
+    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32) }] satisfies Act[]) {
       act(g, next);
       run(g, DT);
       for (const [x, y] of [[31, FLOOR_ROW - 1], [33, TOP + 1], [32, FLOOR_ROW]] as const) expect(sightAt(g, x, y), `${next.kind} ${x}`).toBe('lit');
@@ -584,6 +584,38 @@ describe('when the rumble stops', () => {
     expect(kindOf(g)).toBe('sink');
   });
 
+  it('says of each hit whether it came for a noise or for the engine, also after a reload', () => {
+    for (const [blind, cause] of [[false, 'listener'], [true, 'hum']] as const) {
+      const g = inFight();
+      act(g, { kind: 'rise', left: DT, spot: spot(15), blind });
+      Object.assign(g.rig, { mercy: 0.1, hull: 1 });
+      run(g, 0.05);
+      expect(kindOf(g)).toBe('burst');
+      const copy = load(serialize(g));
+      expect(run(copy, 0.2)).toContainEqual({ kind: 'wrecked', cause });
+      expect(run(g, 0.2)).toContainEqual({ kind: 'wrecked', cause });
+    }
+  });
+
+  it('does not come for a rig in the shaft, however long that is quiet', () => {
+    const g = inFight();
+    putInCell(g, 30, CEILING - 2);
+    act(g, { kind: 'roam', left: 0.1 });
+    let listened = 0;
+    let was = '';
+    for (let t = 0; t < 40; t += DT) {
+      step(g, NO_INPUT, DT);
+      const now = kindOf(g);
+      if (now === 'listen' && was !== 'listen') listened += 1;
+      expect(now === 'roam' || now === 'listen', now).toBe(true);
+      was = now;
+    }
+    expect(listened).toBeGreaterThan(LISTENER.patience + 1);
+    // Once it is back in the chamber, the silence counts.
+    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR });
+    until(g, () => kindOf(g) === 'rise');
+  });
+
   it('reaches a rig that hides in the air', () => {
     const g = inFight();
     open(g, 10, 20, CEILING);
@@ -710,7 +742,7 @@ describe('a charge as bait', () => {
     const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next)).map((platform) => platform.top);
     expect(top({ kind: 'gape', left: 1, spot: spot(15) })).toEqual([FLOOR_ROW]);
     expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
-    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false })).toEqual([]);
+    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false, blind: false })).toEqual([]);
     expect(top({ kind: 'sink', left: 1, spot: spot(15), again: false })).toEqual([]);
   });
 
@@ -851,7 +883,7 @@ describe('a save in the fight with the Listener', () => {
     { kind: 'come', left: 0.3 },
     ...[false, true].flatMap((is): readonly Act[] => [
       { kind: 'rise', left: 0.6, spot: spot(20), blind: is },
-      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is },
+      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is, blind: is },
       { kind: 'sink', left: 0.5, spot: spot(20), again: is },
     ]),
     { kind: 'gape', left: 2, spot: spot(20) },

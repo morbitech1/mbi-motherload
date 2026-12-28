@@ -101,6 +101,9 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   fall: quill('It is quiet. I have been on this band for ten years, and I have never heard it quiet.'),
 };
 
+/** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
+const LISTENER_WAKES = 'That is the Listener. Make a noise and move away. The red arrow shows where it comes up. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
+
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {
   start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a splinter of the last bell on your dashboard now. It turns to things worth digging for, but not away from magma or gas. The ballast still works too. Press down while you fall in a deep shaft.'),
@@ -127,7 +130,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   doneCooling: bellwether('The heat tests are done. You can keep the oven gloves.'),
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
   doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
-  wake: quill('That is the Listener, still half asleep. Make a noise and move away. The red arrow shows where it comes up. In a hollow, its throat hangs open, so drill it then. When the rumble stops, make no noise.'),
+  wake: quill(LISTENER_WAKES),
   half: quill('Half of it is gone, and so is its patience. When it misses, it comes again at once, right under you.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
 };
@@ -179,7 +182,7 @@ const RETURNS = {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
     d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Listener, in a hurry. Make a noise and move away. The red arrow shows where it comes up. In a hollow, its throat hangs open, so drill it then. When the rumble stops, make no noise.'),
+    wake: quill(LISTENER_WAKES),
     half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
