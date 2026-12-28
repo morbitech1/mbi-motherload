@@ -6,9 +6,9 @@ import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
 import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
-import { FLOOR } from '../src/sim/arena';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { hurtBell } from '../src/sim/choir';
-import { startRadio } from '../src/sim/game';
+import { startRadio, useItem } from '../src/sim/game';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
@@ -400,6 +400,24 @@ describe('a run that is won', () => {
     expect(game.status.kind).toBe('won');
     // Without mercy, because a rig that was just hit blinks.
     expect(game.rig).toMatchObject({ hull: 1, fuel: 0.001, mercy: 0 });
+  });
+
+  it.each([['close to the boss', FLOOR - 6], ['far too high above it', CEILING + 1]])('lets a charge in the air go off, and still says that it is won: %s', (_, y) => {
+    game = begin(createGame(1));
+    wearDown(game);
+    Object.assign(game.rig, { x: keeperOf(game).x, y });
+    game.items.breach = 1;
+    expect(useItem(game, 'breach')).toBe(true);
+    play(0.1);
+    hurtKeeper(game, 1);
+    for (let i = 0; i < 20; i++) {
+      play(0.1);
+      expect(text('.boss')).toBe('You beat the Keeper+500 echoes');
+      expect(document.querySelector('.boss')!.className).toBe('boss won');
+      expect(text('#toast:not([hidden])')).toBe('');
+    }
+    expect(game.charges).toEqual([]);
+    expect(game.status.kind).toBe('won');
   });
 
   it('gets no warning about its fuel', () => {

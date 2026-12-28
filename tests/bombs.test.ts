@@ -310,18 +310,20 @@ describe('a charge in the fight with the Keeper', () => {
     expect(k).toMatchObject({ hp: KEEPER.maxHp, braced: 0 });
   });
 
-  it('falls and goes off after a win too, and nothing happens to the rig', () => {
+  it.each([['its back', 0], ['far too high above it', 9]])('falls and goes off after a win too, and nothing else happens: from %s', (_, rows) => {
     const g = withKeeper();
     const k = keeperOf(g);
-    const charge = drop(g, k.x, backOf(g) - RIG.halfHeight);
+    const charge = drop(g, k.x, on(backOf(g)) - rows);
     Object.assign(g.rig, { x: 3 });
     watch(g, 0.1);
     hurtKeeper(g, 1e6);
     expect(g.status.kind).toBe('won');
+    g.events.length = 0;
     const { hull } = g.rig;
     const { events } = watch(g, 3);
     expect(charge.y).toBe(on(FLOOR));
-    expect(blasts(events)).toHaveLength(1);
+    // No label either, because each one needs an event of its own.
+    expect(events.map((e) => e.kind)).toEqual(['explosion']);
     expect(g.rig.hull).toBe(hull);
     expect(g.status.kind).toBe('won');
   });
