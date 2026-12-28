@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossReward } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
+import { pointerTargets } from '../src/render/pointers';
 import { bossStory } from '../src/data/stories';
 import { watchGame } from '../src/sim/achievements';
+import { FLOOR } from '../src/sim/arena';
 import { hurtBell } from '../src/sim/choir';
 import { startRadio } from '../src/sim/game';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
@@ -38,9 +40,13 @@ function beat(g: Game): void {
   hurtKeeper(g, 1);
 }
 
-function beatChoir(g: Game): void {
+function wearChoirDown(g: Game): void {
   Object.assign(g.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
   run(g, 0.05);
+}
+
+function beatChoir(g: Game): void {
+  wearChoirDown(g);
   for (const bell of choirOf(g).bells) hurtBell(g, choirOf(g), bell, 1e6);
   expect(g.status.kind).toBe('won');
 }
@@ -94,7 +100,11 @@ describe('beating the boss', () => {
     expect(has('resume')).toBe(false);
     tap('Escape');
     expect(menuTitle()).toBe('You beat the Keeper');
+    const hud = document.querySelector<HTMLElement>('#hud')!;
+    expect(hud.hidden).toBe(false);
     click('perks');
+    // The line about the win belongs to the run that is over.
+    expect(hud.hidden).toBe(true);
     expect(text('.menu-body')).toContain('509 echoes');
     expect(text('.menu-body')).toMatch(/get echoes .*digging.* beating a boss/);
     click('start');
@@ -103,15 +113,63 @@ describe('beating the boss', () => {
     expect(currentGame().seed).not.toBe(1);
   });
 
-  it('leaves no job on the screen that asks for a way home', () => {
+  it('leaves no job or arrow on the screen that asks for a way home', () => {
     const job = game.jobs[0]!;
     job.accepted = true;
+    game.outposts.push({ x: 20, row: 280 });
+    putInCell(game, 20, 300);
     play(0.1);
     const jobs = document.querySelector<HTMLElement>('.panel.jobs')!;
     expect(jobs.hidden).toBe(false);
+    expect(pointerTargets(game).length).toBeGreaterThan(0);
     beat(game);
     play(0.1);
     expect(jobs.hidden).toBe(true);
+    expect(pointerTargets(game)).toEqual([]);
+  });
+
+  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
+    game = begin(createGame(1, undefined, number));
+    game.echoes = 9;
+    Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
+    play(0.1);
+    const sign = document.querySelector<HTMLElement>('.boss')!;
+    expect(sign.hidden).toBe(false);
+    expect(sign.textContent).toBe(`The ${name}`);
+    expect(sign.className).toBe('boss');
+    expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
+    expect(text('.echoes')).toBe('9 echoes');
+    if (name === 'Keeper') beat(game); else beatChoir(game);
+    play(1 / 60);
+    expect(menuTitle()).toBeNull();
+    expect(sign.hidden).toBe(false);
+    expect(sign.textContent).toBe(`You beat the ${name}+${reward === 1000 ? '1,000' : reward} echoes`);
+    expect(sign.classList).toContain('won');
+    expect(document.querySelectorAll('.boss-fill:not([hidden] *)')).toHaveLength(0);
+    expect(text('.echoes')).toBe(`${reward === 1000 ? '1,009' : reward + 9} echoes`);
+  });
+
+  it('keeps the arrows in an older run that goes on after the win, and counts its boss', () => {
+    game = openOldWin();
+    game.outposts.push({ x: 20, row: 280 });
+    putInCell(game, 20, 300);
+    play(0.1);
+    expect(document.querySelector<HTMLElement>('.boss')!.hidden).toBe(true);
+    expect(pointerTargets(game)).toHaveLength(1);
+    expect(text('.echoes')).toBe('500 echoes');
+  });
+
+  it('shows the health of the next boss again', () => {
+    beat(game);
+    play(1);
+    game = begin(createGame(2, undefined, 1));
+    play(0.1);
+    expect(document.querySelector<HTMLElement>('.boss')!.hidden).toBe(true);
+    wearChoirDown(game);
+    play(0.1);
+    expect(text('.boss')).toBe('The Choir');
+    expect(document.querySelector('.boss')!.classList).not.toContain('won');
+    expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
   });
 
   it('counts once, whatever the driver clicks and however long it takes', () => {
@@ -120,6 +178,7 @@ describe('beating the boss', () => {
     readOn();
     play(5);
     click('title');
+    expect(document.querySelector<HTMLElement>('#hud')!.hidden).toBe(true);
     reload();
     expect(profile()).toMatchObject({ echoes: 500, runsEnded: 1, bossesBeaten: 1 });
   });
@@ -139,6 +198,9 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(hasSave(localStorage)).toBe(false);
     expect(profile()).toMatchObject({ echoes: 509, bossesBeaten: 1 });
+    // The driver saw the ending, so it does not come again.
+    reload();
+    expect(menuTitle()).toBe('Gravelheart');
   });
 
   it('goes on to the story at once when you press Esc, and to nothing else', () => {
@@ -310,6 +372,21 @@ describe('the radio in a fight', () => {
     const advice = radioFor(0).find((m) => m.trigger.kind === 'bossWakes');
     expect(text('#radio p').length).toBeGreaterThan(20);
     expect(advice?.text.startsWith(text('#radio p'))).toBe(true);
+  });
+
+  it.each([['bossHalf', false], ['bossFalls', true]] as const)('replaces the last message with the one for %s', (kind, saidHalf) => {
+    game.upgrades.tank = 5;
+    Object.assign(game.rig, { fuel: maxFuel(game), x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
+    play(1);
+    const older = text('#radio p');
+    expect(older).not.toBe('');
+    const keeper = keeperOf(game);
+    Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf });
+    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, tooHigh: false });
+    play(0.5);
+    const next = radioFor(0).find((m) => m.trigger.kind === kind);
+    expect(text('#radio p')).not.toBe('');
+    expect(next?.text.startsWith(text('#radio p'))).toBe(true);
   });
 });
 

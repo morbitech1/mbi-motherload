@@ -2,7 +2,7 @@ import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
 import { columnsOf, isJobReady } from '../sim/jobs';
 import { lightOf, sightAt } from '../sim/sight';
-import type { Game } from '../sim/state';
+import { hasWon, type Game } from '../sim/state';
 import { clamp } from '../util';
 import { poly, type Ctx } from './canvas';
 import { aimOf, distance, labelOf, layPointers, type Area, type Places, type Pointer, type Target } from './pointerPlaces';
@@ -81,8 +81,8 @@ function outpostTarget(g: Game): Target[] {
 
 /** What the arrows point at, nearest first. `places` holds where they were in the last frame. */
 export function pointerTargets(g: Game, places: Places = new Map()): Target[] {
-  // Nothing else counts in a fight.
-  if (g.boss.mode === 'fighting') return [];
+  // Nothing else counts in a fight, and nothing at all after a win.
+  if (g.boss.mode === 'fighting' || hasWon(g)) return [];
   const light = lightOf(g);
   const isShown = (t: Target): boolean => distance(t) <= NEAR && sightAt(g, ...t.cell, light) === 'lit';
   return [...jobTargets(g, places.get('survey')?.target), ...outpostTarget(g)].filter((t) => !isShown(t)).sort((a, b) => distance(a) - distance(b));
