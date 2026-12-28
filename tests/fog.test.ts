@@ -356,7 +356,7 @@ describe('the scene', () => {
       const frameCalls = (): readonly Call[] => { calls.length = 0; frame(scene, g); return [...calls]; };
       const clips = (of: readonly Call[]): number => of.filter((c) => c.name === 'clip').length;
       const before = clips(frameCalls());
-      g.charges.push({ x: 14.3, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1 });
+      g.charges.push({ x: 14.3, y, vy, radius: 1, bossDamage: 0, maxRock: 1, fuse: 1, tooHigh: false });
       const after = frameCalls();
       const parts = after.filter((c) => c.name === 'fillRect').map((c) => c.args.map(Number))
         .flatMap(([x = 0, top = 0, w = 0, h = 0]) => (w < 1 && x < 14.3 && x + w > 14.3 && Math.abs(top - y) < 3 ? [{ top, bottom: top + h }] : []));
@@ -380,7 +380,7 @@ describe('the scene', () => {
       const fx = new Effects();
       const g = gameAt(10, 522);
       g.boss.mode = 'fighting';
-      g.charges.push({ x: 14.3, y: 525, vy: RIG.terminalFall, radius: 1, bossDamage: 0, maxRock: 1, fuse: 0 });
+      g.charges.push({ x: keeperOf(g).x, y: 525, vy: RIG.terminalFall, radius: 1, bossDamage: 0, maxRock: 1, fuse: 0, tooHigh: true });
       for (const event of run(g, 1)) { fx.onEvent(event); fx.onRigEvent(g, event); }
       const ctx = makeContext(100, 100);
       fx.drawLabels(ctx, 1);
@@ -461,7 +461,7 @@ describe('the scene', () => {
     const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
       ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
       ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
-      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1 }); }],
+      ['a charge', (g, _, row) => { g.charges.push({ x: 18, y: row, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1, tooHigh: false }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
       ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
       ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],

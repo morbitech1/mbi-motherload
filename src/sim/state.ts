@@ -63,6 +63,8 @@ export interface Charge {
   readonly maxRock: number;
   /** Seconds left. At 0 it goes off as soon as it lies on something. */
   fuse: number;
+  /** It was set so far above the boss that a blast does nothing to it. */
+  readonly tooHigh: boolean;
 }
 
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
@@ -113,7 +115,7 @@ export type GameEvent =
   | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
   | { readonly kind: 'landed'; readonly speed: number }
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
-  /** A charge fell for so long that the boss braced for it. */
+  /** The boss saw a charge coming from high up, and braced for it. */
   | { readonly kind: 'blastSeen' }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }
   | { readonly kind: 'itemUsed'; readonly id: ItemId }

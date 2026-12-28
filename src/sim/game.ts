@@ -1,4 +1,4 @@
-import { MAX_ITEM_STACK, PRICES, RIG, SIGHT, TREMOR, WORLD } from '../config';
+import { FUSE_SECONDS, MAX_ITEM_STACK, PRICES, RIG, SIGHT, TREMOR, WORLD } from '../config';
 import { bossName } from '../data/bosses';
 import { ITEMS, type ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
@@ -6,10 +6,9 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { radioFor, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { BRACE_SECONDS, CEILING } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargePlatforms, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargePlatforms, isHalfBeaten, isTooHigh, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
@@ -33,11 +32,8 @@ export const startRadio = (g: Game): void => sendRadio(g, (t) => t.kind === 'sta
 
 // ---- Charges and tremors ----------------------------------------------------
 
-/** A charge goes off this long after it was set, or later, when it lands. */
-const FUSE_SECONDS = 0.7;
-
 /** Clears a square, and one more tile straight down so the smallest charge gets through a whole shelf. */
-function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
+function explode(g: Game, { x, y, radius, bossDamage, maxRock, tooHigh }: Charge): void {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
@@ -55,7 +51,7 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock }: Charge): void {
   }
   g.events.push({ kind: 'explosion', x, y, radius });
   if (held) g.events.push({ kind: 'rockHeld', x, y, rock: held });
-  blastBoss(g, x, y, radius, bossDamage);
+  blastBoss(g, x, y, radius, bossDamage, tooHigh);
 }
 
 /** Lets a charge fall straight down, and says whether it lies on something. */
@@ -72,15 +68,9 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
 
 function stepCharges(g: Game, dt: number): void {
   for (const charge of [...g.charges]) {
-    const speed = charge.vy;
     charge.fuse = Math.max(0, charge.fuse - dt);
     if (!dropCharge(g, charge, dt) || charge.fuse > 0) continue;
     g.charges.splice(g.charges.indexOf(charge), 1);
-    // A boss braces for a charge that falls for longer than its fuse. So nobody can bomb it from where it cannot hit back.
-    if (g.boss.mode === 'fighting' && charge.y > CEILING && speed > RIG.gravity * FUSE_SECONDS) {
-      g.boss.braced = BRACE_SECONDS;
-      g.events.push({ kind: 'blastSeen' });
-    }
     explode(g, charge);
   }
 }
@@ -185,7 +175,7 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
       if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
-      g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS });
+      g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, tooHigh: isTooHigh(g, rig.x, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
       break;
     case 'fling':

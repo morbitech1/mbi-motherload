@@ -294,6 +294,7 @@ const parseCharge = (c: Record<string, unknown>): Charge => ({
   vy: c['vy'] === undefined ? 0 : num(c, 'vy', 0, RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
   // The Keeper was the only boss when older saves were made.
   bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse'),
+  tooHigh: c['tooHigh'] === true,
 });
 
 function parseAttack(value: Record<string, unknown>): Attack {

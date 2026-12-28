@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, pick } from '../util';
-import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 /**
@@ -143,20 +143,18 @@ function shakeLoose(g: Game, bell: Bell, forked: boolean): void {
   g.events.push({ kind: 'bossWindup', attack: 'drop' });
 }
 
-/** A blast breaks into a bell that is down. One that hangs only comes loose, so nobody can win from below. */
-export function blastChoir(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): void {
-  if (c.braced > 0) return;
+/** What a blast here does to the Choir, or null. It breaks into a bell that is down. One that hangs only comes loose, so nobody can win from below. */
+export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: number, damage: number): (() => void) | null {
   const isNear = (bell: Bell): boolean => blastGap(x, y, bellBody(bell)) <= radius + 1;
   const down = c.bells.find((bell) => isDown(bell) && isNear(bell));
   const first = hangingBells(c, x).find(isNear);
   if (down) {
-    c.braced = BRACE_SECONDS;
-    g.events.push({ kind: 'bossHurt', x: clamp(x, down.x - CHOIR.halfWidth, down.x + CHOIR.halfWidth), y: down.y - CHOIR.height });
-    hurtBell(g, c, down, damage * CHOIR.blastShare);
-  } else if (first && !looseBell(c)) {
-    c.braced = BRACE_SECONDS;
-    shakeLoose(g, first, false);
+    return () => {
+      g.events.push({ kind: 'bossHurt', x: clamp(x, down.x - CHOIR.halfWidth, down.x + CHOIR.halfWidth), y: down.y - CHOIR.height });
+      hurtBell(g, c, down, damage * CHOIR.blastShare);
+    };
   }
+  return first && !looseBell(c) ? () => shakeLoose(g, first, false) : null;
 }
 
 /** Why a tuning fork would do nothing now, or null if a bell answers it. */
@@ -270,7 +268,8 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
   const { place } = bell;
   switch (place.kind) {
     case 'hang':
-      bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
+      // The bells follow the rig. While a charge falls they wait, or one set right above a bell would miss it.
+      if (g.charges.length === 0) bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
       return;
     case 'aim': {
       place.left -= dt;

@@ -282,16 +282,29 @@ describe('a charge in the fight with the Keeper', () => {
     expect(early.boss).toMatchObject({ mode: 'asleep', braced: 0 });
   });
 
-  it('still counts when the Keeper only steps out from under it', () => {
+  it.each([['before the charge lands', 3, 0.3], ['from under the charge', 0, 0.6]])('still counts when the Keeper steps away %s, and it falls to the floor', (_, rows, seconds) => {
     const g = withKeeper();
     const k = keeperOf(g);
     k.attack = { kind: 'spines', left: 1e6 };
-    drop(g, k.x, on(backOf(g)), 'breach');
+    drop(g, k.x, on(backOf(g)) - rows, 'breach');
     Object.assign(g.rig, { x: 3 });
-    watch(g, 0.6);
+    watch(g, seconds);
     k.x += KEEPER.halfWidth + 1;
-    expect(blasts(watch(g, 3).events)[0]?.y).toBe(on(FLOOR));
+    const { events } = watch(g, 3);
+    expect(blasts(events)[0]?.y).toBe(on(FLOOR));
     expect(k.hp).toBe(KEEPER.maxHp - 140);
+    expect(events.map((e) => e.kind)).not.toContain('blastSeen');
+  });
+
+  it('does nothing when it misses, so the next one can follow at once', () => {
+    const g = withKeeper();
+    const k = keeperOf(g);
+    k.attack = { kind: 'spines', left: 1e6 };
+    drop(g, k.x + 8, CEILING + 1, 'breach');
+    const { events } = watch(g, 3);
+    expect(blasts(events)).toEqual([{ x: k.x + 8, y: on(FLOOR) }]);
+    expect(events.map((e) => e.kind)).not.toContain('blastSeen');
+    expect(k).toMatchObject({ hp: KEEPER.maxHp, braced: 0 });
   });
 
   it('falls and goes off after a win too, and nothing happens to the rig', () => {

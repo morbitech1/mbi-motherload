@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
-import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BossState, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 export const KEEPER = {
@@ -69,13 +69,14 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   }
 }
 
-/** Blast damage falls to zero one tile outside the blast square. */
-export function blastKeeper(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): void {
+/** What a blast here does to the Keeper. Null if it does not reach it, which is one tile outside the blast square. */
+export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): (() => void) | null {
   const body = { left: k.x - KEEPER.halfWidth, right: k.x + KEEPER.halfWidth, top: k.y - KEEPER.halfHeight, bottom: k.y + KEEPER.halfHeight };
-  if (k.braced > 0 || blastGap(x, y, body) > radius + 1) return;
-  k.braced = BRACE_SECONDS;
-  hurtKeeper(g, k, damage);
-  g.events.push({ kind: 'bossHurt', x: clamp(x, k.x - KEEPER.halfWidth, k.x + KEEPER.halfWidth), y: k.y - KEEPER.halfHeight });
+  if (blastGap(x, y, body) > radius + 1) return null;
+  return () => {
+    hurtKeeper(g, k, damage);
+    g.events.push({ kind: 'bossHurt', x: clamp(x, body.left, body.right), y: body.top });
+  };
 }
 
 export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.bossNumber) / 2;
