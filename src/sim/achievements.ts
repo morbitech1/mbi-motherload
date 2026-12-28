@@ -119,7 +119,7 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
   for (const event of g.events) {
     if (event.kind === 'itemUsed' && event.id === 'slingshot') feats.flung = true;
     if (event.kind === 'hurt') feats.flung = false;
-    if (event.kind === 'explosion' || event.kind === 'swallowed') feats.blasted = true;
+    if (event.kind === 'explosion') feats.blasted = true;
     if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'caught') feats.caught = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);

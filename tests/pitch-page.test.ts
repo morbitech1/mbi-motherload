@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG } from '../src/config';
 import { radioFor } from '../src/data/radio';
+import { Effects } from '../src/render/fx';
 import { CEILING } from '../src/sim/arena';
-import { LISTENER } from '../src/sim/listener';
+import { LISTENER, type Act } from '../src/sim/listener';
 import { placeRig } from '../src/sim/rig';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { listenerOf, plainGame } from './helpers';
@@ -81,6 +82,34 @@ describe('the sign of the Listener', () => {
     play(1);
     expect(text('.boss > span')).toBe('The Listener');
     expect(document.querySelector('.boss')?.classList.contains('listening')).toBe(false);
+  });
+
+  describe('on the screen', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+    const spot = { column: 20, floor: CEILING + 8, top: CEILING + 4 };
+    const shakeIn = (act: Act, x = 20): number => {
+      const game = meet();
+      Object.assign(listenerOf(game), { act, x });
+      const fx = new Effects();
+      fx.emitRumble(game, 1 / 60);
+      return fx.shake;
+    };
+
+    it('is a small shake while it moves, stronger when it is near, and none while it listens', () => {
+      const near = shakeIn({ kind: 'roam', left: 3 });
+      expect(near).toBeGreaterThan(0);
+      expect(near).toBeLessThan(0.15);
+      expect(shakeIn({ kind: 'roam', left: 3 }, 2)).toBeLessThan(near);
+      expect(shakeIn({ kind: 'rise', left: 1, spot, blind: false })).toBeGreaterThan(0);
+      expect(shakeIn({ kind: 'listen', left: 1 })).toBe(0);
+    });
+
+    it('does not shake for somebody who asks for less motion', () => {
+      const real = window.matchMedia.bind(window);
+      vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+        Object.defineProperty(real(query), 'matches', { value: query === '(prefers-reduced-motion: reduce)' }));
+      expect(shakeIn({ kind: 'roam', left: 3 })).toBe(0);
+    });
   });
 
   it('comes back in the same act after the page was closed', () => {
