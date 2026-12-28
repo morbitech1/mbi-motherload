@@ -561,6 +561,7 @@ describe('the menu that opens a save', () => {
   const WRONG: readonly [name: string, make: () => Promise<string>, says: string][] = [
     ['changed', async () => (await sealSave(elsewhere(21))).replace(/.(?=.{60}$)/, (letter) => (letter === 'a' ? 'b' : 'a')), 'damaged, cut off, or changed'],
     ['cut off', async () => (await sealSave(elsewhere(21))).slice(0, 4_000), 'damaged, cut off, or changed'],
+    ['signed, but with a run that is no JSON', () => seal({ isTest: true, run: 'no JSON' }), 'damaged, cut off, or changed'],
     ['no save', async () => '{"cash":1000000}', 'not a save of this game'],
     ['empty', async () => '', 'not a save of this game'],
     ['older than the run here', () => sealSave(elsewhere(11, { playTime: 299 })), 'going on later, not for going back'],
@@ -568,7 +569,6 @@ describe('the menu that opens a save', () => {
 
   it.each(WRONG)('refuses one that is %s, says why, and changes nothing', async (_, make, says) => {
     const before = stored();
-    ['signed, but with a run that is no JSON', () => seal({ isTest: true, run: 'no JSON' }), 'damaged, cut off, or changed'],
     const code = await make();
     await paste(code);
     await until('Save not opened');
@@ -832,6 +832,44 @@ describe('a link with a save', () => {
     expect(text()).toContain('going on later, not for going back');
     button('back').click();
     expect(menuTitle()).toBe('Paused');
+  });
+
+  it('does not go back in it later either, once a save has taken its place', async () => {
+    await askUnstored(elsewhere(21));
+    vi.restoreAllMocks();
+    button('place').click();
+    follow(await sealSave(elsewhere(11, { playTime: 8_999 })));
+    await until('Save not opened');
+    expect(text()).toContain('going on later, not for going back');
+  });
+
+  it('does not bring a run back that ended on the screen, and pays for it once', async () => {
+    await askUnstored(elsewhere(21));
+    button('back').click();
+    button('resume').click();
+    damageRig(currentGame(), 1_000, 'gas');
+    play(0.1);
+    follow(await sealSave(elsewhere(21)));
+    button('look').click();
+    await until('Open this save?');
+    button('export').click();
+    await until('Move a save');
+    button('copy').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    button('back').click();
+    vi.restoreAllMocks();
+    button('place').click();
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 90, endedSeeds: [11] });
+    follow(await sealSave(elsewhere(11, { playTime: 9_001 })));
+    await until('Save not opened');
+    expect(text()).toContain('already ended');
+    button('back').click();
+    follow(copied.mock.calls[0]?.[0] ?? '');
+    await until('Open this save?');
+    button('place').click();
+    play(8);
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 34 + 40, endedSeeds: [11] });
   });
 
   it('asks again if another tab takes the run on the screen before the answer', async () => {

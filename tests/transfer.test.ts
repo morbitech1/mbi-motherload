@@ -182,6 +182,23 @@ describe('a run that goes from one device to another', () => {
     expect(store.data).toEqual(before);
   });
 
+  it('makes room for another one with what the screen knows of it, and a refusal puts back only what was stored', async () => {
+    const save = await pack(device(game(6), 90));
+    const older = await pack(device(game(5, 129)));
+    const [playing, over] = [game(5, 130), Object.assign(game(5, 130), { echoes: 7 })];
+    over.status = { kind: 'wrecked', cause: 'gas' };
+    for (const [g, reason] of [[playing, 'older'], [over, 'ended']] as const) {
+      const there = device(game(5, 100), 40);
+      const before = contents(there);
+      const room = save.run!.length + before.get('gravelheart.profile')!.length + 2; // Not for the times.
+      expect(placeSave(small(there, room), save, 'page', withRun(there, g))).toBe('notStored');
+      expect(contents(there)).toEqual(before);
+      expect(placeSave(there, save, 'page', withRun(there, g))).toBeNull();
+      expect(loadProfile(there).echoes).toBe(90);
+      expect(placeSave(there, older, 'page')).toBe(reason);
+    }
+  });
+
   it('stops another tab that has the old one open', async () => {
     const there = device(game(6));
     takeSave(there, 'another tab');
@@ -496,6 +513,13 @@ describe('a test save', () => {
     expect(loadProfile(slot).echoes).toBe(30);
   });
 
+  it('takes a win along whose end nobody has seen', async () => {
+    const [slot, there] = [device(game(5)), makeStore()];
+    slot.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1 }));
+    expect(placeSave(there, await pack(slot, true), 'page')).toBeNull();
+    expect(loadWin(there)?.bossNumber).toBe(1);
+  });
+
   it('says that it is one, and keeps its note when it goes on to another device', async () => {
     const slot = makeStore();
     placeSave(slot, await testSave(game(5), 'Dig.'), 'page');
@@ -513,13 +537,6 @@ describe('a test save', () => {
 
   it('tells worlds apart by the same number as ever, or older ones would not open', async () => {
     const g = game(5);
-  it('takes a win along whose end nobody has seen', async () => {
-    const [slot, there] = [device(game(5)), makeStore()];
-    slot.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 1 }));
-    expect(placeSave(there, await pack(slot, true), 'page')).toBeNull();
-    expect(loadWin(there)?.bossNumber).toBe(1);
-  });
-
     const { cells } = worlds.generateWorld(5);
     const unsealed = await unseal(await sealSave(collectSave(device(g), true)));
     expect(unsealed).toMatchObject({ kind: 'open', content: { check: cells.reduce((sum, cell) => (sum * 31 + cell) | 0, 0) } });

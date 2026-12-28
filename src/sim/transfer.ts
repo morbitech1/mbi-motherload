@@ -259,19 +259,20 @@ function writeAll(store: SaveStore, texts: Texts): 'notStored' | 'halfStored' | 
 
 /**
  * Puts a save in the place of everything in a store, and keeps a copy of what nobody can read. A test save starts
- * over each time. Other tabs that have the same store open can no longer save after that. Returns why it did not. Nothing has changed then,
+ * over each time. Other tabs that have the same store open can no longer save after that. `here` also knows the run
+ * on the screen, which the browser may have refused to store. Returns why it did not. Nothing has changed then,
  * except after 'halfStored'.
  */
-export function placeSave(store: SaveStore, save: Save, page: string): Refusal | null {
-  const reason = refusalFor(store, save);
+export function placeSave(store: SaveStore, save: Save, page: string, here = store): Refusal | null {
+  const reason = refusalFor(here, save);
   if (reason) return reason;
   const problem = writeAll(store, [
     ...unreadableIn(store).map((part) => [COPIES[part][1], store.getItem(COPIES[part][0])] as const),
     [SAVE_KEY, save.run],
-    [PROFILE_KEY, save.isTest ? save.profile : withEndedSeeds(store, save)],
+    [PROFILE_KEY, save.isTest ? save.profile : withEndedSeeds(here, save)],
     [WIN_KEY, save.win],
     [NOTE_KEY, save.note || null],
-    [LEFT_KEY, JSON.stringify(farthest(store))],
+    [LEFT_KEY, JSON.stringify(farthest(here))],
   ]);
   if (!problem) takeSave(store, page);
   return problem;

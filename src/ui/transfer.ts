@@ -182,7 +182,7 @@ function ask(k: TransferHooks, save: Save, back: () => void, isAgain = false): v
   const reason = refusalFor(deviceOf(k, save.isTest), save);
   if (reason) { showProblem(k, reason, back); return; }
   const place = (): void => {
-    const problem = placeSave(slotFor(save.isTest), save, k.page);
+    const problem = placeSave(slotFor(save.isTest), save, k.page, deviceOf(k, save.isTest));
     if (problem) showProblem(k, problem, back);
     else k.arrive(save.isTest);
   };
