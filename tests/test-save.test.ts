@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
+import { JOB_DEPTH } from '../src/data/jobs';
 import { PART_IDS } from '../src/data/parts';
 import { tremor } from '../src/sim/game';
 import { fuelHome } from '../src/sim/home';
@@ -176,6 +177,32 @@ describe('a rig that starts underground', () => {
   it('comes with a word about a tank that is too small for the way home', async () => {
     await made('--row', '400');
     expect(said.join('\n')).toMatch(/The way home takes about \d+ L, and the tank has 12 L\. The rig cannot get back on its own\./);
+  });
+
+  const jobRows = ({ jobs }: Game): readonly number[] =>
+    jobs.flatMap((job) => (job.kind === 'survey' ? job.markers.map((m) => m.row) : job.kind === 'gallery' ? [job.fromRow] : []));
+
+  it.each(['1', '2', '3', '4'])('has jobs for its depth, unless its parts are too weak for that (seed %s)', async (seed) => {
+    for (const row of [200, 517]) {
+      const [strong, weak] = [await made('--seed', seed, '--row', String(row), '--tier', '5'), await made('--seed', seed, '--row', String(row))];
+      expect(strong.g.jobs.map((job) => job.kind)).toEqual(['delivery', 'survey', 'gallery']);
+      const rows = jobRows(strong.g);
+      expect(Math.min(...rows)).toBeGreaterThan(row * JOB_DEPTH.from[0] - 5);
+      expect(Math.max(...rows)).toBeLessThanOrEqual(row + 1);
+      // One small tank is not enough for anything deeper.
+      expect(Math.max(...jobRows(weak.g))).toBeLessThan(40);
+    }
+  });
+
+  it('has heard about echoes if it has some, and only then', async () => {
+    const heard = async (echoes: string): Promise<boolean> => {
+      const { g } = await made('--tier', '5', '--row', '200', '--echoes', echoes);
+      const isNew = run(g, 1).some((e) => e.kind === 'radio' && e.message.trigger.kind === 'echo');
+      expect(isNew).toBe(false);
+      return g.radioLog.includes('echo');
+    };
+    expect(await heard('5')).toBe(true);
+    expect(await heard('0')).toBe(false);
   });
 
   it('digs on into the chamber from the last row', async () => {
