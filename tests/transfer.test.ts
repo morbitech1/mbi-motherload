@@ -192,6 +192,7 @@ describe('a run that goes from one device to another', () => {
       const before = contents(there);
       const room = save.run!.length + before.get('gravelheart.profile')!.length + 2; // Not for the times.
       expect(placeSave(small(there, room), save, 'page', withRun(there, g))).toBe('notStored');
+      expect(placeSave(there, older, 'page', withRun(there, g))).toBe(reason);
       expect(contents(there)).toEqual(before);
       expect(placeSave(there, save, 'page', withRun(there, g))).toBeNull();
       expect(loadProfile(there).echoes).toBe(90);
@@ -242,7 +243,8 @@ describe('what nobody can read', () => {
     const before = contents(there);
     expect(placeSave(small(there, newer.length + save.run!.length), save, 'page')).toBe('notStored');
     expect(contents(there)).toEqual(before);
-    expect(placeSave(there, save, 'page')).toBeNull();
+    // Also if the run on the screen could not take its place.
+    expect(placeSave(there, save, 'page', withRun(there, game(8)))).toBeNull();
     expect(there.getItem('gravelheart.save.unreadable')).toBe(newer);
     expect(unreadableIn(there)).toEqual([]);
     // The next one finds a run that is fine, and leaves that copy alone.
