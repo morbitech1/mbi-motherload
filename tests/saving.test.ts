@@ -228,7 +228,7 @@ describe('the pause menu', () => {
     tap('Escape');
     const before = contents(game);
     expect(contents(saved())).toEqual(before);
-    expect(text('.menu-body')).toContain('Saved just now');
+    expect(text('.menu-body')).toContain('Saved just now. You can close the page');
     expect(button('title').textContent).toBe('Save and quitYour run waits for you');
     button('title').click();
     button('continue').click();

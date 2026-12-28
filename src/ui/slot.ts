@@ -19,14 +19,15 @@ export function testStore(real: SaveStore): SaveStore {
 /** Where a page keeps its game: the driver's own, or the one with test saves. */
 export const slotFor = (isTest: boolean): SaveStore => (isTest ? testStore(window.localStorage) : window.localStorage);
 
-export const openPage = (isTest: boolean): void => window.location.assign(window.location.pathname + (isTest ? '?test' : ''));
+export const pageAddress = (isTest: boolean): string => window.location.pathname + (isTest ? '?test' : '');
+export const openPage = (isTest: boolean): void => window.location.assign(pageAddress(isTest));
 
 export const hasLinkedSave = (): boolean => window.location.hash.startsWith(LINK);
 
-/** The save at the end of the address, or null. It goes out of the address, so a reload does not ask for it again. */
+/** The end of the address if it holds a save, or null. It goes out of the address, so a reload does not ask for it again. */
 export function takeLinkedSave(): string | null {
   if (!hasLinkedSave()) return null;
   const { hash, pathname, search } = window.location;
   window.history.replaceState(null, '', pathname + search);
-  return hash.slice(LINK.length);
+  return hash;
 }

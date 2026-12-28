@@ -3,7 +3,7 @@ import { WORLD } from '../src/config';
 import { useItem } from '../src/sim/game';
 import { cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, serialize, takeSave, type SaveStore } from '../src/sim/save';
-import { seal } from '../src/sim/seal';
+import { seal, unseal } from '../src/sim/seal';
 import { createGame, endFall, maxFuel, maxHull, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { collectSave, isEmpty, leaveRun, noteOf, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, withRun, type Save } from '../src/sim/transfer';
@@ -124,6 +124,12 @@ describe('a run that goes from one device to another', () => {
     expect(JSON.parse(there.getItem('gravelheart.profile') ?? '')).toEqual(profile);
     expect(loadProfile(there)).toMatchObject({ echoes: 120, bossesBeaten: 2, runsEnded: 3 });
     expect(loadWin(there)?.bossNumber).toBe(1);
+  });
+
+  it('brings no profile if there is none, so the device has only the run', async () => {
+    const there = device(null, 40);
+    placeSave(there, await pack(device(game(5))), 'page');
+    expect(there.getItem('gravelheart.profile')).toBeNull();
   });
 
   it('leaves the settings of both devices where they are', async () => {
@@ -251,6 +257,8 @@ describe('what nobody can read', () => {
 
   it('is refused if it is signed and still no save', async () => {
     for (const content of [null, 5, [], {}, { isTest: 'no' }]) expect(await readSave(await seal(content))).toEqual({ kind: 'refused', reason: 'damaged' });
+    // Only a text can be a part.
+    expect(await readSave(await seal({ isTest: false, note: 7, run: 5, profile: {}, win: [] }))).toEqual({ kind: 'read', save: { isTest: false, note: '', run: null, profile: null, win: null } });
   });
 });
 
@@ -476,7 +484,14 @@ describe('a test save', () => {
     expect(opened(slot).playTime).toBe(100);
     expect(loadProfile(slot)).toMatchObject({ echoes: 30, endedSeeds: [] });
     expect(placeSave(slot, await testSave(game(6)), 'page')).toBeNull();
-    expect(noteOf(slot)).toBe('');
+    expect([noteOf(slot), slot.getItem('gravelheart.note')]).toEqual(['', null]);
+  });
+
+  it('opens without a run too', async () => {
+    const slot = device(game(6));
+    expect(placeSave(slot, await pack(device(null, 30), true), 'page')).toBeNull();
+    expect(hasSave(slot)).toBe(false);
+    expect(loadProfile(slot).echoes).toBe(30);
   });
 
   it('says that it is one, and keeps its note when it goes on to another device', async () => {
@@ -492,6 +507,13 @@ describe('a test save', () => {
     const [real, test] = [await sealSave(collectSave(device(g), false)), await sealSave(collectSave(device(g), true))];
     expect(test.length).toBeLessThan(2_000);
     expect(real.length).toBeGreaterThan(8_000);
+  });
+
+  it('tells worlds apart by the same number as ever, or older ones would not open', async () => {
+    const g = game(5);
+    const { cells } = worlds.generateWorld(5);
+    const unsealed = await unseal(await sealSave(collectSave(device(g), true)));
+    expect(unsealed).toMatchObject({ kind: 'open', content: { check: cells.reduce((sum, cell) => (sum * 31 + cell) | 0, 0) } });
   });
 
   it('is refused if its seed gives another world now, and a save of the game is not', async () => {
@@ -514,7 +536,7 @@ describe('a test save', () => {
 
   it('does not open if its run has no world to put back', async () => {
     const run = JSON.parse(serialize(game(5)));
-    for (const broken of [{ ...run, world: 5 }, { ...run, seed: 'x' }, []]) {
+    for (const broken of [{ ...run, world: 5 }, { ...run, seed: 'x' }, [], null]) {
       expect(await readSave(await seal({ isTest: true, note: '', run: JSON.stringify(broken), check: 1 }))).toEqual({ kind: 'refused', reason: 'otherWorld' });
     }
   });

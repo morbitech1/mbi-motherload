@@ -5,7 +5,7 @@ import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { hurtKeeper } from '../src/sim/keeper';
 import { collectSave, readSave, sealSave } from '../src/sim/transfer';
-import { isTestPage, openPage, slotFor, testStore } from '../src/ui/slot';
+import { isTestPage, openPage, pageAddress, slotFor, testStore } from '../src/ui/slot';
 import { WORLD } from '../src/config';
 import { makeTestSave } from '../tools/makeTestSave';
 import { keeperOf, makeStore } from './helpers';
@@ -128,7 +128,10 @@ describe('a test save on its own page', () => {
       playUntil(() => g.rig.slamming);
       up('ArrowDown');
     }
-    await open(await testCode(43));
+    follow(await testCode(43));
+    await until('Open this test save?');
+    expect(document.querySelector('#screen .menu-body .note')).toBeNull();
+    button('place').click();
   });
 
   it('is still a test save after an export', async () => {
@@ -188,6 +191,25 @@ describe('a test save on its own page', () => {
   });
 });
 
+it('asks about the own game also while a test is on the screen that the browser does not store', async () => {
+  const store = makeStore();
+  saveGame(store, createGame(44));
+  const code = await sealSave(collectSave(store, false));
+  await open(await testCode(43));
+  button('continue').click();
+  play(0.1);
+  currentGame().echoes = 99;
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+  follow(code);
+  expect(menuTitle()).toBe('Your run is not stored');
+  button('look').click();
+  await until('Open this save?');
+  vi.restoreAllMocks();
+  expect(text()).toContain('12 echoes in it, and 34 echoes to spend.');
+  button('back').click();
+  button('title').click();
+});
+
 describe('the slot for test saves', () => {
   it('starts with the settings of the device, and writes only to keys of its own', () => {
     const device = makeStore();
@@ -210,5 +232,6 @@ describe('the slot for test saves', () => {
   it('is only for an address that asks for it', () => {
     for (const search of ['?test', '?a=1&test', '?test=1']) expect(isTestPage(search), search).toBe(true);
     for (const search of ['', '?', '?tests', '?a=test', '?practice=choir']) expect(isTestPage(search), search).toBe(false);
+    expect([true, false].map(pageAddress)).toEqual(['/?test', '/']);
   });
 });
