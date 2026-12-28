@@ -193,8 +193,8 @@ export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: numb
 }
 
 /** Whether the bell is white, because its notes are about to come. */
-export const isSinging = (c: Choir, bell: Bell): boolean =>
-  c.turn.kind === 'sing' && c.bells[c.turn.bell] === bell && isWhole(bell) && bell.place.kind === 'hang';
+const isSinging = (c: Choir, bell: Bell): boolean =>
+  c.turn.kind === 'sing' && c.bells[c.turn.bell] === bell && bell.place.kind === 'hang';
 
 /** The rig hits the crown at this row with its weight. */
 export function slamBell(g: Game, c: Choir, crown: number): void {

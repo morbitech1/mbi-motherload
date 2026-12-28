@@ -393,7 +393,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
     x, y, action, vx: signed(rig, 'vx', RIG.terminalFall), vy: signed(rig, 'vy', RIG.terminalFall),
     facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
     // In older saves, no fall counts yet.
-    fallFrom: rig['fallFrom'] === undefined ? y : Math.min(y, signed(rig, 'fallFrom')),
+    fallFrom: rig['fallFrom'] === undefined ? y : signed(rig, 'fallFrom'),
     press: rig['press'] === 'old' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
   });
   g.charges.push(...charges);
