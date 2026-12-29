@@ -101,9 +101,12 @@ export interface Rig {
   mercy: number;
   /** The row where this fall began. While the rig does not fall freely, that is where it is. */
   fallFrom: number;
-  /** What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. */
-  press: 'none' | 'old' | 'new';
-  /** Seconds in which a second push toward the ceiling lets the weight down. The first one only says where the driver wants to go. */
+  /**
+   * What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. `aimed` is a push
+   * on the screen that only says where the driver wants to go. A key that goes down meanwhile still counts.
+   */
+  press: 'none' | 'old' | 'aimed' | 'new';
+  /** Seconds in which a second push on the screen toward the ceiling lets the weight down. */
   again: number;
   /** The rig falls with its weight down, and breaks what it lands on. */
   slamming: boolean;
@@ -328,6 +331,11 @@ export interface Controls {
   readonly right: boolean;
   readonly up: boolean;
   readonly down: boolean;
+  /**
+   * Whether `down` comes only from the joypad or from a press on the game. Those say where to go on the screen, so while
+   * the rig falls up, one push can mean just that. A key for Down means Down.
+   */
+  readonly byScreen?: boolean;
 }
 
 export const NO_INPUT: Controls = { left: false, right: false, up: false, down: false };

@@ -14,7 +14,7 @@ export type Command =
   | { readonly kind: 'zoom'; readonly closer: boolean }
   | { readonly kind: 'item'; readonly id: ItemId };
 
-const HELD: Readonly<Record<string, keyof Controls>> = {
+const HELD: Readonly<Record<string, Exclude<keyof Controls, 'byScreen'>>> = {
   ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right',
   ArrowUp: 'up', KeyW: 'up', Space: 'up',
@@ -92,13 +92,15 @@ export class Input {
       left: stick.left || pointer.left, right: stick.right || pointer.right,
       up: stick.up || pointer.up, down: stick.down || pointer.down,
     };
+    let byScreen = on.down;
     for (const [code, was] of this.held) {
       const key = HELD[code];
       if (!key) continue;
       const now = key !== 'up' || pull > 0 ? 'works' : hasTurned ? 'waits' : was !== 'new' ? was : left <= FLIP.warn ? 'brakes' : 'works';
       this.held.set(code, now);
       if (now === 'works' || (now === 'brakes' && vy * pull > 0)) on[key] = true;
+      if (key === 'down') byScreen = false;
     }
-    return on;
+    return byScreen ? { ...on, byScreen } : on;
   }
 }

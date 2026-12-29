@@ -41,7 +41,7 @@ export const SLAM = {
   maxRows: 3,
   /** After a fall this long, a shelf breaks that is one kind too hard for the drill. */
   smashFall: 12,
-  /** Toward the ceiling it takes two pushes. The second one counts for so many seconds from the first. */
+  /** On a touchscreen, it takes two pushes toward the ceiling of the mine. The second one counts for so many seconds from the first. */
   twice: 0.8,
   /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
   sinkSpeed: 2,

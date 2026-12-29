@@ -599,7 +599,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
     facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
     // In older saves, no fall counts yet.
     fallFrom: rig['fallFrom'] === undefined ? y : signed(rig, 'fallFrom'),
-    press: rig['press'] === 'old' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
+    press: rig['press'] === 'old' || rig['press'] === 'aimed' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
     again: rig['again'] === undefined ? 0 : num(rig, 'again', 0, SLAM.twice),
   });
   Object.assign(g.flip, flip);
