@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { FLIP, RIG, WORLD } from '../src/config';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { blastBoss, dangerAt, isBossBait } from '../src/sim/boss';
+import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
 import { HARDEST_HITS, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { guardOf, isLying, standsAt, UNDERSTUDY, understudyBody, understudyHealth, type Act, type Bomb, type Guard, type Understudy } from '../src/sim/understudy';
+import { isSolid } from '../src/sim/world';
+import { makeRng } from '../src/util';
 import { bossAt, DT, plainGame, run, understudyOf, until } from './helpers';
 import { enterUnderstudy, simulate, STYLES } from './understudyPilot';
 
@@ -570,6 +573,34 @@ describe('the chamber of the Understudy', () => {
     askFlip(g);
     expect(knocks(play(g, () => ({ right: true }), () => isLying(u)))).toEqual(['mine']);
   });
+});
+
+it('whatever the driver presses, the rig and the Understudy stay in the chamber, and neither is in the ground', () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const { g, u } = meet({ hp: seed % 2 === 0 ? 500 : 1_100, act: { kind: 'mirror', left: 1 } }, 5 + seed * 5, seed);
+    const pick = makeRng(seed);
+    Object.assign(g.items, { cap: 20, breach: 9 });
+    let keys: Controls = NO_INPUT;
+    let next = 0;
+    for (let t = 0; t < 60; t += DT) {
+      if (t >= next) {
+        next = t + 0.05 + pick() * 0.6;
+        keys = { ...NO_INPUT, left: pick() < 0.35, right: pick() < 0.35, up: pick() < 0.35, down: pick() < 0.35 };
+        if (pick() < 0.3) askFlip(g);
+        if (pick() < 0.15) askCut(g);
+        if (pick() < 0.1) useItem(g, pick() < 0.5 ? 'cap' : 'breach');
+      }
+      Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+      u.hp = Math.max(u.hp, 200);
+      step(g, keys, DT);
+      g.events.length = 0;
+      const { x, y } = g.rig;
+      const where = `seed ${seed}, ${t.toFixed(2)} s, column ${x.toFixed(2)}, row ${(y - CEILING).toFixed(2)}`;
+      expect(y <= DOWN + 0.01 && x > 0 && x < WORLD.width, where).toBe(true);
+      expect(isSolid(g.world, Math.floor(x), Math.floor(y)) && g.rig.action.kind === 'free', where).toBe(false);
+      expect(u.y >= standsAt(-1) - 0.01 && u.y <= standsAt(1) + 0.01 && u.x > U.halfWidth && u.x < WORLD.width - U.halfWidth, where).toBe(true);
+    }
+  }
 });
 
 describe('a save in the fight with the Understudy', () => {

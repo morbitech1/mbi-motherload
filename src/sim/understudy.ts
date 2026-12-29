@@ -379,7 +379,9 @@ function fall(u: Understudy, dt: number): boolean {
   const { way } = u;
   u.vy = clamp(u.vy + way * RIG.gravity * dt, -RIG.terminalFall, RIG.terminalFall);
   u.y += u.vy * dt;
-  const ground = standsAt(way);
+  const [ground, roof] = [standsAt(way), standsAt(way > 0 ? -1 : 1)];
+  // It still flies the other way for a moment if gravity turns over under it.
+  if ((u.y - roof) * way < 0) Object.assign(u, { y: roof, vy: 0 });
   if ((ground - u.y) * way > 0) return false;
   Object.assign(u, { y: ground, vy: 0 });
   return true;

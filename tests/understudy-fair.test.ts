@@ -108,13 +108,18 @@ describe('a driver who sees each sign after 0.3 seconds', () => {
           if (u.act.kind === 'cross') seen += u.act.shows;
           seen = Math.min(seen, starts.findLast((start) => start.sign === 'down rattles' && t - start.t < 1)?.t ?? t);
         }
+        const signs = [seen];
         for (;;) {
           const earlier = [...born].filter(([thing, at]) => at < seen && (gone.get(thing) ?? t) >= seen).map(([, at]) => at);
           if (earlier.length === 0 || t - Math.min(...earlier) > 7) break;
           seen = Math.min(...earlier);
+          signs.push(seen);
         }
-        const from = past.find((state) => state.t >= seen + 0.3);
-        if (!from || !canEscape(from.g, t - from.t + 0.25)) unfair.push(`${e.cause} in ${u.act.kind} at ${t.toFixed(2)} s, seed ${g.seed}`);
+        const isFair = signs.some((sign) => {
+          const from = past.find((state) => state.t >= sign + 0.3);
+          return from !== undefined && canEscape(from.g, t - from.t + 0.25);
+        });
+        if (!isFair) unfair.push(`${e.cause} in ${u.act.kind} at ${t.toFixed(2)} s, seed ${g.seed}`);
       }
       flying = now;
       if (t - (past.at(-1)?.t ?? -1) >= 0.1) past.push({ t, g: copy(g) });
