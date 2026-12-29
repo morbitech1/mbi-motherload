@@ -1,5 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
+// Goes into index.html, for the reports that players send. GitHub gives the commit when it builds the game.
+process.env['VITE_COMMIT'] ??= 'local';
+
 export default defineConfig({
   base: './',
   server: { port: 5178, strictPort: true },
