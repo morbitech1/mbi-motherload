@@ -47,6 +47,21 @@ describe.each(KEY_MOVES)('a press for a move during a dig: %s', (move) => {
     expect(began(run(g, 1), move)).toBe(false);
   });
 
+  it('is taken back by a second press during the same dig, and given again by a third one', () => {
+    for (const presses of [2, 3]) {
+      const g = digging();
+      const other = move === 'cut' ? 'flip' : 'cut';
+      for (let i = 0; i < presses; i++) { ask(g, move); run(g, 0.05); }
+      expect([isWaiting(g, move), isWaiting(g, other)]).toEqual([presses === 3, false]);
+      until(g, () => g.rig.action.kind !== 'digging', { left: true });
+      expect(began(run(g, 1, { left: true }), move)).toBe(presses === 3);
+    }
+    // The other move still waits.
+    const g = digging();
+    for (const asked of [...KEY_MOVES, move]) ask(g, asked);
+    expect(KEY_MOVES.filter((asked) => isWaiting(g, asked))).toEqual(KEY_MOVES.filter((asked) => asked !== move));
+  });
+
   it('counts for a dig to the side too', () => {
     const g = digging({ left: true });
     ask(g, move);

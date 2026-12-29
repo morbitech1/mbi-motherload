@@ -448,10 +448,14 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.rig.hull <= 0) wreck(g, cause);
 }
 
-/** Keeps a press until the dig that is on now has ended, however long that takes. Returns false if the rig does not dig. */
+/**
+ * Keeps a press until the dig that is on now has ended, however long that takes. The next press takes it back. Returns
+ * false if the rig does not dig.
+ */
 export function waitForDig({ rig: { action } }: Game, move: KeyMove): boolean {
   if (action.kind !== 'digging') return false;
-  action.next = [...new Set([...(action.next ?? []), move])];
+  const { next = [] } = action;
+  action.next = next.includes(move) ? next.filter((other) => other !== move) : [...next, move];
   return true;
 }
 

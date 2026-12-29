@@ -317,6 +317,22 @@ describe('the button', () => {
     expect(sign(slot).looks).not.toContain('asked');
   });
 
+  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('takes a press of %s back with a second one during the same dig, and the dots go away', (_, key, name) => {
+    game.upgrades.drill = 0;
+    down('ArrowDown');
+    playUntil(() => game.rig.action.kind === 'digging');
+    up('ArrowDown');
+    const looks = [1, 2, 3, 4].map(() => {
+      tap(key);
+      play(0.1);
+      return sign(`.hotbar .move[title="${name}"]`).looks;
+    });
+    expect(looks).toEqual(['ready asked', 'ready', 'ready asked', 'ready']);
+    playUntil(() => game.rig.action.kind !== 'digging');
+    play(0.6);
+    expect([game.flip.pull, game.cut.wait]).toEqual([1, 0]);
+  });
+
   it('does not begin anything after a reload that the driver asked for before it', () => {
     game.upgrades.drill = 0;
     down('ArrowDown');
