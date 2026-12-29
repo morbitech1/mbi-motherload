@@ -35,12 +35,13 @@ function perkRow(k: PerkHooks, profile: Profile, id: PerkId): HTMLElement {
 /** What the driver won from bosses. It has no price, so it stands on its own. */
 function movesList(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
   const won = MOVE_IDS.filter((id) => hasMove(profile.bossesBeaten, id)).map((id) => MOVES[id]);
-  if (won.length === 0) return [];
+  const finish = finishRow(k, profile);
+  if (won.length + finish.length === 0) return [];
   return [
     h('h3', {}, 'Won from bosses'),
     h('div', { class: 'tiers' }, ...won.map(({ name, does, from }) => h('div', { class: 'tier' },
       h('span', { class: 'grow' }, name, h('small', {}, does)),
-      h('span', { class: 'good' }, `From the ${BOSS_NAMES[from]}`))), ...finishRow(k, profile)),
+      h('span', { class: 'good' }, `From the ${BOSS_NAMES[from]}`))), ...finish),
   ];
 }
 

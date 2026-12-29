@@ -122,6 +122,7 @@ describe('on its side of the chamber', () => {
 
 describe('the move in this fight', () => {
   it('is ready again after a short wait, and nowhere else', () => {
+    expect(U.flipWait).toBeLessThan(FLIP.wait / 2);
     const { g, u } = meet();
     askFlip(g);
     run(g, DT);
@@ -388,6 +389,8 @@ describe('what it does from its own side', () => {
       const isFree = (x: number): boolean => u.rocks.every((rock) => Math.abs(rock.x - x) > U.rockRadius + RIG.halfWidth);
       const near = Array.from({ length: 101 }, (_, k) => (k - 50) / 10).filter((off) => g.rig.x + off > 0.4 && g.rig.x + off < WORLD.width - 0.4 && isFree(g.rig.x + off));
       expect(near.length, `at column ${g.rig.x.toFixed(1)}`).toBeGreaterThan(0);
+      // It is never right where the rig is, so nobody can stand still.
+      expect(u.rocks.some((rock) => Math.abs(rock.x - g.rig.x) < 1), `at column ${g.rig.x.toFixed(1)}`).toBe(true);
       // Dust comes first, so the driver sees where they fall.
       for (const { dust } of u.rocks) expect(dust).toBeGreaterThanOrEqual(U.rockDust - DT);
     }

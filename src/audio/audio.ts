@@ -186,8 +186,9 @@ export class Sound {
       case 'plate': this.tone(140, 70, 0.4, 0.5, 'square'); this.hiss(1_600, 0.2, 0.4); return;
       case 'rocks': this.tone(70, 200, 0.7, 0.3, 'triangle'); return;
       case 'bombs': [0, 0.2, 0.4, 0.6].forEach((delay) => this.tone(900, 900, 0.05, 0.12, 'square', delay)); return;
-      case 'dash':
-      case 'rev': this.tone(60, 260, 0.9, 0.28, 'sawtooth'); this.hiss(700, 0.9, 0.3); return;
+      case 'dash': this.tone(90, 340, 0.9, 0.22, 'sawtooth'); this.hiss(900, 0.9, 0.22); return;
+      // On the ground of the rig, it growls twice.
+      case 'rev': [0, 0.42].forEach((delay) => this.tone(48, 210, 0.4, 0.34, 'sawtooth', delay)); this.hiss(600, 0.9, 0.35); return;
       case 'whirl': [0, 0.22, 0.4, 0.55, 0.67].forEach((delay, i) => this.tone(240 + i * 70, 300 + i * 70, 0.1, 0.2, 'triangle', delay)); return;
       default: this.tone(90, WINDUP[attack], 0.6, 0.26, 'sawtooth');
     }
