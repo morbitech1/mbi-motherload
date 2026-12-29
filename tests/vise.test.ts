@@ -234,7 +234,11 @@ describe('the light', () => {
   });
 
   it('leaves the time to get to the gap, also for a loaded rig beside a jaw', () => {
-    const all = lights((g) => { g.cargo[0] = 1_000; g.upgrades.engine = 3; });
+    const all = lights((g) => {
+      g.cargo[0] = 1_000;
+      g.upgrades.engine = 3;
+      if (g.seed % 3 > 0) g.rig.x = g.seed % 3 === 1 ? 2.5 : WORLD.width - 2.5;
+    });
     for (const { g, v, bite, y } of all) {
       // The driver needs a moment to see it.
       hold(g, y, 0.35);
@@ -655,6 +659,27 @@ describe('the teeth that it spits', () => {
     expect(v.shots).toEqual([]);
     v.shots.push({ side: 1, row: CEILING + 7, x: WORLD.width - VISE.rest, warn: 0.8 });
     expect(count(hold(g, CEILING + 6.2, 4), 'hurt')).toBe(0);
+  });
+
+  it('leave from where the tips of their jaw are by then, and break at the other jaw', () => {
+    for (const side of SIDES) {
+      const { g, v } = meet();
+      const bite = biteFor({ first: side, way: 4, crank: 5 });
+      close(v, bite);
+      g.rig.y = middleOf(bite, bite.gap);
+      const from = across(side, tipsOf(v, side));
+      v.shots.push({ side, row: CEILING + 11, x: tipsOf(v, side), warn: 0.2 });
+      const [shot] = v.shots;
+      hold(g, g.rig.y, 1, {}, () => (shot?.warn ?? 0) <= 0);
+      const start = across(side, shot?.x ?? NaN);
+      expect(start).toBeCloseTo(v.jaws[side].out, 0);
+      expect(start).toBeGreaterThan(from + 2);
+      // It never gets behind the teeth on the other side.
+      bite.stop = 9;
+      hold(g, g.rig.y, 4, {}, () => v.shots.length === 0);
+      expect(v.shots).toEqual([]);
+      expect(Math.abs((shot?.x ?? NaN) - tipsOf(v, side === 0 ? 1 : 0))).toBeLessThan(0.3);
+    }
   });
 
   it('come one after the other, at the rig and around it, with room for it between two rows', () => {

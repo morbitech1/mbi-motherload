@@ -234,7 +234,7 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
   const [left, right] = openColumns(v);
   if (right <= left) return;
   const { grind } = bite;
-  const flicker = grind && grind.left < VISE.grindSeconds && Math.sin(time * 45) > 0.2 ? 0.45 : 1;
+  const flicker = grind && grind.left < VISE.grindSeconds && Math.sin(time * 15) > 0.2 ? 0.55 : 1;
   const gap = slotTop(bite, bite.gap);
   ctx.save();
   ctx.globalAlpha = flicker;

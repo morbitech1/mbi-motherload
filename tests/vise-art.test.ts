@@ -28,6 +28,12 @@ const boxes = (calls: readonly Call[]): readonly Box[] => calls.flatMap(({ name,
   const [left = NaN, top = NaN, width = NaN, height = NaN] = args.map(Number);
   return name === 'fillRect' ? [{ left, top, width, height, at }] : [];
 });
+/** The call that lays the darkness over the ground. What comes later is seen with any lamp. */
+const fogOf = (calls: readonly Call[]): number => {
+  const at = calls.findLastIndex(({ name, args }) => name === 'drawImage' && args.length === 5);
+  expect(at).toBeGreaterThan(-1);
+  return at;
+};
 const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
 
 function show(turn: Turn, prepare: (g: Game, v: Vise) => void = () => {}): { readonly g: Game; readonly v: Vise } {
@@ -71,8 +77,8 @@ describe('the light', () => {
 
   it('comes over the darkness, so a weak lamp hides no row', () => {
     const { g, v } = show({ kind: 'close', bite: biteFor() }, (it) => { it.upgrades.lamp = 0; });
-    const calls = drawn(g);
-    expect(lights(g, v).white!.at).toBeGreaterThan(calls.findLastIndex(({ name, args }) => name === 'drawImage' && args.length === 5));
+    const { white, orange } = lights(g, v);
+    for (const light of [white, ...orange]) expect(light?.at).toBeGreaterThan(fogOf(drawn(g)));
   });
 
   it('of the crack comes on late in some bites, and the tooth looks like any other until then', () => {
@@ -143,6 +149,7 @@ describe('the sign of a tooth', () => {
       const line = calls.findIndex(({ name, args }, i) => name === 'moveTo' && Number(args[1]) === CEILING + 5.5 && near(Number(args[0]), 30) && near(Number(calls[i + 1]?.args[0]), 0));
       expect(line, `warn ${warn}`).toBeGreaterThan(-1);
       expect(calls.slice(line - 4, line).map(({ name }) => name)).toContain('setLineDash');
+      expect(line).toBeGreaterThan(fogOf(calls));
     }
   });
 });
