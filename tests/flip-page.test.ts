@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
-import { FLIP, RIG } from '../src/config';
+import { FLIP, RIG, SLAM } from '../src/config';
 import { radioFor } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
-import { drawTurnClock } from '../src/render/rigArt';
+import { drawFaintArrow, drawTurnClock } from '../src/render/rigArt';
 import { CEILING } from '../src/sim/arena';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { fallen } from '../src/sim/slam';
+import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
+import { TOAST_SECONDS } from '../src/ui/hud';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, playSlowFrame, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, hold, menuTitle, play, playSlowFrame, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 vi.mock('../src/render/rigArt', { spy: true });
 
@@ -37,7 +39,7 @@ const isShown = (selector: string): boolean => {
 };
 const sign = (selector: string): { readonly number: string; readonly looks: string } => ({
   number: find(`${selector} .move-wait`).textContent,
-  looks: ['ready', 'on', 'ending'].filter((name) => find(selector).classList.contains(name)).join(' '),
+  looks: ['ready', 'on', 'ending', 'asked'].filter((name) => find(selector).classList.contains(name)).join(' '),
 });
 const isOpen = (row: number, column = COLUMN): boolean => getCell(game.world, column, row) === CELL.empty;
 const message = (): string => (find('#toast').hidden ? '' : find('#toast').textContent);
@@ -61,12 +63,26 @@ function press(): void {
   else find(THUMB).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 9, isPrimary: false }));
 }
 const hang = (): number => playUntil(() => game.flip.pull < 0 && game.rig.grounded);
+/** A thumb on the joypad. x and y are shares of its radius. */
+const thumb = (kind: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number): void => {
+  find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
+  find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId: 1, isPrimary: true, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
+};
+/** A finger or the mouse on the game, so many tiles from the rig. */
+const point = (kind: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number, pointerType = 'touch'): void => {
+  const rig = rigOnScreen();
+  find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: rig.x + x * rig.tile, clientY: rig.y + y * rig.tile, pointerId: 11, pointerType, isPrimary: true, buttons: 1 }));
+};
 
 beforeEach(() => {
   document.body.classList.remove('touch', 'lefty', 'joypad-away');
   start();
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  // A test that fails must not leave a key down for the next one.
+  for (const code of ['ArrowUp', 'ArrowDown', 'KeyW']) up(code);
+  vi.restoreAllMocks();
+});
 
 describe('Q', () => {
   it('turns the rig over, and Down drills into the ceiling then', () => {
@@ -140,6 +156,96 @@ describe('Q', () => {
   });
 });
 
+describe('a driver who flies home', () => {
+  /** Plays for so many seconds and gives the fastest speed down in them. */
+  const fastestDown = (seconds: number): number => {
+    let most = -Infinity;
+    playUntil(() => { most = Math.max(most, game.rig.vy); return (seconds -= 1 / 60) < 0; });
+    return most;
+  };
+
+  it('falls up with Up held through the turn, and that Up flies on when the turn ends', () => {
+    openUp(58);
+    down('ArrowUp');
+    play(0.5);
+    const { y } = game.rig;
+    tap('KeyQ');
+    playUntil(() => game.flip.pull < 0);
+    // A browser sends a held key again and again.
+    hold('ArrowUp');
+    expect(fastestDown(FLIP.seconds / 2)).toBeLessThan(0);
+    expect(game.rig.thrusting).toBe(false);
+    expect(game.rig.y).toBeLessThan(y - 20);
+    // The second press ends it. The same Up brakes now, as it always did.
+    tap('KeyQ');
+    playUntil(() => game.flip.pull > 0);
+    expect(fastestDown(1)).toBeLessThan(0);
+    expect(game.rig.thrusting).toBe(true);
+    up('ArrowUp');
+  });
+
+  it('flies away from the ceiling with a new press of Up, also with another key for it', () => {
+    openUp(20);
+    down('ArrowUp');
+    play(0.2);
+    tap('KeyQ');
+    playUntil(() => game.rig.vy < -6);
+    down('KeyW');
+    play(0.8);
+    expect(game.rig.vy).toBeGreaterThan(0);
+    up('KeyW');
+    playUntil(() => game.rig.vy < -6);
+    up('ArrowUp');
+    down('ArrowUp');
+    play(0.8);
+    expect(game.rig.vy).toBeGreaterThan(0);
+    up('ArrowUp');
+  });
+
+  it('is held in place by an Up that begins in the last second, and does not drop first', () => {
+    openUp(12);
+    tap('KeyQ');
+    hang();
+    const { y } = game.rig;
+    playUntil(() => game.flip.left < FLIP.warn - 0.1);
+    down('ArrowUp');
+    let lowest = y;
+    const isAfter = (): boolean => { lowest = Math.max(lowest, game.rig.y); return game.flip.pull > 0; };
+    playUntil(isAfter);
+    for (let i = 0; i < 60; i++) { play(1 / 60); expect(isAfter()).toBe(true); }
+    expect(lowest).toBeCloseTo(y, 2);
+    up('ArrowUp');
+  });
+
+  it('brakes a fall up with an Up from the last second', () => {
+    openUp(58);
+    tap('KeyQ');
+    playUntil(() => game.flip.pull < 0 && game.flip.left < FLIP.warn);
+    expect(game.rig.vy).toBe(-RIG.terminalFall);
+    down('ArrowUp');
+    expect(fastestDown(FLIP.warn - 0.1)).toBeLessThan(0.3);
+    expect(game.flip.pull).toBe(-1);
+    expect(game.rig.vy).toBeGreaterThan(-0.3);
+    // After that, it flies.
+    play(1);
+    expect(game.rig.vy).toBeLessThan(-3);
+    up('ArrowUp');
+  });
+
+  it.each(['touch', 'mouse'])('goes on up with a press above the rig that is held through the turn: %s', (pointerType) => {
+    openUp(58);
+    if (pointerType === 'touch') document.body.classList.add('touch', 'joypad-away');
+    play(1);
+    point('pointerdown', 0, -4, pointerType);
+    playUntil(() => game.rig.vy < -4, 2);
+    press();
+    playUntil(() => game.flip.pull < 0);
+    expect(fastestDown(1)).toBeLessThan(0);
+    expect(game.rig.vy).toBeLessThan(-10);
+    point('pointerup', 0, -4, pointerType);
+  });
+});
+
 describe('the button', () => {
   it('shows how long the turn lasts, when it ends, and how long the wait is', () => {
     expect([isShown(KEYS), isShown(THUMB)]).toEqual([true, false]);
@@ -181,6 +287,62 @@ describe('the button', () => {
     expect(game.flip.pull).toBe(1);
   });
 
+  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('shows that a press of %s during a dig waits for its end, and that a menu calls that off', (_, key, name) => {
+    game.upgrades.drill = 0;
+    const slot = `.hotbar .move[title="${name}"]`;
+    const dig = (): void => {
+      Object.assign(game.rig, { fuel: maxFuel(game) });
+      setCell(game.world, COLUMN, Math.floor(game.rig.y) + 1, CELL.soil);
+      down('ArrowDown');
+      playUntil(() => game.rig.action.kind === 'digging');
+      up('ArrowDown');
+      expect(sign(slot).looks).toBe('ready');
+      tap(key);
+      play(0.1);
+      expect(sign(slot).looks).toBe('ready asked');
+      expect(sign(`.moves .move[title="${name}"]`).looks).toBe('ready asked');
+    };
+    dig();
+    tap('Escape');
+    tap('Escape');
+    play(0.1);
+    expect([game.rig.action.kind, sign(slot).looks]).toEqual(['digging', 'ready']);
+    playUntil(() => game.rig.action.kind !== 'digging');
+    play(0.6);
+    expect([game.flip.pull, game.cut.wait]).toEqual([1, 0]);
+    dig();
+    playUntil(() => game.rig.action.kind !== 'digging');
+    play(0.1);
+    expect([game.flip.pull, game.cut.wait > 0]).toEqual(name === 'Short cut' ? [1, true] : [-1, false]);
+    expect(sign(slot).looks).not.toContain('asked');
+  });
+
+  it('does not begin anything after a reload that the driver asked for before it', () => {
+    game.upgrades.drill = 0;
+    down('ArrowDown');
+    playUntil(() => game.rig.action.kind === 'digging');
+    up('ArrowDown');
+    tap('KeyQ');
+    window.dispatchEvent(new Event('blur'));
+    reload('kill');
+    button('continue').click();
+    tap('Escape');
+    expect(currentGame().rig.action.kind).toBe('digging');
+    play(4);
+    expect([currentGame().rig.action.kind, currentGame().flip.pull]).toEqual(['free', 1]);
+  });
+
+  it('forgets a press from right before the end of the wait if a menu opens, also after a reload', () => {
+    game.flip.wait = 0.4;
+    tap('KeyQ');
+    window.dispatchEvent(new Event('blur'));
+    reload('kill');
+    button('continue').click();
+    tap('Escape');
+    play(1);
+    expect([currentGame().flip.wait, currentGame().flip.pull]).toEqual([0, 1]);
+  });
+
   it('does nothing while a menu is open', () => {
     tap('Escape');
     find(THUMB).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 9, isPrimary: true }));
@@ -192,10 +354,6 @@ describe('the button', () => {
 });
 
 describe('the joypad while the rig is upside down', () => {
-  const thumb = (kind: string, x: number, y: number): void => {
-    find('.stick').getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
-    find('.stick').dispatchEvent(new PointerEvent(kind, { pointerId: 1, isPrimary: true, pointerType: 'touch', bubbles: true, clientX: 80 + x * 80, clientY: 80 + y * 80 }));
-  };
   beforeEach(() => { document.body.classList.add('touch'); });
 
   it('goes where the thumb pushes: up drills into the ceiling, and down flies away from it', () => {
@@ -227,16 +385,110 @@ describe('the joypad while the rig is upside down', () => {
   });
 });
 
+describe('Dead weight toward the ceiling on a phone', () => {
+  const ROOF = ROW - 21;
+  const isWhole = (): boolean => [0, 1, 2].every((i) => !isOpen(ROOF - i));
+  beforeEach(() => {
+    document.body.classList.add('touch');
+    openUp(20);
+    for (const i of [0, 1, 2]) setCell(game.world, COLUMN, ROOF - i, oreCell(1));
+  });
+
+  it('does not break the roof after the joypad up, the button, and the joypad up again', () => {
+    thumb('pointerdown', 0, -0.9);
+    play(0.3);
+    thumb('pointerup', 0, -0.9);
+    press();
+    play(0.3);
+    thumb('pointerdown', 0, -0.9);
+    hang();
+    expect([isWhole(), game.rig.slamming]).toEqual([true, false]);
+    // Held on, it drills, and the ore goes into the cargo bay.
+    playUntil(() => isOpen(ROOF));
+    expect(game.cargo[1]).toBe(1);
+    thumb('pointerup', 0, -0.9);
+  });
+
+  it('comes with two quick pushes of the joypad, and an arrow asks for the second one', () => {
+    const push = (): void => { thumb('pointerdown', 0, -0.9); play(0.1); thumb('pointerup', 0, -0.9); play(0.1); };
+    press();
+    play(0.8);
+    vi.mocked(drawFaintArrow).mockClear();
+    push();
+    expect(game.rig.slamming).toBe(false);
+    expect(drawFaintArrow).toHaveBeenCalled();
+    push();
+    expect(game.rig.slamming).toBe(true);
+    vi.mocked(drawFaintArrow).mockClear();
+    playUntil(() => isOpen(ROOF - 2));
+    expect(drawFaintArrow).not.toHaveBeenCalled();
+  });
+
+  it('has no arrow before the rig has fallen 3 tiles, because a second push does nothing until then', () => {
+    press();
+    play(0.1);
+    vi.mocked(drawFaintArrow).mockClear();
+    thumb('pointerdown', 0, -0.9);
+    playUntil(() => fallen(game) >= SLAM.minFall - 0.2);
+    expect(game.rig.again).toBeGreaterThan(0);
+    expect(drawFaintArrow).not.toHaveBeenCalled();
+    play(0.1);
+    expect(game.rig.again).toBeGreaterThan(0);
+    expect(drawFaintArrow).toHaveBeenCalled();
+    thumb('pointerup', 0, -0.9);
+  });
+
+  it('comes with two presses of a finger right above the rig, and not with one', () => {
+    document.body.classList.add('joypad-away');
+    play(1);
+    press();
+    play(0.3);
+    point('pointerdown', 0, -3);
+    play(0.4);
+    expect(game.rig.slamming).toBe(false);
+    point('pointerup', 0, -3);
+    play(0.1);
+    point('pointerdown', 0, -3);
+    play(0.4);
+    expect(game.rig.slamming).toBe(true);
+    point('pointerup', 0, -3);
+    playUntil(() => isOpen(ROOF - 2));
+  });
+});
+
 describe('a finger on the game while the rig is upside down', () => {
-  const point = (kind: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number): void => {
-    const rig = rigOnScreen();
-    find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: rig.x + x * rig.tile, clientY: rig.y + y * rig.tile, pointerId: 11, pointerType: 'touch', isPrimary: true }));
-  };
   beforeEach(() => {
     // After a few presses, the page takes this way of steering for a habit, and says so. A touch of the joypad ends that.
     find('.stick').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 12, pointerType: 'touch', isPrimary: true }));
     find('.stick').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 12, pointerType: 'touch', isPrimary: true }));
     document.body.classList.add('touch', 'joypad-away');
+  });
+
+  it('has an arrow on the side of the rig that it goes to, and that points there', () => {
+    /** Tiles from the middle of the rig to the arrow, and where that points: 1 is down on the screen. */
+    const arrow = (): readonly [number, number] => {
+      const [, , y = NaN, angle = NaN] = /translate\(([-\d.]+)px, ([-\d.]+)px\) rotate\(([-\d.]+)rad\)/.exec(find('.steer-arrow').style.transform)?.map(Number) ?? [];
+      expect(find('.steer-arrow').hidden).toBe(false);
+      return [(y - rigOnScreen().y) / rigOnScreen().tile, Math.sin(angle)];
+    };
+    openUp(6);
+    press();
+    hang();
+    play(0.3);
+    point('pointerdown', 0, 3);
+    play(0.2);
+    expect(game.rig.vy).toBeGreaterThan(0);
+    expect(arrow()[0]).toBeGreaterThan(0.5);
+    expect(arrow()[1]).toBeCloseTo(1);
+    point('pointerup', 0, 3);
+    playUntil(() => game.rig.grounded);
+    play(0.5);
+    point('pointerdown', 0, -2);
+    playUntil(() => game.rig.action.kind === 'digging', 2);
+    play(1 / 60);
+    expect(arrow()[0]).toBeLessThan(-0.5);
+    expect(arrow()[1]).toBeCloseTo(-1);
+    point('pointerup', 0, -2);
   });
 
   it('digs up with a press right above the rig, and flies down with one below it', () => {
@@ -318,6 +570,15 @@ describe('what tells the driver that they are upside down', () => {
     expect(clocks()).toEqual([]);
   });
 
+  it('is dust that falls the way the rig does', () => {
+    const steps = vi.spyOn(Effects.prototype, 'step');
+    play(0.1);
+    expect(steps.mock.lastCall?.[1]).toBe(1);
+    tap('KeyQ');
+    play(0.1);
+    expect(steps.mock.lastCall?.[1]).toBe(-1);
+  });
+
   it('is a sound at the turn, one before its last second, and one when the move is ready again', () => {
     const heard: GameEvent[] = [];
     vi.spyOn(Sound.prototype, 'onEvent').mockImplementation((event) => { heard.push({ ...event }); });
@@ -326,8 +587,67 @@ describe('what tells the driver that they are upside down', () => {
     expect(heard.map(({ kind }) => kind).filter((kind) => kind === 'turned' || kind === 'turnEnds' || kind === 'flipReady')).toEqual(['turned', 'turnEnds', 'turned', 'flipReady']);
   });
 
+  it('is a message that comes back after another one, and at the next turn until the driver had the time to read it', () => {
+    const HINT = 'You are upside down. Down drills into the ceiling. To fly away from it, press Up.';
+    openUp(12);
+    tap('KeyQ');
+    hang();
+    play(0.1);
+    // The landing on the ceiling hurts, and that comes first.
+    expect(message()).toBe('Hard landing. Fly away from the ceiling to brake.');
+    playUntil(() => message() !== 'Hard landing. Fly away from the ceiling to brake.', TOAST_SECONDS + 0.1);
+    expect(message()).toBe(HINT);
+    // It is wrong once the rig falls down again.
+    playUntil(() => game.flip.pull > 0);
+    expect(message()).toBe('');
+    playUntil(() => game.rig.grounded);
+    play(TOAST_SECONDS + 0.1);
+    // Nothing gets in its way now, except for a menu.
+    game.flip.wait = 0;
+    placeRig(game, COLUMN + 0.5, ROW - 12 + RIG.halfHeight + 0.01);
+    tap('KeyQ');
+    play(2);
+    expect(message()).toBe(HINT);
+    tap('Escape');
+    play(5);
+    tap('Escape');
+    play(1.5);
+    expect(message()).toBe(HINT);
+    play(1);
+    expect([message(), game.flip.pull]).toEqual(['', -1]);
+    playUntil(() => game.flip.pull > 0);
+    play(4);
+    game.flip.wait = 0;
+    tap('KeyQ');
+    play(0.2);
+    expect([message(), game.flip.pull]).toEqual(['', -1]);
+  });
+
+  it('is a message that comes at three turns at most, even if nobody can ever read it to the end', () => {
+    const shown = [1, 2, 3, 4].map(() => {
+      game.flip.wait = 0;
+      tap('KeyQ');
+      play(0.5);
+      const isThere = message() !== '';
+      tap('KeyQ');
+      play(0.5);
+      expect(message()).toBe('');
+      return isThere;
+    });
+    expect(shown).toEqual([true, true, true, false]);
+  });
+
+  it('is gone in the next run', () => {
+    tap('KeyQ');
+    play(0.2);
+    expect(message()).not.toBe('');
+    game = begin(plainGame(2, WITH));
+    play(0.1);
+    expect(message()).toBe('');
+  });
+
   it.each([
-    ['keys', [], 'You are upside down. Down drills into the ceiling, and Up flies away from it.'],
+    ['keys', [], 'You are upside down. Down drills into the ceiling. To fly away from it, press Up.'],
     ['the joypad', ['touch'], 'You are upside down. Push up to drill into the ceiling.'],
     ['a finger', ['touch', 'joypad-away'], 'You are upside down. Press right above the rig and hold to drill into the ceiling.'],
   ])('is a message for %s, at the first turn on this device', (_, classes, text) => {
@@ -357,6 +677,19 @@ describe('what tells the driver that they are upside down', () => {
     expect(message()).toBe('Hard landing. Fly up to brake before you touch the ground.');
   });
 
+  it.each([['the ground', 1], ['the ceiling', -1]] as const)('is another message after a turn that came too late, so the rig hits its head on %s', (_, pull) => {
+    localStorage.setItem('gravelheart.turned', 'yes');
+    openUp(40);
+    if (pull < 0) press();
+    else placeRig(game, COLUMN + 0.5, ROW - 30);
+    const [from, to] = pull < 0 ? [game.rig.y, ROW - 40] : [ROW - 30, ROW + 1];
+    playUntil(() => Math.abs(game.rig.y - from) > 10 && Math.abs(game.rig.y - to) < 0.8);
+    press();
+    play(0.2);
+    expect([game.flip.pull, game.rig.hull < maxHull(game)]).toEqual([-pull, true]);
+    expect(message()).toBe('Hard landing on the head. Slow down before gravity turns over.');
+  });
+
   it('is all there in a fight too', () => {
     game.world.cells.fill(0, CEILING * game.world.width);
     Object.assign(game.rig, { x: COLUMN + 0.5, y: CEILING + 3, mercy: 1e9 });
@@ -375,10 +708,10 @@ describe('the words about Wrong way up', () => {
   };
 
   it.each([
-    ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space'],
-    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up'],
-    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null],
-  ])('stand on the Controls page for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly) => {
+    ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space', 'Press down for Dead weight, or press it twice in a row while you fall up.'],
+    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice in a row while you fall up.'],
+    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice in a row while you fall up.'],
+  ])('stand on the Controls page for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly, slam) => {
     for (const count of [0, 3, 4]) {
       localStorage.clear();
       beaten(count);
@@ -393,6 +726,7 @@ describe('the words about Wrong way up', () => {
         expect(own).toMatch(new RegExp(`Wrong way up.*fall up for ${FLIP.seconds} seconds.*${FLIP.wait} seconds`));
         expect(own).toMatch(how);
       }
+      expect(line('In the air')?.startsWith(slam) ?? false, `${count} beaten`).toBe(count === 4);
       if (fly) expect(line(fly)).toBe(count < 4 ? 'Fly. You cannot dig upward' : 'Fly. You only dig upward with Wrong way up');
       expect(/on the ceiling while you are upside down/.test(find('#screen').textContent)).toBe(count === 4);
     }

@@ -75,6 +75,13 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 .move.on .icon { opacity: 0.35; }
 .move.ending .move-face { border-color: #ff6a5b; background: #6b2030; animation: move-ending 0.33s linear infinite; }
 @keyframes move-ending { from { box-shadow: 0 0 0 7px rgba(255, 106, 91, 0.8); } }
+/* It begins as soon as the dig ends. The dots stay without the animation too. */
+.move.asked .move-face { border-color: var(--cream); animation: move-asked 0.5s ease-in-out infinite alternate; }
+.move.asked .move-face::after {
+  content: ''; position: absolute; left: 50%; bottom: 5px; width: 26px; height: 6px; transform: translateX(-50%);
+  background: radial-gradient(circle, var(--cream) 2.6px, transparent 3.1px) 0 0 / 33.33% 100%;
+}
+@keyframes move-asked { from { background-color: var(--panel); } to { background-color: #6d5a3a; } }
 /* The key enters something here. */
 .hotbar .move.taken { opacity: 0.35; }
 .moves { display: none; }

@@ -22,7 +22,7 @@ import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
-import { bossEchoes, createGame, keptEchoes, maxFuel, NO_INPUT, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { bossEchoes, createGame, forgetPresses, keptEchoes, maxFuel, NO_INPUT, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { lastStored, leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
@@ -42,7 +42,7 @@ import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
-import { firstTurnHint, HINT_SECONDS } from './ui/turnHint';
+import { HINT_SECONDS, turnHint, turnHintWasRead } from './ui/turnHint';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
@@ -123,6 +123,8 @@ let fuelWatch = new FuelWatch();
 let lookIn = 0;
 /** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
 let refusedAgo = Infinity;
+/** What the page says about this turn of gravity, or null if the player has read it before. */
+let turnedHint: string | null = null;
 /** Whether the rig was in the chamber with a boss that fights, in the last frame. */
 let isInFight = false;
 /** Tells this page from the same game in another tab. */
@@ -185,6 +187,7 @@ function nearBuilding(g: Game): Building | null {
 
 function openMenu(render: () => MenuView): void {
   steer.release(); // A finger can still rest on the game.
+  forgetPresses(game); // Nobody remembers after a menu that a move was about to begin. A run that goes on from a save opens one too.
   menu.open(render);
 }
 
@@ -213,6 +216,7 @@ function begin(next: Game): void {
   lookIn = FIRST_LOOK;
   refusedAgo = Infinity;
   isInFight = false;
+  tellOfTurn(false);
   endTimer = game.endingDue ? STORY_DELAY : 0;
   afterEnd = () => showStory(game);
   phase = 'playing';
@@ -437,10 +441,9 @@ function confirmNew(choice: MapChoice): void {
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
-  const canSlam = hasMove(wins(), 'slam');
-  const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
+  const [canSlam, canFlip] = [hasMove(wins(), 'slam'), hasMove(wins(), 'flip')];
+  const slam = (how: string, up: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight${canFlip ? `, or ${up} twice in a row while you fall up` : ''}. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
   const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
-  const canFlip = hasMove(wins(), 'flip');
   const flip = (key: string, how: string): HTMLElement[] => canFlip ? row(key, `Wrong way up. Below ground, you fall up for ${FLIP.seconds} seconds, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to stop early. After that, it needs ${FLIP.wait} seconds`) : [];
   const fly = canFlip ? 'Fly. You only dig upward with Wrong way up' : 'Fly. You cannot dig upward';
   const cut = (key: string, more: string): HTMLElement[] => hasMove(wins(), 'cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
@@ -452,7 +455,7 @@ function controlsView(onClose: () => void): MenuView {
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
             ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
-            ...slam('Hold below the rig'),
+            ...slam('Hold below the rig', 'above it'),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -460,7 +463,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
             ...row('Joypad up', fly),
             ...row('Joypad down', 'Dig down'),
-            ...slam('Push down'),
+            ...slam('Push down', 'up'),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
@@ -473,7 +476,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', fly),
           ...row('Down', 'Dig down'),
-          ...slam('Press down'),
+          ...slam('Press down', 'press it'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...cut('E elsewhere', 'At an outpost, E travels'),
@@ -588,13 +591,16 @@ function moveJoypad(): void {
   menu.refresh();
 }
 
+const JOYPAD_HINT = 'Tap the small joypad to get it back';
+
 /** Brings the joypad back, or lets it step back for a player who steers by touching the game. */
 function useJoypad(on: boolean): void {
   stick.release();
   steer.forgetHabit();
   if (!on) steer.joypadLeft();
   const isFirst = setJoypadAway(store, !on);
-  if (isFirst && !on) toast.hint('Tap the small joypad to get it back', STILL_REACHES);
+  if (isFirst && !on) toast.hint(JOYPAD_HINT, STILL_REACHES);
+  if (on) toast.dropHint(JOYPAD_HINT);
 }
 
 /** What the player can change in the middle of a run. */
@@ -927,12 +933,29 @@ function warnAboutFuel(dt: number): void {
   if (news) toast.show(FUEL_TEXT[news]);
 }
 
+/** Says at the first turns which way the drill goes, for as long as that is so. */
+function tellOfTurn(isUpsideDown: boolean): void {
+  if (turnedHint !== null) toast.dropHint(turnedHint);
+  turnedHint = isUpsideDown ? turnHint(store) : null;
+  if (turnedHint !== null) toast.hint(turnedHint, HINT_SECONDS, () => turnHintWasRead(store));
+}
+
+type Landed = Extract<GameEvent, { kind: 'landed' }>;
+
+/** How to land softly the next time. */
+function landingAdvice(landing: Landed | null): string {
+  // The rig hit what it flew away from, so neither the ground nor the ceiling is where the driver has to brake.
+  if (landing?.onHead) return 'Hard landing on the head. Slow down before gravity turns over.';
+  return landing && landing.pull < 0 ? 'Hard landing. Fly away from the ceiling to brake.' : 'Hard landing. Fly up to brake before you touch the ground.';
+}
+
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
 function drainEvents(): boolean {
   const tried = practice;
   // First, because a lost rig ends the run below, and an ended run unlocks nothing more.
   if (watch) banner.add(checkAchievements(store, game, watch));
   const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
+  let landing: Landed | null = null;
   for (const event of game.events) {
     fx.onEvent(event);
     fx.onRigEvent(game, event);
@@ -941,18 +964,15 @@ function drainEvents(): boolean {
       // The boss shows its next sign, so what was said about the last one is wrong by now.
       case 'bossWindup': radio.drop('bossSign'); break;
       case 'radio': radio.push(event.message); break;
-      case 'turned': {
-        const hint = event.pull < 0 ? firstTurnHint(store) : null;
-        if (hint) toast.hint(hint, HINT_SECONDS);
-        break;
-      }
+      case 'turned': tellOfTurn(event.pull < 0); break;
+      case 'landed': landing = event; break;
       case 'itemRefused': toast.show(event.reason); break;
       case 'digRefused':
         if (refusedAgo > NEW_TRY) toast.show('Not enough fuel to dig. Fill up first.');
         refusedAgo = 0;
         break;
       // A slam that smashes a shelf hurts on purpose, and one that breaks nothing has just said why.
-      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show(game.flip.pull < 0 ? 'Hard landing. Fly away from the ceiling to brake.' : 'Hard landing. Fly up to brake before you touch the ground.'); break;
+      case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show(landingAdvice(landing)); break;
       case 'bossFell':
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
@@ -980,7 +1000,7 @@ function frame(now: number): void {
     input.pointer = (now) => (now === pull ? steered : NO_INPUT);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
-      step(game, input.controls(game.flip.pull), STEP);
+      step(game, input.controls(game), STEP);
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
@@ -1006,7 +1026,7 @@ function frame(now: number): void {
     }
   }
   if (!menu.isOpen) fx.step(dt, game.flip.pull);
-  toast.update(dt);
+  toast.update(dt, menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing' && phase !== 'won');

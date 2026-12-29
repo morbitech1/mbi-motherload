@@ -296,36 +296,59 @@ export class RadioPanel {
 
 export const TOAST_SECONDS = 2;
 
+interface Hint {
+  readonly text: string;
+  readonly seconds: number;
+  readonly onRead: () => void;
+}
+
 export class Toast {
   private readonly root = byId('toast');
   private left = 0;
-  private next: (() => void) | null = null;
+  /** The hint that is on the screen. */
+  private shown: Hint | null = null;
+  /** The last hint, until it was there for its whole time. */
+  private unread: Hint | null = null;
 
-  show(text: string): void { this.set(text, TOAST_SECONDS, false); }
+  show(text: string): void { this.set(text, TOAST_SECONDS, null); }
 
-  /** Good news, or something to know. It must not look like a refusal, and it waits until a message before it is gone. */
-  hint(text: string, seconds: number): void {
-    this.next = () => this.set(text, seconds, true);
-    if (this.left <= 0) this.showNext();
+  /**
+   * Good news, or something to know. It must not look like a refusal, and it waits until a message before it is gone. If
+   * another message takes its place, it comes back after that one. `onRead` runs once it was there for its whole time.
+   */
+  hint(text: string, seconds: number, onRead: () => void = () => {}): void {
+    this.unread = { text, seconds, onRead };
+    if (this.left <= 0) this.showHint();
   }
 
-  private showNext(): void {
-    this.next?.();
-    this.next = null;
+  /** Takes a hint away that is no longer true. */
+  dropHint(text: string): void {
+    if (this.unread?.text === text) this.unread = null;
+    if (this.shown?.text !== text) return;
+    this.left = 0;
+    this.root.hidden = true;
   }
 
-  private set(text: string, seconds: number, isHint: boolean): void {
+  private showHint(): void {
+    if (this.unread) this.set(this.unread.text, this.unread.seconds, this.unread);
+  }
+
+  private set(text: string, seconds: number, hint: Hint | null): void {
     this.root.textContent = text;
-    this.root.classList.toggle('hint', isHint);
+    this.root.classList.toggle('hint', hint !== null);
     this.root.hidden = false;
     this.left = seconds;
+    this.shown = hint;
   }
 
-  update(dt: number): void {
-    if (this.left <= 0) return;
+  /** `isCovered` is whether a menu is over it. Nobody can read a hint then. */
+  update(dt: number, isCovered: boolean): void {
+    if (this.left <= 0 || (isCovered && this.shown)) return;
     this.left -= dt;
     if (this.left > 0) return;
     this.root.hidden = true;
-    this.showNext();
+    this.shown?.onRead();
+    if (this.unread === this.shown) this.unread = null;
+    this.showHint();
   }
 }

@@ -343,12 +343,13 @@ export class Steer {
   /**
    * The ground that a finger digs in, or was about to, is over the head of the rig after a turn. If the rig falls up
    * then, that press is over, or the thrusters would hold the rig down where the finger still is. If it falls back, a
-   * finger above it brakes the fall.
+   * finger above it brakes the fall. Whatever the finger asked for before is the other way around now.
    */
   private turn(pull: Pull): void {
     if (pull === this.pull) return;
     this.pull = pull;
     const { press } = this;
+    if (press) press.controls = NO_INPUT;
     if (!press || press.dig.kind === 'new' || press.dig.kind === 'off') return;
     if (pull < 0) this.release();
     else press.dig = OFF;

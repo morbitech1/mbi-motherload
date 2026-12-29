@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Input, type Command } from '../src/input';
+import { createGame } from '../src/sim/state';
 
 class Key extends Event {
   readonly ctrlKey = false;
@@ -38,11 +39,11 @@ it('keeps a held key through a menu, until you let go of it', () => {
   playing = false;
   window.dispatchEvent(new Key('KeyA'));
   playing = true;
-  expect(input.controls(1)).toEqual({ left: true, right: false, up: true, down: false });
+  expect(input.controls(createGame(1))).toEqual({ left: true, right: false, up: true, down: false });
 
   playing = false;
   window.dispatchEvent(new Key('Space', 'keyup'));
   window.dispatchEvent(new Key('KeyA', 'keyup'));
   playing = true;
-  expect(input.controls(1)).toEqual({ left: false, right: false, up: false, down: false });
+  expect(input.controls(createGame(1))).toEqual({ left: false, right: false, up: false, down: false });
 });
