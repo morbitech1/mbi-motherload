@@ -977,6 +977,12 @@ describe('the last jaw', () => {
     expect(first).toBe(0);
     expect(last).toBeGreaterThan(0.1);
     expect(last).toBeLessThan(2.5);
+    // A full rig low in the light is too slow to climb over a tooth there. So the tooth comes through the upper half at once.
+    const { g, v, bite } = lone(0, 1, { way: 8, guard: 7, stop: 9 });
+    g.cargo[0] = 1_000;
+    g.rig.y = middleOf(bite, bite.gap) + 0.6;
+    step(g, NO_INPUT, DT);
+    expect(v.shots).toMatchObject([{ row: slotTop(bite, bite.gap) }]);
   });
 
   it('slides its teeth again for a rig that is far away after the first time, and only then', () => {
