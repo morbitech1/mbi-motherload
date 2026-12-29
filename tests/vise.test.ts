@@ -954,6 +954,31 @@ describe('the last jaw', () => {
     expect(dark.bite.shows).toBe(999);
   });
 
+  it('has no tooth for a rig that falls too fast to get out of its way, until it can', () => {
+    const teeth = (isLast: boolean): readonly number[] => {
+      const { g, v } = meet();
+      if (isLast) v.jaws[1].hp = 0;
+      const bite = biteFor({ first: 0, lag: 0, way: 8, guard: 7, stop: 9 });
+      close(v, bite);
+      g.cargo[0] = 1_000;
+      g.upgrades.engine = 2;
+      const top = slotTop(bite, bite.gap);
+      Object.assign(g.rig, { y: top - 1.8, vy: 8 });
+      const shows: number[] = [];
+      // The driver stops in the light, and goes into the half without the tooth.
+      const y = (): number => (v.shots[0]?.row === top ? top + 1.4 : top + 0.6);
+      for (let t = 0; t < 4 && shows.length === 0; t += DT) {
+        step(g, { ...NO_INPUT, ...flyTo(g, y(), true) }, DT);
+        if (v.shots.length > 0) shows.push(t);
+      }
+      return shows;
+    };
+    const [[first = NaN], [last = NaN]] = [teeth(false), teeth(true)];
+    expect(first).toBe(0);
+    expect(last).toBeGreaterThan(0.1);
+    expect(last).toBeLessThan(2.5);
+  });
+
   it('slides its teeth again for a rig that is far away after the first time, and only then', () => {
     const slides = (isLast: boolean, x: number): number => {
       const { g, v } = meet();

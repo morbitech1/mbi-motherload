@@ -506,6 +506,14 @@ function canLeave(g: Game, row: number, top: number, bottom: number): boolean {
   const left = spitWarning(g) - seconds;
   return (y - up - RIG.halfHeight >= top && up + SPARE <= reach(g, left, true)) || (y + down + RIG.halfHeight <= bottom && down + SPARE <= reach(g, left, false));
 }
+/** Whether the rig can be in the other half of this light before the tooth flies. No jaw bites it there. */
+function canChangeHalf(g: Game, row: number, top: number): boolean {
+  const { y, seconds } = halt(g);
+  const clear = RIG.halfHeight + VISE.toothRadius;
+  const [least, most] = row === top ? [row + 0.5 + clear, top + VISE.slotRows - RIG.halfHeight] : [top + RIG.halfHeight, row + 0.5 - clear];
+  const left = spitWarning(g) - seconds;
+  return y < least ? least - y + SPARE <= reach(g, left, false) : y <= most || y - most + SPARE <= reach(g, left, true);
+}
 /** How long the row of a tooth shows before it flies. */
 const spitWarning = (g: Game): number => Math.max(VISE.minSpit, VISE.spitSeconds * pace(g));
 
@@ -595,12 +603,15 @@ function aimTooth(g: Game, v: Vise): void {
 
 /** A tooth through the light that the rig is in, in the same half. The other half stays safe. A rig that is still on its way comes into that one. */
 function guardLight(g: Game, v: Vise, bite: Bite): void {
-  bite.guard = g.rng() < VISE.guardAgain ? bite.way + between(g, VISE.guardGap) : null;
   const lit = [bite.gap, ...(isCrackLit(bite) ? [bite.crack] : [])];
   const top = slotTop(bite, lit.find((slot) => isInSlot(bite, slot, g.rig.y)) ?? bite.gap);
   const isIn = g.rig.y >= top && g.rig.y <= top + VISE.slotRows;
   const half = isIn === g.rig.y < top + 1 ? 0 : 1;
-  const row = canLeave(g, top + half, top, top + VISE.slotRows) ? top + half : top + 1 - half;
+  const rows = [top + half, top + 1 - half] as const;
+  // A rig may drive toward the last jaw, and then the tooth is there as soon as it flies. So it waits until the driver has a way out.
+  const row = wholeSides(v).length === 1 ? rows.find((at) => canChangeHalf(g, at, top)) : canLeave(g, rows[0], top, top + VISE.slotRows) ? rows[0] : rows[1];
+  if (row === undefined) return;
+  bite.guard = g.rng() < VISE.guardAgain ? bite.way + between(g, VISE.guardGap) : null;
   v.shots.push({ side: bite.cracked, row, x: tipsOf(v, bite.cracked), warn: spitWarning(g) });
   g.events.push({ kind: 'bossWindup', attack: 'spit' });
 }

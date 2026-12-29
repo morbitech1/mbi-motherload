@@ -229,6 +229,20 @@ describe('the mark at the edge of the screen', () => {
     }
   });
 
+  it('stays inside the chamber while the teeth slide', () => {
+    const { g } = away(3, { gap: 1, crack: 5, grind: { at: 5, by: 1, left: 0.01 } });
+    Object.assign(window, { innerWidth: 390, innerHeight: 844, devicePixelRatio: 1 });
+    const calls = drawn(g);
+    const [first] = marksIn(g, calls);
+    // Without the clip, the last part would hang into the ground.
+    expect(Math.max(...marksIn(g, calls).map(({ top }) => top + VISE.slotRows))).toBeGreaterThan(FLOOR + 1);
+    const before = calls.slice(0, first?.at);
+    const clip = before.findLastIndex(({ name }) => name === 'clip');
+    const [, top, , height] = before.slice(0, clip).findLast(({ name }) => name === 'rect')?.args.map(Number) ?? [];
+    expect([top, height]).toEqual([CEILING, WORLD.chamberRows]);
+    expect(before.slice(clip).some(({ name }) => name === 'restore')).toBe(false);
+  });
+
   it('gets wider while the jaw comes closer', () => {
     const widths = [9, 5, 3, 1].map((tiles) => { const [mark] = marks(away(tiles).g); return (mark?.right ?? 0) - (mark?.left ?? 0); });
     expect(widths).toEqual([...widths].sort((a, b) => a - b));

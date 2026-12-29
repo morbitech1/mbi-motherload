@@ -52,6 +52,15 @@ describe('a driver who sees each sign after 0.3 seconds and only gets out of the
 });
 
 describe('the last jaw', () => {
+  it.each([['gets away from it', 'flees'], ['runs along with it', 'along'], ['drives toward it', 'toward'], ['stays close to it', 12]] as const)('never hits a driver who only gets out of the way and %s, also with a slow rig', (_, lastAct) => {
+    for (const [seed, load] of [[54, 60], [51, 0]] as const) {
+      const g = enterLastAct(seed, 4, seed % 2 === 0 ? 0 : 1);
+      g.upgrades.engine = load > 0 ? 2 : 4;
+      g.cargo[0] = load;
+      expect(hitsOn(g, { ...STYLES.careful, slips: 0, stopsWell: true, misses: ['orange'], lastAct }, 40)).toEqual([]);
+    }
+  });
+
   /** How many of six fights a driver wins from the moment when one jaw is broken, with a full hull. */
   const winsOf = (over: Partial<Style>): number =>
     [1, 2, 3, 4, 5, 6].filter((seed) => simulate(enterLastAct(seed, 4, seed % 2 === 0 ? 0 : 1), asPerson({ ...STYLES.careful, ...over }), 300).won).length;
