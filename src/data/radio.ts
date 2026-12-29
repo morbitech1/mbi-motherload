@@ -136,7 +136,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the first teeth fly. */
-const VISE_WAKES = 'That is the Vise. Its jaws close on you. White light means a missing tooth, and you are safe there. Orange arrows run to the orange tooth. Use Short cut to break it when it is close, and drill the hinge.';
+const VISE_WAKES = 'That is the Vise. Its jaws close on you. In the white light, you are safe. Orange arrows run to the orange tooth. Use Short cut to break it when it is close, and drill the hinge.';
 
 /** The run after the Listener let go, with the Vise at the bottom. */
 const VISE: Readonly<Record<MessageId, Line>> = {
