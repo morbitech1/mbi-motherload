@@ -11,7 +11,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
-import { dropKeeper } from './keeper';
+import { dropKeeper, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { stepPitch } from './pitch';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
@@ -156,6 +156,10 @@ export function step(g: Game, input: Controls, dt: number): void {
   const before = g.boss.mode;
   stepBoss(g, input.down, dt);
   if (before === 'asleep' && g.boss.mode === 'fighting') sendRadio(g, (t) => t.kind === 'bossWakes');
+  if (g.boss.kind === 'keeper' && g.boss.attack.kind === 'windup') {
+    const sign = signOf(g.boss.attack);
+    sendRadio(g, (t) => t.kind === 'bossSign' && t.sign === sign);
+  }
   if (g.boss.mode === 'fighting' && !g.boss.saidHalf && isHalfBeaten(g)) {
     g.boss.saidHalf = true;
     sendRadio(g, (t) => t.kind === 'bossHalf');

@@ -1,5 +1,6 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
+import { signId } from '../data/radio';
 import { approach, clamp, pick } from '../util';
 import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game, type Rig } from './state';
@@ -31,6 +32,10 @@ export type Attack =
 export const BACK_MOVES = ['spines', 'half', 'leap', 'rubble'] as const;
 export type BackMove = (typeof BACK_MOVES)[number];
 export type AttackKind = 'shards' | 'slam' | 'rockfall' | BackMove;
+
+type Windup = Extract<Attack, { kind: 'windup' }>;
+/** What an attack looks like before it comes. */
+export const signOf = (attack: Windup): AttackKind => (attack.next === 'spines' && attack.side ? 'half' : attack.next);
 
 export interface Shard { x: number; y: number; vx: number; vy: number; left: number }
 export interface Wave { x: number; dir: -1 | 1; left: number }
@@ -230,6 +235,9 @@ const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>>
   leap: [0.9, 0.8],
   rubble: [0.8, 0.75],
 };
+const NEW_SIGN = 1.8;
+/** Seconds until its first attack, if the driver has not met it in this run. Quill has something to say first. */
+const FIRST_WAIT = 4;
 /** Seconds of rest after an attack on its back. It varies by this share, so nobody can count it. */
 const REST: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
   spines: [1.4, 0.9],
@@ -251,10 +259,13 @@ function chooseBackMove(g: Game, k: Keeper): BackMove {
 
 function chooseBackAttack(g: Game, k: Keeper): Attack {
   const { rig } = g;
+  const isFirst = k.lastMove === null;
   const move = chooseBackMove(g, k);
   k.repeats = move === k.lastMove ? k.repeats + 1 : 1;
   k.lastMove = move;
-  const left = SIGN[move][isEnraged(g, k) ? 1 : 0];
+  // What the driver has not seen in this run shows longer, so there is time to read what Quill says about it.
+  const isNew = move === 'spines' ? isFirst : !g.radioLog.includes(signId(move));
+  const left = isNew ? NEW_SIGN : SIGN[move][isEnraged(g, k) ? 1 : 0];
   switch (move) {
     case 'spines':
     case 'leap': return { kind: 'windup', next: move, left };
@@ -297,7 +308,7 @@ function chooseAttack(g: Game, k: Keeper): Attack {
   return { kind: 'windup', next: 'slam', left: 0.7 * pace };
 }
 
-function release(g: Game, k: Keeper, attack: Extract<Attack, { kind: 'windup' }>): Attack {
+function release(g: Game, k: Keeper, attack: Windup): Attack {
   const { rig } = g;
   const enraged = isEnraged(g, k);
   const pause = rest(g, enraged ? 1.1 : 1.7);
@@ -375,7 +386,7 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
       if (attack.left <= 0) {
         const next = chooseAttack(g, k);
         k.attack = next;
-        if (next.kind === 'windup') events.push({ kind: 'bossWindup', attack: next.next === 'spines' && next.side ? 'half' : next.next });
+        if (next.kind === 'windup') events.push({ kind: 'bossWindup', attack: signOf(next) });
       }
       return;
     }
@@ -448,7 +459,9 @@ function stepHazards(g: Game, k: Keeper, dt: number): void {
 export function stepKeeper(g: Game, k: Keeper, drilling: boolean, dt: number): void {
   const { rig } = g;
   if (k.mode === 'asleep') {
-    if (isInArena(g)) k.mode = 'fighting';
+    if (!isInArena(g)) return;
+    k.mode = 'fighting';
+    if (!g.radioLog.includes('wake')) k.attack = { kind: 'stalk', left: FIRST_WAIT };
     return;
   }
   if (hasLeft(g)) { Object.assign(k, { ...createKeeper(g.bossNumber, g.bossKinds), saidHalf: k.saidHalf }); return; }
