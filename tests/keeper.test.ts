@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { step } from '../src/sim/game';
-import { BACK_MOVES, KEEPER, keeperDangers, keeperHealth, LANE, LONG_SPINES, signOf, type Attack, type AttackKind, type BackMove, type Keeper, type Lane } from '../src/sim/keeper';
+import { BACK_MOVES, KEEPER, keeperDangers, keeperHealth, LANE, LONG_SPINES, READ_HALF, SIDE_OUT, SIDE_UP, signOf, type Attack, type AttackKind, type BackMove, type Keeper, type Lane } from '../src/sim/keeper';
 import { loadGame, serialize } from '../src/sim/save';
 import { createGame, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
-import { bombKeeper, enterKeeper, simulateKeeper, STYLES, toward, type Style } from './keeperPilot';
+import { bombKeeper, enterKeeper, PRACTICE_ITEMS, simulateKeeper, STYLES, toward, type Style } from './keeperPilot';
 import { DT, keeperOf, run, until } from './helpers';
 
 /** The letters that the radio types in a second. See `RadioPanel`. */
@@ -62,7 +63,7 @@ describe('what Quill says in the fight', () => {
   });
 
   it('comes with each other sign the first time that it shows, and that one shows long enough to read it', () => {
-    const list = signs(onBack(), 90, stay);
+    const list = signs(onBack(), 300, stay);
     for (const kind of ['half', 'leap', 'rubble'] as const) {
       const [first, ...later] = list.filter((sign) => sign.kind === kind);
       expect(first?.said, kind).not.toBe('');
@@ -80,6 +81,74 @@ describe('what Quill says in the fight', () => {
     for (const i of taught) expect(ends[i], list[i]?.kind).toBeGreaterThan((list[i]?.said.length ?? 0) / 20 + 1);
     const later = ends.filter((_, i) => i > 0 && !taught.includes(i));
     expect(Math.min(...later)).toBeLessThan(1.7);
+  });
+
+  it('comes with the first slam too, and not with the next one', () => {
+    const g = facing({ kind: 'stalk', left: 0.1 }, 8, -2.8, onBack(1, ['wake']));
+    const slams = signs(g, 60, (it) => { it.rig.x = keeperOf(it).x < 20 ? 32 : 8; return {}; }).filter(({ kind }) => kind === 'slam');
+    expect(slams.length).toBeGreaterThan(3);
+    expect(slams.map(({ said }) => said)).toEqual(['Jump the shock when it slams.', ...slams.slice(1).map(() => '')]);
+  });
+
+  it('about a slam does not cut off what they say when it wakes up', () => {
+    let slams = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = enterKeeper(seed, 4);
+      Object.assign(g.rig, { x: 8, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0, hull: 1e9, fuel: 1e9 });
+      const [first] = signs(g, 5);
+      if (first?.kind === 'slam') slams += 1;
+      expect(first?.said, `${seed}`).toBe('');
+    }
+    expect(slams).toBeGreaterThan(1);
+  });
+
+  it('about a slam waits for the next one while the driver still reads', () => {
+    const g = facing({ kind: 'windup', next: 'slam', left: 0.1 }, 8, -2.8, onBack(1, ['wake']));
+    const k = keeperOf(g);
+    const said = signs(g, 60, (it) => { it.rig.x = keeperOf(it).x < 20 ? 32 : 8; if (k.attacksMade < 6) k.reading = 3; return {}; });
+    const slams = said.filter(({ kind }) => kind === 'slam');
+    const first = slams.findIndex((sign) => sign.said !== '');
+    expect(first).toBeGreaterThan(0);
+    expect(said.slice(0, 5).map((sign) => sign.said).join('')).toBe('');
+  });
+
+  it('at half of its health comes alone: nothing new follows until it is read', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const g = facing({ kind: 'stalk', left: 0.1 }, 0, 0, onBack(seed, ['wake']));
+      const k = keeperOf(g);
+      k.hp = keeperHealth(0) * 0.49;
+      let quiet = 0;
+      let shown = 0;
+      let isSaid = false;
+      const texts: string[] = [];
+      for (let t = 0; t < 60; t += DT) {
+        const before = k.attack;
+        step(g, { ...NO_INPUT, ...stay(g) }, DT);
+        quiet += DT;
+        if (k.reading > 0 && k.attack !== before && k.attack.kind === 'windup' && signOf(k.attack) === 'spines') shown += 1;
+        for (const event of g.events.splice(0)) {
+          if (event.kind !== 'radio') continue;
+          if (event.message.trigger.kind === 'bossHalf') { isSaid = true; quiet = 0; }
+          else if (event.message.trigger.kind === 'bossSign') { texts.push(event.message.text); if (isSaid && texts.length === 1) expect(quiet, `${seed}`).toBeGreaterThan(READ_HALF - 0.1); }
+        }
+      }
+      expect(isSaid).toBe(true);
+      // Only the spines are not new, and those do not come twice in a row as the second of two.
+      expect(shown, `${seed}`).toBeLessThan(2);
+      expect(new Set(texts).size).toBe(texts.length);
+      expect(texts.length).toBeGreaterThan(1);
+    }
+  });
+
+  it('at half of its health waits until the words about a new sign are read', () => {
+    const g = onBack(1, ['wake']);
+    const k = keeperOf(g);
+    const said = (kind: 'bossSign' | 'bossHalf') => (): boolean => { Object.assign(g.rig, { mercy: 1 }); return g.events.splice(0).some((event) => event.kind === 'radio' && event.message.trigger.kind === kind); };
+    until(g, said('bossSign'));
+    k.hp = keeperHealth(0) * 0.49;
+    const seconds = until(g, said('bossHalf'));
+    expect(seconds).toBeGreaterThan(2.8);
+    expect(seconds).toBeLessThan(3.2);
   });
 
   it('is not said again to a driver who comes back, and only the first spines show longer for them', () => {
@@ -114,11 +183,12 @@ const keysTo = (g: Game, at: number, up: number, middle = keeperOf(g).x): Partia
 function damage(g: Game, at: number, up: number, after = 0): number {
   const { hull, x } = g.rig;
   const k = keeperOf(g);
+  const middle = k.x;
   const start = { at: x - k.x, up: back(k) - RIG.halfHeight - g.rig.y };
   for (let t = 0; t < 4; t += DT) {
     const { attack } = k;
     if (attack.kind === 'stalk') { attack.left = HOLD; if (k.rocks.length === 0) break; }
-    step(g, { ...NO_INPUT, ...(t < after ? keysTo(g, start.at, start.up, 20) : keysTo(g, at, up, 20)) }, DT);
+    step(g, { ...NO_INPUT, ...(t < after ? keysTo(g, start.at, start.up, middle) : keysTo(g, at, up, middle)) }, DT);
   }
   return hull - g.rig.hull;
 }
@@ -141,7 +211,7 @@ describe('what the Keeper does to a rig on its back', () => {
   });
 
   it('shows each of them for 0.75 s or longer', () => {
-    for (const hp of [1300, 300]) {
+    for (const hp of [KEEPER.maxHp, 300]) {
       const g = onBack(2, SAID);
       for (const { kind, shows } of signs(g, 60, (it) => { keeperOf(it).hp = hp; return stay(it); })) {
         if (BACK_MOVES.some((move) => move === kind)) expect(shows, kind).toBeGreaterThanOrEqual(0.75);
@@ -149,7 +219,7 @@ describe('what the Keeper does to a rig on its back', () => {
     }
   });
 
-  it('waits for a time that varies, or not at all before the second of two', () => {
+  it('rests for a time that varies after two of them, shorter below half health, and not at all between them', () => {
     const pauses = (hp: number): readonly number[] => {
       const g = onBack(3, SAID);
       const k = keeperOf(g);
@@ -164,49 +234,63 @@ describe('what the Keeper does to a rig on its back', () => {
       }
       return list;
     };
-    for (const hp of [1300, 300]) {
+    const [calm, enraged] = [KEEPER.maxHp, 300].map((hp) => {
       const list = pauses(hp);
       const single = list.filter((left) => left !== 0.05);
       expect(list.length - single.length, `${hp}`).toBeGreaterThan(4);
-      expect(Math.max(...single) / Math.min(...single), `${hp}`).toBeGreaterThan(2);
+      expect(Math.max(...single) / Math.min(...single), `${hp}`).toBeGreaterThan(1.8);
+      return single;
+    });
+    expect(Math.max(...enraged ?? [])).toBeLessThan(Math.min(...calm ?? []));
+  });
+
+  it('comes in twos, and the second is of another kind, or spines on half its back again', () => {
+    for (const hp of [KEEPER.maxHp, 300]) for (const seed of [1, 2, 3]) {
+      const g = onBack(seed, SAID);
+      const k = keeperOf(g);
+      let attack: Attack | null = null;
+      const moves: { readonly move: BackMove | null; readonly isSecond: boolean }[] = [];
+      for (let t = 0; t < 90; t += DT) {
+        k.hp = hp;
+        Object.assign(g.rig, { x: k.x, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
+        const { paired } = k;
+        step(g, NO_INPUT, DT);
+        g.events.length = 0;
+        if (k.attack === attack) continue;
+        attack = k.attack;
+        if (attack.kind === 'windup') moves.push({ move: k.lastMove, isSecond: paired });
+      }
+      expect(moves.length).toBeGreaterThan(20);
+      moves.forEach(({ move, isSecond }, i) => {
+        // The first two belong together, and so on.
+        expect(isSecond, `${hp} ${i}`).toBe(i % 2 === 1);
+        if (isSecond && move !== 'half') expect(move, `${hp} ${i}`).not.toBe(moves[i - 1]?.move);
+      });
     }
   });
 
-  it('brings another kind as the second of two, or spines on half its back again, and below half health always a second one', () => {
-    const singles = (hp: number): number => {
-      let inRow = 0;
-      for (const seed of [1, 2, 3]) {
-        const g = onBack(seed, SAID);
-        const k = keeperOf(g);
-        let wasPaired = true;
-        let attack: Attack | null = null;
-        let move: BackMove | null = null;
-        for (let t = 0; t < 90; t += DT) {
-          k.hp = hp;
-          Object.assign(g.rig, { x: k.x, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
-          step(g, NO_INPUT, DT);
-          g.events.length = 0;
-          if (k.attack === attack) continue;
-          attack = k.attack;
-          if (attack.kind === 'windup') {
-            if (k.paired && k.lastMove !== 'half') expect(k.lastMove).not.toBe(move);
-            move = k.lastMove;
-          }
-          if (attack.kind !== 'stalk') continue;
-          if (!wasPaired && !k.paired) inRow += 1;
-          wasPaired = k.paired;
-        }
+  it('reaches every place on its back, over it, and close beside it, also for a rig that moves along with it', () => {
+    const places = [[0, 0], [-1.9, 0], [0, 0.4], [1.55, 1.5], [0, 3], [-1.9, 6], [2.3, 2], ...[2.65, 3.1, 3.55].flatMap((at) => [0.3, 1, 1.5, 3, 6].map((up) => [at, up] as const))] as const;
+    for (const [at, up] of places) for (const hp of [KEEPER.maxHp, 300]) {
+      const g = facing({ kind: 'stalk', left: 0.1 }, at, up);
+      const k = keeperOf(g);
+      let hits = 0;
+      for (let t = 0; t < 60; t += DT) {
+        k.hp = hp;
+        // As if there were no walls.
+        if (k.x > 28) { k.x -= 16; for (const it of [...k.rocks, ...k.waves, ...k.shards]) it.x -= 16; }
+        Object.assign(g.rig, { x: k.x + at, vx: 0, vy: 0, ...(up === 0 ? { y: back(k) - RIG.halfHeight, onBoss: true, grounded: true } : { y: FLOOR - 2 * KEEPER.halfHeight - RIG.halfHeight - up, onBoss: false, grounded: false }) });
+        step(g, NO_INPUT, DT);
+        hits += g.events.splice(0).filter(({ kind }) => kind === 'hurt').length;
       }
-      return inRow;
-    };
-    expect(singles(1300)).toBeGreaterThan(5);
-    expect(singles(300)).toBe(0);
+      expect(hits, `${at} ${up} ${hp}`).toBeGreaterThan(5);
+    }
   });
 
   it('leaves a rig that has not been on its back to the old attacks, also right above it', () => {
     const above = (lastMove: BackMove | null): ReadonlySet<AttackKind> => {
       const g = onBack(1, SAID);
-      const kinds = signs(g, 40, (it) => { keeperOf(it).lastMove = lastMove; keeperOf(it).repeats = 1; return keysTo(it, 0, 2.5); }).map(({ kind }) => kind);
+      const kinds = signs(g, 120, (it) => { keeperOf(it).lastMove = lastMove; keeperOf(it).repeats = 1; return keysTo(it, 0, 2.5); }).map(({ kind }) => kind);
       return new Set(kinds);
     };
     expect([...above(null)].filter((kind) => BACK_MOVES.some((move) => move === kind))).toEqual([]);
@@ -232,6 +316,45 @@ describe('what the Keeper does to a rig on its back', () => {
   it('hits with spines on the whole back, but not above it', () => {
     for (const at of [-1.9, 0, 1.9]) expect(damage(facing(SPINES, at), at, 0), `${at}`).toBe(30);
     expect(damage(facing(SPINES, 0), 0, 1.5)).toBe(0);
+  });
+
+  it('sticks out the spines at the edges of its whole back, so a step over the edge is no way out', () => {
+    for (const side of [-1, 1]) for (const past of [0.05, 0.5, 1, SIDE_OUT - 0.1]) for (const up of [0.1, 0.6, SIDE_UP - 0.1]) {
+      expect(damage(facing(SPINES, (KEEPER.halfWidth + past) * side, up), (KEEPER.halfWidth + past) * side, up), `${past * side} ${up}`).toBe(30);
+    }
+    for (const side of [-1, 1]) {
+      // Past them, or higher than they are, a rig is safe. So is one that flies a short way up over the back.
+      expect(damage(facing(SPINES, (KEEPER.halfWidth + SIDE_OUT + 0.4) * side, 0.6), (KEEPER.halfWidth + SIDE_OUT + 0.4) * side, 0.6)).toBe(0);
+      expect(damage(facing(SPINES, (KEEPER.halfWidth + 0.5) * side, SIDE_UP + 0.4), (KEEPER.halfWidth + 0.5) * side, SIDE_UP + 0.4)).toBe(0);
+      expect(damage(facing(SPINES, (KEEPER.halfWidth - 0.4) * side, 0.3), (KEEPER.halfWidth - 0.4) * side, 0.3)).toBe(0);
+      // Spines on one half have none at the edge.
+      expect(damage(facing({ ...SPINES, side: side === 1 ? 1 : -1 }, (KEEPER.halfWidth + 0.3) * side, 0.6), (KEEPER.halfWidth + 0.3) * side, 0.6)).toBe(0);
+    }
+  });
+
+  it('chooses by where the rig is: mostly half its spines or rocks for one on its back or above it, and the whole spines for one beside it', () => {
+    const shares = (at: number, up: number): Readonly<Record<BackMove, number>> => {
+      const counts = { spines: 0, half: 0, leap: 0, rubble: 0 };
+      for (const seed of [1, 2, 3]) {
+        const g = facing({ kind: 'stalk', left: 0.1 }, at, up, onBack(seed, SAID));
+        const k = keeperOf(g);
+        for (let t = 0; t < 200; t += DT) {
+          const before = k.attack;
+          Object.assign(g.rig, { x: k.x + at, y: back(k) - RIG.halfHeight - up, vx: 0, vy: 0, mercy: 1, onBoss: up === 0 });
+          step(g, NO_INPUT, DT);
+          g.events.length = 0;
+          if (k.attack !== before && k.attack.kind === 'windup' && k.lastMove) counts[k.lastMove] += 1;
+        }
+      }
+      return counts;
+    };
+    for (const over of [shares(0, 0), shares(0, 2.5)]) {
+      expect(Math.min(over.half, over.rubble)).toBeGreaterThan(1.2 * over.spines);
+      expect(over.spines).toBeGreaterThan(2 * over.leap);
+    }
+    const beside = shares(3, 1);
+    expect(beside.spines).toBeGreaterThan(1.1 * beside.rubble);
+    expect(beside.rubble).toBeGreaterThan(1.5 * beside.half);
   });
 
   it('hits with half the spines a rig that has any part over them', () => {
@@ -299,13 +422,20 @@ describe('what the Keeper does to a rig on its back', () => {
     expect(isHit(0.6, 2)).toBe(true);
   });
 
-  it('breaks those rocks on its back, two in each lane, so none of them falls through it', () => {
+  it('drops one rock right beside its back on each side, which hits a rig there, and is over soon', () => {
+    for (const free of [-1, 0, 1] as const) for (const side of [-1, 1]) for (const up of [0.3, 1.5]) {
+      expect(damage(facing(rubble(free), 2 * LANE * side, up), 2 * LANE * side, up), `${free} ${side} ${up}`).toBe(26);
+      expect(damage(facing(rubble(free), 4.4 * side, up), 4.4 * side, up), `${free} ${side} ${up}`).toBe(0);
+    }
+  });
+
+  it('breaks the rocks over its back there, two in each lane, so none of them falls through it', () => {
     const g = facing(rubble(1), LANE);
     const broken: GameEvent[] = [];
     for (let t = 0; t < 3; t += DT) {
       step(g, { ...NO_INPUT, down: true }, DT);
       broken.push(...g.events.splice(0).filter(({ kind }) => kind === 'rubble'));
-      for (const rock of keeperOf(g).rocks) expect(rock.y).toBeLessThan(FLOOR - KEEPER.halfHeight);
+      for (const rock of keeperOf(g).rocks) if (Math.abs(rock.x - 20) < KEEPER.halfWidth) expect(rock.y).toBeLessThan(FLOOR - KEEPER.halfHeight);
       if (keeperOf(g).attack.kind === 'stalk') keeperOf(g).attack = { kind: 'stalk', left: HOLD };
     }
     expect(broken.map((event) => ('x' in event ? event.x : 0)).sort()).toEqual([20 - LANE, 20 - LANE, 20, 20]);
@@ -368,7 +498,7 @@ describe('what the Keeper does to a rig on its back', () => {
       const g = onBack(seed, SAID);
       const k = keeperOf(g);
       let fell = -Infinity;
-      for (let t = 0; t < 120; t += DT) {
+      for (let t = 0; t < 400; t += DT) {
         const before = k.attack;
         // In a lane at the side, so that the free one can be in the middle.
         Object.assign(g.rig, { x: k.x - LANE, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
@@ -427,8 +557,8 @@ describe('a driver with parts of shop tier 4 who needs 0.3 s to see a sign', () 
       const isFree = WAYS.some(([toAt, toUp]) => {
         const g = facing(rubble(free), free * LANE, up, game);
         const k = keeperOf(g);
-        // In the free lane until the next sign comes, whatever that is.
-        for (let t = 0; t < 4 && (t < 1 || k.attack.kind !== 'windup'); t += DT) step(g, { ...NO_INPUT, ...keysTo(g, free * LANE, up) }, DT);
+        // In the free lane until the next sign comes, whatever that is. The second attack of two waits 0.85 seconds after dust.
+        for (let t = 0; t < 4 && (k.rocks.length === 0 || k.attack.kind !== 'windup'); t += DT) step(g, { ...NO_INPUT, ...keysTo(g, free * LANE, up, 20) }, DT);
         expect(k.rocks.length).toBeGreaterThan(0);
         expect(g.rig.hull).toBe(1e9);
         k.attack = { ...attack };
@@ -449,14 +579,30 @@ describe('the ways to fight the Keeper', () => {
   it.each([
     ['a low hop', STYLES.lowHop], ['a high hop', STYLES.highHop],
     ['a low hop at the wall', { ...STYLES.lowHop, hop: { ...STYLES.lowHop.hop, isAtWall: true } }],
-    ['a step over the edge', { ...STYLES.lowHop, hop: { height: 1, isOverEdge: true } }],
     ['a hop of the same length each time', { ...STYLES.lowHop, hop: { height: 0, seconds: 0.55 } }],
   ] as const satisfies readonly (readonly [string, Style])[])('does not win by %s when any spine glows and nothing else', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(4); });
-  it('wins most of the time for a driver who does what each sign asks for', () => {
+  /** This far past the edge of its back, and this high above it. */
+  const stepping = (aside: number, up: number, more: Partial<Style> = {}, isAtWall?: true): Style => ({ ...STYLES.lowHop, answer: 'step', step: { aside, up, ...(isAtWall && { isAtWall }) }, ...more });
+  it.each([
+    ['0.25 tiles aside', stepping(0.25, 0.2)], ['half a tile aside and up', stepping(0.5, 0.5)], ['far aside', stepping(1.2, 0.2)],
+    ['higher than the spines there', stepping(0.4, 1.5)], ['into the gap at the wall', stepping(0.24, 0.4, {}, true)],
+  ])('does not win by a step over the edge at any sign, %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(4); });
+  it('wins about two of three times for a driver who does what each sign asks for', () => {
     const won = wins(STYLES.careful);
-    expect(won).toBeGreaterThanOrEqual(14);
-    expect(won).toBeLessThanOrEqual(20);
+    expect(won).toBeGreaterThanOrEqual(10);
+    expect(won).toBeLessThanOrEqual(19);
   });
+
+  describe('with the items of practice', () => {
+    const items = PRACTICE_ITEMS;
+    it.each([
+      ['staying on its back whatever happens', { ...STYLES.careless, items }], ['a low hop', { ...STYLES.lowHop, items }], ['a high hop', { ...STYLES.highHop, items }],
+      ['a step over the edge', stepping(0.4, 0.4, { items })], ['a step over the edge that is higher than the spines there', stepping(0.8, 1.5, { items })],
+    ])('does not win by %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(6); });
+    it('wins nearly always for a driver who does what each sign asks for', () => { expect(wins({ ...STYLES.careful, items })).toBeGreaterThanOrEqual(20); });
+    it('wins most of the time for a slow one who misses every tenth sign', () => { expect(wins({ ...STYLES.careful, reaction: 0.4, varies: 0.1, slips: 0.1, items })).toBeGreaterThanOrEqual(14); });
+  });
+
   it.each(['spines', 'half', 'dust'] as const)('wins less than half of the time for a driver who does not know what the %s mean', (ignores) => {
     expect(wins({ ...STYLES.careful, ignores })).toBeLessThan(12);
   });
@@ -474,8 +620,8 @@ describe('the ways to fight the Keeper', () => {
     }
   });
 
-  it('takes 10 breaching charges and not fewer', () => {
-    for (const [charges, won] of [[9, false], [10, true]] as const) expect(bombKeeper(enterKeeper(1, 5), charges, 2.4)).toMatchObject({ won, lost: false });
+  it('takes 13 breaching charges and not fewer', () => {
+    for (const [charges, won] of [[12, false], [13, true]] as const) expect(bombKeeper(enterKeeper(1, 5), charges, 2.4)).toMatchObject({ won, lost: false });
   });
 
   it('begins again with full health for a rig that left', () => {
@@ -505,6 +651,18 @@ describe('the red arrow', () => {
     expect(aim({ kind: 'spines', side: -1, left: 0.4 }, 1.5, 1)).toBeNull();
   });
 
+  it('points at the spines that stick out for a rig beside its back, and at nothing past them', () => {
+    for (const side of [-1, 1]) {
+      expect(aim(SPINES, 3.2 * side, 0.5)).toMatchObject({ y: FLOOR - 2 * KEEPER.halfHeight });
+      expect(aim({ kind: 'spines', left: 0.4 }, 3.2 * side, 0.5)).not.toBeNull();
+      expect(aim(SPINES, 4.2 * side, 0.5)).toBeNull();
+      expect(aim(LEFT_HALF, 3.2 * side, 0.5)).toBeNull();
+    }
+    const soon = (at: number): number | undefined => { const g = facing({ kind: 'spines', left: 0.4 }, at, 1); return keeperDangers(g, keeperOf(g))[0]?.soon; };
+    expect(soon(3)).toBe(0);
+    expect(soon(0)).toBeGreaterThan(0.3);
+  });
+
   it('waits until a rig in the air can have come down on short spines', () => {
     const soon = (up: number): number | undefined => { const g = facing({ kind: 'spines', left: 0.4 }, 0, up); return keeperDangers(g, keeperOf(g))[0]?.soon; };
     expect(soon(0)).toBe(0);
@@ -523,6 +681,11 @@ describe('the red arrow', () => {
     expect(aim(rubble(1), -LANE, 2)).toMatchObject({ x: 20 - LANE, y: CEILING });
     expect(aim(rubble(1), LANE)).toBeNull();
     expect(aim(rubble(1), LANE, 2)).toBeNull();
+    expect(aim(rubble(1), 2 * LANE, 0.5)).toMatchObject({ x: 20 + 2 * LANE, y: CEILING });
+    expect(aim(rubble(1), 4.2, 0.5)).toBeNull();
+    // The one beside its back falls a bit later.
+    const soon = (at: number): number => { const g = facing(rubble(1), at, 0.5); return keeperDangers(g, keeperOf(g))[0]?.soon ?? NaN; };
+    expect(soon(2 * LANE)).toBeGreaterThan(soon(0) + 0.1);
   });
 });
 
@@ -553,7 +716,7 @@ describe('a save in the middle of the fight', () => {
     const g = facing(rubble(-1), -LANE);
     const k = keeperOf(g);
     until(g, () => k.rocks.length > 0);
-    Object.assign(k, { paired: true, isNew: true, repeats: 2, lastMove: 'rubble' });
+    Object.assign(k, { paired: true, isNew: true, repeats: 2, lastMove: 'rubble', reading: 2.5 });
     const copy = load(g);
     expect(keeperOf(copy)).toEqual(k);
     for (const it of [g, copy]) run(it, 6, { down: true });
@@ -563,12 +726,30 @@ describe('a save in the middle of the fight', () => {
   it('from before it had more than spines keeps the whole spines, and has them first', () => {
     for (const attack of [SPINES, { kind: 'spines', left: 0.8 }] as const) {
       const g = facing(attack, 1);
-      const copy = load(g, (fight) => { for (const key of ['lastMove', 'repeats', 'paired', 'isNew']) delete fight[key]; });
-      expect(keeperOf(copy)).toMatchObject({ attack, lastMove: null, repeats: 0, paired: false, isNew: false });
+      const copy = load(g, (fight) => { for (const key of ['lastMove', 'repeats', 'paired', 'isNew', 'reading', 'maxHp']) delete fight[key]; });
+      expect(keeperOf(copy)).toMatchObject({ attack, lastMove: null, repeats: 0, paired: false, isNew: false, reading: 0 });
       expect(keeperOf(copy).attack).not.toHaveProperty('side');
       Object.assign(copy.rig, { hull: 1e9 });
       expect(signs(copy, 20, stay).find(({ kind }) => BACK_MOVES.some((move) => move === kind))?.kind).toBe('spines');
     }
+  });
+
+  it('keeps the share of health that was left, also from when it had less of it, and in a stronger round', () => {
+    for (const number of [0, BOSS_KINDS.length]) for (const share of [1, 0.52, 0.03]) {
+      const g = facing({ kind: 'stalk', left: 1 }, 0, 0, enterKeeper(1, 4, number));
+      const full = keeperHealth(number);
+      keeperOf(g).hp = share * full;
+      expect(keeperOf(load(g)).hp / full, `new ${number} ${share}`).toBeCloseTo(share, 5);
+      // Saves did not say how much it had when that was 1,300.
+      const old = load(g, (fight) => { delete fight.maxHp; fight.hp = share * 1300 * full / KEEPER.maxHp; });
+      expect(keeperOf(old).hp / full, `old ${number} ${share}`).toBeCloseTo(share, 5);
+    }
+  });
+
+  it('with more health than there is loads with all of it, and with none that makes sense still loads', () => {
+    const hpOf = (odd: Record<string, unknown>): number => keeperOf(load(facing(SPINES, 0), (fight) => { Object.assign(fight, odd); })).hp;
+    expect(hpOf({ hp: 1e9 })).toBe(KEEPER.maxHp);
+    for (const maxHp of [0, -5, 'many', null]) expect(hpOf({ maxHp })).toBeGreaterThan(0);
   });
 
   it('close to a wall, where it no longer goes, leaves it there until the rig lures it away', () => {
@@ -591,7 +772,7 @@ describe('a save in the middle of the fight', () => {
     ['an endless wait', { attack: { kind: 'stalk', left: 1e12 } }], ['an endless sign', { attack: { kind: 'windup', next: 'leap', left: 1e12 } }],
     ['endless spines', { attack: { kind: 'spines', side: 7, left: 1e12 } }], ['a place far below', { y: 1e12 }], ['a place far above', { y: 0, attack: { kind: 'leap', vy: -1e12 } }],
     ['a jump that never ends', { attack: { kind: 'slam', vy: -1e12 } }], ['a lane that is not there', { attack: { kind: 'windup', next: 'rubble', left: 0.5, free: 9 } }],
-    ['a move that is not there', { lastMove: 'dance', repeats: 1e12, paired: 'yes' }],
+    ['a move that is not there', { lastMove: 'dance', repeats: 1e12, paired: 'yes' }], ['an endless text', { lastMove: 'spines', repeats: 1, reading: 1e12 }],
   ])('goes on with %s', (_, odd) => {
     const g = load(facing(SPINES, 0), (fight) => { Object.assign(fight, odd); });
     Object.assign(g.rig, { hull: 1e9, fuel: 1e9 });

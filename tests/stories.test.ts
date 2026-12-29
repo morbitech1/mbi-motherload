@@ -12,7 +12,7 @@ import { bossAt, choirOf, keeperOf, listenerOf, plainGame, putInCell, run } from
 const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
 /** What the driver has to know as soon as a boss wakes up. */
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
-  keeper: /back.*drill.*get off.*spines/s,
+  keeper: /back.*drill.*fly up.*spines/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
 };

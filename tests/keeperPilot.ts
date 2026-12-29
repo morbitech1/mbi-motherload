@@ -17,9 +17,10 @@ export interface Style {
   readonly varies: number;
   /**
    * What they do about a sign while they are over the Keeper: what it asks for, straight up and wait whatever
-   * it is, off to the nearest side whatever it is, a hop when any spine glows and nothing else, or nothing at all.
+   * it is, off to the nearest side whatever it is, a hop when any spine glows and nothing else, a step over the edge
+   * whatever it is unless it jumps, or nothing at all.
    */
-  readonly answer: 'fitting' | 'up' | 'side' | 'hop' | 'none';
+  readonly answer: 'fitting' | 'up' | 'side' | 'hop' | 'step' | 'none';
   /** How often they miss a sign completely. */
   readonly slips: number;
   /** A sign that means nothing to them. */
@@ -31,9 +32,9 @@ export interface Style {
     readonly seconds?: number;
     /** They lure the Keeper to the wall first, and stand in the corner. */
     readonly isAtWall?: true;
-    /** They stand on the edge of its back, and step over it instead of up. */
-    readonly isOverEdge?: true;
   };
+  /** How far past the edge of its back they hang, and how high above it. */
+  readonly step?: { readonly aside: number; readonly up: number; readonly isAtWall?: true };
   /** What they bring, and use as soon as it helps. */
   readonly items?: { readonly foam: number; readonly cap: number; readonly breach: number };
 }
@@ -176,7 +177,7 @@ function dodge(g: Game, view: View, now: number, keys: Partial<Controls>, to: { 
 }
 
 /** What a driver keeps in mind from one moment to the next. */
-interface Memory { corner: -1 | 1 | null; isInCorner: boolean; hopped: number; upUntil: number }
+interface Memory { corner: -1 | 1 | null; isInCorner: boolean; edge: -1 | 1 | null; hopped: number; upUntil: number }
 
 const isIgnored = ({ ignores }: Style, { kind }: Sign): boolean => ignores === kind || (ignores === 'crouch' && kind === 'leap');
 
@@ -196,7 +197,7 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
     return isFree ? keys : dodge(g, view, now, keys, to);
   };
   /** Where to be over the back: this far from the middle, or as near to that as falling rocks allow. */
-  const free = slips || style.answer === 'none' || style.answer === 'hop' || style.ignores === 'dust' ? null : view.free;
+  const free = slips || style.answer === 'none' || style.answer === 'hop' || style.answer === 'step' || style.ignores === 'dust' ? null : view.free;
   const over = (at: number): number => (free === null ? at : Math.max((free - 0.35) * LANE, Math.min((free + 0.35) * LANE, at)));
   const hover = (): Partial<Controls> => go(view.x + over(0), back - 2);
   /** Onto its back, this far from the middle, and drill. */
@@ -214,6 +215,13 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
     const side = room > BACK + 3 ? outward : -outward;
     return go(view.x + side * (BACK + 2.2), Math.min(FLOOR - 3, rig.y));
   };
+  /** Waits in the corner until the Keeper comes, and then has nothing more to say. */
+  const lure = (): Partial<Controls> | null => {
+    if (memory.isInCorner) return null;
+    const corner = memory.corner ??= rig.x < WORLD.width / 2 ? -1 : 1;
+    memory.isInCorner = (corner < 0 ? view.x : WORLD.width - view.x) < KEEPER.halfWidth + 1.2;
+    return go(corner < 0 ? 1 : WORLD.width - 1, FLOOR - 5.5);
+  };
   /** Keeps going around, so that nothing that aims at the rig hits it. */
   const roam = (): Partial<Controls> => {
     const way = Math.abs(rig.vx) > 1 ? Math.sign(rig.vx) : outward;
@@ -225,15 +233,24 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
   };
 
   if (style.answer === 'none') return land(0);
+  if (style.answer === 'step' && style.step) {
+    const { aside: past, up, isAtWall } = style.step;
+    const wait = isAtWall ? lure() : null;
+    if (wait) return wait;
+    const isClose = rig.onBoss || (Math.abs(dx) < BACK + 0.1 && feet <= back + 0.35);
+    const edge = memory.edge = isClose || memory.edge === null ? outward : memory.edge;
+    const isCalm = sign.kind === 'crouch' || sign.kind === 'leap' || (sign.kind === 'none' && (slips || view.free === null));
+    const at = (x: number, y: number): Partial<Controls> => toward(g, Math.max(RIG.halfWidth, Math.min(WORLD.width - RIG.halfWidth, view.x + edge * x)), y - RIG.halfHeight);
+    if (!isCalm) return at(BACK + past, back - up);
+    // Back over the edge, and not into its side.
+    if (!isClose) return feet > back - 0.05 ? at(Math.max(BACK + 0.5, Math.min(Math.abs(dx), BACK + 3)), back - 0.64) : at(1.9, back - 0.34);
+    return { ...at(1.9, FLOOR), up: false, down: true };
+  }
   if (style.answer === 'hop' && style.hop) {
-    const { height, seconds, isAtWall, isOverEdge } = style.hop;
-    if (isAtWall && !memory.isInCorner) {
-      const corner = memory.corner ??= rig.x < WORLD.width / 2 ? -1 : 1;
-      memory.isInCorner = (corner < 0 ? view.x : WORLD.width - view.x) < KEEPER.halfWidth + 1.2;
-      return go(corner < 0 ? 1 : WORLD.width - 1, FLOOR - 5.5);
-    }
+    const { height, seconds, isAtWall } = style.hop;
+    const wait = isAtWall ? lure() : null;
+    if (wait) return wait;
     const isGlowing = sign.kind === 'spines' || sign.kind === 'half';
-    if (isOverEdge) return isGlowing ? go(view.x + outward * (BACK + 0.45), back - height) : land(outward * 1.9);
     if (!isOver) return land(0);
     if (seconds !== undefined && isGlowing && memory.hopped !== view.attack) Object.assign(memory, { hopped: view.attack, upUntil: now + seconds });
     if (seconds === undefined ? isGlowing : now < memory.upUntil) return { up: seconds !== undefined || feet + rig.vy * 0.15 > back - height };
@@ -276,7 +293,7 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
   const rng = makeRng(g.seed ^ 0x51f15e);
   const views: View[] = [];
   const hits: Record<number, number> = {};
-  const memory: Memory = { corner: null, isInCorner: false, hopped: -1, upUntil: 0 };
+  const memory: Memory = { corner: null, isInCorner: false, edge: null, hopped: -1, upUntil: 0 };
   if (style.items) Object.assign(g.items, style.items);
   let view = lookAt(g, 0);
   let input: Partial<Controls> = {};

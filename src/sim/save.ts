@@ -14,7 +14,7 @@ import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
-import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, type Attack, type Keeper, type Side } from './keeper';
+import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side } from './keeper';
 import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
@@ -90,7 +90,7 @@ export function serialize(g: Game): string {
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
-    fight: g.boss.mode === 'fighting' ? g.boss : undefined,
+    fight: g.boss.mode === 'fighting' ? { ...g.boss, ...(g.boss.kind === 'keeper' && { maxHp: KEEPER.maxHp }) } : undefined,
     endingDue: g.endingDue,
     world: mapText(g.world.cells),
     seen: mapText(g.seen, packBits),
@@ -331,14 +331,19 @@ function parseAttack(value: Record<string, unknown>): Attack {
 const parseBossState = (b: Record<string, unknown>): BossState =>
   ({ mode: 'fighting', saidHalf: b['saidHalf'] === true, hurtFlash: num(b, 'hurtFlash'), braced: num(b, 'braced', 0, BRACE_SECONDS) });
 
+/** The Keeper began with this much health when saves did not say how much. */
+const OLD_KEEPER_HP = 1300;
+
 function parseKeeper(k: Record<string, unknown>, health: number): Keeper {
   const attack = parseAttack(record(k, 'attack'));
+  // A fight keeps the share of health that was left, also when a new version changes how much there is.
+  const change = KEEPER.maxHp / (k['maxHp'] === undefined ? OLD_KEEPER_HP : num(k, 'maxHp', 1));
   return {
     ...parseBossState(k), kind: 'keeper',
-    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: keeperRow(attack, num(k, 'y')), hp: num(k, 'hp', 0, health),
+    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: keeperRow(attack, num(k, 'y')), hp: Math.min(health, num(k, 'hp') * change),
     facing: k['facing'] === 1 ? 1 : -1, attack, attacksMade: num(k, 'attacksMade'),
     // A fight from before it had more than spines begins with them again.
-    lastMove: BACK_MOVES.find((move) => move === k['lastMove']) ?? null, repeats: count(k['repeats'], 2), paired: k['paired'] === true, isNew: k['isNew'] === true,
+    lastMove: BACK_MOVES.find((move) => move === k['lastMove']) ?? null, repeats: count(k['repeats'], 2), paired: k['paired'] === true, isNew: k['isNew'] === true, reading: k['reading'] === undefined ? 0 : num(k, 'reading', 0, READ_HALF),
     shards: records(k, 'shards').map((s) => ({ x: signed(s, 'x'), y: num(s, 'y'), vx: signed(s, 'vx'), vy: signed(s, 'vy'), left: num(s, 'left') })),
     waves: records(k, 'waves').map((w) => ({ x: signed(w, 'x'), dir: w['dir'] === 1 ? 1 : -1, left: num(w, 'left') })),
     rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn', 5), ...(r['dusty'] === true && { dusty: true as const }) })),
