@@ -2,7 +2,7 @@ import { CUT, FLIP } from '../config';
 import { MOVES } from '../data/moves';
 import { canCut } from '../sim/cut';
 import { canFlip, flipWait, isOwnTurn } from '../sim/flip';
-import type { Game } from '../sim/state';
+import { isWaiting, type Game } from '../sim/state';
 import { clamp } from '../util';
 import { h } from './dom';
 import { controlIcon } from './icons';
@@ -20,6 +20,8 @@ interface Sign {
   readonly isEnding?: boolean;
   /** How the picture turns with the rig. */
   readonly turned: string;
+  /** Whether the driver has pressed for it, and it begins when the dig ends. */
+  readonly isAsked: boolean;
   /** Whether its key does something else here. */
   readonly isTaken?: boolean;
 }
@@ -50,14 +52,14 @@ class MoveButton {
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  update({ isThere, seconds, share, isOn = false, isEnding = false, turned, isTaken = false }: Sign): void {
+  update({ isThere, seconds, share, isOn = false, isEnding = false, isAsked, turned, isTaken = false }: Sign): void {
     const steps = Math.round(clamp(share, 0, 1) * 60) / 60;
     const count = seconds > 0 ? String(Math.ceil(seconds)) : '';
-    const next = [isThere, steps, count, isOn, isEnding, turned, isTaken].join('|');
+    const next = [isThere, steps, count, isOn, isEnding, isAsked, turned, isTaken].join('|');
     if (next === this.last) return;
     this.last = next;
     this.root.hidden = !isThere;
-    for (const [name, on] of [['ready', seconds <= 0], ['on', isOn], ['ending', isEnding], ['taken', isTaken]] as const) this.root.classList.toggle(name, on);
+    for (const [name, on] of [['ready', seconds <= 0], ['on', isOn], ['ending', isEnding], ['asked', isAsked], ['taken', isTaken]] as const) this.root.classList.toggle(name, on);
     this.root.style.setProperty('--wait', String(steps));
     this.wait.textContent = count;
     this.icon.style.transform = turned;
@@ -66,14 +68,15 @@ class MoveButton {
 
 function cutSign(g: Game): Sign {
   const seconds = Math.max(0, g.cut.wait);
-  return { isThere: canCut(g), seconds, share: seconds / CUT.wait, turned: g.rig.facing < 0 ? 'scaleX(-1)' : '' };
+  return { isThere: canCut(g), seconds, share: seconds / CUT.wait, isAsked: isWaiting(g, 'cut'), turned: g.rig.facing < 0 ? 'scaleX(-1)' : '' };
 }
 
 function flipSign(g: Game): Sign {
   const isThere = canFlip(g);
   const { left, wait } = g.flip;
-  if (isOwnTurn(g)) return { isThere, seconds: left, share: left / FLIP.seconds, isOn: true, isEnding: left <= FLIP.warn, turned: 'scaleY(-1)' };
-  return { isThere, seconds: wait, share: wait / flipWait(g), turned: '' };
+  const isAsked = isWaiting(g, 'flip');
+  if (isOwnTurn(g)) return { isThere, seconds: left, share: left / FLIP.seconds, isOn: true, isEnding: left <= FLIP.warn, isAsked, turned: 'scaleY(-1)' };
+  return { isThere, seconds: wait, share: wait / flipWait(g), isAsked, turned: '' };
 }
 
 interface MoveActions {

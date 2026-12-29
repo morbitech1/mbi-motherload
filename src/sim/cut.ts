@@ -5,7 +5,7 @@ import { approach, clamp } from '../util';
 import { chargeBoss, makeNoise } from './boss';
 import { isOutpostCell } from './outposts';
 import { digFuel, finishDig } from './rig';
-import { endFall, type Controls, type Game, type RigAction } from './state';
+import { endFall, waitForDig, type Controls, type Game, type RigAction } from './state';
 import { isDiggable, tileOf, type Tile } from './tiles';
 import { getCell } from './world';
 
@@ -29,12 +29,12 @@ function wallAt(g: Game, x: number, row: number): string | null {
   return g.rig.fuel > cutFuel(g, row, tile) ? null : 'Not enough fuel to cut it';
 }
 
-/** The driver presses the key. The charge begins with the next step, or after a dig or a wait that is about to end. */
+/** The driver presses the key. The charge begins with the next step, after a dig, or after a wait that is about to end. */
 export function askCut(g: Game): void {
   const { cut, rig } = g;
   if (!canCut(g) || rig.action.kind === 'charging') return;
   if (cut.wait > CUT.remember) stopped(g, `Ready in ${Math.ceil(cut.wait)} s`);
-  else cut.asked = CUT.remember;
+  else if (!waitForDig(g, 'cut')) cut.asked = CUT.remember;
 }
 
 function begin(g: Game, dir: -1 | 1): void {

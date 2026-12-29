@@ -3,6 +3,7 @@ import { BOSS_KINDS, termsInTurn, type BossKind, type Terms } from '../data/boss
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import type { JobKind } from '../data/jobs';
+import type { MoveId } from '../data/moves';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
@@ -24,6 +25,10 @@ import { generateWorld, type World } from './world';
 
 export type DigDirection = 'left' | 'right' | 'down' | 'up';
 
+/** The moves with a key of their own. */
+export const KEY_MOVES = ['cut', 'flip'] as const satisfies readonly MoveId[];
+export type KeyMove = (typeof KEY_MOVES)[number];
+
 export type RigAction =
   | { kind: 'free' }
   | {
@@ -35,6 +40,8 @@ export type RigAction =
       readonly fromY: number;
       readonly duration: number;
       elapsed: number;
+      /** The moves that the driver has asked for during this dig. They come when it ends. If anything calls it off, they are forgotten with it. */
+      next?: readonly KeyMove[];
     }
   /** Shoots sideways, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
   | {
@@ -95,8 +102,13 @@ export interface Rig {
   mercy: number;
   /** The row where this fall began. While the rig does not fall freely, that is where it is. */
   fallFrom: number;
-  /** What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. */
-  press: 'none' | 'old' | 'new';
+  /**
+   * What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. `aimed` is a push
+   * on the screen that only says where the driver wants to go. A key that goes down meanwhile still counts.
+   */
+  press: 'none' | 'old' | 'aimed' | 'new';
+  /** Seconds in which a second push on the screen toward the ceiling lets the weight down. */
+  again: number;
   /** The rig falls with its weight down, and breaks what it lands on. */
   slamming: boolean;
 }
@@ -175,7 +187,8 @@ export type GameEvent =
   | { readonly kind: 'gas'; readonly x: number; readonly y: number }
   | { readonly kind: 'magma'; readonly x: number; readonly y: number }
   | { readonly kind: 'hurt'; readonly amount: number; readonly cause: WreckCause }
-  | { readonly kind: 'landed'; readonly speed: number }
+  /** `onHead` is true if the rig still flew the old way after a turn. */
+  | { readonly kind: 'landed'; readonly speed: number; readonly pull: Pull; readonly onHead: boolean }
   /** The weight is down, and the rig will break what it lands on. */
   | { readonly kind: 'slamReady' }
   /** So many rows broke under the rig, from this row on in the direction of the fall. `smashed` says that the last ones were too hard for the drill. */
@@ -329,6 +342,11 @@ export interface Controls {
   readonly right: boolean;
   readonly up: boolean;
   readonly down: boolean;
+  /**
+   * Whether `down` comes only from the joypad or from a press on the game. Those say where to go on the screen, so while
+   * the rig falls up, one push can mean just that. A key for Down means Down.
+   */
+  readonly byScreen?: boolean;
 }
 
 export const NO_INPUT: Controls = { left: false, right: false, up: false, down: false };
@@ -361,7 +379,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
       x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
       grounded: true, onBoss: false, thrusting: false, driving: false,
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
-      fallFrom: -RIG.halfHeight, press: 'none', slamming: false,
+      fallFrom: -RIG.halfHeight, press: 'none', again: 0, slamming: false,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
     items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
@@ -439,6 +457,24 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;
   g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
+}
+
+/** Keeps a press until the dig that is on now has ended, however long that takes. Returns false if the rig does not dig. */
+export function waitForDig({ rig: { action } }: Game, move: KeyMove): boolean {
+  if (action.kind !== 'digging') return false;
+  action.next = [...new Set([...(action.next ?? []), move])];
+  return true;
+}
+
+/** Whether the driver has asked for this move, and it has not begun yet. */
+export const isWaiting = (g: Pick<Game, 'rig' | KeyMove>, move: KeyMove): boolean =>
+  g[move].asked > 0 || (g.rig.action.kind === 'digging' && (g.rig.action.next ?? []).includes(move));
+
+/** Forgets every press that still waits. The rig is somewhere else now, or the driver does something else. */
+export function forgetPresses({ rig: { action }, cut, flip }: Pick<Game, 'rig' | KeyMove>): void {
+  cut.asked = 0;
+  flip.asked = 0;
+  if (action.kind === 'digging') delete action.next;
 }
 
 /** Ends the fall where the rig is. The next slam takes another press of Down. */

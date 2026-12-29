@@ -41,6 +41,8 @@ export const SLAM = {
   maxRows: 3,
   /** After a fall this long, a shelf breaks that is one kind too hard for the drill. */
   smashFall: 12,
+  /** On a touchscreen, it takes two pushes toward the ceiling of the mine. The second one counts for so many seconds from the first. */
+  twice: 0.8,
   /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
   sinkSpeed: 2,
   /** How fast it comes back up from a bell that hangs. */
@@ -56,7 +58,7 @@ export const CUT = {
   wait: 8,
   /** How much of the fuel of the drill it takes. With all of it, a trip with the move brings home less than one without. */
   fuel: 0.5,
-  /** A press counts for so many seconds, because a dig or the wait can be about to end. */
+  /** A press counts for so many seconds, because the wait can be about to end. During a dig, it counts until that ends. */
   remember: 0.5,
 } as const;
 
@@ -72,7 +74,7 @@ export const FLIP = {
   longest: 60,
   /** What it burns, as a multiple of what the engine burns to fly. */
   fuel: 2,
-  /** A press counts for so many seconds, because a dig or the wait can be about to end. */
+  /** The same as for Short cut. */
   remember: 0.5,
   /** Out of the ground the rig is no faster than this, so the drop back to the ground alone does not hurt. */
   outSpeed: 9,

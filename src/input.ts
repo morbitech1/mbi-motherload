@@ -1,5 +1,6 @@
+import { FLIP } from './config';
 import { ITEM_IDS, type ItemId } from './data/items';
-import { NO_INPUT, type Controls, type Pull } from './sim/state';
+import { NO_INPUT, type Controls, type Game, type Pull } from './sim/state';
 
 export type Command =
   | { readonly kind: 'dock' }
@@ -13,12 +14,19 @@ export type Command =
   | { readonly kind: 'zoom'; readonly closer: boolean }
   | { readonly kind: 'item'; readonly id: ItemId };
 
-const HELD: Readonly<Record<string, keyof Controls>> = {
+const HELD: Readonly<Record<string, Exclude<keyof Controls, 'byScreen'>>> = {
   ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right',
   ArrowUp: 'up', KeyW: 'up', Space: 'up',
   ArrowDown: 'down', KeyS: 'down',
 };
+
+/**
+ * What a held key does. A key for Up that was down before the rig began to fall up `waits` until the driver lets go,
+ * because they hold it to go up, and it would push the rig down now. One that goes down in the last second only `brakes`,
+ * because the driver gets ready for the fall back. It must not push the rig off the ceiling first.
+ */
+type HeldKey = 'new' | 'works' | 'waits' | 'brakes';
 
 function commandFor(code: string, key: string): Command | null {
   // The place of these two depends on the keyboard, so what they type counts. On some, + shares a key with =.
@@ -46,7 +54,8 @@ function commandFor(code: string, key: string): Command | null {
  * count through a menu too, so a rig that was flying when you paused still flies when you resume.
  */
 export class Input {
-  private readonly held = new Set<string>();
+  private readonly held = new Map<string, HeldKey>();
+  private pull: Pull = 1;
   /** What the joypad on a touchscreen asks for. It adds to the keys. */
   stick: (pull: Pull) => Controls = () => NO_INPUT;
   /** What a finger or the mouse on the game asks for. */
@@ -55,7 +64,7 @@ export class Input {
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (HELD[e.code]) this.held.add(e.code);
+      if (HELD[e.code] && !this.held.has(e.code)) this.held.set(e.code, 'new');
       // A key that just closed a menu has been used. Without this check it would open the menu again.
       if (e.defaultPrevented || !isPlaying()) return;
       if (HELD[e.code]) {
@@ -73,18 +82,25 @@ export class Input {
 
   /**
    * Down is toward the feet of the rig, so with a pull of -1 it is up on the screen. The keys mean that. The joypad and
-   * the pointer say where to go on the screen, so what they ask for depends on the pull.
+   * the pointer say where to go on the screen, so what they ask for depends on the pull. Call this before each step.
    */
-  controls(pull: Pull): Controls {
+  controls({ flip: { pull, left }, rig: { vy } }: Pick<Game, 'flip' | 'rig'>): Controls {
+    const hasTurned = pull !== this.pull;
+    this.pull = pull;
     const [stick, pointer] = [this.stick(pull), this.pointer(pull)];
     const on = {
       left: stick.left || pointer.left, right: stick.right || pointer.right,
       up: stick.up || pointer.up, down: stick.down || pointer.down,
     };
-    for (const code of this.held) {
+    let byScreen = on.down;
+    for (const [code, was] of this.held) {
       const key = HELD[code];
-      if (key) on[key] = true;
+      if (!key) continue;
+      const now = key !== 'up' || pull > 0 ? 'works' : hasTurned ? 'waits' : was !== 'new' ? was : left <= FLIP.warn ? 'brakes' : 'works';
+      this.held.set(code, now);
+      if (now === 'works' || (now === 'brakes' && vy * pull > 0)) on[key] = true;
+      if (key === 'down') byScreen = false;
     }
-    return on;
+    return byScreen ? { ...on, byScreen } : on;
   }
 }

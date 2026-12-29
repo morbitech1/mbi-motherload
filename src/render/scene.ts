@@ -6,7 +6,7 @@ import { CEILING, FLOOR } from '../sim/arena';
 import { bossHealth, drillsBoss, isOverGlass } from '../sim/boss';
 import { pullOn } from '../sim/flip';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
-import { canSmash, fallen, slamRows } from '../sim/slam';
+import { canSmash, fallen, needsAgain, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
@@ -25,7 +25,7 @@ import { drawPointers } from './pointers';
 import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
-import { drawBallast, drawRig, drawTurnClock } from './rigArt';
+import { drawBallast, drawFaintArrow, drawRig, drawTurnClock } from './rigArt';
 import { lampTile, lowestMiddle, roomMiddle, roomTile, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawUnderstudyFight } from './understudyArt';
 import { drawVise, drawViseMarks, drawViseSigns } from './viseArt';
@@ -394,6 +394,7 @@ export class Scene {
     ctx.scale(1, Math.sign(upright || 1) * Math.max(FLATTEST, Math.abs(upright)));
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
     if (rig.slamming) drawBallast(ctx, slamRows(fallen(g)), canSmash(fallen(g)), time);
+    if (needsAgain(g)) drawFaintArrow(ctx, time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
       dig: digging === 'up' ? 'down' : digging,

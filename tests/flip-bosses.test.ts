@@ -5,11 +5,11 @@ import { dangerAt } from '../src/sim/boss';
 import { askFlip } from '../src/sim/flip';
 import { step, useItem } from '../src/sim/game';
 import { KEEPER } from '../src/sim/keeper';
-import { LISTENER, type Act, type Side, type Spot } from '../src/sim/listener';
+import { LISTENER, type Side, type Spot } from '../src/sim/listener';
 import { isInGround, soilSeconds } from '../src/sim/rig';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type Pull } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
-import { VISE } from '../src/sim/vise';
+import { slotTop, VISE, type Bite, type Vise } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until, viseOf } from './helpers';
@@ -95,16 +95,14 @@ describe('the Listener, for a rig that falls up', () => {
   });
 
   it('knows that there is no way out under the floor, whatever is open above the chamber', () => {
-    const signWith = (isOpen: boolean): Act => {
+    // As long as for a rig that falls down right under the roof of the chamber, because that is no way out either.
+    const same = signOf(inShaft(CEILING, CEILING + 1, CEILING + 1.5, 3), { side: 'left', column: 15, floor: CEILING + LISTENER.tall, top: CEILING });
+    for (const isOpen of [false, true]) {
       const g = turned(inShaft(FLOOR - 2, FLOOR - 1, FLOOR - 1.5, 3));
       if (isOpen) for (let row = CEILING - 8; row < CEILING; row++) setCell(g.world, 15, row, CELL.empty);
-      const l = listenerOf(g);
-      l.act = { kind: 'feint', left: DT / 2, lie: spot(FLOOR, 'below', 30), spot: spot(FLOOR, 'left'), blind: true };
-      run(g, DT);
-      return l.act;
-    };
-    expect(signWith(false)).toMatchObject({ kind: 'rise', spot: { side: 'left' } });
-    expect(signWith(true)).toEqual(signWith(false));
+      expect(signOf(g, spot(FLOOR, 'left')), isOpen ? 'open' : 'closed').toBeCloseTo(same, 5);
+      expect(hasWayOut(g, {})).toBe(true);
+    }
   });
 
   it('counts a turn that the driver has asked for already, because it comes as soon as the dig ends', () => {
@@ -270,6 +268,38 @@ describe('the Vise, for a rig that falls up', () => {
   it('leaves time to get to the light for a driver who sees each sign after 0.3 seconds, also with a full bay', () => {
     for (const [seed, load] of [[1, 0], [2, 0], [3, 60], [4, 60]] as const) expect(hitsOn(seed, load)).toEqual([]);
   }, 30_000);
+
+  /** Both jaws are out, and the left one covers every column up to 13. */
+  function withJaws(over: Partial<Bite> = {}): { readonly g: Game; readonly v: Vise; readonly bite: Bite } {
+    const g = turned(inRoom('vise'));
+    const v = viseOf(g);
+    const bite: Bite = { first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: null, lag: 4, way: 13 - VISE.rest, crank: 5, stop: 0, grind: null, caught: false, opened: null, ...over };
+    v.jaws[0].out = v.jaws[1].out = 13;
+    v.turn = { kind: 'close', bite };
+    return { g, v, bite };
+  }
+
+  it('holds it under the roof of the rooms in its jaws', () => {
+    for (const isAtHinge of [false, true]) {
+      const { g, v, bite } = withJaws({ opened: isAtHinge ? 0 : null });
+      if (isAtHinge) v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side: 0, bite, next: 99, last: null, heat: 0 };
+      const top = slotTop(bite, isAtHinge ? bite.crack : bite.gap);
+      Object.assign(g.rig, { x: 13 - (isAtHinge ? VISE.roomDepth : VISE.gapDepth) + RIG.halfWidth + 0.1, y: top + VISE.slotRows - RIG.halfHeight, vy: 0 });
+      const events = run(g, 0.7);
+      expect(g.rig, isAtHinge ? 'at the hinge' : 'in the gap').toMatchObject({ grounded: true, onBoss: true });
+      expect(g.rig.y).toBeCloseTo(top + RIG.halfHeight, 5);
+      expect(events.some(({ kind }) => kind === 'hurt')).toBe(false);
+    }
+  });
+
+  it('lets it go on up into its shaft over a jaw', () => {
+    const { g } = withJaws();
+    for (let row = CEILING - 6; row < CEILING; row++) setCell(g.world, 5, row, CELL.empty);
+    Object.assign(g.rig, { x: 5.5, y: CEILING + 0.2, vy: -3 });
+    const events = run(g, 0.4);
+    expect(g.rig.y).toBeLessThan(CEILING - 1);
+    expect(events.some(({ kind }) => kind === 'hurt')).toBe(false);
+  });
 
   it('counts how far a rig still falls up before its driver can stop it', () => {
     // A full bay leaves the engine too weak to stop it below the ceiling.

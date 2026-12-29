@@ -8,11 +8,11 @@ import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import { CEILING, type Mouth, type Platform } from './arena';
 import { bossMouth, bossPlatforms, hasGlass, isOverGlass } from './boss';
-import { readyCut, stepCut } from './cut';
-import { isOwnTurn, stepFlip, turnBack } from './flip';
+import { askCut, readyCut, stepCut } from './cut';
+import { askFlip, isOwnTurn, stepFlip, turnBack } from './flip';
 import { armSlam, slam, watchPress } from './slam';
 import {
-  baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, pastShield, wreck,
+  baySize, cargoUnits, damageRig, damageTaken, endFall, forgetPresses, KEY_MOVES, loadRatio, partValue, pastShield, waitForDig, wreck,
   type Controls, type DigDirection, type Game, type Pull,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -81,8 +81,8 @@ export function bump(g: Game, x: number, y: number, pull: Pull): number | null {
 /** What a landing at this speed costs, before the permanent upgrades. */
 export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.safeLanding) * RIG.landingDamagePerSpeed;
 
-export function land(g: Game, speed: number): void {
-  if (speed > 2) g.events.push({ kind: 'landed', speed });
+export function land(g: Game, speed: number, onHead = false): void {
+  if (speed > 2) g.events.push({ kind: 'landed', speed, pull: g.flip.pull, onHead });
   if (!isOverGlass(g)) damageRig(g, fallDamage(speed), 'fall');
 }
 
@@ -107,7 +107,7 @@ function moveY(g: Game, dy: number): void {
     if (y !== null) {
       Object.assign(rig, { y, vy: 0 });
       // Only a fall is that fast. Without this, turning over just before the ground would save the rig.
-      if (speed > Math.max(climbSpeed(g), RIG.safeLanding)) land(g, speed);
+      if (speed > Math.max(climbSpeed(g), RIG.safeLanding)) land(g, speed, true);
     }
     if (rig.y < -WORLD.skyCeiling) { rig.y = -WORLD.skyCeiling; rig.vy = 0; }
   }
@@ -138,6 +138,12 @@ function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile
   rig.vx = 0;
   rig.vy = 0;
   rig.action = { kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0, duration };
+  // A press that still waits for the end of a wait can run out during this dig.
+  for (const move of KEY_MOVES) {
+    if (g[move].asked <= 0) continue;
+    g[move].asked = 0;
+    waitForDig(g, move);
+  }
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
 
@@ -288,8 +294,12 @@ function stepDig(g: Game, dt: number): void {
   rig.x = lerp(action.fromX, action.tx + 0.5, isUpright ? Math.min(1, t * 3) : t);
   rig.y = lerp(action.fromY, g.flip.pull > 0 ? action.ty + 1 - HH : action.ty + HH, t);
   if (t >= 1) {
+    const { next = [] } = action;
     rig.action = { kind: 'free' };
     finishDig(g, action.tx, action.ty);
+    // As if the driver pressed the keys now. If a move does not work here, it says why.
+    if (next.includes('flip')) askFlip(g);
+    if (next.includes('cut')) askCut(g);
   }
 }
 
@@ -352,7 +362,7 @@ function burnFuel(g: Game, dt: number): void {
 
 export function stepRig(g: Game, input: Controls, dt: number): void {
   const { rig } = g;
-  watchPress(rig, input);
+  watchPress(g, input, dt);
   stepFlip(g, dt);
   readyCut(g, input, dt);
   if (rig.action.kind !== 'free') Object.assign(rig, { thrusting: false, driving: false });
@@ -374,6 +384,7 @@ export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
   turnBack(g);
   Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onBoss: false });
   endFall(g.rig);
+  forgetPresses(g);
 }
 
 /** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */

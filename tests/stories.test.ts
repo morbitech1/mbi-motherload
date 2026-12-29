@@ -92,8 +92,8 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.
     for (const number of NUMBERS) for (const id of number === 0 ? ['ballast'] : ['ballast', 'd45']) expect(say(number, id), `${number} ${id}`).toContain(`about ${Math.round(fallDamage(RIG.terminalFall))} hull`);
-    // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
-    expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
+    // A run with the first boss only has it in messages for a driver who has it, but is in an old run. The hinge comes after it.
+    expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ id }) => id)).toEqual(['ballast', 'hinge']);
   });
 
   it('tells about the splinter once the driver has it, and what it does not do', () => {
@@ -123,6 +123,7 @@ describe('the radio in every run', () => {
     expect(say(4, 'start')).toMatch(/The hinge of the Vise is in your engine now, so you can fall up\./);
     for (const number of NUMBERS.slice(AGAIN)) expect(say(number, 'start'), `boss ${number}`).toMatch(/hinge still work.*Q to fall up/);
     for (const text of [...NUMBERS.map((number) => say(number, 'hinge')), MOVES.flip.does]) {
+      expect(text).toMatch(/(ballast|Dead weight).*up there.*press Down once, or push up twice in a row on a touchscreen\./i);
       expect(text).toMatch(new RegExp(`Below ground.*press Q.*second round button.*${FLIP.seconds} seconds you fall up.*everything loose.*on the ceiling.*Press again to stop early.*needs ${FLIP.wait} seconds`, 's'));
       expect(text).toMatch(/twice the fuel of flying/);
     }

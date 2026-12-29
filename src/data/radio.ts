@@ -312,7 +312,7 @@ const TOOTH: RadioMessage = {
 
 const HINGE: RadioMessage = {
   id: 'hinge', trigger: { kind: 'move', move: 'flip' },
-  ...quill('I have wired a hinge of the Vise into your engine. Below ground, press Q, or the second round button above the joypad, and hold on to something. For 5 seconds you fall up, and so does everything loose. You drive on the ceiling, and your drill goes into it. It burns twice the fuel of flying. Press again to stop early. After that, the hinge needs 20 seconds.'),
+  ...quill('I have wired a hinge of the Vise into your engine. Below ground, press Q, or the second round button above the joypad, and hold on to something. For 5 seconds you fall up, and so does everything loose. You drive on the ceiling, and your drill goes into it. The ballast works up there too. Press Down once, or push up twice in a row on a touchscreen. It burns twice the fuel of flying. Press again to stop early. After that, the hinge needs 20 seconds.'),
 };
 
 const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH, HINGE];

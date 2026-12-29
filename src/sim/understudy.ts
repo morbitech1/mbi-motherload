@@ -145,8 +145,8 @@ export type Act =
     }
   /** It is about to turn over by itself, or pretends to. */
   | { kind: 'whirl'; left: number; readonly isFalse: boolean }
-  /** Once it has hit the rig, it goes home from where it lands. */
-  | { kind: 'leap'; hasHit: boolean }
+  /** It wants nothing more from the rig, because it has hit it, or because it only goes home. */
+  | { kind: 'leap'; isDone: boolean }
   /** On the side of the rig. */
   | { kind: 'rev'; left: number; readonly dir: -1 | 1 }
   | { kind: 'charge'; left: number; readonly dir: -1 | 1 }
@@ -365,15 +365,15 @@ function meet(g: Game, u: Understudy, damage: number): void {
     knock(g, u, u.act.kind === 'spent' ? 'roof' : 'duel');
     return;
   }
-  // On its way home, it has no eyes for the rig.
-  const isHomeward = (u.act.kind === 'whirl' && u.way === pull) || (u.act.kind === 'leap' && u.way !== pull);
+  // On its way home, it has no eyes for the rig. A leap at the rig stays one, also if the driver turns over against it.
+  const isHomeward = (u.act.kind === 'whirl' && u.way === pull) || (u.act.kind === 'leap' && u.act.isDone);
   // A rig that falls away from the other side was just there with it.
   const isLeaving = isAtHome(u) && u.way !== pull && rig.vy * pull >= 0;
   const isCalm = isHomeward || isLeaving || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
   if (isCalm) return;
   const isOnPlate = rig.slamming && isAhead && u.act.kind === 'cross' && u.act.guard === 'plate';
   const isHit = hitRig(g, 'understudy', isOnPlate ? U.weightDamage : damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
-  if (isHit && u.act.kind === 'leap') u.act.hasHit = true;
+  if (isHit && u.act.kind === 'leap') u.act.isDone = true;
 }
 
 /** It stands on its side, and does something from there. */
@@ -415,7 +415,7 @@ function touchDown(g: Game, u: Understudy): void {
   }
   if (u.way !== g.flip.pull) { rest(g, u); return; }
   // It got what it came for. Its roof is only there for a driver who got out of its way.
-  if (u.act.kind === 'leap' && u.act.hasHit) { goHome(g, u); return; }
+  if (u.act.kind === 'leap' && u.act.isDone) { goHome(g, u); return; }
   // It is on the side of the rig now.
   const dir = g.rig.x < u.x ? -1 : 1;
   Object.assign(u, { facing: dir, vx: 0, act: { kind: 'rev', left: revSeconds(g), dir } });
@@ -570,7 +570,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       if (u.way !== g.flip.pull) follow(g, u, dt);
       if (act.left > 0) return;
       if (act.isFalse) { doTrick(g, u, { kind: 'sign', trick: 'rocks', left: 0, dir: 1 }); return; }
-      Object.assign(u, { way: -u.way, vy: 0, act: { kind: 'leap', hasHit: false } });
+      Object.assign(u, { way: -u.way, vy: 0, act: { kind: 'leap', isDone: u.way === g.flip.pull } });
       return;
     case 'leap':
       u.vx = approach(u.vx, 0, RIG.airDrag * dt);
@@ -650,8 +650,8 @@ function noticeTurn(g: Game, u: Understudy): void {
       if (!u.act.falls) rest(g, u);
       return;
     case 'leap':
-      // It was on its way home, and home is the other side now.
-      if (u.way === pull) u.way = pull > 0 ? -1 : 1;
+      // If it was on its way home, home is the other side now.
+      if (u.act.isDone && u.way === pull) u.way = pull > 0 ? -1 : 1;
       return;
     default: return;
   }

@@ -1,9 +1,9 @@
-import { FLIP, RIG, WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { bossPlatforms } from '../src/sim/boss';
 import { askFlip, isOwnTurn } from '../src/sim/flip';
 import type { Act, Side, Spot } from '../src/sim/listener';
-import { loadRatio, type Controls, type Game } from '../src/sim/state';
+import { isWaiting, loadRatio, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { isSolid } from '../src/sim/world';
 
@@ -57,7 +57,7 @@ export const giveFlip = (g: Game): void => { g.bossesBeaten = Math.max(g.bossesB
 export function turnOver(g: Game): boolean {
   if (g.flip.pull < 0 || g.flip.wait > 0 || g.rig.y < CEILING) return false;
   askFlip(g);
-  return g.flip.asked === FLIP.remember;
+  return isWaiting(g, 'flip');
 }
 /** The way to the ground or to a boss that the rig falls toward. */
 function room(g: Game): number {
@@ -79,4 +79,4 @@ export function landSoftly(g: Game, keys: Partial<Controls>): Partial<Controls> 
 }
 
 /** Ends a turn early. */
-export const fallBack = (g: Game): void => { if (isOwnTurn(g) && g.flip.asked === 0) askFlip(g); };
+export const fallBack = (g: Game): void => { if (isOwnTurn(g) && !isWaiting(g, 'flip')) askFlip(g); };

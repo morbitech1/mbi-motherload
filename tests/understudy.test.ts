@@ -616,6 +616,41 @@ describe('half beaten', () => {
     expect(u.way).toBe(-1);
   });
 
+  it('a turn against its leap does not stop it: it hits a rig in its way, and its roof does not open', () => {
+    for (const [aside, cost] of [[0, [`understudy ${U.weightDamage}`]], [3.5, []]] as const) {
+      const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: false } });
+      g.rig.x = 20 + aside;
+      run(g, 2 * DT);
+      expect(u.act.kind).toBe('leap');
+      askFlip(g);
+      const seen: string[] = [];
+      const events = play(g, () => ({}), () => { seen.push(u.act.kind); return u.act.kind === 'mirror'; });
+      expect([hurts(events), g.flip.pull, u.way]).toEqual([cost, -1, 1]);
+      expect(new Set(seen)).toEqual(new Set(['leap', 'mirror']));
+    }
+  });
+
+  it('a turn and a turn back at once do not send it home either', () => {
+    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: false } });
+    run(g, 2 * DT);
+    askFlip(g);
+    run(g, 0.2);
+    askFlip(g);
+    const events = play(g, () => ({}), () => u.act.kind !== 'leap');
+    expect(g.flip.pull).toBe(1);
+    expect([hurts(events), u.way]).toEqual([[`understudy ${U.weightDamage}`], 1]);
+  });
+
+  it('on its way home it does not hurt a rig, also if gravity turns over then', () => {
+    for (const turns of [false, true]) {
+      const { g, u } = meet({ hp: HALF - 1, way: 1, y: standsAt(1), act: { kind: 'whirl', left: DT / 2, isFalse: false } }, 20);
+      Object.assign(g.rig, { y: FLOOR - 6, grounded: false });
+      run(g, 2 * DT);
+      if (turns) askFlip(g);
+      expect(hurts(play(g, () => ({}), () => u.act.kind !== 'leap'))).toEqual([]);
+    }
+  });
+
   it('a false one only shakes rocks loose, and the red arrow does not fall for it', () => {
     const aims = [false, true].map((isFalse) => {
       const { g } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.6, isFalse } });
@@ -643,7 +678,7 @@ describe('half beaten', () => {
   });
 
   it('revs up for longer if this rig needs more time to fly over it', () => {
-    const slow = meet({ hp: HALF - 1, x: 12, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap', hasHit: false } });
+    const slow = meet({ hp: HALF - 1, x: 12, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap', isDone: false } });
     Object.assign(slow.g.upgrades, { engine: 0 });
     slow.g.cargo[0] = 60;
     until(slow.g, () => slow.u.act.kind === 'rev');
@@ -740,7 +775,7 @@ describe('a save in the fight with the Understudy', () => {
         const names = [
           act.kind, ...(act.kind === 'sign' ? [act.trick] : []), ...(act.kind === 'whirl' ? [act.isFalse ? 'false' : 'real'] : []),
           ...(act.kind === 'cross' ? [act.guard, ...(act.falls ? ['falls'] : []), ...(act.outdone ? ['outdone'] : [])] : []),
-          ...(act.kind === 'leap' && act.hasHit ? ['has hit'] : []),
+          ...(act.kind === 'leap' && act.isDone ? ['done'] : []),
           ...(act.kind === 'mirror' && act.left < 0 ? ['waits'] : []),
           ...u.rocks.map(({ dust, isTorn }) => (isTorn ? 'torn' : dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
           ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
@@ -763,7 +798,7 @@ describe('a save in the fight with the Understudy', () => {
       });
     }
     for (const name of [
-      'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'has hit', 'rev', 'charge', 'spent', 'flung', 'down',
+      'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'done', 'rev', 'charge', 'spent', 'flung', 'down',
       'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'turned',
     ]) expect(seen, name).toContain(name);
   });

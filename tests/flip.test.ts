@@ -4,13 +4,13 @@ import { hasMove, MOVES } from '../src/data/moves';
 import { bossKind } from '../src/data/bosses';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { askCut } from '../src/sim/cut';
-import { askFlip, turnRig } from '../src/sim/flip';
+import { askFlip, turnBack, turnRig } from '../src/sim/flip';
 import { step, useItem } from '../src/sim/game';
 import { buildOutpost, gateAt, outpostProblem } from '../src/sim/outposts';
 import { fallDamage, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf } from '../src/sim/sight';
-import { fallen } from '../src/sim/slam';
+import { fallen, needsAgain } from '../src/sim/slam';
 import { baySize, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
@@ -131,22 +131,12 @@ describe('a turn', () => {
     expect(kinds([...press(early), ...run(early, 6)])).not.toContain('turnEnds');
   });
 
-  it('begins right after a wait, a dig, or a charge that is over within half a second', () => {
+  it('begins right after a wait or a charge that is over within half a second', () => {
     for (const [wait, comes] of [[0.45, true], [0.55, false]] as const) {
       const g = ready();
       g.flip.wait = wait;
       expect(reasons(press(g))).toHaveLength(comes ? 0 : 1);
       expect(turns(run(g, 0.7))).toHaveLength(comes ? 1 : 0);
-    }
-    for (const [left, comes] of [[0.3, true], [0.9, false]] as const) {
-      const g = ready();
-      until(g, () => g.rig.action.kind === 'digging', { down: true });
-      const { action } = g.rig;
-      if (action.kind !== 'digging') throw new Error('no dig');
-      action.elapsed = action.duration - left;
-      press(g);
-      expect(g.flip.pull).toBe(1);
-      expect(turns(run(g, 1.2))).toHaveLength(comes ? 1 : 0);
     }
     const g = ready();
     askCut(g);
@@ -156,6 +146,37 @@ describe('a turn', () => {
     expect([g.rig.action.kind, g.flip.pull]).toEqual(['charging', 1]);
     until(g, () => g.flip.pull < 0, {}, 0.5);
     expect(g.rig.x).toBe(X + 4);
+  });
+
+  it('ends after a dig that is on when the driver asks for that, however long it takes', () => {
+    const g = ready(0);
+    openUp(g, ROW - 3);
+    press(g);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    press(g);
+    expect(until(g, () => g.rig.action.kind === 'free')).toBeGreaterThan(1);
+    step(g, NO_INPUT, DT);
+    expect(turns(g.events)).toContainEqual({ kind: 'turned', pull: 1, by: 'driver' });
+    expect(openIn(g, ROW - 5, ROW - 4)).toEqual([ROW - 4]);
+  });
+
+  it('does not begin anew with a press that was to end it, if the time or a boss does that first', () => {
+    // The time is over during the dig.
+    const g = ready(0);
+    press(g);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    g.flip.left = 0.1;
+    run(g, 0.2);
+    press(g);
+    expect(turns(run(g, 4))).toEqual([{ kind: 'turned', pull: 1, by: 'clock' }]);
+    // A turn of a boss costs no wait, so a press that still counts could begin one.
+    const h = ready();
+    turnRig(h, -1);
+    askFlip(h);
+    turnRig(h, 1);
+    h.events.length = 0;
+    expect(turns(run(h, 1))).toEqual([]);
+    expect(h.flip.pull).toBe(1);
   });
 
   it('does nothing at the surface, and says why', () => {
@@ -424,16 +445,154 @@ describe('a fall up', () => {
 });
 
 describe('Dead weight toward the ceiling', () => {
+  const KEY = { down: true } as const;
+  /** What the joypad and a press on the game ask for. */
+  const THUMB = { down: true, byScreen: true } as const;
+  /** One short press. Before it, the key is up for a moment. */
+  const pressDown = (g: Game, input: Partial<Controls> = KEY): GameEvent[] => [...run(g, DT), ...run(g, 0.05, input)];
+  const slams = (events: readonly GameEvent[]): boolean => kinds(events).includes('slamReady');
+
+  it('takes one press of the key, as toward the ground, and never asks for another one', () => {
+    for (const seconds of [0, 0.3, 1]) {
+      const g = ready();
+      openUp(g, ROW - 40);
+      press(g);
+      run(g, seconds);
+      pressDown(g);
+      let asks = needsAgain(g);
+      for (let t = 0; t < 1 && !g.rig.slamming; t += DT) { run(g, DT); asks ||= needsAgain(g); }
+      expect([g.rig.slamming, asks], `after ${seconds} s`).toEqual([true, false]);
+    }
+  });
+
+  it('takes two pushes on the screen, one soon after the other, because one push up means only that the driver wants to go up', () => {
+    for (const [seconds, isSoon] of [[0.2, true], [SLAM.twice - 0.1, true], [SLAM.twice + 0.1, false]] as const) {
+      const g = ready();
+      openUp(g, ROW - 40);
+      press(g);
+      const events = [...run(g, 0.3), ...pressDown(g, THUMB), ...run(g, seconds - 0.05), ...run(g, 0.05, THUMB), ...run(g, 0.4)];
+      expect(slams(events), `${seconds} s`).toBe(isSoon);
+      // One more push begins a new pair.
+      if (!isSoon) expect(slams(run(g, 0.2, THUMB))).toBe(true);
+    }
+  });
+
+  it.each([['the mine', false], ['a chamber', true]] as const)('takes a key as a press of its own while a thumb holds the joypad up: %s', (_, isChamber) => {
+    const start = (): Game => {
+      if (isChamber) return inChamber();
+      const g = ready();
+      openUp(g, ROW - 40);
+      return g;
+    };
+    // The thumb pushed up before the turn, and goes on.
+    const g = start();
+    run(g, 0.05, { up: true });
+    press(g, { up: true });
+    expect(slams(run(g, 0.8, THUMB))).toBe(false);
+    expect(fallen(g)).toBeGreaterThan(SLAM.minFall);
+    expect(slams(run(g, 0.05, KEY))).toBe(true);
+    // The key was down before the turn. It is still no new press, and neither is the thumb that stays when the key goes up.
+    const h = start();
+    run(h, 0.05, KEY);
+    if (h.rig.action.kind !== 'free') until(h, () => h.rig.action.kind === 'free');
+    press(h, KEY);
+    expect(slams([...run(h, 0.4, KEY), ...run(h, 0.4, THUMB)])).toBe(false);
+    expect(fallen(h)).toBeGreaterThan(SLAM.minFall);
+    expect(slams(run(h, 0.05, KEY))).toBe(true);
+  });
+
+  it('takes a key as a press of its own during the first push on the screen too', () => {
+    const g = ready();
+    openUp(g, ROW - 40);
+    press(g);
+    run(g, 0.7);
+    expect(slams(run(g, 0.1, THUMB))).toBe(false);
+    expect(needsAgain(g)).toBe(true);
+    expect(slams(run(g, 0.05, KEY))).toBe(true);
+    expect(needsAgain(g)).toBe(false);
+  });
+
+  /** A rig on the floor of the chamber of the Vise, which has only just woken up. */
+  function inChamber(): Game {
+    const g = ready(4, 3);
+    g.bossesBeaten = 4;
+    placeRig(g, 20.5, FLOOR - HH);
+    run(g, 2 * DT);
+    expect(viseOf(g).mode).toBe('fighting');
+    g.events.length = 0;
+    return g;
+  }
+
+  it.each([['the driver', (g: Game) => { press(g); }], ['the boss', (g: Game) => { turnRig(g, -1, { seconds: 3 }); }]])('takes one push on the screen in a chamber, because a fight needs a quick one, in a turn by %s', (_, turnOver) => {
+    const g = inChamber();
+    turnOver(g);
+    expect(g.flip.pull).toBe(-1);
+    pressDown(g, THUMB);
+    let asks = needsAgain(g);
+    for (let t = 0; t < 1 && !g.rig.slamming; t += DT) { run(g, DT); asks ||= needsAgain(g); }
+    expect([g.rig.slamming, asks]).toEqual([true, false]);
+    // A push that goes on through the turn is no new one there either.
+    const h = inChamber();
+    run(h, 0.05, { up: true });
+    turnOver(h);
+    expect(slams(run(h, 0.8, THUMB))).toBe(false);
+    expect(fallen(h)).toBeGreaterThan(SLAM.minFall);
+  });
+
+  it('is not armed by one push on the screen after a turn, so the roof and what is in it stay whole', () => {
+    // The thumb pushes the joypad up, presses the button, and pushes up again.
+    for (const pause of [0.05, 0.4, 1.5]) {
+      const g = ready();
+      openUp(g, ROW - 30);
+      for (const row of [1, 2, 3]) setCell(g.world, COLUMN, ROW - 30 - row, oreCell(2));
+      run(g, 0.3, { up: true });
+      press(g);
+      run(g, pause);
+      const events = [...run(g, 2.5 - pause, THUMB)];
+      expect(kinds(events).filter((kind) => kind === 'slamReady' || kind === 'lost')).toEqual([]);
+      expect(openIn(g, ROW - 33, ROW - 31)).toEqual([]);
+      // It goes on as a dig, and that gets the ore.
+      until(g, () => openIn(g, ROW - 31, ROW - 31).length > 0, THUMB);
+      expect(g.cargo[2]).toBe(1);
+    }
+  });
+
+  it.each([['a key', KEY], ['the screen', THUMB]])('still takes one push toward the ground, also right after the fall back: %s', (_, input) => {
+    for (const before of [{}, THUMB]) {
+      const g = ready();
+      openUp(g, ROW - 40);
+      press(g);
+      run(g, 1);
+      run(g, 0.1, before);
+      press(g);
+      expect(g.flip.pull).toBe(1);
+      run(g, 0.6);
+      expect(slams(run(g, 1.5, input))).toBe(true);
+    }
+  });
+
   it.each([[4, 1], [8, 2], [12, 3], [30, 3]])('breaks the ground above after a fall of %i tiles: rows %i', (tiles, rows) => {
     const g = ready();
     openUp(g, ROW - tiles);
     press(g);
-    const events = [...run(g, 0.1), ...run(g, 4, { down: true })];
+    const events = [...pressDown(g), ...run(g, 4, { down: true })];
     const slams = events.filter(({ kind }) => kind === 'slam');
     expect(slams[0]).toEqual({ kind: 'slam', x: X, y: ROW - tiles, pull: -1, rows, smashed: false });
     expect(kinds(events).filter((kind) => kind === 'slamReady')).toHaveLength(1);
     expect(openIn(g, ROW - tiles - 6, ROW - tiles - 1).length).toBeGreaterThanOrEqual(rows);
     expect(g.rig.hull).toBe(maxHull(g));
+  });
+
+  it.each([['magma', CELL.magma], ['gas', CELL.gas]] as const)('opens %s where it is, over the rig, and stops there', (kind, cell) => {
+    const g = ready();
+    openUp(g, ROW - 13);
+    // Two rows of soil first.
+    setCell(g.world, COLUMN, ROW - 16, cell);
+    press(g);
+    const events = [...pressDown(g), ...run(g, 1.5)];
+    expect(events.filter((e) => e.kind === kind)).toEqual([{ kind, x: X, y: ROW - 16 + 0.5 }]);
+    expect(events.find((e) => e.kind === 'slam')).toMatchObject({ rows: 3 });
+    expect(g.rig.hull).toBeLessThan(maxHull(g));
   });
 
   it('smashes a shelf that is one kind too hard after a fall of 12 tiles, and hurts then', () => {
@@ -443,8 +602,7 @@ describe('Dead weight toward the ceiling', () => {
       for (let x = 0; x < WORLD.width; x++) for (const row of [1, 2]) setCell(g.world, x, ROW - tiles - row, rockCell(0));
       expect(isDiggable(tileOf(rockCell(0)), 0)).toBe(false);
       press(g);
-      run(g, 0.1);
-      const events = run(g, 1.6, { down: true });
+      const events = [...pressDown(g), ...run(g, 1.5, { down: true })];
       expect(events.some((e) => e.kind === 'slam' && e.smashed)).toBe(tiles >= 12);
       expect(openIn(g, ROW - tiles - 2, ROW - tiles - 1)).toHaveLength(tiles >= 12 ? 2 : 0);
       expect(g.rig.hull).toBeLessThan(maxHull(g));
@@ -463,7 +621,7 @@ describe('Dead weight toward the ceiling', () => {
     expect(kinds(run(g, 2.2, { down: true }))).not.toContain('slamReady');
     expect(fallen(g)).toBeGreaterThan(SLAM.minFall + 2);
     run(g, 0.05);
-    expect(kinds(run(g, 0.3, { down: true }))).toContain('slamReady');
+    expect(slams(pressDown(g))).toBe(true);
   });
 
   it.each(['up', 'down'] as const)('does not begin with a push that goes on through the turn: %s', (before) => {
@@ -474,7 +632,7 @@ describe('Dead weight toward the ceiling', () => {
     expect(g.rig.slamming).toBe(false);
     press(g, { [before]: true });
     // The joypad follows the screen. So a thumb that pushed up pushes toward the feet of the rig now.
-    expect(kinds(run(g, 1.6, { down: true }))).not.toContain('slamReady');
+    expect(slams(run(g, 1.6, before === 'up' ? THUMB : KEY))).toBe(false);
     expect(fallen(g)).toBeGreaterThan(SLAM.minFall + 2);
   });
 });
@@ -522,6 +680,33 @@ describe('a charge', () => {
     run(g, 2);
     expect(g.rig.y).toBeCloseTo(ROW + 1 - HH, 5);
     expect([chargeIn(g).y, chargeIn(g).on]).toEqual([ROW - 6 + HH, -1]);
+  });
+
+  it('that falls up out of an open shaft gets no higher than the rig can, and is there after a reload too', () => {
+    const g = ready();
+    openUp(g, 0);
+    placeRig(g, X, 12);
+    g.items.cap = 1;
+    press(g);
+    until(g, () => g.rig.vy <= -RIG.terminalFall || g.rig.y < 3);
+    expect(useItem(g, 'cap')).toBe(true);
+    const [charge] = g.charges;
+    if (!charge) throw new Error('no charge');
+    // The rig stops at the surface. Nothing does that for the charge, as long as the rig falls up.
+    Object.assign(charge, { fuse: 1e6 });
+    let highest = 0;
+    for (let i = 0; i < 3 / DT; i++) {
+      Object.assign(g.rig, { y: 5, vy: 0 });
+      Object.assign(g.flip, { left: 1 });
+      step(g, NO_INPUT, DT);
+      highest = Math.min(highest, charge.y);
+    }
+    expect(highest).toBe(-WORLD.skyCeiling);
+    expect(reload(g).charges[0]).toMatchObject({ y: charge.y, vy: charge.vy });
+    // It comes back down as soon as gravity does.
+    turnBack(g);
+    run(g, 1);
+    expect(charge.y).toBeGreaterThan(-WORLD.skyCeiling + 5);
   });
 
   it('in the air turns over with the rig, and never gets into the ground', () => {
@@ -663,6 +848,25 @@ describe('the save', () => {
       run(h, 2, { down: true });
       expect(seen(h)).toEqual(seen(g));
     }
+  });
+
+  it('keeps the first of two pushes for a slam, and no longer than it counts', () => {
+    const g = ready();
+    openUp(g, ROW - 40);
+    press(g);
+    run(g, 0.6);
+    const push = { down: true, byScreen: true };
+    run(g, 0.1, push);
+    const again = (h: Game): boolean => kinds(run(h, 0.3, push)).includes('slamReady');
+    // A thumb that still holds the first push does not begin a second one with the reload.
+    expect([again(g), again(reload(g))]).toEqual([false, false]);
+    run(g, 0.1);
+    const old = reload(g, (data) => { delete data.rig.again; });
+    const late = reload(g, (data) => { data.rig.again = 1e6; });
+    expect(late.rig.again).toBe(SLAM.twice);
+    expect([again(reload(g)), again(old)]).toEqual([true, false]);
+    run(late, SLAM.twice + 0.1);
+    expect(again(late)).toBe(false);
   });
 
   it('keeps a charge on the ceiling, and one that falls up', () => {
