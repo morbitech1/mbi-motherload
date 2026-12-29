@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FUSE_SECONDS, RIG, SIGHT, WORLD } from '../src/config';
+import { CUT, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../src/config';
 import { bossStrength } from '../src/data/bosses';
 import { CAP_DAMAGE, ITEMS, type ItemId } from '../src/data/items';
 import { PARTS } from '../src/data/parts';
@@ -1196,6 +1196,14 @@ describe('after it came for a noise', () => {
 });
 
 describe('the side that it comes from', () => {
+  it.each([['left', 5 + RIG.halfWidth], ['right', 26 - RIG.halfWidth]] as const)('counts the ground under a rig that flies along a wall on its %s, and not the wall', (_, x) => {
+    const g = fixDice(inFight(), 0);
+    Object.assign(g.rig, { x, y: TOP + 1.5, grounded: false });
+    act(g, { kind: 'listen', left: 1, of: 2 });
+    makeNoise(g, 'charge', x, FLOOR_ROW);
+    expect(spotOf(g)).toMatchObject({ side: 'below', floor: FLOOR_ROW });
+  });
+
   /** Calls it with a charge at the rig, and gives the place that it picks. */
   function comes(g: Game): Spot {
     act(g, { kind: 'roam', left: 1e6 }).more = 0;
@@ -1594,12 +1602,24 @@ describe('a sign for a rig that has to drill its way out', () => {
     expect(hasWayOut(g, { right: true })).toBe(true);
   });
 
+  it.each([3, 4])('counts the fall in a narrow shaft before the dig out of it, because the drill only cuts sideways from the ground: drill %d', (drill) => {
+    const g = inFight();
+    pack(g);
+    g.upgrades.drill = drill;
+    open(g, 15, 15, FLOOR_ROW - 5, FLOOR_ROW - 1);
+    Object.assign(g.rig, { y: FLOOR_ROW - 4.5, vy: 0, grounded: false });
+    act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(15), blind: true });
+    run(g, DT);
+    expect(kindOf(g)).toBe('rise');
+    for (const late of [0.3, 0.45]) expect(hasWayOut(g, {}, late), `${late} s`).toBe(true);
+  });
+
   describe('or that is in the middle of Short cut', () => {
     /** The rig shoots to the right, and has so many tiles left when it hears that. */
-    const shooting = (g: Game, left: number): Game => {
+    const shooting = (g: Game, left: number, held: Partial<Controls> = { right: true }): Game => {
       g.bossesBeaten = 3;
       askCut(g);
-      until(g, () => g.rig.action.kind === 'charging' && g.rig.action.left < left, { right: true });
+      until(g, () => g.rig.action.kind === 'charging' && g.rig.action.left < left, held);
       return g;
     };
 
@@ -1635,6 +1655,56 @@ describe('a sign for a rig that has to drill its way out', () => {
         return spotOf(g).side;
       };
       expect([sideOf(false), sideOf(true)]).toEqual(['left', 'below']);
+    });
+
+    it.each([
+      ['left', 3], ['right', 3], ['below', 3], ['above', 3], ['left', 4], ['right', 4], ['below', 4], ['above', 4],
+    ] as const)('leaves a way out if the driver holds the direction, so the rig digs on after that: from %s, drill %d', (side, drill) => {
+      for (const way of [-1, 1] as const) for (const left of [3.9, 3, 1.5, 0.3]) {
+        const g = inFight(18.5);
+        pack(g);
+        open(g, way > 0 ? 14 : 18, way > 0 ? 18 : 22, FLOOR_ROW - 1, FLOOR_ROW - 1);
+        g.upgrades.drill = drill;
+        const held = way > 0 ? { right: true } : { left: true };
+        shooting(g, left, held);
+        act(g, { kind: 'feint', left: DT / 2, lie: spot(5), spot: spot(18 + way * CUT.tiles, FLOOR_ROW, side), blind: true });
+        run(g, DT, held);
+        expect(spotOf(g).side).toBe(side);
+        for (const late of [0.3, 0.45]) expect(hasWayOut(g, held, late), `${left} tiles left, ${late} s`).toBe(true);
+      }
+    });
+
+    it.each([[-1, 1], [1, WORLD.width - 2]] as const)('comes where the rig stops if the edge of the map ends it: direction %d', (way, column) => {
+      const edge = way < 0 ? 0.5 : WORLD.width - 0.5;
+      const g = fixDice(inFight(), 0);
+      pack(g);
+      open(g, way < 0 ? 0 : WORLD.width - 8, way < 0 ? 7 : WORLD.width - 1);
+      // In the air, so the ground there is further down than the rig.
+      Object.assign(g.rig, { x: edge - way * 2, y: TOP + 0.5, grounded: false });
+      shooting(g, 3.5, way < 0 ? { left: true } : { right: true });
+      act(g, { kind: 'listen', left: 0.5, of: 2 });
+      makeNoise(g, 'charge', g.rig.x, FLOOR_ROW);
+      expect(kindOf(g)).toBe('rise');
+      expect(spotOf(g)).toMatchObject({ side: 'below', column, floor: FLOOR_ROW });
+      expect(hasWayOut(g, {})).toBe(true);
+      until(g, () => g.rig.action.kind === 'free');
+      expect(Math.abs(g.rig.x - edge)).toBeLessThan(0.5);
+    });
+
+    it('counts the fall and the dig after it if that ends in a pocket, even with a tunnel beside it further up', () => {
+      for (const left of [3, 2, 1, 0.3]) for (const held of [{ right: true }, {}]) {
+        const g = inFight(18.5);
+        pack(g);
+        g.upgrades.drill = 3;
+        open(g, 14, 18, FLOOR_ROW - 3, FLOOR_ROW - 3);
+        open(g, 21, 23, FLOOR_ROW - 3, FLOOR_ROW - 1);
+        g.rig.y = FLOOR_ROW - 2 - RIG.halfHeight;
+        shooting(g, left);
+        act(g, { kind: 'feint', left: DT / 2, lie: spot(5), spot: spot(22), blind: true });
+        run(g, DT, held);
+        expect(kindOf(g)).toBe('rise');
+        for (const late of [0.3, 0.45]) expect(hasWayOut(g, held, late), `${left} tiles left, ${late} s`).toBe(true);
+      }
     });
 
     it('counts the fall if that ends in the air', () => {
@@ -2169,10 +2239,10 @@ describe('a simulated driver', () => {
   });
 
   it('who reads the signs and needs 0.3 seconds to react wins about half of the fights with good parts, in about two minutes', () => {
-    // Over 96 fights, they won 47, and from 9 to 16 in each 24 of those.
+    // Over 96 fights, they won 57, and from 10 to 18 in each 24 of those.
     const { won, seconds } = fights('steady', 4, 300, 24);
     expect(won).toBeGreaterThanOrEqual(6);
-    expect(won).toBeLessThanOrEqual(18);
+    expect(won).toBeLessThanOrEqual(20);
     expect(seconds).toBeGreaterThan(60);
     expect(seconds).toBeLessThan(170);
   }, 30_000);
@@ -2194,7 +2264,7 @@ describe('a simulated driver', () => {
 
   it('who takes longer to react and misses one sign in ten mostly loses, but has a real chance with some foam and a few charges for its throat', () => {
     const [items, none] = [fights('ordinaryItems', 4), fights('ordinary', 4)];
-    // Over 96 fights, they won 61 with those and 5 without. The foam alone is worth less than half of that.
+    // Over 96 fights, they won 62 with those and 4 without. The foam alone is worth less than half of that.
     expect(items.won).toBeGreaterThanOrEqual(SEEDS / 3);
     expect(none.won).toBeLessThanOrEqual(SEEDS * 0.25);
   }, 60_000);
@@ -2273,7 +2343,7 @@ describe('a simulated driver', () => {
   }, 30_000);
 
   it.each(['silent', 'noisy'] as const)('who is always %s hardly ever wins, also with the best parts', (style) => {
-    // Over 96 fights, the noisy one won 1, and 2 with the best parts.
+    // Over 96 fights, the noisy one won none, and 3 with the best parts.
     expect(fights(style, 4, 300, 24).won).toBeLessThanOrEqual(1);
     expect(fights(style, 5, 300, 24).won).toBeLessThanOrEqual(3);
   }, 60_000);

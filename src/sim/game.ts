@@ -180,7 +180,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     sendRadio(g, (t) => t.kind === 'bossHalf');
   }
   // It comes once, so it does not go out with the hit that ends the fight. Nobody would see it then.
-  if (g.status.kind === 'active' && g.boss.mode === 'fighting' && g.events.some((event) => event.kind === 'caught' && event.isUnderRoof)) sendRadio(g, (t) => t.kind === 'bossRoof');
+  if (g.status.kind === 'active' && g.events.some((event) => event.kind === 'caught' && event.isUnderRoof)) sendRadio(g, (t) => t.kind === 'bossRoof');
   if (g.boss.mode === 'fighting' && isOnLastJaw(g)) sendRadio(g, (t) => t.kind === 'bossLast');
   if (hasWon(g)) {
     sendRadio(g, (t) => t.kind === 'bossFalls');

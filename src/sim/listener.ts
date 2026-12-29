@@ -344,9 +344,9 @@ export function listenerDangers({ rig }: Game, { act }: Listener): readonly Dang
 const HOLLOW_ROWS = 3;
 const HOLE_ROWS = 3;
 
-/** The first solid row at or under a point, for something as wide as the rig. */
+/** The first solid row at or under a point, for something as wide as the rig. A wall that it only touches is no ground to stand on. */
 function floorUnder(world: World, x: number, feet: number): number {
-  const columns = [Math.floor(x - RIG.halfWidth), Math.floor(x + RIG.halfWidth)];
+  const columns = [Math.floor(x - RIG.halfWidth + 0.01), Math.floor(x + RIG.halfWidth - 0.01)];
   // A blast opens the ground below it, also what is under the chamber.
   let row = clamp(Math.floor(feet + 0.01), CEILING, FLOOR);
   while (row < FLOOR && !columns.some((column) => isSolid(world, column, row))) row++;
@@ -653,6 +653,10 @@ function whenSeen(g: Game): Start {
     const { x, y } = placeOf(g);
     const feet = y + RIG.halfHeight;
     const ground = floorUnder(world, x, feet);
+    const next = Math.floor(x) + action.dir;
+    // Most drivers still hold the direction then, and dig on into the next tile. Short cut is over so soon that they cannot let go before that.
+    const goesOn = ground - feet < 0.01 && getCell(world, next, Math.floor(y)) === CELL.loose;
+    if (goesOn) return { x: next + 0.5, y, vx: 0, vy: 0, rest: Math.max(0, action.left / CUT.speed + tile - late) };
     // It falls from the moment that Short cut ends, so in the air it never stands still.
     const fall = Math.max(0.01, late - action.left / CUT.speed);
     return { x, y: Math.min(ground, feet + (RIG.gravity * fall ** 2) / 2) - RIG.halfHeight, vx: 0, vy: ground - feet > 0.01 ? RIG.gravity * fall : 0, rest: 0 };
@@ -663,8 +667,7 @@ function whenSeen(g: Game): Start {
   const goes = rig.driving ? facing * driveSpeed(g) : rig.vx;
   const x = wall === null ? clamp(rig.x + goes * late, RIG.halfWidth, world.width - RIG.halfWidth) : wall + 0.5 - facing * (0.5 + RIG.halfWidth);
   const vx = wall === null ? goes : 0;
-  // Right at a wall, its edge is no ground to stand on.
-  const ground = floorUnder(world, wall === null ? x : x - facing * 0.01, rig.y + RIG.halfHeight) - RIG.halfHeight;
+  const ground = floorUnder(world, x, rig.y + RIG.halfHeight) - RIG.halfHeight;
   const pull = rig.thrusting ? -RIG.climbAccel : RIG.gravity;
   const y = rig.y + rig.vy * late + (pull * late ** 2) / 2;
   if (y >= ground) return { x, y: ground, vx, vy: 0, rest: wall === null ? 0 : tile };
@@ -686,13 +689,15 @@ function secondsAside(g: Game, spot: Spot, { x, y, vx, vy, rest }: Start): numbe
   const { world } = g;
   const { left, right } = pathOf(spot);
   const [speed, accel] = [driveSpeed(g), vy === 0 ? RIG.groundAccel : RIG.airAccel];
+  const drop = vy === 0 ? 0 : floorUnder(world, x, y + RIG.halfHeight) - y - RIG.halfHeight;
   const ways = [{ end: left, side: -1 }, { end: right, side: 1 }].filter(({ end }) => end > 0 && end < world.width).map(({ end, side }) => {
     const far = (end - x) * side + RIG.halfWidth;
-    const isOpen = wallTo(world, x - side * RIG.halfWidth, end + side * 0.5, y) === null;
+    // A rig that falls can miss a way that is only open up here.
+    const isOpen = [y, vy > 0 ? y + drop : y].every((row) => wallTo(world, x - side * RIG.halfWidth, end + side * 0.5, row) === null);
     if (isOpen) return { isOpen, seconds: far / speed + (speed - vx * side) ** 2 / (2 * accel * speed) + secondsInHole(world, { x, y, vy }, end + side * 0.5) };
-    return { isOpen, seconds: Math.max(LISTENER.climbSeconds, Math.ceil(far) * soilSeconds(g, y) * DIG.looseShare) };
+    return { isOpen, seconds: secondsFor(drop, vy, RIG.gravity) + Math.max(LISTENER.climbSeconds, Math.ceil(far) * soilSeconds(g, y) * DIG.looseShare) };
   });
-  // In the air, it cannot drill to the side. So an open way comes first there.
+  // In the air, it cannot drill to the side before it lands. So an open way comes first there.
   const flown = vy === 0 ? [] : ways.filter(({ isOpen }) => isOpen);
   return rest + Math.min(...(flown.length > 0 ? flown : ways).map(({ seconds }) => seconds));
 }
