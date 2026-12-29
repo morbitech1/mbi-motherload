@@ -249,7 +249,10 @@ describe('the rig of practice', () => {
     // Another try is with the same rig.
     lose();
     expect(button('rig').textContent).toBe('RigTier 5 parts');
+    expect(button('start').textContent).toBe('Try again');
     button('rig').click();
+    // It is another fight now, so the menu no longer says how the last one ended.
+    expect(button('start').textContent).toBe('Start');
     button('start').click();
     expect(currentGame().upgrades).toEqual(TIERS);
     tap('Escape');
