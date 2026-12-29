@@ -9,10 +9,12 @@ export interface FeedbackEnv {
   readonly FEEDBACK_TOKEN?: string;
 }
 
-/** A report has far fewer, also after a run that went everywhere. This holds for the sealed text and for what is in it. */
-const MOST_CHARACTERS = 100_000;
+/** Twice as many as the largest report has, with a whole world explored and 300 runs lost. This holds for the sealed text and for what is in it. */
+const MOST_CHARACTERS = 70_000;
 const MOST_A_DAY = 50;
 const DAY = 24 * 60 * 60 * 1000;
+/** For so long, the Worker remembers that a day is full. Not longer, because the owner can delete issues. */
+const REMEMBERS = 5 * 60 * 1000;
 /** For each of the two questions to GitHub. The page waits 15 seconds, and must not give up on a report that still arrives. */
 const PATIENCE = 6_000;
 
@@ -35,6 +37,9 @@ const ask = ({ FEEDBACK_REPO, FEEDBACK_TOKEN }: FeedbackEnv, query: string, issu
     signal: AbortSignal.timeout(PATIENCE),
   });
 
+/** Until when nobody has to ask GitHub, because the day was full. Each copy of the Worker has its own. */
+let fullUntil = 0;
+
 /**
  * Creates the issue, unless there were too many today. GitHub does the counting, so nothing has to be stored here.
  * Every issue and pull request counts, because GitHub leaves out the labels of a report if the token may not set them.
@@ -44,12 +49,16 @@ async function hand(env: FeedbackEnv, issue: Issue): Promise<201 | 429 | 502> {
     console.error(`GitHub answered ${status}.`);
     return 502;
   };
+  if (Date.now() < fullUntil) return 429;
   try {
     const earlier = await ask(env, `?state=all&sort=created&direction=desc&per_page=1&page=${MOST_A_DAY}`);
     if (!earlier.ok) return refused(earlier.status);
     const found: unknown = await earlier.json();
     const { created_at: at }: Record<string, unknown> = Object(Array.isArray(found) ? found[0] : null);
-    if (typeof at === 'string' && Date.now() - Date.parse(at) < DAY) return 429;
+    if (typeof at === 'string' && Date.now() - Date.parse(at) < DAY) {
+      fullUntil = Math.min(Date.now() + REMEMBERS, Date.parse(at) + DAY);
+      return 429;
+    }
     const { status } = await ask(env, '', issue);
     return status === 201 ? 201 : refused(status);
   } catch {

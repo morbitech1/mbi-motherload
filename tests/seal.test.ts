@@ -28,6 +28,20 @@ describe('a sealed text', () => {
     expect(await unseal(await seal(long))).toEqual({ kind: 'open', content: long });
   });
 
+  it('goes in slices to a reader with a limit, because the one of Cloudflare unpacks all that it has at once', async () => {
+    const dice = makeRng(4);
+    const text = await seal(Array.from({ length: 5_000 }, dice));
+    const given: number[] = [];
+    vi.stubGlobal('DecompressionStream', function () {
+      const most = { highWaterMark: Infinity };
+      return new TransformStream<Uint8Array, Uint8Array>({ transform(bytes, flow) { given.push(bytes.length); flow.enqueue(new Uint8Array(1_000_000).fill(65)); } }, most, most);
+    });
+    expect(text.length).toBeGreaterThan(40_000);
+    expect(await unseal(text, 100_000)).toEqual({ kind: 'refused', fault: 'damaged' });
+    await new Promise((done) => { setTimeout(done, 50); });
+    expect(given).toEqual([4_096]);
+  });
+
   it('is one line that an address can hold, and tells nobody what is in it', async () => {
     const text = await seal(CONTENT);
     expect(text).toMatch(/^GH1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);

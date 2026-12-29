@@ -29,6 +29,23 @@ const toBytes = (text: string): Uint8Array<ArrayBuffer> => new Uint8Array(base64
 const pass = (body: BodyInit, through: CompressionStream | DecompressionStream): Response =>
   new Response(new Response(body).body?.pipeThrough(through));
 
+const SLICE = 4_096;
+
+/**
+ * Hands out bytes in slices, with a pause before each. Cloudflare's runtime unpacks all that it has before anybody reads
+ * the first of it, so only the pause lets a reader stop in time.
+ */
+function inSlices(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array<ArrayBuffer>> {
+  let at = 0;
+  return new ReadableStream({
+    async pull(flow) {
+      await new Promise((done) => { setTimeout(done); });
+      if (at < bytes.length) flow.enqueue(bytes.subarray(at, at += SLICE));
+      else flow.close();
+    },
+  });
+}
+
 /** The text of a stream, or null if it has more characters than `most`. It stops reading then. */
 export async function readText(body: ReadableStream<BufferSource> | null, most: number): Promise<string | null> {
   const reader = body?.pipeThrough(new TextDecoderStream()).getReader();
@@ -69,7 +86,8 @@ export async function unseal(text: string, most?: number): Promise<Unsealed> {
   if (await sign(signed) !== signature) return { kind: 'refused', fault: 'damaged' };
   if (Number(version) > VERSION) return { kind: 'refused', fault: 'newer' };
   try {
-    const unpacked = pass(toBytes(packed), new DecompressionStream('deflate-raw'));
+    const bytes = toBytes(packed);
+    const unpacked = pass(most === undefined ? bytes : inSlices(bytes), new DecompressionStream('deflate-raw'));
     // An empty text is no JSON, so a text over the limit ends below as well.
     return { kind: 'open', content: most === undefined ? await unpacked.json() : JSON.parse(await readText(unpacked.body, most) ?? '') };
   } catch {

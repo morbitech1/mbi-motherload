@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { ACHIEVEMENT_IDS } from '../src/data/achievements';
+import { radioFor } from '../src/data/radio';
+import { loadProfile, saveProfile } from '../src/sim/profile';
 import { saveGame, loadGame } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
 import { createGame } from '../src/sim/state';
-import { issueOf, MOST_TEXT, parseReport, type Report } from '../src/sim/report';
+import { issueOf, MOST_TEXT, parseReport, toLine, type Report } from '../src/sim/report';
 import { CELL } from '../src/sim/tiles';
 import { collectSave, readSave, sealSave, storeOf } from '../src/sim/transfer';
 import { setCell } from '../src/sim/world';
@@ -119,6 +122,18 @@ The bell fell through the floor.
     expect(title).not.toMatch(/[@#`\n]/);
   });
 
+  it('has no signs in its title that turn the text around, and takes none in a line', async () => {
+    const marks = '\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069';
+    await send({ text: `${marks}gpj.\u202eexe` });
+    expect(lastIssue().title).toBe('Bug: gpj.exe');
+    github.mockClear();
+    for (const mark of marks) for (const key of ['place', 'browser'] as const) {
+      expect((await send({ [key]: `a${mark}b` })).status).toBe(400);
+      expect(toLine(`a${mark}b`)).toBe('a b');
+    }
+    expect(github).not.toHaveBeenCalled();
+  });
+
   it('keeps a text in another alphabet, and cuts its title between two letters', async () => {
     const text = `Звон\n鐘が落ちた ${'🔔'.repeat(80)}`;
     await send({ text });
@@ -142,23 +157,34 @@ The bell fell through the floor.
     expect(loadGame(storeOf(result.save))).toMatchObject({ kind: 'loaded', game: { seed: 7, cash: 4_321 } });
   });
 
-  it('has room for the save of a run that went everywhere', async () => {
+  it('has room for twice as much as the largest report, from a driver who went everywhere and has lost 300 runs', async () => {
     const [store, g, dice] = [makeStore(), createGame(5), makeRng(3)];
-    for (let y = 0; y < WORLD.soilRows; y++) for (let x = 0; x < WORLD.width; x++) if (dice() < 0.5) setCell(g.world, x, y, CELL.empty);
-    g.seen.forEach((_, i) => { g.seen[i] = dice() < 0.5 ? 1 : 0; });
+    const upTo = (most: number): number => Math.floor(dice() * most);
+    // A share of 85 percent makes the longest text. If everything is dug, less of it is a surprise.
+    for (let y = 0; y < WORLD.soilRows; y++) for (let x = 0; x < WORLD.width; x++) if (dice() < 0.85) setCell(g.world, x, y, CELL.empty);
+    g.seen.forEach((_, i) => { g.seen[i] = upTo(2); });
+    g.cargo.forEach((_, i) => { g.cargo[i] = upTo(90); });
+    g.radioLog.push(...radioFor(0).map(({ id }) => id));
+    for (let i = 0; i < 5; i++) g.outposts.push({ x: upTo(40), row: 10 + upTo(490) });
+    for (let i = 0; i < 20; i++) g.charges.push({ x: dice() * 40, y: dice() * 500, vy: dice(), radius: 2, bossDamage: 140, maxRock: 3, fuse: dice(), seenBelow: dice() * 500 });
+    const achievements = Object.fromEntries(ACHIEVEMENT_IDS.map((id) => [id, { at: Date.now() - upTo(1e10), run: { number: upTo(300), seconds: dice() * 1e4 } }]));
+    saveProfile(store, { ...loadProfile(store), runsEnded: 300, endedSeeds: Array.from({ length: 300 }, () => upTo(2 ** 31)), achievements });
     saveGame(store, g);
     const save = await sealSave(collectSave(store, true));
-    expect(save.length).toBeGreaterThan(14_000);
-    // Four times as much as that still gets in.
-    expect((await seal({ ...REPORT, save })).length * 4).toBeLessThan(100_000);
-    expect((await send({ save, text: '`'.repeat(MOST_TEXT) })).status).toBe(201);
+    expect(save.length).toBeGreaterThan(22_000);
+    // Chinese takes the most room.
+    const text = String.fromCharCode(...Array.from({ length: MOST_TEXT }, () => 0x4e00 + upTo(20_000)));
+    const line = (): string => String.fromCharCode(...Array.from({ length: 400 }, () => 0x61 + upTo(26)));
+    const largest = { save, text, place: line(), browser: line() };
+    const { length } = await seal({ ...REPORT, ...largest });
+    expect(length).toBeGreaterThan(30_000);
+    expect(length * 2).toBeLessThan(70_000);
+    expect((await send(largest)).status).toBe(201);
     expect(lastIssue().body).toContain(save);
   });
 
   it('leaves out a save that GitHub would refuse for its length', async () => {
-    const dice = makeRng(8);
-    const letters = (length: number): string => Array.from({ length }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef'[Math.floor(dice() * 32)]).join('');
-    expect((await send({ save: `GH1.${letters(66_000)}.a` })).status).toBe(201);
+    expect((await send({ save: `GH1.${'a'.repeat(66_000)}.a` })).status).toBe(201);
     expect(lastIssue().body).toContain('The save is too long for an issue, so it is not in this report.');
     expect(lastIssue().body).toContain('The bell fell through the floor.');
     expect(lastIssue().body.length).toBeLessThan(1_000);
@@ -222,11 +248,11 @@ describe('what the Worker refuses', () => {
   });
 
   it('far more than a report has, before it has read all of it', async () => {
-    await refuses(ask('POST', 'a'.repeat(100_001)), 413);
+    await refuses(ask('POST', 'a'.repeat(70_001)), 413);
     const pulled = vi.fn((flow: ReadableStreamDefaultController) => { flow.enqueue(new Uint8Array(10_000).fill(65)); });
     await refuses(ask('POST', new ReadableStream({ pull: pulled })), 413);
     expect(pulled.mock.calls.length).toBeLessThan(20);
-    await refuses(ask('POST', new ReadableStream({ pull: pulled }), { headers: { 'Content-Length': '100001' } }), 413);
+    await refuses(ask('POST', new ReadableStream({ pull: pulled }), { headers: { 'Content-Length': '70001' } }), 413);
     expect(pulled.mock.calls.length).toBeLessThan(22);
   });
 
@@ -261,17 +287,38 @@ describe('the question whether it takes reports', () => {
 });
 
 describe('the limit for a day', () => {
+  // Each test has a day of its own, because the Worker remembers a full one for some minutes.
+  const startOn = (month: number): void => { vi.useFakeTimers({ now: Date.UTC(2026, month, 1, 12), toFake: ['Date'] }); };
+  const later = (milliseconds: number): void => { vi.setSystemTime(Date.now() + milliseconds); };
+  const MINUTE = HOUR / 60;
+
   it('refuses the 51st report, until the first of the last 50 is a day old', async () => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 29, 12), toFake: ['Date'] });
+    startOn(0);
     for (let i = 0; i < 50; i++) expect((await send()).status, `report ${i + 1}`).toBe(201);
-    vi.setSystemTime(Date.now() + 23 * HOUR);
+    later(24 * HOUR - MINUTE);
     expect((await send()).status).toBe(429);
     expect(issues).toHaveLength(50);
-    vi.setSystemTime(Date.now() + HOUR);
+    // The five minutes of its memory are not over, but the day is.
+    later(MINUTE);
+    expect((await send()).status).toBe(201);
+  });
+
+  it('asks GitHub only every five minutes while the day is full, and notices when the owner deletes issues', async () => {
+    startOn(1);
+    for (let i = 0; i < 50; i++) await send();
+    github.mockClear();
+    for (let i = 0; i < 20; i++) expect((await send()).status).toBe(429);
+    expect(github).toHaveBeenCalledOnce();
+    issues.pop();
+    later(5 * MINUTE - 1);
+    expect((await send()).status).toBe(429);
+    expect(github).toHaveBeenCalledOnce();
+    later(1);
     expect((await send()).status).toBe(201);
   });
 
   it('counts every issue, because GitHub drops the labels of a token that may not set them', async () => {
+    startOn(2);
     const other = (): Made => ({ title: '', body: '', labels: [], created_at: new Date().toISOString() });
     issues = Array.from({ length: 48 }, other);
     for (let i = 0; i < 2; i++) {

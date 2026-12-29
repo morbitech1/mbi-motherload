@@ -32,8 +32,8 @@ const MOST_LINE = 400;
 const MOST_BODY = 65_000;
 const MOST_TITLE = 60;
 
-/** What would end a piece of code in the middle of a line, or the line itself. Half an emoji is not text either. */
-const NOT_IN_LINE = /[`\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu;
+/** What would end a piece of code in the middle of a line, or the line itself, or turn the text after it around. Half an emoji is not text either. */
+const NOT_IN_LINE = /[`\p{Bidi_Control}\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/gu;
 
 /** Makes one line of a text that the browser gives, so the Worker takes it. */
 export const toLine = (text: string): string => text.slice(0, MOST_LINE).replace(NOT_IN_LINE, ' ').trim() || 'unknown';
@@ -58,9 +58,9 @@ export interface Issue {
   readonly labels: readonly string[];
 }
 
-/** Takes whole letters, so no emoji breaks, and leaves out the signs that GitHub could read as more than text. */
+/** Takes whole letters, so no emoji breaks. Leaves out the signs that GitHub could read as more than text, and those that turn a text around. */
 function firstWords(text: string): string {
-  const letters = [...text.replace(/[`@#]/g, '').replace(/\s+/g, ' ').trim()];
+  const letters = [...text.replace(/[`@#\p{Bidi_Control}]/gu, '').replace(/\s+/g, ' ').trim()];
   if (letters.length <= MOST_TITLE) return letters.join('');
   return `${letters.slice(0, MOST_TITLE).join('').replace(/ [^ ]*$/, '').replace(/[.,:;]+$/, '')}...`;
 }
