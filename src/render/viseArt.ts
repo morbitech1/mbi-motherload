@@ -2,8 +2,9 @@ import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
 import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
-import { hash2 } from '../util';
+import { clamp, hash2, lerp } from '../util';
 import { disc, poly, type Ctx } from './canvas';
+import type { Area } from './pointerPlaces';
 
 const INK = '#14131c';
 const IRON = '#5c6672';
@@ -302,6 +303,79 @@ function drawShot(ctx: Ctx, { side, row, x, warn }: Shot, time: number): void {
   ctx.lineWidth = 0.08;
   ctx.strokeStyle = INK;
   ctx.stroke();
+  ctx.restore();
+}
+
+/** The mark at the edge of the screen grows while a jaw comes closer by this many tiles. */
+export const MARK_TILES = 6;
+/** How long its teeth are at first and at the end, and how thick the plate is behind them. */
+const MARK_LENGTH = [0.35, 0.95] as const;
+const MARK_PLATE = 0.22;
+/** Its teeth make room for a panel, but they stay within this share of the screen. */
+const MARK_SHARE = 0.3;
+
+/** What the screen shows of the world, and the panels over it, in tiles. */
+export interface Shown {
+  readonly left: number;
+  readonly right: number;
+  /** The panels are only measured when there is a mark. */
+  readonly panels: () => readonly Area[];
+}
+
+/** Where the plate of a tooth starts, so that no panel covers the middle of the tooth, or null if there is no room. */
+function markPlace(panels: readonly Area[], edge: number, dir: -1 | 1, width: number, top: number, most: number): number | null {
+  let x = edge;
+  // Each step gets past one panel.
+  for (const _ of panels) {
+    const [left, right] = [Math.min(x, x + dir * width), Math.max(x, x + dir * width)];
+    const over = panels.find((panel) => panel.left < right && panel.right > left && panel.top < top + 1.5 && panel.bottom > top + 0.5);
+    if (!over) break;
+    x = dir > 0 ? over.right : over.left;
+  }
+  return Math.abs(x - edge) > most ? null : x;
+}
+
+/**
+ * A small jaw at the edge of the screen while the real one is outside of it. A narrow screen shows that one too late
+ * to time a charge. The small one has the same gap, and its cracked tooth is orange once the light shows.
+ */
+export function drawViseMarks(ctx: Ctx, v: Vise, { left, right, panels }: Shown, scale: number, time: number): void {
+  const { turn } = v;
+  if (v.mode !== 'fighting' || (turn.kind !== 'sign' && turn.kind !== 'close')) return;
+  const { bite } = turn;
+  const hidden = wholeSides(v).filter((side) => (side === 0 ? tipsOf(v, 0) < left : tipsOf(v, 1) > right));
+  if (hidden.length === 0) return;
+  const covers = panels();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, CEILING, right - left, WORLD.chamberRows);
+  ctx.clip();
+  ctx.lineJoin = 'round';
+  for (const side of hidden) {
+    const [edge, dir] = side === 0 ? [left, 1] as const : [right, -1] as const;
+    const near = clamp(1 - Math.abs(tipsOf(v, side) - edge) / MARK_TILES, 0, 1);
+    const plate = MARK_PLATE * scale;
+    const length = lerp(...MARK_LENGTH, near) * scale;
+    // The jaw that goes first trembles here too.
+    const shake = turn.kind === 'sign' && bite.first === side ? Math.sin(time * 75) * 0.06 : 0;
+    for (let slot = 0; slot < VISE.slots; slot++) {
+      const top = slotTop(bite, slot);
+      const place = markPlace(covers, edge, dir, plate + length, top, (right - left) * MARK_SHARE);
+      if (place === null) continue;
+      const look = lookOf(bite, side, slot);
+      const gum = place + dir * plate + shake;
+      ctx.fillStyle = look === 'gap' ? LIGHT : IRON;
+      ctx.fillRect(Math.min(place, gum), top + 0.04, Math.abs(gum - place), VISE.slotRows - 0.08);
+      if (look === 'gap') continue;
+      const tip = gum + dir * length;
+      poly(ctx, [[gum, top + 0.2], [tip, top + 0.8], [tip, top + 1.2], [gum, top + 1.8]]);
+      ctx.fillStyle = look === 'crack' ? AMBER : TOOTH;
+      ctx.fill();
+      ctx.lineWidth = 0.08;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { Effects } from '../src/render/fx';
 import { Scene } from '../src/render/scene';
@@ -148,6 +148,93 @@ describe('the light', () => {
       });
       expect(slides.length).toBeGreaterThan(8);
     }
+  });
+});
+
+describe('the mark at the edge of the screen', () => {
+  const size = { innerWidth: window.innerWidth, innerHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
+  afterEach(() => {
+    Object.assign(window, size);
+    document.body.innerHTML = '';
+  });
+
+  interface Mark { readonly side: Side; readonly top: number; readonly wall: number; readonly tip: number | null; readonly style: unknown }
+  const PLATE = VISE.slotRows - 0.08;
+  /** Each slot of a small jaw on an upright phone: its plate, and where its tooth ends if it has one. The rig is in the middle. */
+  function marks(g: Game): readonly Mark[] {
+    Object.assign(window, { innerWidth: 390, innerHeight: 844, devicePixelRatio: 1 });
+    const calls = drawn(g);
+    return calls.flatMap(({ name, args }, at) => {
+      const [left = NaN, y = NaN, width = NaN, height = NaN] = args.map(Number);
+      if (name !== 'fillRect' || !near(height, PLATE)) return [];
+      const side: Side = left < g.rig.x ? 0 : 1;
+      const next = calls.slice(at + 1).findIndex((call) => call.name === 'fillRect' || call.name === 'fill') + at + 1;
+      const isTooth = calls[next]?.name === 'fill';
+      const tip = Number(calls.slice(at, next).filter((call) => call.name === 'lineTo')[0]?.args[0]);
+      return [{ side, top: y - 0.04, wall: side === 0 ? left : left + width, tip: isTooth ? tip : null, style: isTooth ? calls[next]?.style : calls[at]?.style }];
+    });
+  }
+  /** A bite with each jaw so far beyond the edge of an upright phone, which shows 4.75 tiles to each side. */
+  function away(tiles: number, over: Partial<Bite> = {}, kind: 'sign' | 'close' = 'close'): { readonly g: Game; readonly v: Vise } {
+    const bite = biteFor(over);
+    return show(kind === 'sign' ? { kind, left: 1, bite } : { kind, bite }, (g, v) => {
+      for (const side of SIDES) v.jaws[side].out = across(side, g.rig.x) - 4.75 - tiles;
+    });
+  }
+
+  it('is there on both sides from the first light, until the jaw itself is on the screen', () => {
+    for (const kind of ['sign', 'close'] as const) {
+      const all = marks(away(3, {}, kind).g);
+      for (const side of SIDES) expect(all.filter((mark) => mark.side === side).map(({ top }) => top)).toEqual(Array.from({ length: VISE.slots }, (_, slot) => slotTop(biteFor(), slot)));
+    }
+    expect(marks(away(-1).g)).toEqual([]);
+    const { g, v } = away(3);
+    v.jaws[0].hp = 0;
+    expect(marks(g).every(({ side }) => side === 1)).toBe(true);
+    v.turn = { kind: 'rest', left: 1 };
+    expect(marks(g)).toEqual([]);
+  });
+
+  it('has the gap of the bite, and the cracked tooth is orange in one jaw once its light shows', () => {
+    for (const cracked of SIDES) {
+      const { g, v } = away(3, { cracked, shows: 5 });
+      const all = marks(g);
+      expect(all.filter(({ tip }) => tip === null).map(({ top }) => top)).toEqual([slotTop(biteFor(), 1), slotTop(biteFor(), 1)]);
+      const [plain] = all.filter(({ tip }) => tip !== null);
+      expect(all.filter(({ tip, style }) => tip !== null && style !== plain?.style)).toMatchObject([{ side: cracked, top: slotTop(biteFor(), 4) }]);
+      Object.assign(v.turn, { bite: biteFor({ cracked, shows: 99 }) });
+      expect(new Set(marks(g).filter(({ tip }) => tip !== null).map(({ style }) => style)).size).toBe(1);
+    }
+  });
+
+  it('grows while the jaw comes closer', () => {
+    const lengths = [9, 5, 3, 1].map((tiles) => { const [mark] = marks(away(tiles).g); return (mark?.tip ?? 0) - (mark?.wall ?? 0); });
+    expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
+    expect(new Set(lengths).size).toBe(lengths.length);
+  });
+
+  it('makes room for the panels over the game, also for one of the buttons at the side', () => {
+    const { g } = away(3);
+    // About where the button for a move is, and a message over the whole width.
+    const places = [new DOMRect(0, 420, 56, 120), new DOMRect(0, 200, 390, 60)];
+    document.body.innerHTML = '<div id="hud"><div></div><div></div></div>';
+    [...document.querySelectorAll('#hud > *')].forEach((panel, i) => { panel.getBoundingClientRect = () => places[i] ?? new DOMRect(); });
+    const all = marks(g);
+    const scene = new Scene(document.createElement('canvas'));
+    scene.snapTo(g);
+    const { x: rigX, y: rigY, tile } = scene.rigOnScreen(g);
+    const row = (y: number): number => rigY + (y - g.rig.y) * tile;
+    let moved = 0;
+    for (const { side, top, wall, tip } of all) {
+      const [from, to] = [wall, tip ?? wall].map((x) => rigX + (x - g.rig.x) * tile).sort((a, b) => a - b);
+      for (const { left, right, top: above, bottom } of places) {
+        const isBeside = row(top + 1.5) <= above + 1 || row(top + 0.5) >= bottom - 1 || (to ?? 0) <= left + 1 || (from ?? 0) >= right - 1;
+        expect(isBeside, `side ${side}, row ${top - CEILING}`).toBe(true);
+      }
+      if (side === 0 && (from ?? 0) > 50) moved += 1;
+    }
+    expect(moved).toBeGreaterThan(0);
+    expect(all.length).toBeLessThan(VISE.slots * 2);
   });
 });
 

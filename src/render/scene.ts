@@ -23,7 +23,7 @@ import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
 import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
-import { drawVise, drawViseSigns } from './viseArt';
+import { drawVise, drawViseMarks, drawViseSigns } from './viseArt';
 import { LOOKS } from './looks';
 import { Terrain } from './terrain';
 import { drawTown } from './town';
@@ -206,6 +206,12 @@ export class Scene {
       .map(({ left, right, top, bottom }) => ({ left: (left - x) / unit, right: (right - x) / unit, top: (top - y) / unit, bottom: (bottom - y) / unit }));
   }
 
+  /** Every panel and button over the game, in tiles of the world. */
+  private panelsInWorld({ left, top, tile }: ReturnType<Scene['corner']>): Area[] {
+    const [toX, toY] = [(x: number): number => (x * this.ratio + left) / tile, (y: number): number => (y * this.ratio + top) / tile];
+    return panelsOnScreen().map((panel) => ({ left: toX(panel.left), right: toX(panel.right), top: toY(panel.top), bottom: toY(panel.bottom) }));
+  }
+
   private target(g: Game): [number, number] {
     const halfW = this.canvas.width / this.tile / 2;
     const halfH = this.canvas.height / this.tile / 2;
@@ -282,7 +288,10 @@ export class Scene {
     toWorld();
     // These go over the darkness, or nobody could tell what comes.
     if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
-    if (chamberVisible && g.boss.kind === 'vise') drawViseSigns(ctx, g, g.boss, time);
+    if (chamberVisible && g.boss.kind === 'vise') {
+      drawViseSigns(ctx, g, g.boss, time);
+      drawViseMarks(ctx, g.boss, { left: left / tile, right: (left + canvas.width) / tile, panels: () => this.panelsInWorld(corner) }, text, time);
+    }
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 

@@ -3,6 +3,7 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { loadRatio, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
+import { MARK_TILES } from '../src/render/viseArt';
 import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
@@ -51,9 +52,11 @@ export interface Style {
   readonly isLazy: boolean;
   /** Knows how far the rig still goes until it hangs still. Others fly past the light now and then. */
   readonly stopsWell: boolean;
+  /** Looks at the mark at the edge of the screen. */
+  readonly seesMark: boolean;
 }
 
-const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, hasKit: false, waits: 'air', column: null, guess: 'first', isLazy: false, stopsWell: false };
+const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, hasKit: false, waits: 'air', column: null, guess: 'first', isLazy: false, stopsWell: false, seesMark: true };
 export const STYLES = {
   careful,
   quick: { ...careful, reaction: 0.2, slips: 0 },
@@ -77,6 +80,13 @@ export const STYLES = {
   grounded: { ...careful, waits: 'floor' },
 } as const satisfies Record<string, Style>;
 
+/** The mark at the edge of the screen only tells about how far away a jaw is. */
+function marked(v: Vise, side: Side, x: number, across: number): number | null {
+  const far = Math.abs(tipsOf(v, side) - x);
+  if ((v.turn.kind !== 'sign' && v.turn.kind !== 'close') || far > across + MARK_TILES) return null;
+  return x + Math.sign(tipsOf(v, side) - x) * Math.round(far);
+}
+
 const sees = ({ misses }: Style, sign: Sign): boolean => !misses.includes(sign);
 
 /** The same driver with the spread of a person: 0.2 to 0.45 s if the mean is 0.3, and off by up to 0.3 tiles. */
@@ -88,7 +98,7 @@ export type Keys = Partial<Controls> & { readonly cut?: boolean };
 /** What the screen shows at one moment. */
 export interface View {
   readonly light: { readonly gap: number | null; readonly crack: number | null; readonly side: Side; readonly key: object } | null;
-  /** The column of the tips of each jaw, if they are on the screen. */
+  /** The column of the tips of each jaw, if they are on the screen or the mark at its edge shows them. */
   readonly tips: readonly (number | null)[];
   readonly isStopped: boolean;
   readonly isInside: boolean;
@@ -114,7 +124,7 @@ export function look(g: Game, v: Vise, style: Style): View {
   return {
     light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack, side: bite.cracked, key: bite } : null,
     tips: SIDES.map((side) => (!wholeSides(v).includes(side) ? null
-      : Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : null)),
+      : Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : style.seesMark ? marked(v, side, rig.x, screen.across) : null)),
     isStopped: (bite?.stop ?? 0) > 0 || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
     isInside: v.turn.kind === 'hinge',
     isHot: v.turn.kind === 'hinge' && v.turn.heat > 0,
