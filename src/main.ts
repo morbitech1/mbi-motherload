@@ -10,6 +10,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
+import { askCut } from './sim/cut';
 import { heardRadio, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
@@ -25,6 +26,7 @@ import { AchievementBanner, achievementsButton, achievementsView, noticesView } 
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
+import { Moves } from './ui/moves';
 import { perksView } from './ui/perks';
 import { practiceBoss, practiceStore } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
@@ -40,7 +42,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util'
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'cut', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
@@ -132,7 +134,7 @@ const hud = new Hud({
   onDock: send({ kind: 'dock' }),
   onCargo: send({ kind: 'cargo' }),
   onPause: send({ kind: 'pause' }),
-}, stick);
+}, stick, new Moves(send({ kind: 'cut' }), () => menu.isSecondClick()));
 const corner = new Corner(send({ kind: 'dock' }), () => useJoypad(true));
 const steer = new Steer(canvas, {
   isPlaying,
@@ -345,6 +347,7 @@ function controlsView(onClose: () => void): MenuView {
   const canSlam = hasMove(wins(), 'slam');
   const slam = (how: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
   const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
+  const cut = (key: string, more: string): HTMLElement[] => hasMove(wins(), 'cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
   return {
     title: 'Controls', onClose,
     body: [
@@ -365,6 +368,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
+          ...cut('Round button', 'It is above the place of the joypad'),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
           ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
           ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
@@ -375,6 +379,7 @@ function controlsView(onClose: () => void): MenuView {
           ...slam('Press down'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
+          ...cut('E elsewhere', 'At an outpost, E travels'),
           ...row('1 to 8', 'Use an item'),
           ...row('C', 'Open the cargo bay'),
           ...row('Esc', 'Pause'),
@@ -710,13 +715,14 @@ function gateEntry(gate: Gate): Entry {
 
 const buildingEntry = (b: Building): Entry => ({ prompt: b.prompt, label: b.name, icon: 'door' });
 
-function dock(): void {
+/** Enters or travels. Returns whether there is something for it here. */
+function dock(): boolean {
   const gate = gateAt(game);
-  if (gate) { useGate(gate); return; }
+  if (gate) { useGate(gate); return true; }
   const building = nearBuilding(game);
-  if (!building) return;
+  if (!building) return false;
   sound.click();
-  if (isTaken()) { showTaken(); return; }
+  if (isTaken()) { showTaken(); return true; }
   const hooks = {
     game,
     sound,
@@ -734,6 +740,7 @@ function dock(): void {
   const open = (): void => openMenu(() => shopView(building.id, hooks));
   open();
   save(); // After the menu, because reading the job board can post new jobs.
+  return true;
 }
 
 /** For menus that change the run, such as a shop. */
@@ -751,6 +758,8 @@ function onCommand(command: Command): void {
   }
   switch (command.kind) {
     case 'dock': dock(); return;
+    case 'use': if (!dock()) askCut(game); return;
+    case 'cut': askCut(game); return;
     case 'cargo': openMenu(() => cargoView(game, refreshAndSave, closeMenu)); return;
     case 'pause': showPause(); return;
     case 'mute':
@@ -815,7 +824,7 @@ function frame(now: number): void {
 
   if (running) {
     const { action, grounded, press, vy } = game.rig;
-    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind === 'digging', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
+    input.pointer = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy) }, dt);
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls, STEP);
