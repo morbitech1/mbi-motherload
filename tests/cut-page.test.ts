@@ -353,7 +353,7 @@ describe('the words about Short cut', () => {
   it('come over the radio in a run that is older than the move', () => {
     const text = radioFor(0).find(({ id }) => id === 'tooth')?.text ?? '';
     game = begin(plainGame(1, 0));
-    game.radioLog.push('start', 'ballast', 'splinter');
+    game.radioLog.push('start', 'shield', 'ballast', 'splinter');
     placeRig(game, 20, -RIG.halfHeight);
     beaten(3);
     reload();
