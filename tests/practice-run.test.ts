@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { CEILING } from '../src/sim/arena';
 import { hurtKeeper } from '../src/sim/keeper';
 import { metBosses, noteMeeting } from '../src/sim/met';
@@ -192,6 +193,24 @@ describe('where practice is', () => {
     expect(menuTitle()).toBe('Rig lost');
     button('practice').click();
     expect(menuTitle()).toBe(`Practice: the ${cause === 'hum' ? 'Choir' : 'Keeper'}`);
+  });
+
+  it('is not there after a loss that has nothing to do with the boss, only on the title', () => {
+    noteMeeting(localStorage, createGame(3));
+    begin(createGame(7));
+    lose('fuel');
+    expect([menuTitle(), has('practice')]).toEqual(['Rig lost', false]);
+    button('title').click();
+    expect(has('practice')).toBe(true);
+  });
+
+  it('begins with the strength that the boss had in the fight', () => {
+    meet(BOSS_KINDS.length);
+    lose();
+    button('practice').click();
+    expect(button('round').textContent).toBe('StrengthSecond meeting');
+    button('start').click();
+    expect(currentGame().bossNumber).toBe(BOSS_KINDS.length);
   });
 
   it('is there after a win, with the new move, and leads back to the summary', () => {

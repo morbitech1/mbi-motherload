@@ -73,10 +73,10 @@ describe('the bosses that a driver has met', () => {
 
   it('count by the boss of the run, also in one from when there were fewer kinds', () => {
     const store = driver();
-    const old = createGame(3, NO_PERKS, 3, 2);
+    const old = createGame(3, NO_PERKS, 5, 2);
     expect(old.boss.kind).toBe('choir');
     noteMeeting(store, old);
-    expect(strengths(store)).toEqual({ choir: 2 });
+    expect(strengths(store)).toEqual({ choir: 3 });
   });
 
   it('stay when the profile is stored again, also by a version that does not know them', () => {
