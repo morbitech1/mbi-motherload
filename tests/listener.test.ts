@@ -941,6 +941,19 @@ describe('a charge as bait', () => {
   });
 });
 
+it.each([[0, 1], [1.2, 1], [2.4, 1], [2.7, 0]])('the ballast hits its open throat from %d columns beside the middle %d times, so its jaws count too', (aside, times) => {
+  const g = inFight();
+  g.bossesBeaten = 1;
+  open(g, 8, 23, CEILING);
+  act(g, { kind: 'gape', left: 4, spot: spot(15), shakeAt: 0 });
+  Object.assign(g.rig, { x: 15.5 + aside, y: CEILING + 0.5, vx: 0, vy: 0, grounded: false, fallFrom: CEILING + 0.5, press: 'none' });
+  run(g, DT);
+  const events: GameEvent[] = [];
+  until(g, () => { events.push(...g.events.splice(0)); return g.rig.grounded; }, { down: true });
+  events.push(...g.events.splice(0));
+  expect(events.filter(({ kind }) => kind === 'bossSlammed')).toHaveLength(times);
+});
+
 describe('after it came for a noise', () => {
   /** Lets it come up at column 32, far from the rig, as if a noise there had called it, and stops as it goes back into the ground. */
   function called(share: number, more: number, x = 15.5): Game {
@@ -1238,6 +1251,32 @@ describe('a sign for a rig that has to drill its way out', () => {
     expect(fast).toBeGreaterThanOrEqual(LISTENER.climbSeconds - 2 * DT);
   });
 
+  it('also counts the rest of a dig, because that cannot stop halfway', () => {
+    const signOf = (elapsed: number | null): number => {
+      const g = inFight(25.5);
+      const l = act(g, { kind: 'listen', left: 0.5, of: 3 });
+      if (elapsed === null) { g.items.cap = 1; useItem(g, 'cap'); }
+      else {
+        startDig(g, { right: true });
+        const { action } = g.rig;
+        if (action.kind !== 'digging') throw new Error('it does not dig');
+        Object.assign(action, { duration: 0.8, elapsed: 0.8 * elapsed });
+        l.act = { kind: 'listen', left: 0.5, of: 3 };
+        g.events.length = 0;
+      }
+      run(g, DT);
+      return listenerOf(g).act.left;
+    };
+    // The same place, with open air to the side of it.
+    expect(signOf(null)).toBeCloseTo(LISTENER.quickSeconds, 1);
+    expect(signOf(0.25)).toBeGreaterThan(signOf(0.75) + 0.3);
+  });
+
+  it('is longer at a side of the map, where only one way leads out', () => {
+    const at = (column: number): number => boxedIn(3, 'below', (g) => { Object.assign(g.rig, { x: column + 0.5 }); open(g, column, column, FLOOR_ROW - 1); });
+    expect(at(0)).toBeGreaterThan(at(15) + 0.2);
+  });
+
   it('is as short as they get with open air next to the rig', () => {
     expect(boxedIn(3, 'below', (g) => { open(g, 12, 15, FLOOR_ROW - 1); })).toBeCloseTo(LISTENER.quickSeconds, 1);
     expect(boxedIn(3, 'below', (g) => { open(g, 14, 15, FLOOR_ROW - 1); })).toBeGreaterThan(1.2);
@@ -1408,6 +1447,43 @@ describe('a save in the fight with the Listener', () => {
     const { boss } = load(serialize(g));
     expect(boss).toMatchObject({ ...all, act: now });
     expect(boss).toEqual(g.boss);
+  });
+
+  describe('that the first version of the fight made', () => {
+    // Each one is a real save of that version. It came only from below, at the first noise, and never told a lie.
+    const at = '"spot":{"column":14,"floor":529,"top":525}';
+    const saved = (now: string): string =>
+      `{"kind":"listener","mode":"fighting","saidHalf":true,"hurtFlash":0,"braced":0,"x":14.5,"hp":631.7916666666567,"act":${now},"heard":null,"quiet":1,"goal":13.2111870162189}`;
+    it.each([
+      ['{"kind":"wake","left":10}', { kind: 'wake', left: 10 }, 0],
+      ['{"kind":"roam","left":4.040031738951802}', { kind: 'roam', left: 4.040031738951802 }, 0],
+      ['{"kind":"listen","left":1.4}', { kind: 'listen', left: 1.4, of: 2 }, 0],
+      ['{"kind":"come","left":0.39166666666666666}', { kind: 'come', left: 0.39166666666666666 }, 0],
+      [`{"kind":"rise","left":1.2,${at},"blind":false}`, { kind: 'rise', left: 1.2, spot: { side: 'below', column: 14, floor: 529, top: 525 }, blind: false }, 0],
+      [`{"kind":"burst","left":0.3,${at},"stuck":true,"again":true,"blind":false}`, { kind: 'burst', stuck: true }, 0],
+      [`{"kind":"burst","left":0.3,${at},"stuck":false,"again":true,"blind":false}`, { kind: 'burst', stuck: false }, 1],
+      [`{"kind":"burst","left":0.3,${at},"stuck":false,"again":false,"blind":true}`, { kind: 'burst', blind: true }, 0],
+      [`{"kind":"gape","left":4,${at}}`, { kind: 'gape', left: 4, shakeAt: 0 }, 0],
+      [`{"kind":"sink","left":0.9,${at},"again":false}`, { kind: 'sink', left: 0.9 }, 0],
+      [`{"kind":"sink","left":0.9,${at},"again":true}`, { kind: 'sink', left: 0.9 }, 1],
+    ] as const)('loads and goes on: %s', (now, is, more) => {
+      const data = JSON.parse(serialize(inFight()));
+      data.fight = JSON.parse(saved(now));
+      const g = load(JSON.stringify(data));
+      expect(g.boss.mode).toBe('fighting');
+      const l = listenerOf(g);
+      expect(l).toMatchObject({ hp: 631.7916666666567, quiet: 1, passed: 0, lost: 0, sides: [], more });
+      expect(l.act).toMatchObject(is);
+      if ('spot' in l.act) expect(l.act.spot.side).toBe('below');
+      // It comes again right away only if it was about to.
+      if (is.kind === 'sink') {
+        until(g, () => kindOf(g) !== 'sink');
+        expect(kindOf(g) === 'roam').toBe(more === 0);
+      }
+      g.rig.mercy = 1e9;
+      until(g, () => kindOf(g) !== is.kind);
+      until(g, () => kindOf(g) === 'listen');
+    });
   });
 
   it('loses only the trip when the fight in it makes no sense, and nothing at all over a small thing', () => {
