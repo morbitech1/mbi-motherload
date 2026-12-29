@@ -519,6 +519,19 @@ describe('a charge at a boss', () => {
     }
   });
 
+  it.each([['high above its back', 0, 3], ['beside it', -4, 0]])('goes on %s when the Keeper jumps', (_, aside, up) => {
+    const g = inChamber(bossAt('keeper'));
+    run(g, 2 * DT);
+    const k = keeperOf(g);
+    Object.assign(k, { x: 12, attack: { kind: 'stalk', left: 1e6 } });
+    placeRig(g, k.x + aside, k.y - KEEPER.halfHeight - RIG.halfHeight - up);
+    askCut(g);
+    run(g, 0.1, { left: true });
+    k.attack = { kind: 'slam', vy: -11 };
+    step(g, NO_INPUT, DT);
+    expect(g.rig).toMatchObject({ onBoss: false, action: { kind: 'charging' } });
+  });
+
   it('goes on where a boss lies that has fallen', () => {
     const g = inChamber(bossAt('keeper'));
     run(g, 2 * DT);
