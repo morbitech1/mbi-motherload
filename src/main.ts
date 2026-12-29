@@ -309,11 +309,11 @@ function showPractice(p: Practice, note?: string): void {
   }));
 }
 
-/** Leads to practice against the boss of a run, once the driver has met it. */
-function practiceButton({ bossNumber, bossKinds }: Win, back: () => void): HTMLElement | null {
+/** Leads to practice against the boss of a run, once the driver has met it. After a loss, it stands out. */
+function practiceButton({ bossNumber, bossKinds }: Win, isLost: boolean, back: () => void): HTMLElement | null {
   const boss = metBosses(store).find(({ kind }) => kind === bossKind(bossNumber, bossKinds));
   if (!boss) return null;
-  return h('button', { class: 'wide practice', key: 'practice', onClick: () => enterPractice(numberOf(boss, strengthOf(bossNumber, bossKinds)), back) },
+  return h('button', { class: isLost ? 'wide practice' : 'wide', key: 'practice', onClick: () => enterPractice(numberOf(boss, strengthOf(bossNumber, bossKinds)), back) },
     h('span', {}, `Practice against the ${BOSS_NAMES[boss.kind]}`, h('small', {}, 'It costs nothing, and nothing in it counts.')));
 }
 
@@ -656,7 +656,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
-      isBossToBlame ? practiceButton(game, () => showWreck(cause, unseen)) : null,
+      isBossToBlame ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
@@ -683,7 +683,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
-      practiceButton(win, () => showWin(win, unseen)),
+      practiceButton(win, false, () => showWin(win, unseen)),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       noticesView(unseen),
     ],

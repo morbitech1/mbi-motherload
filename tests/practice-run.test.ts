@@ -115,6 +115,7 @@ describe('a boss that the driver has met', () => {
     const lost = text();
     const before = stored();
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
+    expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
     expect(text()).toContain('The tiers of its parts: drill 4, hull 3, engine 4, fuel tank 5, cooling 2, cargo bay 1, lamp 3.');
     button('start').click();
@@ -167,7 +168,7 @@ describe('where practice is', () => {
     reload('kill');
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Choir');
-    expect(valuesOf('round')).toEqual(['StrengthAs at the second meeting', 'StrengthAs at the first meeting']);
+    expect(valuesOf('round')).toEqual(['StrengthSecond meeting', 'StrengthFirst meeting']);
     expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Keeper']);
     button('boss').click();
     // The driver has met the Listener only once.
@@ -199,6 +200,7 @@ describe('where practice is', () => {
     play(6.5);
     while (!menuTitle()?.startsWith('You beat')) document.querySelector<HTMLButtonElement>('#screen button.primary')!.click();
     const [won, before] = [text(), stored()];
+    expect(getComputedStyle(button('practice')).color).toBe(getComputedStyle(button('title')).color);
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Keeper');
     button('start').click();

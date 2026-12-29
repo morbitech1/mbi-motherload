@@ -78,7 +78,7 @@ export function practiceView({ practice, met, note, choose, start, controls, onC
   const other = met[(met.findIndex((it) => it === boss) + 1) % met.length];
   const build = boss?.build ?? null;
   const row = (key: string, label: string, value: string, next: Partial<Practice>): HTMLElement =>
-    h('button', { class: 'wide', key, onClick: () => choose({ ...practice, ...next }) }, h('span', {}, label), h('span', { class: 'price' }, value));
+    h('button', { class: 'wide choice', key, onClick: () => choose({ ...practice, ...next }) }, h('span', {}, label), h('span', { class: 'price' }, value));
   return {
     title: `Practice: the ${bossName(number)}`, onClose,
     body: [
@@ -87,7 +87,7 @@ export function practiceView({ practice, met, note, choose, start, controls, onC
       h('button', { class: 'wide primary', key: 'start', onClick: start }, note ? 'Try again' : 'Start'),
       boss && other && other !== boss ? row('boss', 'Boss', `The ${bossName(number)}`, { number: numberOf(other, strength) }) : null,
       boss && boss.strengths > 1
-        ? row('round', 'Strength', `As at the ${pick(['first', 'second', 'third', 'fourth'], strength)} meeting`, { number: numberOf(boss, (strength + 1) % boss.strengths) })
+        ? row('round', 'Strength', `${pick(['First', 'Second', 'Third', 'Fourth'], strength)} meeting`, { number: numberOf(boss, (strength + 1) % boss.strengths) })
         : null,
       build ? row('rig', 'Rig', isOwnRig ? 'As in your last fight' : 'Tier 5 parts', { isOwnRig: !isOwnRig }) : null,
       h('p', { class: 'dim' }, build && isOwnRig ? `The tiers of its parts: ${tiersOf(build)}.` : 'You get a rig with tier 5 of every part.'),

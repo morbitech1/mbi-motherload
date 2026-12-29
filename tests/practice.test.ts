@@ -108,9 +108,9 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
-      for (const meeting of ['second', 'third', 'fourth']) {
+      for (const meeting of ['Second', 'Third', 'Fourth']) {
         button('round').click();
-        expect(button('round').textContent).toBe(`StrengthAs at the ${meeting} meeting`);
+        expect(button('round').textContent).toBe(`Strength${meeting} meeting`);
       }
       button('start').click();
       play(0.1);
@@ -119,7 +119,7 @@ describe('the page with ?practice=choir', () => {
       expect(screen()).toContain('This is practice. Nothing counts, and nothing is saved.');
       button('title').click();
       button('round').click();
-      expect(screen()).toContain('As at the first meeting');
+      expect(screen()).toContain('First meeting');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Choir');
     });
