@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOSS_KINDS, BOSS_NAMES, bossStrength, strengthOf, type BossKind } from '../src/data/bosses';
 import { MAPS } from '../src/data/maps';
 import { bossStory } from '../src/data/stories';
@@ -7,7 +7,7 @@ import { STRATA } from '../src/data/strata';
 import { cashIn, loadProfile, newRun } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame } from '../src/sim/state';
-import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
+import { begin, button, currentGame, fitWindow, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
 const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .map-card')];
@@ -163,6 +163,21 @@ describe('the strength of a boss', () => {
     else expect(card('keeper')).not.toContain('to open');
   });
 
+  it('has buttons that a finger hits, away from the card that starts a run', () => {
+    openTitle({ bossesBeaten: 2, bossWins: { 3: 5 } });
+    button('new').click();
+    const heightOf = (): string => getComputedStyle(button('keeper-2')).minHeight;
+    expect(heightOf()).toBe('36px');
+    document.body.classList.add('touch');
+    expect(heightOf()).toBe('44px');
+    document.body.classList.remove('touch');
+    for (const [width, height] of [[1280, 720], [844, 390], [390, 844], [320, 568], [1024, 768]] as const) {
+      fitWindow(width, height);
+      const row = document.querySelector('.map .strengths');
+      expect(row && Number.parseFloat(getComputedStyle(row).paddingTop), `${width}x${height}`).toBeGreaterThanOrEqual(16);
+    }
+  });
+
   it('comes from old wins one boss after the other', () => {
     openTitle({ bossesBeaten: 2, bossWins: { 3: 4 } });
     button('new').click();
@@ -283,6 +298,32 @@ describe('the end of a run that was won', () => {
     expect(selected()).toBe(`map-${next}`);
     tap('Enter');
     expect(currentGame().boss.kind).toBe(next);
+  });
+
+  it('starts at the top, and the first key only shows the main button if that is out of view', () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    win({}, 'keeper');
+    const main = button('perks');
+    expect(focus.mock.instances.at(-1)).toBe(main);
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    focus.mockRestore();
+    const view = document.querySelector<HTMLElement>('.menu-body');
+    if (!view) throw new Error('no menu is open');
+    view.getBoundingClientRect = () => new DOMRect(0, 50, 300, 300);
+    const at = (element: HTMLElement, top: number): void => { element.getBoundingClientRect = () => new DOMRect(0, top - view.scrollTop, 300, 40); };
+    at(button('map-choir'), 400);
+    at(main, 600);
+    at(button('new'), 650);
+    for (const [key, from, to] of [['Enter', 0, 296], ['Space', 0, 296], ['ArrowDown', 0, 296], ['ArrowUp', 700, 544]] as const) {
+      view.scrollTop = from;
+      tap(key);
+      expect([menuTitle(), document.activeElement === main, view.scrollTop], key).toEqual(['You beat the Keeper', true, to]);
+    }
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(button('new'));
+    tap('ArrowUp');
+    tap('Enter');
+    expect(menuTitle()).toBe('Permanent upgrades');
   });
 
   it('shows no map after the last one, and after a win over a boss that had fallen before', () => {

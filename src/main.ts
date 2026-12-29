@@ -718,7 +718,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
   forgetWin(store, win);
   const unseen = seen ?? banner.empty();
   openMenu(() => ({
-    title: `You beat the ${bossTitle(win.bossNumber, win.bossKinds)}`,
+    title: `You beat the ${bossTitle(win.bossNumber, win.bossKinds)}`, startsAtTop: true,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', win.bossPay),

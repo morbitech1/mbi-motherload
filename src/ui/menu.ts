@@ -13,6 +13,8 @@ export interface MenuView {
 
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
+/** Room for the frame around a button with the focus, in pixels. */
+const FRAME = 6;
 
 /** Keys that a menu still answers while the player types in it. */
 const LEAVES_TEXT: ReadonlySet<string> = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
@@ -134,9 +136,28 @@ export class MenuHost {
     if (e.repeat && (PRESS.has(e.code) || !this.fresh.has(e.code))) { e.preventDefault(); return; }
     this.fresh.add(e.code);
     const direction = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[e.code];
+    const isPress = PRESS.has(e.code) || e.code === 'Space';
+    if (!direction && !isPress) return;
+    // In a menu that starts at the top, the main button can be out of view. Then the first key only shows it.
+    const away = this.view.startsAtTop ? this.focusAway() : 0;
+    if (away !== 0 && (isPress || direction?.[1] === Math.sign(away))) {
+      e.preventDefault();
+      const body = this.root.querySelector('.menu-body');
+      if (body) body.scrollTop += away;
+      return;
+    }
     if (!direction) return;
     e.preventDefault();
     this.moveFocus(direction[0] ?? 0, direction[1] ?? 0);
+  }
+
+  /** How far the button with the focus is out of view, in pixels. It is below that if this is positive. */
+  private focusAway(): number {
+    const [active, body] = [document.activeElement, this.root.querySelector('.menu-body')];
+    if (!active || !body?.contains(active)) return 0;
+    const [button, view] = [active.getBoundingClientRect(), body.getBoundingClientRect()];
+    if (button.bottom > view.bottom) return button.bottom - view.bottom + FRAME;
+    return button.top < view.top ? button.top - view.top - FRAME : 0;
   }
 
   /** Goes to the nearest button in the pressed direction. If there is none, it scrolls, so long text stays readable. */
