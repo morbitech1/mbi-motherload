@@ -752,7 +752,7 @@ describe('equipment jobs', () => {
     g.trip.tiles = 12;
     run(g, DT);
     const list = (game: Game): Record<string, string> => Object.fromEntries(openGearJobs(game).map(({ title, progress }) => [title, progress]));
-    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Read the heat at 100\u00a0m': '30 of 100\u00a0m' });
+    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Test the shield at 100\u00a0m': '30 of 100\u00a0m' });
     // The finished line and the one that waits for its part are not open.
     expect(openGearJobs(g)).toHaveLength(5);
     seenFrom(g, 10).fill(1, 0, 77);
@@ -762,7 +762,7 @@ describe('equipment jobs', () => {
     useItem(g, 'jerrycan');
     expect(list(g)['Dig 50 tiles on one tank']).toBe('Not on this trip. You had help.');
     comeHome(g);
-    expect(list(g)['Read the heat at 100\u00a0m']).toBe('Last trip: 30 of 100\u00a0m');
+    expect(list(g)['Test the shield at 100\u00a0m']).toBe('Last trip: 30 of 100\u00a0m');
     finishGear(g, 'bay');
     expect(list(g)['Bring home 7 units of ore']).toBe('Done. Collect your pay at the job board.');
   });

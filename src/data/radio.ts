@@ -7,6 +7,8 @@ export type RadioTrigger =
   | { readonly kind: 'start' }
   /** A run goes on that is older than a move that its driver has. */
   | { readonly kind: 'move'; readonly move: MoveId }
+  /** A run goes on from when the cooling did nothing against a boss, and the hits of its boss cost more now. */
+  | { readonly kind: 'shield' }
   /**
    * `drill` is the lowest drill tier that gets the message, counted from 0. A cheap rig with a few fuel cans
    * can dive far, so a big bonus waits for a better drill. It does not come after the boss has fallen, in a run
@@ -200,10 +202,24 @@ const SPLINTER: RadioMessage = {
 
 const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER];
 
-const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), ...MOVE_MESSAGES];
+export const SHIELD_NEWS: RadioMessage = {
+  id: 'shield', trigger: { kind: 'shield' },
+  ...bellwether('Memo from the Works. Your cooling is a shield now, and it blocks the hits of the boss at the bottom too. But that boss hits harder now. With a shield below tier 5, each hit costs you more than before. They sell better ones. I only read these out.'),
+};
+
+/** The last words before every boss, because the message with the money for a shield only comes to a good drill. */
+const THIN_SHIELD = 'A thin shield makes every hit much harder.';
+
+const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly RadioMessage[] => [
+  ...FIRST.map((message) => {
+    const told = { ...message, ...lines[message.id] };
+    return message.id === 'd470' ? { ...told, text: `${told.text} ${THIN_SHIELD}` } : told;
+  }),
+  ...MOVE_MESSAGES, SHIELD_NEWS,
+];
 
 /** For the first meeting with each boss, and for every one after that. */
-const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: [...FIRST, ...MOVE_MESSAGES], choir: retell(CHOIR), listener: retell(LISTENER) };
+const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: retell({}), choir: retell(CHOIR), listener: retell(LISTENER) };
 const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
   keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }),
 };

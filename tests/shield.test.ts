@@ -11,7 +11,7 @@ import { practiceGame } from '../src/sim/practice';
 import { loadProfile } from '../src/sim/profile';
 import { land } from '../src/sim/rig';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
-import { createGame, hitRig, maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
+import { createGame, HARDEST_HITS, hardestHit, hitRig, maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { bossAt, DT, makeStore, plainGame, putInCell, until } from './helpers';
@@ -117,6 +117,38 @@ describe('every way a boss hurts the rig', () => {
           expect(amount, `${kind}, round ${round}, tier ${tier + 1}, ${cause}`).toBeCloseTo(usual[i]!.amount * (cause === 'fall' ? 1 : share), 6);
         }
       }
+    }
+  });
+});
+
+describe('what the Works says about a hard hit', () => {
+  it.each(BOSS_KINDS)('is the hardest one of the boss in this run: %s', (kind) => {
+    const g = plainGame(1, bossAt(kind));
+    Object.assign(g.upgrades, { drill: 4, hull: 5, tank: 4, engine: 4, cooling: 4 });
+    Object.assign(g.rig, { x: 14, y: FLOOR - RIG.halfHeight, grounded: true });
+    for (let row = FLOOR - 9; row < FLOOR; row++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, row, CELL.empty);
+    let hardest = 0;
+    for (let i = 0; i < 40 / DT; i++) {
+      Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
+      // The driver goes where it hurts most: on the back of the Keeper, under a bell that shakes, and at every noise.
+      if (i % Math.round(1.5 / DT) === 0) {
+        const { boss } = g;
+        if (boss.kind === 'keeper') Object.assign(g.rig, { x: boss.x, y: boss.y - 3, vx: 0, vy: 0 });
+        else if (boss.kind === 'choir') Object.assign(g.rig, { x: (boss.bells.find(({ place }) => place.kind === 'shake') ?? boss.bells[0]!).x, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0 });
+        else makeNoise(g, 'drill', g.rig.x, FLOOR);
+      }
+      step(g, NO_INPUT, DT);
+      for (const event of g.events.splice(0)) if (event.kind === 'hurt' && event.cause !== 'fall') hardest = Math.max(hardest, event.amount);
+    }
+    expect(hardest).toBeCloseTo(HARDEST_HITS[kind], 6);
+  });
+
+  it('is what that hit would take from this rig, with every tier, also with better armor', () => {
+    for (const kind of BOSS_KINDS) for (const armor of [0, 2]) for (const cooling of TIERS) {
+      const g = createGame(1, { ...NO_PERKS, armor }, bossAt(kind));
+      Object.assign(g.upgrades, { cooling: 3, hull: 5 });
+      expect(hardestHit(g, cooling), `${kind}, armor ${armor}, tier ${cooling + 1}`).toBeCloseTo(taken(HARDEST_HITS[kind], cooling, kind, armor), 6);
+      expect(g.upgrades.cooling).toBe(3);
     }
   });
 });

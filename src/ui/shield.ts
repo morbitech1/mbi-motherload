@@ -1,14 +1,16 @@
 import { PARTS } from '../data/parts';
 import { partValue, type Game, type WreckCause } from '../sim/state';
 
-/** Every other cause is a boss, and the shield works against that. */
-const NO_BOSS: ReadonlySet<WreckCause> = new Set(['fuel', 'fall', 'magma', 'gas', 'scuttle']);
+const BEST = Math.max(...PARTS.cooling.tiers.map(({ value }) => value));
+const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
-/** What the shield did in a fight that the driver lost. */
+/** What the shield did when the driver lost the rig, and whether a better one would have helped. */
 export function shieldText(g: Game, cause: WreckCause): string {
-  if (NO_BOSS.has(cause)) return '';
-  const best = Math.max(...PARTS.cooling.tiers.map(({ value }) => value));
   const blocked = partValue(g, 'cooling');
-  const percent = (v: number): string => `${Math.round(v * 100)}%`;
-  return ` Your shield blocked ${percent(blocked)} of each hit${blocked < best ? `, and the best one blocks ${percent(best)}` : ''}.`;
+  switch (cause) {
+    case 'fuel': case 'fall': case 'gas': case 'scuttle': return '';
+    case 'magma': return blocked < BEST ? ' A better shield cuts the damage.' : '';
+    // Every other cause is a boss, and the shield works against that.
+    default: return ` Your shield blocked ${percent(blocked)} of each hit${blocked < BEST ? `, and the best one blocks ${percent(BEST)}` : ''}.`;
+  }
 }

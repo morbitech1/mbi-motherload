@@ -79,7 +79,17 @@ describe('the radio in every run', () => {
 
   it('says before the fight what a win costs and what it pays', () => {
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
-    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);
+    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\./);
+  });
+
+  it('says right above every boss what a thin shield means, also to a driver whose drill is too bad for the bonus before that', () => {
+    for (const number of NUMBERS) {
+      expect(say(number, 'd470'), `boss ${number}`).toMatch(/\. A thin shield makes every hit much harder\.$/);
+      const g = plainGame(1, number);
+      putInCell(g, 10, 471);
+      const texts = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message.text] : []));
+      expect(texts.filter((text) => /thin shield/i.test(text)), `boss ${number}`).toEqual([say(number, 'd470')]);
+    }
   });
 
   it('tells about the lost rig, the nine years, and the savings of Quill in the first run only', () => {
@@ -89,7 +99,8 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    const length = (number: number): number => radioFor(number).reduce((sum, { text }) => sum + text.length, 0);
+    // The one about the shield only comes to a run from before it.
+    const length = (number: number): number => radioFor(number).filter(({ id }) => id !== 'shield').reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 

@@ -7,7 +7,7 @@ import { RIG, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
 import { JOB_DEPTH } from '../src/data/jobs';
 import { PART_IDS } from '../src/data/parts';
-import { tremor } from '../src/sim/game';
+import { resumeRadio, tremor } from '../src/sim/game';
 import { fuelHome } from '../src/sim/home';
 import { loadProfile } from '../src/sim/profile';
 import { isInGround } from '../src/sim/rig';
@@ -211,6 +211,15 @@ describe('a rig that starts underground', () => {
     };
     expect(await heard('5')).toBe(true);
     expect(await heard('0')).toBe(false);
+  });
+
+  it('is a new run, so nobody tells it that the cooling became a shield', async () => {
+    for (const args of [[], ['--row', '300'], ['--tier', '3', '--row', '517']]) {
+      const { g } = await made(...args);
+      expect(g.upgrades.cooling).toBeLessThan(4);
+      resumeRadio(g);
+      expect(g.events, args.join(' ')).toEqual([]);
+    }
   });
 
   it('digs on into the chamber from the last row', async () => {

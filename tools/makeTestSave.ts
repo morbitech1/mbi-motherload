@@ -150,7 +150,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   g.jobs.length = 0;
   refreshBoard(g);
   for (const { id, trigger } of radioFor(boss)) {
-    if (trigger.kind === 'start' || (trigger.kind === 'depth' && trigger.row <= g.deepestRow) || (trigger.kind === 'echo' && g.echoes > 0)) g.radioLog.push(id);
+    if (trigger.kind === 'start' || trigger.kind === 'shield' || (trigger.kind === 'depth' && trigger.row <= g.deepestRow) || (trigger.kind === 'echo' && g.echoes > 0)) g.radioLog.push(id);
   }
 
   const store = memory();

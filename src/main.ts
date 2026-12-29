@@ -11,7 +11,7 @@ import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
 import { isInArena } from './sim/arena';
-import { heardRadio, resumeRadio, startRadio, step, useItem } from './sim/game';
+import { heardRadio, newsInFight, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { metBosses, noteMeeting, type Met } from './sim/met';
@@ -58,7 +58,7 @@ const PRACTICE_DELAY = 3;
 const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   fuel: 'The tank ran dry. The air pump stopped a minute later.',
   fall: 'You hit the ground too fast. Brake with the thrusters before you land.',
-  magma: 'The magma ate through the hull. A better shield cuts the damage.',
+  magma: 'The magma ate through the hull.',
   gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
   keeper: 'The Keeper broke the rig apart.',
   choir: 'The Choir shook the rig to pieces.',
@@ -563,15 +563,21 @@ function showPause(): void {
   if (practice !== null) { showPracticePause(practice); return; }
   if (isTaken()) { showTaken(); return; }
   const saved = save();
+  const news = newsInFight(game);
+  const goOn = (): void => {
+    if (news) heardRadio(game, news);
+    closeMenu();
+  };
   openMenu(() => ({
-    title: 'Paused', onClose: closeMenu,
+    title: 'Paused', onClose: goOn,
     body: [
+      news && h('p', {}, h('strong', {}, news.from), ' ', news.text),
       h('p', { class: saved ? 'dim' : 'bad' }, saved
         ? isTest ? `Saved just now. ${TEST_TEXT}` : 'Saved just now. You can close the page and go on from here later.'
         : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
       // Only a run from when a win did not end it can be here with a fallen boss.
       bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber, game.bossKinds)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
-      h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
+      h('button', { class: 'wide primary', key: 'resume', onClick: goOn }, 'Resume'),
       // A phone held sideways shows only about three buttons without scrolling, so this one comes early.
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Save and quit' : 'Quit without saving'),
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
@@ -855,7 +861,7 @@ function drainEvents(): boolean {
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => showPractice(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, WRECK_TEXT[event.cause]))); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`))); break;
       default: break;
     }
   }
@@ -884,6 +890,7 @@ function frame(now: number): void {
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
     if (practice === null && isInFight && !wasInFight) noteMeeting(store, game);
+    if (isInFight && !wasInFight) radio.drop('shield');
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     refusedAgo += dt;
