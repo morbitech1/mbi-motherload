@@ -267,6 +267,7 @@ describe('writing a report', () => {
     expect(chosen()).toEqual([]);
     expect(says()).toEqual([]);
     expect(keys()).toEqual(['bug', 'improvement', 'send']);
+    write('It hums.');
     button('send').click();
     expect(says()).toEqual(['Choose Bug or Improvement first.']);
     button('improvement').click();
