@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 
-/** `style` is the color of what was filled or stroked. */
-export interface Call { readonly name: string; readonly args: readonly unknown[]; readonly style?: unknown }
+/** `style` is the color of what was filled or stroked, and `alpha` how much of it, if that was set. */
+export interface Call { readonly name: string; readonly args: readonly unknown[]; readonly style?: unknown; readonly alpha?: unknown }
 export type Recorded = CanvasRenderingContext2D & { readonly calls: Call[] };
 
 /** A 2D context that writes down what is drawn, because jsdom has none. */
@@ -17,7 +17,8 @@ function recorder(canvas: HTMLCanvasElement): Recorded {
   return new Proxy(Object.create(null), {
     get: (_, key) => known[key] ?? ((...args: unknown[]) => {
       const style = key === 'fill' || key === 'fillRect' ? known['fillStyle'] : key === 'stroke' ? known['strokeStyle'] : undefined;
-      calls.push({ name: String(key), args, ...(style !== undefined && { style }) });
+      const alpha = known['globalAlpha'];
+      calls.push({ name: String(key), args, ...(style !== undefined && { style, ...(alpha !== undefined && { alpha }) }) });
     }),
     set: (_, key, value) => { known[key] = value; return true; },
   });

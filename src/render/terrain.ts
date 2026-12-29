@@ -24,6 +24,9 @@ interface Area {
   readonly y1: number;
 }
 
+/** Faint bubbles are the only warning of gas. */
+export const GAS = 'rgba(216,255,170,0.3)';
+
 /** A slab is a square of ground with this many cells on each side. */
 const SLAB = 10;
 /** With larger tiles there are so few cells on the screen that painting them again each frame costs less than keeping slabs. */
@@ -265,8 +268,7 @@ function drawMoving(ctx: Ctx, g: Game, light: Light, { left, top, tile }: Corner
         ctx.globalAlpha = 0.8 + Math.sin(time * 2.6 + x) * 0.2;
         ctx.drawImage(sprites.echo, sx, sy, tile, tile);
       } else {
-        // Faint bubbles are the only warning.
-        ctx.fillStyle = 'rgba(216,255,170,0.3)';
+        ctx.fillStyle = GAS;
         for (let i = 0; i < 3; i++) {
           const rise = (time * (0.16 + hash2(x + i, y, 6) * 0.12) + hash2(x, y + i, 7)) % 1;
           ctx.globalAlpha = Math.sin(rise * Math.PI);

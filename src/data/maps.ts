@@ -42,9 +42,9 @@ export const MAPS: Readonly<Record<BossKind, ClaimMap>> = {
       { name: 'Peat', base: '#5f5d38', dark: '#4d4b29', light: '#716f4c', pebble: '#c7c6ad', wall: '#201f11', wallLight: '#2d2c1c' },
       { name: 'Root mat', base: '#6a4d33', dark: '#563c25', light: '#7c6048', pebble: '#cdb798', wall: '#24190f', wallLight: '#32251a' },
       { name: 'Moss clay', base: '#485d46', dark: '#384b36', light: '#5c6f59', pebble: '#bbc9b0', wall: '#171f16', wallLight: '#232c22' },
-      { name: 'Bog oak', base: '#4e462f', dark: '#3d351f', light: '#615740', pebble: '#9fb3a6', wall: '#131007', wallLight: '#201c12' },
-      { name: 'Sunken reeds', base: '#3b4b1e', dark: '#293910', light: '#4a5d34', pebble: '#cfb57c', wall: '#0c1304', wallLight: '#182009' },
-      { name: 'Bog iron', base: '#563f00', dark: '#442e00', light: '#69511b', pebble: '#d8d2b8', wall: '#170f00', wallLight: '#241a05' },
+      { name: 'Bog oak', base: '#4e462f', dark: '#3d351f', light: '#615740', pebble: '#b98a64', wall: '#131007', wallLight: '#201c12' },
+      { name: 'Sunken reeds', base: '#3b4b1e', dark: '#293910', light: '#4a5d34', pebble: '#c08a45', wall: '#0c1304', wallLight: '#182009' },
+      { name: 'Bog iron', base: '#563f00', dark: '#442e00', light: '#69511b', pebble: '#cc8560', wall: '#170f00', wallLight: '#241a05' },
     ),
   },
 };
