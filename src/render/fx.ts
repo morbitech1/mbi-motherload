@@ -1,11 +1,11 @@
-import { WORLD } from '../config';
+import { RIG, WORLD } from '../config';
 import { layerAt } from '../data/maps';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
 import { isRumbling } from '../sim/listener';
 import { cellAt } from '../sim/rig';
-import type { Game, GameEvent } from '../sim/state';
+import type { Game, GameEvent, Pull } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
 
@@ -233,6 +233,7 @@ export class Effects {
       case 'cutStopped':
       case 'cutReady':
       case 'turned':
+      case 'turnEnds':
       case 'flipStopped':
       case 'flipReady':
         return;
@@ -246,6 +247,7 @@ export class Effects {
   /** Effects that need the rig's position, or the ground of the map for the color of its dust. */
   onRigEvent(g: Game, event: GameEvent): void {
     const { x, y } = g.rig;
+    const feet = RIG.halfHeight * g.flip.pull;
     if (event.kind === 'dug') {
       const { light, pebble, dark } = layerAt(g.boss.kind, event.y);
       this.burst(event.x, event.y + 0.2, 9, [light, pebble, dark], 3);
@@ -255,8 +257,11 @@ export class Effects {
         const { light, pebble, dark } = layerAt(g.boss.kind, row);
         this.burst(event.x, row + 0.5, 12, [light, pebble, dark], 5);
       }
+    } else if (event.kind === 'turned') {
+      // Everything loose around the rig falls the other way.
+      for (let i = 0; i < 26; i++) this.burst(x + (Math.random() - 0.5) * 5, y + (Math.random() - 0.5) * 4, 1, ['#c9b9cf', '#8f7d98', '#fff0c0'], 0.4, { gravity: 13, drag: 0.4, life: 0.6 + Math.random() * 0.4 });
     } else if (event.kind === 'landed' && event.speed > 5) {
-      this.burst(x, y + 0.36, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
+      this.burst(x, y + feet, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
     } else if (event.kind === 'explosion') {
@@ -285,10 +290,10 @@ export class Effects {
   }
 
   emitRigTrail(g: Game, dt: number): void {
-    const { rig } = g;
+    const { rig, flip: { pull } } = g;
     if (rig.thrusting && Math.random() < dt * 28) {
       const side = Math.random() < 0.5 ? -0.24 : 0.22;
-      this.burst(rig.x + side * rig.facing, rig.y + 0.36, 1, ['rgba(200,190,215,0.4)'], 0.5, { gravity: -0.5, drag: 1, size: 0.06, grow: 0.22, life: 0.6, vy: 2.4 });
+      this.burst(rig.x + side * rig.facing, rig.y + RIG.halfHeight * pull, 1, ['rgba(200,190,215,0.4)'], 0.5, { gravity: -0.5, drag: 1, size: 0.06, grow: 0.22, life: 0.6, vy: 2.4 * pull });
     }
     if (rig.action.kind === 'charging') {
       const { dir } = rig.action;
@@ -297,7 +302,7 @@ export class Effects {
     if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
       const s = layerAt(g.boss.kind, rig.action.ty);
       const dx = rig.action.dir === 'left' ? -0.42 : rig.action.dir === 'right' ? 0.42 : 0;
-      const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
+      const dy = rig.action.dir === 'down' ? 0.42 : rig.action.dir === 'up' ? -0.42 : 0.05;
       this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });
     }
   }
@@ -312,13 +317,14 @@ export class Effects {
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.shakePower = Math.max(this.shakePower, RUMBLE * near);
   }
 
-  step(dt: number): void {
+  /** Dust and splinters fall the way the rig does, with `pull`. Words always rise. */
+  step(dt: number, pull: Pull = 1): void {
     this.shakePower = Math.max(0, this.shakePower - dt * (0.35 + this.shakePower * 1.6));
     this.flash = Math.max(0, this.flash - dt * 3);
     this.hintWait = Math.max(0, this.hintWait - dt);
     for (const p of this.particles) {
       p.age += dt;
-      p.vy += p.gravity * dt;
+      p.vy += p.gravity * pull * dt;
       const keep = Math.exp(-p.drag * dt);
       p.vx *= keep;
       p.vy *= keep;

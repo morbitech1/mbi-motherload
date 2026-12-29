@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUT, RIG, SLAM, WORLD } from '../src/config';
+import { CUT, FLIP, RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { MOVES } from '../src/data/moves';
 import { radioFor, type RadioMessage } from '../src/data/radio';
@@ -100,13 +100,30 @@ describe('the radio in every run', () => {
   it('tells about the tooth of the Listener once the driver has it, with the numbers of the rules', () => {
     expect(bossStory(2).join('\n')).toMatch(/One of its teeth is now on the front of your rig\./);
     expect(say(3, 'start')).toMatch(/tooth of the Listener is on the front of your rig now.*sideways/);
-    for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth still work.*E to shoot sideways/);
+    for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth, and hinge still work.*E to shoot sideways/);
     const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*half the fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
     for (const number of NUMBERS) expect(say(number, 'tooth')).toMatch(rules);
     expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*half the fuel.*${CUT.wait} seconds`, 's'));
     expect(CUT.fuel).toBe(0.5);
     // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
     for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
+  });
+
+  it('tells about the hinge of the Vise once the driver has it, with the numbers of the rules', () => {
+    expect(bossStory(3).join('\n')).toMatch(/keeps one hinge of the Vise.*wire it into your engine.*Down is only a habit.*Below ground.*Hold on to something/s);
+    for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/hinge still work.*Q to fall up/);
+    for (const text of [...NUMBERS.map((number) => say(number, 'hinge')), MOVES.flip.does]) {
+      expect(text).toMatch(new RegExp(`Below ground.*press Q.*second round button.*${FLIP.seconds} seconds you fall up.*everything loose.*on the ceiling.*Press again to stop early.*needs ${FLIP.wait} seconds`, 's'));
+      expect(text).toMatch(/twice the fuel of flying/);
+    }
+    expect(FLIP.fuel).toBe(2);
+    // Who beats the Listener again and again has no hinge before the Vise has fallen.
+    const starts = (beaten: number): string => radioFor(0, undefined, beaten).find(({ id }) => id === 'start')?.text ?? '';
+    expect(starts(3)).toMatch(/tooth still work.*E to shoot sideways/);
+    expect(starts(3)).not.toMatch(/hinge|fall up/);
+    expect(starts(4)).toMatch(/hinge/);
+    // Drivers who cannot have it yet hear nothing of it but that message, which they never get. The Vise has hinges of its own.
+    for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /hinge/.test(text)).map(({ id }) => id)).toEqual(['hinge']);
   });
 
   it('tells about the teeth of the Vise when they start to slide, and about the light of the last jaw when it is alone', () => {

@@ -327,9 +327,9 @@ describe('the wins of a driver', () => {
   });
 
   it('bring each move once, from the boss that it comes from', () => {
-    expect([0, 1, 2, 3, 4, 5].map((number) => movesFrom(number).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], ['Short cut'], [], [], []]);
+    expect([0, 1, 2, 3, 4, 5].map((number) => movesFrom(number).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], ['Short cut'], ['Wrong way up'], [], []]);
     expect([0, 1, 2, 3].map((number) => movesFrom(number, 2).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], [], []]);
-    expect([0, 1, 2, 3, 4].map((wins) => MOVE_IDS.map((id) => hasMove(wins, id)))).toEqual([[false, false, false], [true, false, false], [true, true, false], [true, true, true], [true, true, true]]);
+    expect([0, 1, 2, 3, 4].map((wins) => MOVE_IDS.map((id) => hasMove(wins, id)))).toEqual([[false, false, false, false], [true, false, false, false], [true, true, false, false], [true, true, true, false], [true, true, true, true]]);
   });
 });
 

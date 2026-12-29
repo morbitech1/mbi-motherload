@@ -192,7 +192,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
 
 /** A run with a boss that had fallen before is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
-  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.'),
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, tooth, and hinge still work. Press down while you fall in a deep shaft, E to shoot sideways, or Q to fall up.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles, which costs about 8 hull. Or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
@@ -266,7 +266,12 @@ const TOOTH: RadioMessage = {
   ...quill('There is a tooth on the front of your rig. You know whose. I would not pull at it. Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. It fills the cargo bay like the drill, for half the fuel. Rock too hard for your drill stops you. After that, the tooth needs 8 seconds.'),
 };
 
-const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH];
+const HINGE: RadioMessage = {
+  id: 'hinge', trigger: { kind: 'move', move: 'flip' },
+  ...quill('I have wired a hinge of the Vise into your engine. Below ground, press Q, or the second round button above the joypad, and hold on to something. For 5 seconds you fall up, and so does everything loose. You drive on the ceiling, and your drill goes into it. It burns twice the fuel of flying. Press again to stop early. After that, the hinge needs 20 seconds.'),
+};
+
+const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH, HINGE];
 
 /** What to do about each attack of the Keeper, right when it comes for the first time. Nobody can read all of that at once and fight. */
 const KEEPER_SIGNS = {
@@ -305,17 +310,19 @@ const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
   keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }), vise: withLastJaw(retell({ ...LATER, ...RETURNS.vise })),
 };
 
-/** Again on an earlier map, before the boss has fallen that brings the tooth. */
+/** Again on an earlier map, before the boss has fallen that brings the hinge. */
+const NO_HINGE: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.');
+/** The same without the tooth. */
 const NO_TOOTH: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast and your splinter still work. Press down while you fall in a deep shaft.');
-/** The same without the splinter. */
+/** The same without the tooth and the splinter. */
 const ONLY_BALLAST: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.');
 
 /** The messages of a run. All runs have the same ones, with the same bonuses, and only the Vise has one more, but the words change with what the driver had done before. */
 export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = winsToday(bossNumber, bossKinds)): readonly RadioMessage[] {
   const kind = bossKind(bossNumber, bossKinds);
   if (!isReturn(bossNumber, bossKinds, beatenBefore)) return FIRST_SETS[kind];
-  if (hasMove(beatenBefore, 'cut')) return LATER_SETS[kind];
-  const start = hasMove(beatenBefore, 'pitch') ? NO_TOOTH : ONLY_BALLAST;
+  if (hasMove(beatenBefore, 'flip')) return LATER_SETS[kind];
+  const start = hasMove(beatenBefore, 'cut') ? NO_HINGE : hasMove(beatenBefore, 'pitch') ? NO_TOOTH : ONLY_BALLAST;
   return LATER_SETS[kind].map((message) => (message.id === 'start' ? { ...message, ...start } : message));
 }
 

@@ -1043,16 +1043,25 @@ describe('the places of the controls', () => {
     ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
   ]).filter((problem) => problem && problem !== '.stick and .stick-label');
 
-  /** Shows the buttons for a move, which only a driver who has beaten the Listener has, and only below ground. */
-  function showMove(): void {
-    for (const selector of ['.hotbar .move', '.moves', '.moves .move']) find(selector).hidden = false;
+  /** Shows the buttons for both moves, which only a driver who has beaten the Vise has, and only below ground. */
+  function showMoves(): void {
+    const all = document.querySelectorAll<HTMLElement>('.move');
+    expect(all).toHaveLength(4);
+    for (const button of all) button.hidden = false;
     document.body.classList.add('moves-out');
   }
-  /** The width of the one above the joypad. The camera and the stylesheet have to mean the same. */
+  /** The width of each one above the joypad. The camera and the stylesheet have to mean the same. */
   const moveWidth = (width: number): number => {
     const [, most, share] = /\.touch \.move \{ width: min\((\d+)px, (\d+)vw\)/.exec(css) ?? [];
     return Math.min(Number(most), Number(share) / 100 * width);
   };
+
+  /** The first one is at the edge above the joypad. The other one is beside it, or above it when there is less room. */
+  function movesBox(screen: Size): Box {
+    const [tall, wide, isStacked] = [px('.moves .move', 'height'), moveWidth(screen[0]), screen[0] < screen[1]];
+    expect(getComputedStyle(find('.moves')).flexDirection).toBe(isStacked ? 'column-reverse' : 'row-reverse');
+    return box('.moves', screen, tall * (isStacked ? 2 : 1), wide * (isStacked ? 1 : 2));
+  }
 
   const jobRows = (): number => document.querySelectorAll('.job').length;
   /** Everything on the screen, with the jobs on the page, all items, and $999,999,999. */
@@ -1072,7 +1081,7 @@ describe('the places of the controls', () => {
       ['.stick', stick],
       ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
       ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
-      ['.moves', box('.moves', screen, px('.moves .move', 'height'), moveWidth(width))],
+      ['.moves', movesBox(screen)],
       ['.jobs', box('.jobs', screen, lines(jobRows(), '.jobs') + (jobRows() - 1) * px('.jobs', 'gap'))],
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
@@ -1210,7 +1219,7 @@ describe('the places of the controls', () => {
     const fight = { left: 0, right: width, top: (CHOIR.hangY - CHOIR.height - first) * tile, bottom: (floor - first) * tile };
 
     const small = getComputedStyle(find('.echoes')).display === 'none';
-    showMove();
+    showMoves();
     const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1; // The outpost kit and the tuning fork share a place.
     const messages = ['wake', 'half', 'last', 'fall', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam', 'roof'];
     for (const text of messages.flatMap((id) => MEETINGS.flatMap((number) => radioFor(number).filter((message) => message.id === id).map((message) => `Quill ${message.text}`)))) {
@@ -1258,7 +1267,7 @@ describe('the places of the controls', () => {
     play(0.1);
     fitWindow(width, height);
     const screen: Size = [width, height];
-    showMove();
+    showMoves();
     const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1;
     for (const text of LAST_WORDS) {
       expect(text).not.toBe('');
@@ -1278,7 +1287,7 @@ describe('the places of the controls', () => {
     game.echoes = 123;
     play(0.1);
     holdPhone(way);
-    showMove();
+    showMoves();
     find('#toast').hidden = true;
     for (const [width, height] of SCREENS[way]) {
       Object.assign(window, { innerWidth: width, innerHeight: height });
@@ -1313,7 +1322,7 @@ describe('the places of the controls', () => {
       game.echoes = 123;
       refuseOutpost();
       offerLongestName();
-      showMove();
+      showMoves();
       document.body.classList.toggle('lefty', side === 'left');
       document.body.classList.toggle('joypad-away', control === 'small joypad');
       const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
