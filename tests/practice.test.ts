@@ -57,9 +57,9 @@ describe('the page with ?practice=choir', () => {
     expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Listener', true, true]);
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
-    // The Keeper only comes back after the others.
+    // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
     button('strength-2').click();
-    expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', true]);
+    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Keeper', true, false]);
     button('strength-1').click();
     expect(tells()).toBe(false);
     button('boss').click();

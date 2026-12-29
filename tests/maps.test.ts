@@ -7,6 +7,7 @@ import { STRATA } from '../src/data/strata';
 import { cashIn, loadProfile, newRun } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame } from '../src/sim/state';
+import { putInCell } from './helpers';
 import { begin, button, currentGame, fitWindow, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
@@ -319,6 +320,12 @@ describe('the end of a run that was won', () => {
       tap(key);
       expect([menuTitle(), document.activeElement === main, view.scrollTop], key).toEqual(['You beat the Keeper', true, to]);
     }
+    // A key that leads away from the main button goes to the next one there, as in any menu.
+    view.scrollTop = 0;
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('map-choir'));
+    main.focus();
+    view.scrollTop = 296;
     tap('ArrowDown');
     expect(document.activeElement).toBe(button('new'));
     tap('ArrowUp');
@@ -371,6 +378,15 @@ describe('the table of maps', () => {
     for (const kind of kinds) expect(MAPS[kind].layers.map(({ fromRow }) => fromRow), kind).toEqual(STRATA.map(({ fromRow }) => fromRow));
     const names = kinds.flatMap((kind) => [MAPS[kind].name, ...MAPS[kind].layers.map(({ name }) => name)]);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('names the layer that the rig is in', () => {
+    for (const kind of BOSS_KINDS) {
+      const g = begin(newRun(3, loadProfile(localStorage), kind, 0));
+      putInCell(g, 9, 100);
+      play(0.1);
+      expect(document.querySelector('.stratum')?.textContent).toBe(MAPS[kind].layers[1]?.name);
+    }
   });
 
   it('names the layers in the list of outposts', () => {

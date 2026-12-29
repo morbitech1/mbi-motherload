@@ -175,6 +175,7 @@ describe('where practice is', () => {
     expect(text()).toContain('Strength 2: 25% more health, attacks 7% faster. To practice against strength 3, meet it in a run.');
     button('strength-1').click();
     expect(chosenStrength()).toBe('1');
+    button('strength-2').click();
     expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Keeper']);
     button('boss').click();
     // The driver has met the Listener only once.

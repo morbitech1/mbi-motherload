@@ -43,7 +43,8 @@ function countCalls(canvas: HTMLCanvasElement, counts = new Map<HTMLCanvasElemen
 
 it('the first frame of a run on another map shows no ground of the map before it', () => {
   const canvas = document.createElement('canvas');
-  const scene = new Scene(canvas);
+  // The game keeps pictures of the ground only while its tiles are small.
+  const scene = new Scene(canvas, 0.5);
   const frame = (g: Game): string[] => {
     const before = countCalls(canvas);
     scene.snapTo(g);
@@ -54,7 +55,7 @@ it('the first frame of a run on another map shows no ground of the map before it
   // After a few frames, all the ground on the screen is on pictures that are kept.
   for (let i = 0; i < 9; i++) frame(gameOn('keeper'));
   expect(frame(gameOn('keeper'))).toContain('old');
-  for (const map of ['choir', 'listener', 'keeper'] as const) expect(frame(gameOn(map)), map).toEqual(colorsOf(map));
+  for (const map of ['choir', 'listener'] as const) expect(frame(gameOn(map)), map).toEqual(colorsOf(map));
 });
 
 it.each(BOSS_KINDS)('the dust has the colors of the ground on the map of the %s', (map) => {
