@@ -209,6 +209,9 @@ export class Sound {
       case 'chargeSet': [0, 0.2, 0.4, 0.55].forEach((d) => this.tone(1200, 1200, 0.05, 0.12, 'square', d)); return;
       case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
+      case 'cut': this.tone(120, 620, 0.3, 0.3, 'sawtooth'); this.hiss(1_800, 0.35, 0.5); return;
+      case 'cutReady': this.tone(784, 1_175, 0.1, 0.1); return;
+      case 'cutStopped':
       case 'rockHeld':
       case 'hitWasted':
       case 'blastSeen':
@@ -238,8 +241,6 @@ export class Sound {
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
       case 'sold': // The button plays it.
       case 'lost': // Comes with a slam.
-      case 'cut':
-      case 'cutStopped':
       case 'digStart': return;
       default: {
         const _exhaustive: never = event;

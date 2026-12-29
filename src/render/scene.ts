@@ -1,5 +1,6 @@
-import { RIG, WORLD } from '../config';
+import { CUT, RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
+import { hasMove } from '../data/moves';
 import { bossHealth, drillsBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
@@ -322,7 +323,9 @@ export class Scene {
   private drawRigAt(g: Game, time: number, dt: number): void {
     const { ctx } = this;
     const { rig } = g;
-    const digging = rig.action.kind === 'digging' ? rig.action.dir : drillsBoss(g);
+    const { action } = rig;
+    const charging = action.kind === 'charging';
+    const digging = action.kind === 'digging' ? action.dir : charging ? (action.dir < 0 ? 'left' : 'right') : drillsBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
     ctx.save();
@@ -339,6 +342,8 @@ export class Scene {
       hullTier: g.upgrades.hull,
       engineTier: g.upgrades.engine,
       tilt: this.tilt,
+      tooth: hasMove(g.bossesBeaten, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
+      charging,
     });
     ctx.restore();
   }

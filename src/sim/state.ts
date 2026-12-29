@@ -203,6 +203,8 @@ export type GameEvent =
   | { readonly kind: 'toothBroke'; readonly x: number; readonly y: number }
   /** One of its two jaws is broken. */
   | { readonly kind: 'jawBroke'; readonly x: number; readonly y: number }
+  /** The wait is over. */
+  | { readonly kind: 'cutReady' }
   /** The splinter on the dashboard has found something. */
   | { readonly kind: 'pitch' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }

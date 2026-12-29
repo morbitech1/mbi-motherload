@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CUT, RIG, WORLD } from '../src/config';
-import { bossAt, DT, makeStore, plainGame, run, until, viseOf } from './helpers';
+import { RIG, WORLD } from '../src/config';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, bossPlatforms, dangerAt, drillsBoss, isHalfBeaten } from '../src/sim/boss';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
-import { loadGame, saveGame } from '../src/sim/save';
 import { NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
   across, biteOf, hingeOf, isHot, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
 } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
+import { bossAt, DT, plainGame, run, until, viseOf } from './helpers';
 
 const kinds = (events: readonly GameEvent[]): readonly GameEvent['kind'][] => events.map(({ kind }) => kind);
 const count = (events: readonly GameEvent[], kind: GameEvent['kind']): number => events.filter((e) => e.kind === kind).length;
@@ -548,7 +547,7 @@ describe('what it does next', () => {
   /** What happens in a long fight, in short: a jaw that starts a bite, or a volley. */
   function story(seed: number, seconds: number): { readonly turns: readonly string[]; readonly firsts: readonly Side[] } {
     const { g, v } = meet(seed);
-    v.turn = { kind: 'rest', left: 0 };
+    Object.assign(v, { turn: { kind: 'rest', left: 0 } });
     const turns: string[] = [];
     const firsts: Side[] = [];
     let last: Turn | null = null;
@@ -577,7 +576,6 @@ describe('what it does next', () => {
 
   it('starts with either jaw, but never with the same one three times in a row', () => {
     const firsts = [4, 5].flatMap((seed) => story(seed, 100).firsts.join(''));
-    // One fight each, because a new one starts to count again.
     for (const text of firsts) expect(text).not.toMatch(/000|111/);
     expect(firsts.join('')).toMatch(/00|11/);
   });

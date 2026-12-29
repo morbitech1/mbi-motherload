@@ -56,6 +56,12 @@ export function setJoypadAway(store: SaveStore, away: boolean): boolean {
   return isFirst;
 }
 
+/** The button for a move stands above the joypad at the edge, this wide. Upright, that is a share of the screen. See style.css. */
+const MOVE_WIDTH = 56;
+const MOVE_SHARE = 0.14;
+export const showMoves = (on: boolean): void => { document.body.classList.toggle('moves-out', on); };
+const movesCover = (): number => (document.body.classList.contains('moves-out') ? Math.min(MOVE_WIDTH, window.innerWidth * MOVE_SHARE) : 0);
+
 export interface Covered {
   readonly sides: number;
   readonly bottom: number;
@@ -67,8 +73,8 @@ export interface Covered {
 export function coveredByControls(): Covered {
   if (!usesTouch()) return { sides: 0, bottom: 72, clearRows: 1 };
   // Upright, the joypad and the items cover the bottom, and the player presses above them to dig down.
-  // Held sideways, they cover the sides, and messages the bottom.
-  return window.innerHeight > window.innerWidth ? { sides: 0, bottom: 162, clearRows: 3.5 } : { sides: 162, bottom: 88, clearRows: 1 };
+  // The button for a move is higher, at one side. Held sideways, they cover the sides, and messages the bottom.
+  return window.innerHeight > window.innerWidth ? { sides: movesCover(), bottom: 162, clearRows: 3.5 } : { sides: 162, bottom: 88, clearRows: 1 };
 }
 
 /** Every panel and button over the game, in CSS pixels. Reading them before the page changes in a frame costs next to nothing. */

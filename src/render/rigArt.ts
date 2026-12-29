@@ -11,6 +11,10 @@ export interface RigPose {
   readonly hullTier: number;
   readonly engineTier: number;
   readonly tilt: number;
+  /** The tooth of the Listener on the front, and how ready it is, from 0 to 1. Null before the driver has it. */
+  readonly tooth: number | null;
+  /** Whether it shoots the rig forward now. */
+  readonly charging: boolean;
 }
 
 const SHELL = ['#3fae9f', '#4a9fd0', '#7f86dd', '#d98f4a', '#c95f79', '#e9dff5'] as const;
@@ -54,6 +58,46 @@ function flame(ctx: Ctx, x: number, y: number, size: number, time: number): void
   }
 }
 
+/** A curved tooth below the drill. It is dull after a charge, and white with a glint once it is ready again. */
+function drawTooth(ctx: Ctx, ready: number, charging: boolean, time: number): void {
+  const length = charging ? 0.44 : 0.2 + 0.04 * ready;
+  ctx.save();
+  ctx.translate(0.27, 0.17);
+  ctx.beginPath();
+  ctx.moveTo(-0.02, -0.055);
+  ctx.quadraticCurveTo(length * 0.7, -0.07, length, -0.1);
+  ctx.quadraticCurveTo(length * 0.75, 0.05, -0.02, 0.06);
+  ctx.closePath();
+  ctx.fillStyle = ready >= 1 || charging ? '#fffaf0' : '#8d8089';
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.03;
+  ctx.stroke();
+  if (ready >= 1 && !charging) {
+    const glint = 0.5 + 0.5 * Math.sin(time * 4);
+    disc(ctx, length * 0.62, -0.035, 0.018 + 0.016 * glint);
+    ctx.fillStyle = '#4fd1b5';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The air that the rig cuts through on its way forward. */
+function drawRush(ctx: Ctx, time: number): void {
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 0.05;
+  ctx.strokeStyle = '#fff3d6';
+  for (const [y, length] of [[-0.3, 0.7], [-0.08, 1.1], [0.14, 1.3], [0.32, 0.6]] as const) {
+    const x = -0.4 - (((time * 7 + y * 5) % 1) + 1) % 1 * 0.3;
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - length, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Draws the rig around the origin. One unit is one tile. */
 export function drawRig(ctx: Ctx, pose: RigPose): void {
   const { facing, dig, time } = pose;
@@ -66,6 +110,9 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.scale(facing, 1);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+
+  if (pose.charging) drawRush(ctx, time);
+  if (pose.tooth !== null) drawTooth(ctx, pose.tooth, pose.charging, time);
 
   // Drill. It swings down for a vertical dig.
   ctx.save();

@@ -11,6 +11,7 @@ import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadR
 import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
 import { byId, h, onPress } from './dom';
 import { controlIcon, itemIcon } from './icons';
+import type { Moves } from './moves';
 import type { Entry, Stick } from './stick';
 import { usesTouch } from './touch';
 
@@ -86,12 +87,12 @@ export class Hud {
   private shownCash = 0;
   private isPractice = false;
 
-  constructor(actions: HudActions, private readonly stick: Stick) {
+  constructor(actions: HudActions, private readonly stick: Stick, private readonly moves: Moves) {
     const cargo = h('button', { class: 'tool', title: 'Cargo bay' }, controlIcon('cargo'));
     const pause = h('button', { class: 'tool', title: 'Pause' }, controlIcon('pause'));
     onPress(cargo, actions.onCargo);
     onPress(pause, actions.onPause);
-    const bar = h('div', { class: 'hotbar' }, cargo, pause);
+    const bar = h('div', { class: 'hotbar' }, cargo, pause, moves.forKeys);
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },
@@ -111,7 +112,7 @@ export class Hud {
     this.root.append(
       h('div', { class: 'panel gauges' }, this.fuel.root, this.hull.root, this.bay.root),
       h('div', { class: 'panel purse' }, this.cash, this.depth, this.stratum, this.echoes),
-      this.jobs, this.boss, stick.root, bar, this.prompt);
+      this.jobs, this.boss, stick.root, bar, moves.forTouch, this.prompt);
   }
 
   show(on: boolean): void { this.root.hidden = !on; }
@@ -163,6 +164,7 @@ export class Hud {
     this.prompt.style.visibility = entry ? '' : 'hidden';
     if (entry) setText(this.prompt, `Press E to ${entry.prompt}`);
     this.stick.offer(entry);
+    this.moves.update(g, entry !== null);
     this.updateJobs(g);
     // After the last hit, the win takes the place of the health.
     const isWon = hasWon(g);
