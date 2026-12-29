@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
-import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game, type Rig } from './state';
 
 export const KEEPER = {
@@ -82,9 +82,12 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   }
 }
 
+export const keeperBody = ({ x, y }: Keeper): Body =>
+  ({ left: x - KEEPER.halfWidth, right: x + KEEPER.halfWidth, top: y - KEEPER.halfHeight, bottom: y + KEEPER.halfHeight });
+
 /** What a blast here does to the Keeper. Null if it does not reach it, which is one tile outside the blast square. */
 export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): BlastHit | null {
-  const body = { left: k.x - KEEPER.halfWidth, right: k.x + KEEPER.halfWidth, top: k.y - KEEPER.halfHeight, bottom: k.y + KEEPER.halfHeight };
+  const body = keeperBody(k);
   if (blastGap(x, y, body) > radius + 1) return null;
   return {
     top: body.top,

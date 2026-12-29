@@ -368,7 +368,7 @@ describe('an ending that the page closed on', () => {
       reload();
       click('summary');
       expect(menuTitle()).toBe(`You beat the ${bossName(bossNumber, bossKinds ?? 2)}`);
-      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch'][bossNumber]);
+      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch', 'Short cut'].slice(0, bossKinds ?? 2)[bossNumber]);
     }
   });
 

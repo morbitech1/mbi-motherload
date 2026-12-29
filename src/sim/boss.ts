@@ -1,10 +1,10 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
-import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
-import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
+import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Platform } from './arena';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, Game } from './state';
 
 export type Boss = Keeper | Choir | Listener;
@@ -72,9 +72,38 @@ export function chargeLimit(g: Game, y: number): number {
   }
 }
 
-/** Something in the chamber was loud, at this place and with the ground at this row. Only the Listener cares. */
-export function makeNoise(g: Game, what: Noise, x: number, row: number): void {
-  if (g.boss.kind === 'listener') hear(g, g.boss, what, x, row);
+/** Something in the chamber was loud, at this place and with the ground at this row. It began `since` seconds ago. Only the Listener cares. */
+export function makeNoise(g: Game, what: Noise, x: number, row: number, since = 0): void {
+  if (g.boss.kind === 'listener') hear(g, g.boss, what, x, row, since);
+}
+
+/** Whether a rig in the middle of a charge would run into one of these with its next bit of way. It gets away from one that it is in already. */
+const runsInto = (bodies: readonly Body[], x: number, y: number, dir: -1 | 1): boolean =>
+  bodies.some(({ left, right, top, bottom }) => ((left + right) / 2 - x) * dir > 0
+    && x + RIG.halfWidth > left && x - RIG.halfWidth < right && y + RIG.halfHeight > top + 0.01 && y - RIG.halfHeight < bottom - 0.01);
+
+/**
+ * What a charging rig meets on the boss, asked before each bit of its way. x and y are where its middle would be then.
+ * `stop` ends the charge where the rig is, and says why. After `through`, the rig goes on, whatever the ground there is.
+ * A boss can also put the rig somewhere else, and that ends the charge too.
+ */
+export function chargeBoss(g: Game, x: number, y: number, dir: -1 | 1): 'stop' | 'through' | null {
+  const { boss } = g;
+  if (boss.mode !== 'fighting') return null;
+  const stopAt = (bodies: readonly Body[], what: string): 'stop' | null => {
+    if (!runsInto(bodies, x, y, dir)) return null;
+    g.events.push({ kind: 'cutStopped', why: `${what} does not give way` });
+    return 'stop';
+  };
+  switch (boss.kind) {
+    case 'keeper': return stopAt([keeperBody(boss)], 'The Keeper');
+    case 'choir': return stopAt(wholeBells(boss).map(bellBody), 'The bell');
+    case 'listener': return stopAt(listenerBody(boss), 'The Listener');
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Whether the boss is on its way to swallow this charge. Its fuse waits for that. */

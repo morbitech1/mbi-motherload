@@ -233,6 +233,8 @@ export class Sound {
       case 'wrecked': this.hiss(900, 1.6, 0.9); this.tone(220, 30, 1.4, 0.4, 'sawtooth'); return;
       case 'sold': // The button plays it.
       case 'lost': // Comes with a slam.
+      case 'cut':
+      case 'cutStopped':
       case 'digStart': return;
       default: {
         const _exhaustive: never = event;

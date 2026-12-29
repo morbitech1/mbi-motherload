@@ -1,4 +1,4 @@
-import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { CUT, DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
 import { isKnownBoss, OLD_BOSS_KINDS } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -19,7 +19,7 @@ import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Cut, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
@@ -87,6 +87,7 @@ export function serialize(g: Game): string {
     bossNumber: g.bossNumber,
     bossKinds: g.bossKinds,
     pitch: g.pitch,
+    cut: g.cut,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
@@ -283,6 +284,9 @@ const records = (source: Record<string, unknown>, key: string): readonly Record<
 function parseAction(g: Game, value: Record<string, unknown>): RigAction {
   const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
   if (kind === 'free') return { kind };
+  if (kind === 'charging' && (dir === 1 || dir === -1)) {
+    return { kind, dir, left: num(value, 'left', 0, CUT.tiles + 0.5), elapsed: num(value, 'elapsed', 0, CUT.tiles / CUT.speed), counts: value['counts'] !== false };
+  }
   if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down')) throw new SaveError('unknown rig action');
   const fromX = num(value, 'fromX');
   const fromY = signed(value, 'fromY');
@@ -428,6 +432,13 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
 
+/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
+const parseCut = (data: Record<string, unknown>): Cut =>
+  (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
+    const cut = record(data, 'cut');
+    return { wait: num(cut, 'wait', 0, CUT.wait), asked: num(cut, 'asked', 0, CUT.remember) };
+  }) ?? { wait: CUT.wait, asked: 0 });
+
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
@@ -550,6 +561,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   parseGear(g, data);
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
+  Object.assign(g.cut, parseCut(data));
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

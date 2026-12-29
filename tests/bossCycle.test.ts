@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOSS_KINDS, bossKind, bossName, bossStrength, isKnownBoss, isReturn, winsToday } from '../src/data/bosses';
-import { hasMove, movesFrom } from '../src/data/moves';
+import { hasMove, MOVE_IDS, movesFrom } from '../src/data/moves';
 import { radioFor } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
@@ -180,9 +180,9 @@ describe('the wins of a driver', () => {
   });
 
   it('bring each move once, from the boss that it comes from', () => {
-    expect([0, 1, 2, 3, 4, 5].map((number) => movesFrom(number).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], [], [], [], []]);
+    expect([0, 1, 2, 3, 4, 5].map((number) => movesFrom(number).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], ['Short cut'], [], [], []]);
     expect([0, 1, 2, 3].map((number) => movesFrom(number, 2).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], [], []]);
-    expect([0, 1, 2, 3].map((wins) => [hasMove(wins, 'slam'), hasMove(wins, 'pitch')])).toEqual([[false, false], [true, false], [true, true], [true, true]]);
+    expect([0, 1, 2, 3, 4].map((wins) => MOVE_IDS.map((id) => hasMove(wins, id)))).toEqual([[false, false, false], [true, false, false], [true, true, false], [true, true, true], [true, true, true]]);
   });
 });
 
