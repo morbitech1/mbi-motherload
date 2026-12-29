@@ -1,3 +1,4 @@
+import { BOSS_KINDS } from '../data/bosses';
 import { PERK_IDS, PERKS } from '../data/perks';
 import { base64ToBytes, bytesToBase64 } from '../util';
 import { cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
@@ -66,17 +67,22 @@ export function storeOf({ run, profile, win }: Save): SaveStore {
   return { getItem: (key) => texts.get(key) ?? null, setItem: () => {}, removeItem: () => {} };
 }
 
-/**
- * A store as it would be if the browser had stored this run, or its end. It knows everything that is stored and the
- * run on top, also how far another run was that this one replaces. What anybody writes to it stays in memory.
- */
-export function withRun(store: SaveStore, g: Game): SaveStore {
+/** Knows everything that is stored. What anybody writes to it stays in memory. */
+export function copyOf(store: SaveStore): SaveStore {
   const texts = new Map<string, string | null>();
-  const copy: SaveStore = {
+  return {
     getItem: (key) => texts.get(key) ?? (texts.has(key) ? null : store.getItem(key)),
     setItem: (key, text) => { texts.set(key, text); },
     removeItem: (key) => { texts.set(key, null); },
   };
+}
+
+/**
+ * A copy of a store as it would be if the browser had stored this run, or its end. It has the run on top of everything
+ * that is stored, and also knows how far another run was that this one replaces.
+ */
+export function withRun(store: SaveStore, g: Game): SaveStore {
+  const copy = copyOf(store);
   leaveRun(copy);
   if (!saveGame(copy, g)) cashIn(copy, g);
   return copy;
@@ -92,6 +98,15 @@ export function collectSave(store: SaveStore, isTest: boolean): Save {
     profile: readStored(store) && store.getItem(PROFILE_KEY),
     win: store.getItem(WIN_KEY),
   };
+}
+
+/**
+ * A run as the browser has stored it last, with what the driver had then, as a test save. Null if it is not in the store.
+ * Call this before the end of a run erases it.
+ */
+export function lastStored(store: SaveStore, { seed }: Pick<Game, 'seed'>): Save | null {
+  const save = collectSave(copyOf(store), true);
+  return runIn(storeOf(save))?.seed === seed ? save : null;
 }
 
 /**
@@ -201,7 +216,7 @@ export interface Loss {
   readonly echoes: number;
   readonly levels: number;
   readonly achievements: number;
-  /** Each boss that fell can have brought a move. */
+  /** They bring moves, maps, and strengths. */
   readonly wins: number;
   /** Of the run here. */
   readonly runEchoes: number;
@@ -220,7 +235,10 @@ export function lossFrom(store: SaveStore, save: Save): Loss {
     echoes: Math.max(0, -gain),
     levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
     achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,
-    wins: Math.max(0, here.bossesBeaten - there.bossesBeaten),
+    wins: BOSS_KINDS.reduce((sum, kind) => {
+      const [mine, other] = [here.bosses[kind], there.bosses[kind]];
+      return sum + Math.max(0, mine.wins - other.wins, mine.strengths - other.strengths);
+    }, 0),
     runEchoes: run ? Math.max(0, keptEchoes(run) - kept) : 0,
   };
 }

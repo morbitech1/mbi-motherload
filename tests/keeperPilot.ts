@@ -107,10 +107,13 @@ export interface Fight {
   readonly left: number;
 }
 
-/** A rig with parts of one tier, counted from 0, that comes out of its shaft into the chamber. */
+/**
+ * A rig with parts of one tier, counted from 0, that comes out of its shaft into the chamber. Its shield has tier 5
+ * whatever the rest has, because the numbers of the bosses are for that one.
+ */
 export function enterKeeper(seed: number, tier: number, bossNumber = 0): Game {
   const g = createGame(seed, undefined, bossNumber);
-  for (const part of PART_IDS) g.upgrades[part] = tier;
+  for (const part of PART_IDS) g.upgrades[part] = part === 'cooling' ? 4 : tier;
   const x = 5 + ((seed * 7) % 30);
   for (let y = CEILING - 14; y < CEILING; y++) setCell(g.world, x, y, CELL.empty);
   Object.assign(g.rig, { x: x + 0.5, y: CEILING - 1, hull: maxHull(g), fuel: maxFuel(g), grounded: false });

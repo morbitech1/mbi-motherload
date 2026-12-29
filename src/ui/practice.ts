@@ -1,9 +1,9 @@
-import { BOSS_KINDS, bossKind, bossName, ROUNDS, strengthOf } from '../data/bosses';
+import { BOSS_KINDS, bossKind, bossName, numberOf, ROUNDS, strengthOf, type BossKind } from '../data/bosses';
 import { PART_IDS, PARTS } from '../data/parts';
 import type { Met, Parts } from '../sim/met';
 import type { SaveStore } from '../sim/save';
-import { pick } from '../util';
 import { h } from './dom';
+import { strengthRow } from './maps';
 import type { MenuView } from './menu';
 import { SIDE_KEY, STEERING_KEY } from './touch';
 import { ZOOM_KEY } from './zoom';
@@ -47,12 +47,12 @@ export const everyBoss = (met: readonly Met[]): readonly Met[] =>
 export const metAs = (met: readonly Met[], number: number): Met | undefined => met.find(({ kind }) => kind === bossKind(number));
 
 /** The number of this boss at a strength, but at none that the driver has not met. */
-export const numberOf = ({ kind, strengths }: Met, strength: number): number => Math.min(strength, strengths - 1) * BOSS_KINDS.length + BOSS_KINDS.indexOf(kind);
+export const metNumber = ({ kind, strengths }: Met, strength: number): number => numberOf(kind, Math.min(strength, strengths - 1));
 
-/** The boss to offer first: the one of the next run if the driver has met it, or else the last one. At its highest strength so far. */
-export function firstToPractice(met: readonly Met[], wins: number): number | null {
-  const next = metAs(met, wins) ?? met.at(-1);
-  return next ? numberOf(next, next.strengths - 1) : null;
+/** The boss to offer first: the one of the map to play next if the driver has met it, or else the last one. At its highest strength so far. */
+export function firstToPractice(met: readonly Met[], map: BossKind): number | null {
+  const next = met.find(({ kind }) => kind === map) ?? met.at(-1);
+  return next ? metNumber(next, next.strengths - 1) : null;
 }
 
 const tiersOf = (parts: Parts): string => PART_IDS.map((id) => `${PARTS[id].label.toLowerCase()} ${parts[id] + 1}`).join(', ');
@@ -68,10 +68,12 @@ export interface PracticeHooks {
   readonly onClose: (() => void) | undefined;
   readonly start: () => void;
   readonly controls: () => void;
+  /** The button to write to the people who make the game. */
+  readonly feedback: HTMLElement;
   readonly leaveText: string;
 }
 
-export function practiceView({ practice, met, note, choose, start, controls, onClose, leaveText }: PracticeHooks): MenuView {
+export function practiceView({ practice, met, note, choose, start, controls, feedback, onClose, leaveText }: PracticeHooks): MenuView {
   const { number, isOwnRig, leave } = practice;
   const strength = strengthOf(number);
   const boss = metAs(met, number);
@@ -86,13 +88,14 @@ export function practiceView({ practice, met, note, choose, start, controls, onC
       note ? h('p', {}, note) : null,
       h('p', { class: 'dim' }, `Nothing counts here, and your save stays as it is. You get ${items}.`),
       h('button', { class: 'wide primary', key: 'start', onClick: start }, note ? 'Try again' : 'Start'),
-      boss && other && other !== boss ? row('boss', 'Boss', `The ${bossName(number)}`, { number: numberOf(other, strength) }) : null,
+      boss && other && other !== boss ? row('boss', 'Boss', `The ${bossName(number)}`, { number: metNumber(other, strength) }) : null,
       boss && boss.strengths > 1
-        ? row('round', 'Strength', `${pick(['First', 'Second', 'Third', 'Fourth'], strength)} meeting`, { number: numberOf(boss, (strength + 1) % boss.strengths) })
+        ? strengthRow('strength', strength, boss.strengths, `To practice against strength ${boss.strengths + 1}, meet it in a run.`, (next) => choose({ ...practice, number: metNumber(boss, next) }))
         : null,
       parts ? row('rig', 'Parts', isOwnRig ? 'As in your last fight' : 'All of tier 5', { isOwnRig: !isOwnRig }) : null,
       h('p', { class: 'dim' }, `${parts && isOwnRig ? `Their tiers: ${tiersOf(parts)}.` : 'Every part of your rig has tier 5.'} Your permanent upgrades count too.`),
       h('button', { class: 'wide', key: 'controls', onClick: controls }, 'Controls'),
+      feedback,
       h('button', { class: 'wide', key: 'leave', onClick: leave }, leaveText),
     ],
   };

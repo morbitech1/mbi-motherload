@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, SLAM, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
@@ -20,6 +20,10 @@ const say = (number: number, id: string): string => radioFor(number).find((messa
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
 describe('the radio in every run', () => {
+  it('never says that a boss gets stronger by itself', () => {
+    for (const number of NUMBERS) expect(all(number)).not.toMatch(/stronger|than the last time|always does|each time/i);
+  });
+
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
@@ -32,13 +36,16 @@ describe('the radio in every run', () => {
       expect(say(number, 'd45')).toMatch(/Carbide helix/);
       expect(say(number, 'd60')).toMatch(/outpost kit/i);
       expect(say(number, 'dark')).toMatch(/lamp.*The Works.*lamps that reach deeper/s);
-      expect(say(number, 'd195')).toMatch(/magma.*cooling.*hull/is);
+      expect(say(number, 'd195')).toMatch(/magma.*shield.*hull/is);
       expect(say(number, 'd255')).toMatch(/bubbles/);
       expect(say(number, 'tremor')).toMatch(/tunnels/i);
       expect(say(number, 'wake')).toContain(`the ${bossName(number)}`);
       expect(say(number, 'wake')).toMatch(WARNINGS[bossKind(number)]);
     }
-    expect(say(1, 'd400')).toMatch(/hull first.*bell takes a third/s);
+    // It pays for a better one, and comes when the boss is not far anymore.
+    for (const number of NUMBERS) expect(say(number, 'd400'), `boss ${number}`).toMatch(/shield/);
+    expect(say(0, 'd400')).toMatch(/hits hard.*thin one.*real fight/);
+    expect(say(1, 'd400')).toMatch(/shield first.*thin one.*bell takes a third of your hull, or more/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     // Only the Choir answers one.
     for (const number of NUMBERS) for (const id of ['d255', 'd470']) expect(/tuning fork/i.test(say(number, id)), `${number} ${id}`).toBe(bossKind(number) === 'choir');
@@ -57,6 +64,11 @@ describe('the radio in every run', () => {
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(3, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(4, 'd470')).toMatch(/fall on a white one/);
+    // Who beats the Keeper again and again has no splinter before the Choir has fallen.
+    const starts = (beaten: number): string => radioFor(3, 3, beaten).find(({ id }) => id === 'start')?.text ?? '';
+    expect(starts(1)).toMatch(/ballast.*Press down while you fall in a deep shaft/);
+    expect(starts(1)).not.toMatch(/splinter/);
+    expect(starts(2)).toMatch(/splinter/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.
@@ -76,7 +88,17 @@ describe('the radio in every run', () => {
 
   it('says before the fight what a win costs and what it pays', () => {
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
-    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);
+    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\./);
+  });
+
+  it('says right above every boss what a thin shield means, also to a driver whose drill is too bad for the bonus before that', () => {
+    for (const number of NUMBERS) {
+      expect(say(number, 'd470'), `boss ${number}`).toMatch(/\. A thin shield makes every hit much harder\.$/);
+      const g = plainGame(1, number);
+      putInCell(g, 10, 471);
+      const texts = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message.text] : []));
+      expect(texts.filter((text) => /thin shield/i.test(text)), `boss ${number}`).toEqual([say(number, 'd470')]);
+    }
   });
 
   it('tells about the lost rig, the nine years, and the savings of Quill in the first run only', () => {
@@ -86,7 +108,8 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    const length = (number: number): number => radioFor(number).reduce((sum, { text }) => sum + text.length, 0);
+    // The one about the shield only comes to a run from before it, and those about a sign only come with the Keeper.
+    const length = (number: number): number => radioFor(number).filter(({ id, trigger }) => id !== 'shield' && (trigger.kind !== 'bossSign' || bossKind(number) === 'keeper')).reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 
@@ -118,10 +141,15 @@ describe('the bosses in turn', () => {
     expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener']);
     expect(NUMBERS.slice(0, 6).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
-    expect([0, 1, 2, 3, 4, 40].map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000]);
   });
 
-  it('have a quarter more health and are 7% faster each time around, up to the fourth', () => {
+  it('pay a quarter more for each strength, rounded up to fives', () => {
+    expect(BOSS_KINDS.map((kind) => [0, 1, 2, 3].map((strength) => bossPay(kind, strength)))).toEqual([
+      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750],
+    ]);
+  });
+
+  it('have a quarter more health and are 7% faster with each strength, up to the fourth', () => {
     const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => BOSS_KINDS.map(() => round));
     const strengths = expected.map((_, number) => bossStrength(number));
     for (const [i, { health, pace }] of strengths.entries()) {

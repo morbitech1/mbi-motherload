@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { BOSS_KINDS } from '../data/bosses';
 import { PERK_IDS } from '../data/perks';
 import { loadProfile } from '../sim/profile';
 import { loadGame, type SaveStore } from '../sim/save';
@@ -50,7 +51,7 @@ const TITLES: Readonly<Partial<Record<Problem, string>>> = { insecure: 'Needs an
 const UNREADABLE: Readonly<Record<Unreadable, string>> = { run: 'the run', profile: 'the echoes, upgrades, and achievements' };
 
 /** For example "a, b, and c". */
-const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
+export const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
 
 /** Says what this version cannot read here, and what happens to it. Null if it can read everything. */
 const aboutUnreadable = (parts: readonly Unreadable[], then: string): HTMLElement | null =>
@@ -86,7 +87,7 @@ export interface Leaving {
 }
 
 /** What the player has in a slot, with the run on the screen if this page plays there. */
-function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
+export function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
   const g = isTest === k.isTest ? k.onScreen() : null;
   return g ? withRun(slotFor(isTest), g) : slotFor(isTest);
 }
@@ -254,16 +255,16 @@ function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss,
   return said.length === 0 ? null : h('p', { class: lost.length > 0 ? 'bad' : '' }, said.join(' '));
 }
 
-const CONTENTS = ['Echoes to spend', 'Upgrade levels', 'Achievements', 'Bosses beaten', 'Time in the run', 'Depth of the run', 'Echoes in the run'];
+const CONTENTS = ['Echoes to spend', 'Upgrade levels', 'Achievements', 'Boss wins', 'Time in the run', 'Depth of the run', 'Echoes in the run'];
 
 /** What is in each of these, side by side. */
 function contents(sides: readonly (readonly [name: string, store: SaveStore])[]): HTMLElement {
   const columns = sides.map(([, store]) => {
-    const { echoes, perks, achievements, bossesBeaten } = loadProfile(store);
+    const { echoes, perks, achievements, bosses } = loadProfile(store);
     const run = loadGame(store);
     return [
       ...(unreadableIn(store).includes('profile') ? ['Not readable', '', '', '']
-        : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, bossesBeaten].map(formatInt)),
+        : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, BOSS_KINDS.reduce((sum, kind) => sum + bosses[kind].wins, 0)].map(formatInt)),
       ...(run.kind === 'loaded' ? [formatTime(run.game.playTime), depthOf(run.game), formatInt(keptEchoes(run.game))]
         : [run.kind === 'broken' ? 'Not readable' : 'No run', '', '']),
     ];

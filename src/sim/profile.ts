@@ -1,9 +1,10 @@
 import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
-import { BOSS_KINDS, OLD_BOSS_KINDS, winsToday } from '../data/bosses';
+import { BOSS_KINDS, bossPay, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, winsInTurn, type BossKind } from '../data/bosses';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
-import { hasWon, keptEchoes, type Game } from './state';
+import { createGame, hasWon, keptEchoes, type Game } from './state';
+import { pick } from '../util';
 import { keepWin } from './win';
 
 const KEY = 'gravelheart.profile';
@@ -18,13 +19,28 @@ export interface Unlock {
 }
 export type Unlocks = Readonly<Partial<Record<AchievementId, Unlock>>>;
 
+/** What a driver did to one boss. */
+export interface BossRecord {
+  readonly wins: number;
+  /** How many of its strengths are beaten. They open one after the other. */
+  readonly strengths: number;
+}
+function eachBoss<T>(of: (kind: BossKind) => T): Readonly<Record<BossKind, T>> {
+  return { keeper: of('keeper'), choir: of('choir'), listener: of('listener') };
+}
+
 /** What a driver keeps between runs. */
 export interface Profile {
   readonly echoes: number;
   readonly perks: Readonly<Record<PerkId, number>>;
   readonly runsEnded: number;
-  /** The next run gets the boss with this number, by today's count. A run that is lost does not change it. */
+  readonly bosses: Readonly<Record<BossKind, BossRecord>>;
+  /** How many of the bosses have fallen. They come one after the other, so this also says which. It follows from `bosses`. */
   readonly bossesBeaten: number;
+  /** The map of the last run, or null for a driver from before there were maps. */
+  readonly lastMap: BossKind | null;
+  /** How strong the driver last wanted each boss. It never goes up by itself. */
+  readonly lastStrengths: Readonly<Record<BossKind, number>>;
   /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
   readonly endedSeeds: readonly number[];
   readonly achievements: Unlocks;
@@ -33,7 +49,7 @@ export interface Profile {
   readonly relicsFound: readonly number[];
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bossesBeaten: 0, endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bosses: eachBoss(() => ({ wins: 0, strengths: 0 })), bossesBeaten: 0, lastMap: null, lastStrengths: eachBoss(() => 0), endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
 
@@ -68,17 +84,68 @@ export function readStored(store: SaveStore): Record<string, unknown> | null {
   }
 }
 
+/** Where the record of each boss is. */
+const BOSSES_KEY = 'bosses';
 /**
- * Wins by how many bosses there were then, because the same number means another boss once a new one comes. Each
- * version of the game writes only its own count, so an older one in another tab cannot skip the boss that is next.
+ * Wins from when the bosses came in turn, by how many of them there were then. Older versions still count this
+ * way, and one of them can be open in another tab. Each of those writes only its own count.
  */
 const WINS_KEY = 'bossWins';
 
-/** The wins of each version, as pairs of the number of bosses and a count. Before the third boss, the count stood on its own. */
+/** The wins of each older version, as pairs of the number of bosses and a count. Before the third boss, the count stood on its own. */
 const winsIn = (data: Record<string, unknown>): readonly (readonly [kinds: number, wins: number])[] => [
   [OLD_BOSS_KINDS, count(data['bossesBeaten'])],
   ...Object.entries(isRecord(data[WINS_KEY]) ? data[WINS_KEY] : {}).map(([kinds, wins]) => [count(Number(kinds)), count(wins)] as const),
 ];
+
+/** Who has beaten so many bosses in turn. Each time around, they were one strength more than before. */
+export const beatenInTurn = (wins: number, kinds: number = BOSS_KINDS.length): Profile['bosses'] => eachBoss((kind) => {
+  const times = winsInTurn(wins, kinds, BOSS_KINDS.indexOf(kind));
+  return { wins: times, strengths: Math.min(times, ROUNDS) };
+});
+
+const mostOf = (all: readonly Profile['bosses'][]): Profile['bosses'] => eachBoss((kind) => ({
+  wins: Math.max(...all.map((bosses) => bosses[kind].wins)), strengths: Math.max(...all.map((bosses) => bosses[kind].strengths)),
+}));
+
+function parseBosses(data: Record<string, unknown>): Profile['bosses'] {
+  const stored = isRecord(data[BOSSES_KEY]) ? data[BOSSES_KEY] : {};
+  const own = eachBoss((kind) => {
+    const record = isRecord(stored[kind]) ? stored[kind] : {};
+    const wins = count(record['wins']);
+    return { wins, strengths: count(record['strengths'], ROUNDS) || Math.min(wins, 1) };
+  });
+  // A profile from before bosses were counted says it with the achievement. In any other one, that win is in a count or still to come.
+  const hasCount = typeof data['bossesBeaten'] === 'number' || isRecord(data[BOSSES_KEY]);
+  const hasWon = !hasCount && parseUnlocks(data['achievements']).beat !== undefined;
+  return mostOf([own, beatenInTurn(hasWon ? 1 : 0), ...winsIn(data).map(([kinds, wins]) => beatenInTurn(wins, kinds))]);
+}
+
+/** How many bosses have fallen, up to the first one that has not. */
+export function countBeaten(bosses: Profile['bosses']): number {
+  const next = BOSS_KINDS.findIndex((kind) => bosses[kind].wins === 0);
+  return next < 0 ? BOSS_KINDS.length : next;
+}
+
+/**
+ * The most wins in turn that a driver with these records could have. It is what an older version can know of them.
+ * There, each win over the same boss was at the next strength, so another one at the same strength does not count.
+ */
+const winsAsInTurn = (bosses: Profile['bosses'], kinds: number): number =>
+  Math.min(...BOSS_KINDS.slice(0, kinds).map((kind, place) => {
+    const { wins, strengths } = bosses[kind];
+    return (strengths < ROUNDS ? strengths : wins) * kinds + place;
+  }));
+
+/** The first map is open, and each next one when the boss of the one before has fallen. */
+export const isMapOpen = (profile: Profile, map: BossKind): boolean => BOSS_KINDS.indexOf(map) <= profile.bossesBeaten;
+
+/** The first strength is open, and each next one when the boss has fallen at the one before. */
+export const openStrengths = ({ strengths }: BossRecord): number => Math.min(strengths + 1, ROUNDS);
+
+/** The map to play next: the first one whose boss has not fallen, or else the last one played. */
+export const nextMap = ({ bossesBeaten, lastMap }: Profile): BossKind =>
+  (bossesBeaten < BOSS_KINDS.length ? pick(BOSS_KINDS, bossesBeaten) : lastMap ?? pick(BOSS_KINDS, BOSS_KINDS.length - 1));
 
 /** A damaged value counts as 0, so the rest of the profile survives. */
 export function loadProfile(store: SaveStore): Profile {
@@ -87,15 +154,18 @@ export function loadProfile(store: SaveStore): Profile {
   const levels = isRecord(data['perks']) ? data['perks'] : {};
   const perks = { ...NO_PERKS };
   for (const id of PERK_IDS) perks[id] = count(levels[id], PERKS[id].levels.length);
-  const achievements = parseUnlocks(data['achievements']);
+  const bosses = parseBosses(data);
+  const strengths = isRecord(data['lastStrengths']) ? data['lastStrengths'] : {};
   return {
     echoes: count(data['echoes']),
     perks,
     runsEnded: count(data['runsEnded']),
-    // A profile from before bosses were counted says it with the achievement.
-    bossesBeaten: Math.max(achievements.beat ? 1 : 0, ...winsIn(data).map(([kinds, wins]) => winsToday(wins, kinds))),
+    bosses,
+    bossesBeaten: countBeaten(bosses),
+    lastMap: BOSS_KINDS.find((kind) => kind === data['lastMap']) ?? null,
+    lastStrengths: eachBoss((kind) => count(strengths[kind], openStrengths(bosses[kind]) - 1)),
     endedSeeds: numbers(data['endedSeeds']),
-    achievements,
+    achievements: parseUnlocks(data['achievements']),
     oresSold: kinds(data['oresSold'], ORES.length),
     relicsFound: kinds(data['relicsFound'], RELICS.length),
   };
@@ -105,9 +175,10 @@ export function loadProfile(store: SaveStore): Profile {
  * Keeps what a newer version has added, because an older one can still be open in another tab. That can
  * also be a level above the highest one here, or a kind of ore or relic that comes after the last one here.
  */
-export function saveProfile(store: SaveStore, profile: Profile): boolean {
+export function saveProfile(store: SaveStore, profile: Omit<Profile, 'bossesBeaten'>): boolean {
   const data = readStored(store);
-  const { bossesBeaten, ...rest } = profile;
+  // A tab that has read the profile before a win in another one takes nothing away.
+  const bosses = mostOf([profile.bosses, parseBosses(data ?? {})]);
   const winsOf = (kinds: number): number => Math.max(0, ...winsIn(data ?? {}).filter(([of]) => of === kinds).map(([, wins]) => wins));
   const others = (key: string): Record<string, unknown> => (isRecord(data?.[key]) ? data[key] : {});
   const levels = others('perks');
@@ -117,11 +188,13 @@ export function saveProfile(store: SaveStore, profile: Profile): boolean {
     const old = store.getItem(KEY);
     if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
     store.setItem(KEY, JSON.stringify({
-      ...data, ...rest,
+      ...data, ...profile,
       perks,
-      // This one is for a version from before the third boss.
-      bossesBeaten: Math.max(Math.min(bossesBeaten, OLD_BOSS_KINDS), winsOf(OLD_BOSS_KINDS)),
-      [WINS_KEY]: { ...others(WINS_KEY), [BOSS_KINDS.length]: Math.max(bossesBeaten, winsOf(BOSS_KINDS.length)) },
+      [BOSSES_KEY]: { ...others(BOSSES_KEY), ...bosses },
+      lastStrengths: { ...others('lastStrengths'), ...profile.lastStrengths },
+      // These two are for older versions.
+      bossesBeaten: Math.max(Math.min(countBeaten(bosses), OLD_BOSS_KINDS), winsOf(OLD_BOSS_KINDS)),
+      [WINS_KEY]: { ...others(WINS_KEY), [KINDS_BEFORE_MAPS]: Math.max(winsAsInTurn(bosses, KINDS_BEFORE_MAPS), winsOf(KINDS_BEFORE_MAPS)) },
       achievements: { ...others('achievements'), ...profile.achievements },
       oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
       relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
@@ -166,6 +239,26 @@ export function dropEndedSave(store: SaveStore): void {
   if (seed !== null && loadProfile(store).endedSeeds.includes(seed)) eraseSave(store);
 }
 
+/** The wins that a run proves on its own, before its boss falls. They count when the profile is gone. */
+function winsBefore(g: Game): Profile['bosses'] {
+  const strength = strengthOf(g.bossNumber, g.bossKinds);
+  return mostOf([beatenInTurn(g.beatenBefore), eachBoss((kind) => (kind === g.boss.kind ? { wins: strength, strengths: strength } : { wins: 0, strengths: 0 }))]);
+}
+
+/** The profile once the boss of this run counts, if it fell. */
+export function withWin(profile: Profile, g: Game): Profile {
+  if (g.boss.mode !== 'fallen') return profile;
+  const before = mostOf([profile.bosses, winsBefore(g)]);
+  const { wins, strengths } = before[g.boss.kind];
+  const record: BossRecord = { wins: wins + 1, strengths: Math.max(strengths, strengthOf(g.bossNumber, g.bossKinds) + 1) };
+  const bosses = { ...before, [g.boss.kind]: record };
+  return { ...profile, bosses, bossesBeaten: countBeaten(bosses) };
+}
+
+/** A new run on this map, with the boss as strong as the driver wants it. */
+export const newRun = (seed: number, { perks, bossesBeaten }: Profile, map: BossKind, strength: number): Game =>
+  createGame(seed, perks, numberOf(map, strength), BOSS_KINDS.length, { beatenBefore: bossesBeaten, bossPay: bossPay(map, strength) });
+
 /**
  * Ends a run for good and keeps its echoes, with the ones for its boss if it fell. The profile is written first and names the run, so the
  * echoes count once and the save stays closed even if the page goes away before the save is erased.
@@ -177,11 +270,9 @@ export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
   const isPaid = hasEnded(store, g);
   const kept = isPaid || saveProfile(store, {
-    ...profile,
+    ...withWin(profile, g),
     echoes: profile.echoes + keptEchoes(g),
     runsEnded: profile.runsEnded + 1,
-    // The number of the boss and not one more than before, so a second tab with the same boss cannot skip the next one.
-    bossesBeaten: Math.max(profile.bossesBeaten, g.boss.mode === 'fallen' ? winsToday(g.bossNumber + 1, g.bossKinds) : 0),
     endedSeeds: [...profile.endedSeeds, g.seed],
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);

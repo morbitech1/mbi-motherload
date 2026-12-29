@@ -4,7 +4,7 @@ import { GEAR } from '../data/gear';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../data/parts';
-import { radioFor } from '../data/radio';
+import { radioOf } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
@@ -15,7 +15,7 @@ import {
   isOffered, itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
 } from '../sim/game';
 import type { HiddenLight } from '../render/scene';
-import { baySize, cargoUnits, maxFuel, maxHull, type Game } from '../sim/state';
+import { baySize, cargoUnits, hardestHit, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt, formatMeters, formatTime, pick } from '../util';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
@@ -105,11 +105,17 @@ function assay(k: ShopHooks): MenuView {
   };
 }
 
+/** A share alone hides that a hull can take no more hits with one tier of the shield than with the one before. */
+function hitEffect(g: Game, shield: number): string {
+  const [hit, hull] = [hardestHit(g, shield), maxHull(g)];
+  return `. A hard hit of a boss costs ${Math.round(hit)} ${hit < hull ? `of your ${hull} hull` : `hull, and you have ${hull}`}.`;
+}
+
 /** Adds the rock a drill tier unlocks, for example "2.5x cut, cuts boulders". */
-function tierEffect(id: PartId, tier: number, value: number): string {
+function tierEffect(g: Game, id: PartId, tier: number, value: number): string {
   const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
   const depth = id === 'lamp' ? pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow : 0;
-  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '') + (depth ? `, bright down to ${formatMeters(depth)}` : '');
+  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '') + (depth ? `, bright down to ${formatMeters(depth)}` : '') + (id === 'cooling' ? hitEffect(g, tier) : '');
 }
 
 let dropping: JobKind | null = null;
@@ -236,7 +242,7 @@ const gearTexts = (id: PartId): readonly JobTexts[] => [
   ...GEAR[id].flatMap((step, i) => {
     const texts = describeGear(step);
     const bay = step.goal.kind === 'lift' ? bayFor(step.goal.units) : null;
-    // Which hull a cooling job waits for also depends on the cooling and the upgrades of the driver.
+    // Which hull a shield job waits for also depends on the shield and the upgrades of the driver.
     const waits = [pick(PARTS[id].tiers, i), ...(bay ? [bay] : []), ...(step.goal.kind === 'heat' ? PARTS.hull.tiers : [])];
     return [describeGearProgress(step, Infinity), ...waits.map(({ name }) => needs(name))].map((progress) => ({ ...texts, progress }));
   }),
@@ -302,7 +308,7 @@ function works(k: ShopHooks): MenuView {
     const fitted = i === g.upgrades[openPart];
     return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
       h('span', { class: 'tier-n' }, String(i + 1)),
-      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(openPart, i, tier.value))),
+      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(g, openPart, i, tier.value))),
       owned
         ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
         : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },
@@ -346,7 +352,7 @@ function supply(k: ShopHooks): MenuView {
 function bunk(k: ShopHooks): MenuView {
   const { game: g } = k;
   const saved = k.save();
-  const log = radioFor(g.bossNumber, g.bossKinds).filter((m) => g.radioLog.includes(m.id));
+  const log = radioOf(g).filter((m) => m.trigger.kind !== 'shield' && g.radioLog.includes(m.id));
   return {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [

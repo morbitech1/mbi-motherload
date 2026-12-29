@@ -23,6 +23,12 @@ const withMet = (met: unknown): SaveStore => {
   store.setItem(KEY, JSON.stringify({ ...JSON.parse(store.getItem(KEY) ?? '{}'), met }));
   return store;
 };
+/** What a version from before the maps stored after so many wins. */
+const withWins = (wins: number): SaveStore => {
+  const store = makeStore();
+  store.setItem(KEY, JSON.stringify({ bossesBeaten: Math.min(wins, 2), bossWins: { 3: wins } }));
+  return store;
+};
 const strengths = (store: SaveStore): Record<string, number> => Object.fromEntries(metBosses(store).map(({ kind, strengths }) => [kind, strengths]));
 
 /** A run against the boss with this number, with a rig of these tiers. */
@@ -43,10 +49,10 @@ describe('the bosses that a driver has met', () => {
 
   it.each([
     [1, { keeper: 1 }], [2, { keeper: 1, choir: 1 }], [3, { keeper: 1, choir: 1, listener: 1 }],
-    [4, { keeper: 2, choir: 1, listener: 1 }], [8, { keeper: 3, choir: 3, listener: 2 }],
+    [4, { keeper: 2, choir: 1, listener: 1 }], [7, { keeper: 3, choir: 2, listener: 2 }], [8, { keeper: 3, choir: 3, listener: 2 }],
     [100, { keeper: ROUNDS, choir: ROUNDS, listener: ROUNDS }],
-  ])('are those that fell, in a profile with %i wins from an older version', (bossesBeaten, met) => {
-    const store = driver({ bossesBeaten });
+  ])('are those that fell, in a profile with %i wins from an older version', (wins, met) => {
+    const store = withWins(wins);
     expect(strengths(store)).toEqual(met);
     for (const { parts } of metBosses(store)) expect(parts).toBeNull();
   });
@@ -85,8 +91,8 @@ describe('the bosses that a driver has met', () => {
     const store = driver();
     noteMeeting(store, rigFor(0, 3));
     const met = metBosses(store);
-    const { echoes, perks, runsEnded, bossesBeaten, endedSeeds, achievements, oresSold, relicsFound } = loadProfile(store);
-    saveProfile(store, { echoes: echoes + 1, perks, runsEnded, bossesBeaten, endedSeeds, achievements, oresSold, relicsFound });
+    const { echoes, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound } = loadProfile(store);
+    saveProfile(store, { echoes: echoes + 1, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound });
     expect(metBosses(store)).toEqual(met);
   });
 

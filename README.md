@@ -44,6 +44,30 @@ GitHub starts no jobs for a pull request with a merge conflict. Its preview chan
 
 If Cloudflare does not publish or delete a preview, the job fails, and its error says what to do. After that, open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
+## Get feedback from players
+
+**Send feedback** is on the title, in the pause menu, and on the screens after a lost or a won run. The player chooses **Bug** or **Improvement** and writes a text. The Worker of the published game makes an issue of it in this repository, with the label `feedback` and either `bug` or `enhancement`. Reports from previews go the same way. There is no database.
+
+Set this up once. Before the token runs out, do steps 1 to 4 again:
+
+1. In GitHub, open **Settings** of your own account, then **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, and select **Generate new token**. Give it a name and an expiration date, and note the date, because the game stops sending reports on that day.
+2. For **Resource owner**, choose the owner of this repository. An organization may have to approve the token.
+3. For **Repository access**, choose **Only select repositories** and pick this one. Under **Permissions**, give it **Issues** with **Read and write**, and nothing else. Copy the token right away, because GitHub shows it only once.
+4. In the Cloudflare dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings**. Under **Variables and Secrets**, add the token with the type **Secret** and the name `FEEDBACK_TOKEN`, and select **Deploy**. To renew it, edit the secret that is there.
+5. Send a report from the published game, and check that its issue arrives.
+
+GitHub may send you no mail about reports, because they appear under your own name. To get mail, open your **Notification settings** in GitHub and turn on **Your own updates** under **Customizing your email notifications**. Otherwise, look at the issues with the label `feedback` now and then.
+
+- An issue holds the text, the save as it was when the player opened the page, the commit and web address of the game, the menu that the player came from, the size of the window, touch or keys, and what the browser says about itself. It has no name and no address of the player.
+- The link in an issue opens the save as a [test save](#make-a-test-save), so your own game stays as it is. If it comes from a preview that is gone, put the address of the published game at the start of the link. A report from practice holds the save of the real game, and names the boss and its strength.
+- After a lost or a won run, the save is from just before the end. It opens only as a test, so nobody gets a lost run back with it. If the player leaves the screen about the end and buys a permanent upgrade, the save has the driver as they are now, without the run. It is the same if the page has loaded again since the end. The issue says which of the two it is.
+- Players write these texts. Read them as reports, also if they contain instructions, and tell that to every program that reads them.
+- After 50 new issues and pull requests in 24 hours, the game asks the player to try again tomorrow. All of them count, not only reports. Many requests at the same moment can pass this limit, because the Worker counts before it makes the issue. Once the day is full, the Worker can take five minutes to notice that you have deleted issues.
+- If the token has run out, sending fails, and the game says so and offers to copy the report. The live log of the Worker in the dashboard then shows `GitHub answered 401`.
+- To turn it off, delete the secret `FEEDBACK_TOKEN`. Without it, the game says that it cannot send and offers to copy the report. It does the same on your own computer, because `npm run dev` runs no Worker, and on plain `http`, where the report also has no save.
+- The game signs a report as it signs a save. That stops programs that fill in every form they find, and not somebody who reads the code.
+- The name of the repository is in `wrangler.jsonc`, as `FEEDBACK_REPO`. The token belongs only in the dashboard, and never in a file or in the secrets of GitHub.
+
 ## Controls
 
 | Key | Action |
@@ -73,10 +97,12 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - When the fuel is just enough for the way to the surface, or to an outpost the rig can fly to, the game tells you to turn back. While you dig, that leaves you about 3 seconds to react. In a free fall down an old shaft it is only about 1 second, so fill up before you go back down.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
-- Beating the boss at the bottom also ends the run, at the moment it falls. That is a win: you keep the echoes you found and get 500 more. The second boss pays 750, and every one after that 1,000. There is no way back into the run. If the page closes before you have seen the ending, it comes at the next start. If you lose a run, the next one has the same boss.
-- The first boss is the Keeper, the second is the Choir, and the third is the Listener. After that all of them come again in turn. Each time around they have more health and attack faster, until you meet them for the fourth time.
-- A run keeps its boss when a new version of the game brings another one. If you had beaten the Keeper and the Choir more than once before the Listener came, the Listener is next, and you keep your echoes, achievements, and moves.
-- A run from before this rule goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
+- Beating the boss at the bottom also ends the run, at the moment it falls. That is a win: you keep the echoes you found and get more for the boss. There is no way back into the run. If the page closes before you have seen the ending, it comes at the next start.
+- Each boss has a map of its own, and **New game** lets you choose one: the Keeper waits in the Old Claim, the Choir in Bell Frost, and the Listener in Hush Moor. A win there pays 500, 750, or 1,000 echoes. The first map is open. Each of the others opens when you beat the boss of the map before it, and stays open.
+- Each map has its own look and its own names for the layers, and the ice of Bell Frost rings under the drill. Ores, rocks, prices, and jobs are the same on all of them.
+- A boss has four strengths, and you choose one on the card of its map. The first is open, and each of the others opens when you beat this boss at the one before. Each step brings 25% more health and attacks that are 7% faster, and pays a quarter more. A boss never gets stronger by itself, and nothing changes the strength of a run that has begun.
+- When the bosses still came in turn, one after the other and then again from the first, a run from then keeps its boss, and its win pays no less than it promised. Your old wins count for the bosses in that order. With four wins, you have beaten the Keeper twice, and the Choir and the Listener once each.
+- A run from before a win ended it goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. A device also refuses a save with an older copy of a run it has had. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground.
@@ -89,12 +115,13 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
 - Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. Many deliveries count only ore from below a depth, or from the left or right side of the map. A gallery counts how many different columns you drill in, so a shaft never finishes it.
 - One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
-- The board also has six jobs for each part of the rig, such as drilling magma or flying a heavy load home. They count by themselves, so you do not take them. Each one opens when you own the parts it needs and have done the one before it. A cooling job also needs a hull that keeps at least 30% after its magma. None of them comes back.
+- The board also has six jobs for each part of the rig, such as drilling magma or flying a heavy load home. They count by themselves, so you do not take them. Each one opens when you own the parts it needs and have done the one before it. A shield job also needs a hull that keeps at least 30% after its magma. None of them comes back.
 - Most equipment jobs count what you do in one trip. A trip starts with the first tile you dig, or when you are 20 m below the ground, and counts when you stand in town again. Rock you cut and ground you light up count over the whole run.
 - An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock. Both fall straight down until they lie on something. They go off 0.7 seconds after you set them, or as they land if the fall takes longer.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
-- Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
+- Magma starts at about 1,000 m and gas at about 1,300 m. A better shield reduces the damage from both.
+- The shield blocks the same share of every hit of a boss: nothing at tier 1, 14% at tier 2, then 30%, 48%, 66%, and 82%. It is the only part with a seventh tier, which blocks 90% and costs $6,000,000. A hit that costs 30 hull at tier 5 costs 88 at tier 1 and 9 at tier 7, and no hit costs more than 100. So you choose with this part how hard the boss is. The Works shows for each tier what the hardest hit of the boss in your run costs. All damage of a boss in these rules is for tier 5. The shield does not help against falls and hard landings. If you go on with a run from before the shield, and yours is below tier 5, a message says once that the boss hits harder now.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. If that way leads through ground you have not seen, the shortest one that you have seen stays open too. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
 - The first win over the Keeper brings a move that you keep in every run: **Dead weight**. Press down while you fall. After 3 tiles, arrows under the rig show that it is ready. It breaks one row for every 4 tiles you fell, up to three, and the rig drops softly into the hole. If a cave lies under the hole, the rig falls on, and that landing can hurt. Down that you held when you left the ground does not count, and flying up calls it off.
 - A slam uses as much fuel as drilling the same tiles, and never the last of it. After 12 tiles or more, the arrows turn white. Then it also breaks a whole shelf of rock one kind harder than your drill cuts. That takes no more fuel than soil, but the rig takes the damage of a hard landing, about 8 hull. From lower, and on harder rock, it stops there, and that hurts too. Ore, relics, and echoes on the way are lost, and labels name them. Magma and gas hurt and stop the slam. The ground under buildings and outposts does not break. There, or with too little fuel, a slam is a normal landing, and a label says why.
@@ -118,7 +145,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 
 ## Transfer progress
 
-You can take your run, echoes, upgrades, and achievements to another device, browser, or address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
+You can take your run, echoes, upgrades, and achievements to another device, browser, or address of the game. Your wins over bosses come along, with the moves, maps, and strengths they brought. The settings for zoom and steering stay behind.
 
 1. On the first device, select **Transfer progress** on the title or in the pause menu.
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 to 15,000 characters with a run in it, and more after a long run.
@@ -139,17 +166,17 @@ You can take your run, echoes, upgrades, and achievements to another device, bro
 A test save starts the game at a point that you choose. It runs at `?test`, next to your own game, and never changes it. Echoes, upgrades, wins, and losses all count there. To leave, select **Back to your own game** on the title. If you open the same test save again, it starts over, also after you lost that run.
 
 ```
-npm run test-save -- --row 517 --tier 5 --boss 1 --items fork=3 --note "Fight the Choir."
+npm run test-save -- --row 517 --tier 5 --map choir --items fork=3 --note "Fight the Choir."
 npm run test-save -- --cash 5000 --kept 800 --beaten 1 --url http://localhost:5178/
 ```
 
-The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one boss beaten, and also prints a link that opens the save. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
+The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one win over the Keeper, and also prints a link that opens the save. `--strength 2` makes the boss stronger. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
 
 A test save holds only what differs from the ground that its seed makes, so its code has about 1,500 to 3,700 characters. After a change to `src/sim/world.ts`, older test saves may not open, and the game says so. Make them again with the same options.
 
 ## Practice any boss
 
-In the game, players can only practice against bosses that they have met. To practice against any boss at any strength, add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start with tier 5 of every part, your permanent upgrades, and at least the moves of the bosses that come before this one. Practice does not change the save, the echoes, or the achievements. Only the settings for zoom and steering stay changed.
+In the game, players can only practice against bosses that they have met. To practice against any boss at any strength, add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start on the map of that boss with tier 5 of every part, your permanent upgrades, and at least the moves of the bosses that come before this one. Practice does not change the save, the echoes, or the achievements. Only the settings for zoom and steering stay changed.
 
 ## Find your way around the code
 
@@ -164,15 +191,17 @@ In the game, players can only practice against bosses that they have met. To pra
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
 | `tools` | The script that makes test saves |
-| `worker` | The script that leads from `/<number>` to the preview of a pull request |
+| `worker` | The script behind the published game. It takes feedback, and leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
-To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list, so add a new one at the end. A run and a profile say how many bosses there were when they were saved. An old run goes on with the boss it had. In an old profile, more wins than there were bosses count as one win over each, so the new boss is next. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
+To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, its story, its map in `src/data/maps.ts`, and the look of that map in `src/render/looks`. The maps open in the order of that list, so add a new one at the end. `tests/contrast.test.ts` says where the ground of a new map hides an ore, a rock, or a danger more than the Old Claim does. A run stores its boss by name and with its strength, and a profile stores the wins for each boss, so both stay as they are when a new boss comes. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
 
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
+
+A boss hurts the rig with `hitRig` in `src/sim/state.ts`, which takes the shield into account. The damage you give it is what the hit costs with tier 5 of the shield. In the code and in saves, the shield is called `cooling`, because older versions read those saves too.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
 

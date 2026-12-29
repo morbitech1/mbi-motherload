@@ -5,7 +5,7 @@ import { BOSS_KINDS } from '../src/data/bosses';
 import { CEILING } from '../src/sim/arena';
 import { hurtKeeper } from '../src/sim/keeper';
 import { metBosses, noteMeeting } from '../src/sim/met';
-import { loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame, maxFuel, maxHull, wreck, type Game, type WreckCause } from '../src/sim/state';
 import { collectSave, sealSave } from '../src/sim/transfer';
@@ -48,6 +48,8 @@ function valuesOf(key: string): string[] {
   }
   return values;
 }
+const chosenStrength = (): string => text('.strength-row .chosen');
+const openStrengths = (): string[] => [...document.querySelectorAll('.strength-row button:enabled')].map((el) => el.textContent ?? '');
 /** From wherever a test has ended. */
 function leavePractice(): void {
   if (menuTitle() === null) tap('Escape');
@@ -64,7 +66,7 @@ beforeEach(() => {
 
 describe('a run that waits', () => {
   it('goes on at the same spot after practice from the title that was lost, left, and even closed', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 34, bossesBeaten: 1 });
+    saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 34, bosses: beatenInTurn(1) });
     const g = begin(createGame(5, undefined, 1));
     putInCell(g, 12, 60);
     Object.assign(g, { cash: 777, echoes: 12 });
@@ -118,7 +120,7 @@ describe('a boss that the driver has met', () => {
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
     expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, cooling 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
+    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
     button('start').click();
     play(0.2);
     const g = currentGame();
@@ -150,35 +152,40 @@ describe('where practice is', () => {
   });
 
   it('is on the title, and names no other boss than the one that the driver has met', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 1 });
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(1) });
     reload('kill');
     expect(text()).not.toMatch(/Keeper|Choir|Listener/);
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Keeper');
-    expect(['boss', 'round', 'rig'].filter(has)).toEqual([]);
+    expect(['boss', 'strength-1', 'rig'].filter(has)).toEqual([]);
     expect(text()).toContain('Every part of your rig has tier 5.');
     expect(text()).not.toMatch(/Choir|Listener/);
     tap('Escape');
     expect(menuTitle()).toBe('Gravelheart');
   });
 
-  it('lets the driver choose among the bosses and strengths met, and begins with the boss of the next run', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 4 });
+  it('lets the driver choose among the bosses and strengths met, and begins with the boss of the map to play next', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(4), lastMap: 'choir' });
     noteMeeting(localStorage, createGame(3, undefined, 4));
     reload('kill');
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Choir');
-    expect(valuesOf('round')).toEqual(['StrengthSecond meeting', 'StrengthFirst meeting']);
+    expect(chosenStrength()).toBe('2');
+    expect(openStrengths()).toEqual(['1', '2']);
+    expect(text()).toContain('Strength 2: 25% more health, attacks 7% faster. To practice against strength 3, meet it in a run.');
+    button('strength-1').click();
+    expect(chosenStrength()).toBe('1');
+    button('strength-2').click();
     expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Keeper']);
     button('boss').click();
     // The driver has met the Listener only once.
-    expect([menuTitle(), has('round'), has('rig')]).toEqual(['Practice: the Listener', false, false]);
+    expect([menuTitle(), has('strength-1'), has('rig')]).toEqual(['Practice: the Listener', false, false]);
     button('start').click();
     expect(currentGame().bossNumber).toBe(2);
   });
 
   it('begins with the boss met last if the next one is still unknown', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 2 });
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(2) });
     reload('kill');
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Choir');
@@ -199,7 +206,7 @@ describe('where practice is', () => {
     lose('choir');
     expect(button('practice').textContent).toContain('Practice against the Choir');
     button('practice').click();
-    expect([menuTitle(), button('round').textContent]).toEqual(['Practice: the Choir', 'StrengthThird meeting']);
+    expect([menuTitle(), chosenStrength()]).toEqual(['Practice: the Choir', '3']);
   });
 
   it('says which items come along, with forks only for the Choir', () => {
@@ -227,7 +234,7 @@ describe('where practice is', () => {
     meet(BOSS_KINDS.length);
     lose();
     button('practice').click();
-    expect(button('round').textContent).toBe('StrengthSecond meeting');
+    expect(chosenStrength()).toBe('2');
     button('start').click();
     expect(currentGame().bossNumber).toBe(BOSS_KINDS.length);
   });

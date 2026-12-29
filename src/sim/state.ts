@@ -1,5 +1,5 @@
 import { RIG, WORLD } from '../config';
-import { BOSS_KINDS, bossReward, winsToday, type BossKind } from '../data/bosses';
+import { BOSS_KINDS, termsInTurn, type BossKind, type Terms } from '../data/bosses';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import type { JobKind } from '../data/jobs';
@@ -175,7 +175,7 @@ export type GameEvent =
   | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 
-export interface Game {
+export interface Game extends Terms {
   readonly seed: number;
   readonly world: World;
   /** 1 for each cell the driver has seen, by the same index as the world's cells. */
@@ -201,13 +201,13 @@ export interface Game {
   /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
   readonly rocksCut: number[];
   readonly outposts: Outpost[];
-  /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
+  /** The boss at the bottom and its strength, see `bossKind`. */
   readonly bossNumber: number;
-  /** How many kinds of boss there were when this run began. A run keeps its boss when the game gets a new one. */
+  /** How many kinds of boss that number counts with. */
   readonly bossKinds: number;
   /**
-   * How many bosses the driver has beaten by now, by today's count, which decides about their moves. The page sets it from the
-   * profile, because a run from before bosses had numbers counts as one with the first boss. It is not in the save.
+   * How many bosses the driver has beaten by now, which decides about their moves. The page sets it from the profile. It is
+   * not in the save, which only knows how many had fallen before.
    */
   bossesBeaten: number;
   readonly boss: Boss;
@@ -258,7 +258,8 @@ export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight -
 export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
-export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0, bossKinds: number = BOSS_KINDS.length): Game {
+/** Without terms, the run gets those from when the bosses came in turn. */
+export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0, bossKinds: number = BOSS_KINDS.length, terms: Terms = termsInTurn(bossNumber, bossKinds)): Game {
   const world = generateWorld(seed);
   const boss = createBoss(bossNumber, bossKinds);
   if (boss.kind === 'listener') fillChamber(world, seed);
@@ -288,7 +289,8 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     outposts: [],
     bossNumber,
     bossKinds,
-    bossesBeaten: winsToday(bossNumber, bossKinds),
+    ...terms,
+    bossesBeaten: terms.beatenBefore,
     boss,
     pitch: newPitch(),
     radioLog: [],
@@ -316,6 +318,27 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
 /** What is left of some damage with the permanent upgrades of the driver. */
 export const damageTaken = (g: Game, amount: number): number => amount * (1 - perkValue(g.perks, 'armor'));
 
+/** What gets through the shield, from 0 to 1. */
+export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g, 'cooling');
+
+/** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
+const USUAL_SHIELD = 4;
+/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
+const HIT_LIMIT = 100;
+/** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
+export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30 } as const satisfies Readonly<Record<BossKind, number>>;
+
+/** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
+export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
+  Math.min(HIT_LIMIT, usual * (pastShield(g) / (1 - pick(PARTS.cooling.tiers, USUAL_SHIELD).value)));
+
+/** What the hardest hit of the boss in this run would cost this driver with some tier of the shield. */
+export const hardestHit = (g: Game, shield: number): number =>
+  damageTaken(g, bossDamage({ upgrades: { ...g.upgrades, cooling: shield } }, HARDEST_HITS[g.boss.kind]));
+
+/** With the usual tier or a better one, no hit costs more than it did before the shield worked against bosses. */
+export const isThin = ({ upgrades }: Pick<Game, 'upgrades'>): boolean => upgrades.cooling < USUAL_SHIELD;
+
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
   const taken = damageTaken(g, amount);
@@ -340,7 +363,7 @@ export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: num
   rig.vx = pushX;
   rig.vy = pushY;
   endFall(rig);
-  damageRig(g, damage, by);
+  damageRig(g, bossDamage(g, damage), by);
   return true;
 }
 
@@ -365,5 +388,5 @@ export function win(g: Game, x: number, y: number): void {
 }
 
 /** What the driver keeps when the run ends now: the echoes found, and the ones for the boss if it has fallen. */
-export const bossEchoes = (g: Pick<Game, 'boss' | 'bossNumber'>): number => (g.boss.mode === 'fallen' ? bossReward(g.bossNumber) : 0);
-export const keptEchoes = (g: Pick<Game, 'boss' | 'bossNumber' | 'echoes'>): number => g.echoes + bossEchoes(g);
+export const bossEchoes = (g: Pick<Game, 'boss' | 'bossPay'>): number => (g.boss.mode === 'fallen' ? g.bossPay : 0);
+export const keptEchoes = (g: Pick<Game, 'boss' | 'bossPay' | 'echoes'>): number => g.echoes + bossEchoes(g);

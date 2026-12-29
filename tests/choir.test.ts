@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { bossReward, ROUNDS } from '../src/data/bosses';
+import { ROUNDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { blastBoss, bossHealth } from '../src/sim/boss';
@@ -18,7 +18,7 @@ const STANDING = FLOOR - RIG.halfHeight;
 /** The rig stands on the floor of the chamber, and the Choir has just woken up. */
 function inFight(bossNumber = 1, seed = 1): Game {
   const g = plainGame(seed, bossNumber);
-  Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4 });
+  Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4, cooling: 4 });
   Object.assign(g.rig, { x: 20, y: STANDING, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
   g.deepestRow = WORLD.soilRows;
   g.radioLog.push('d470');
@@ -431,8 +431,7 @@ describe('the Choir', () => {
       expect(g.status.kind).toBe(status);
     }
     expect(g.boss.mode).toBe('fallen');
-    expect(bossEchoes(g)).toBe(bossReward(1));
-    expect(bossReward(1)).toBe(750);
+    expect(bossEchoes(g)).toBe(750);
   });
 
   it('is not beaten by a rig that was lost in the same moment', () => {
