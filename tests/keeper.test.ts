@@ -218,6 +218,49 @@ describe('what the Keeper does to a rig on its back', () => {
     }
   });
 
+  it('breaks those rocks on its back, two in each lane, so none of them falls through it', () => {
+    const g = facing(rubble(1), LANE);
+    const broken: GameEvent[] = [];
+    for (let t = 0; t < 3; t += DT) {
+      step(g, { ...NO_INPUT, down: true }, DT);
+      broken.push(...g.events.splice(0).filter(({ kind }) => kind === 'rubble'));
+      for (const rock of keeperOf(g).rocks) expect(rock.y).toBeLessThan(FLOOR - KEEPER.halfHeight);
+      if (keeperOf(g).attack.kind === 'stalk') keeperOf(g).attack = { kind: 'stalk', left: HOLD };
+    }
+    expect(broken.map((event) => ('x' in event ? event.x : 0)).sort()).toEqual([20 - LANE, 20 - LANE, 20, 20]);
+  });
+
+  it('runs a shock along the floor when it comes down from a leap', () => {
+    const g = facing(LEAP, 0);
+    until(g, () => keeperOf(g).waves.length > 0, { down: true });
+    expect(keeperOf(g)).toMatchObject({ y: FLOOR - KEEPER.halfHeight, waves: [{ dir: -1 }, { dir: 1 }] });
+  });
+
+  it('crouches before it leaps', () => {
+    const g = facing(LEAP, 0);
+    run(g, 0.5, { down: true });
+    expect(keeperOf(g).y).toBeCloseTo(FLOOR - KEEPER.halfHeight + 0.5);
+  });
+
+  it('puts half the spines under the rig most of the time, but not always', () => {
+    const sides = [1, 2, 3].flatMap((seed) => {
+      const g = onBack(seed, SAID);
+      const k = keeperOf(g);
+      const list: boolean[] = [];
+      for (let t = 0; t < 120; t += DT) {
+        const before = k.attack;
+        Object.assign(g.rig, { x: k.x + 1, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
+        step(g, NO_INPUT, DT);
+        g.events.length = 0;
+        if (k.attack !== before && k.attack.kind === 'windup' && k.attack.next === 'spines' && k.attack.side) list.push(k.attack.side === 1);
+      }
+      return list;
+    });
+    const under = sides.filter(Boolean).length / sides.length;
+    expect(under).toBeGreaterThan(0.6);
+    expect(under).toBeLessThan(0.9);
+  });
+
   it('never leaves the lane of the rig free', () => {
     for (const at of [-LANE, 0, LANE]) {
       const g = onBack(4, SAID);
