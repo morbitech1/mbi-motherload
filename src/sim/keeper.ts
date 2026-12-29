@@ -39,6 +39,8 @@ export interface Keeper extends BossState {
 const REST_Y = FLOOR - KEEPER.halfHeight;
 /** Columns a second. */
 const WAVE_SPEED = 9;
+/** The body itself is a danger to a rig within this many columns of its side. */
+const CLOSE_BY = 1.2;
 
 export const keeperHealth = (bossNumber: number, bossKinds?: number): number => KEEPER.maxHp * bossStrength(bossNumber, bossKinds).health;
 
@@ -118,7 +120,8 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
       break;
     }
     case 'slam':
-      dangers.push({ x, y: FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, 26) + Math.max(0, beside) / WAVE_SPEED, what: attack });
+      // Its body hits a rig that is under it or close beside it. Further away, only the wave from the floor does.
+      dangers.push({ x, y: beside < CLOSE_BY ? y : FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, 26) + Math.max(0, beside) / WAVE_SPEED, what: attack });
       break;
     case 'spines': spines(rig.onBoss ? 0 : fallSeconds(back - rig.y - RIG.halfHeight, rig.vy, RIG.gravity)); break;
     default: {
@@ -139,7 +142,7 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
     dangers.push({ x: rock.x, y: rock.y, soon: Math.max(0, rock.warn) + fallSeconds(rig.y - rock.y, rock.vy, 18), what: rock });
   }
   // It walks slowly, so this only counts for a rig right beside it.
-  if (!isOver && beside < 1.2 && isLevel(rig, k)) dangers.push({ x, y, soon: Math.max(0, beside - 0.2) / 2, what: k });
+  if (!isOver && beside < CLOSE_BY && isLevel(rig, k)) dangers.push({ x, y, soon: Math.max(0, beside - 0.2) / 2, what: k });
   return dangers;
 }
 

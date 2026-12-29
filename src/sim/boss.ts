@@ -85,7 +85,7 @@ function dangersOf(g: Game): readonly Danger[] {
   switch (boss.kind) {
     case 'keeper': return keeperDangers(g, boss);
     case 'choir': return choirDangers(g, boss);
-    case 'listener': return listenerDangers(boss);
+    case 'listener': return listenerDangers(g, boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;

@@ -359,7 +359,12 @@ describe('the red arrow in a fight', () => {
     // Once it is in the air, the ground below it counts.
     Object.assign(k, { attack: { kind: 'slam', vy: 0 } });
     expect(dangerAt(keeper)).toMatchObject({ x: 30, y: FLOOR });
-    Object.assign(k, { attack: { kind: 'windup', next: 'rockfall', left: 0.5 } });
+    // But its body hits a rig under it, and one close beside it.
+    for (const [away, y, aim] of [[0, FLOOR - 4, 'body'], [KEEPER.halfWidth + 1, FLOOR - 4, 'body'], [KEEPER.halfWidth + 1, FLOOR - 1.5, 'body'], [KEEPER.halfWidth + 2, FLOOR - 4, 'floor']] as const) {
+      Object.assign(k, { x: keeper.rig.x + away, y, attack: { kind: 'slam', vy: 3 } });
+      expect(dangerAt(keeper), `${away} ${y}`).toMatchObject({ x: k.x, y: aim === 'body' ? y : FLOOR });
+    }
+    Object.assign(k, { x: 30, y: FLOOR - KEEPER.halfHeight, attack: { kind: 'windup', next: 'rockfall', left: 0.5 } });
     expect(dangerAt(keeper)).toMatchObject({ x: keeper.rig.x, y: CEILING });
     Object.assign(k, { attack: { kind: 'stalk', left: 5 }, rocks: [] });
     expect(dangerAt(keeper)).toBeNull();
@@ -373,6 +378,19 @@ describe('the red arrow in a fight', () => {
     Object.assign(c.bells[1]!, { place: { kind: 'hang' } });
     c.turn = { kind: 'hush', left: 0.5 };
     expect(dangerAt(choir)).toMatchObject({ x: choir.rig.x, y: FLOOR });
+  });
+
+  it('points down for the Listener, also when the rig is deeper than the noise', () => {
+    const g = inFight(2);
+    g.world.cells.fill(CELL.empty, CEILING * WORLD.width);
+    const spot = { column: 20, floor: CEILING + 5, top: CEILING + 1 };
+    for (const act of [{ kind: 'rise', left: 0.5, spot, blind: false }, { kind: 'burst', left: 0.1, spot, stuck: false, again: false, blind: false }] as const) {
+      for (const x of [20.5, 21.4, 24]) for (const y of [CEILING + 4, CEILING + 9, FLOOR - 0.4]) {
+        Object.assign(g.rig, { x, y });
+        Object.assign(g.boss, { act });
+        expect(pitchTarget(g)[0]?.dy, `${act.kind} ${x} ${y}`).toBeGreaterThan(1);
+      }
+    }
   });
 
   describe('stays while something can still hit the rig, and goes once that has passed', () => {

@@ -133,13 +133,13 @@ const middleOf = ({ column }: Spot): number => column + 0.5;
 export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
   (act.kind === 'gape' ? [{ left: middleOf(act.spot) - LISTENER.throat, right: middleOf(act.spot) + LISTENER.throat, top: act.spot.floor }] : []);
 
-/** The next hit, from the moment that its sign shows. It comes from so far below the floor that an arrow to it points down when it is under the rig. */
+/** The next hit, from the moment that its sign shows. It comes from so far below the floor and the rig that an arrow to it points down. */
 const FROM_BELOW = 2.5;
-export function listenerDangers({ act }: Listener): readonly Danger[] {
+export function listenerDangers({ rig }: Game, { act }: Listener): readonly Danger[] {
   switch (act.kind) {
     case 'rise':
     case 'burst':
-    case 'gape': return act.kind === 'gape' && act.left > LISTENER.closeSeconds ? [] : [{ x: middleOf(act.spot), y: act.spot.floor + FROM_BELOW, soon: act.left, what: act }];
+    case 'gape': return act.kind === 'gape' && act.left > LISTENER.closeSeconds ? [] : [{ x: middleOf(act.spot), y: Math.max(act.spot.floor, rig.y) + FROM_BELOW, soon: act.left, what: act }];
     case 'wake':
     case 'roam':
     case 'listen':
