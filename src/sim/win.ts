@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { payInTurn } from '../data/bosses';
 import { count, isRecord, parseBoss, storeBoss, type BossOfRun, type SaveStore } from './save';
 import type { Game } from './state';
 
@@ -31,6 +32,8 @@ export function loadWin(store: SaveStore): Win | null {
   if (!boss) return null;
   return {
     seed, ...boss,
+    // An older version has paid already, and did not say how much.
+    bossPay: isRecord(data['boss']) ? boss.bossPay : payInTurn(boss.bossNumber),
     deepestRow: count(data['deepestRow'], WORLD.soilRows + WORLD.chamberRows),
     playTime: count(data['playTime']), echoes: count(data['echoes']),
   };

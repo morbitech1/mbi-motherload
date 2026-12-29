@@ -127,9 +127,15 @@ export function countBeaten(bosses: Profile['bosses']): number {
   return next < 0 ? BOSS_KINDS.length : next;
 }
 
-/** The most wins in turn that a driver with these records could have. It is what an older version can know of them. */
+/**
+ * The most wins in turn that a driver with these records could have. It is what an older version can know of them.
+ * There, each win over the same boss was at the next strength, so another one at the same strength does not count.
+ */
 const winsAsInTurn = (bosses: Profile['bosses'], kinds: number): number =>
-  Math.min(...BOSS_KINDS.slice(0, kinds).map((kind, place) => bosses[kind].wins * kinds + place));
+  Math.min(...BOSS_KINDS.slice(0, kinds).map((kind, place) => {
+    const { wins, strengths } = bosses[kind];
+    return (strengths < ROUNDS ? strengths : wins) * kinds + place;
+  }));
 
 /** The first map is open, and each next one when the boss of the one before has fallen. */
 export const isMapOpen = (profile: Profile, map: BossKind): boolean => BOSS_KINDS.indexOf(map) <= profile.bossesBeaten;

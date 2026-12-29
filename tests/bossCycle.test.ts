@@ -3,7 +3,7 @@ import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, isKnownBoss, isR
 import { hasMove, movesFrom } from '../src/data/moves';
 import { radioFor } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
-import { beatenInTurn, cashIn, loadProfile, newRun, nextMap, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, cashIn, loadProfile, newRun, nextMap, openStrengths, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
 import { bossEchoes, createGame, type Game } from '../src/sim/state';
 import { keepWin, loadWin } from '../src/sim/win';
@@ -229,6 +229,48 @@ describe('the wins of a driver', () => {
     expect(profileOf(store)).toMatchObject({ bossesBeaten: 2, bossWins: { 3: 4 } });
   });
 
+  it.each(BOSS_KINDS)('open no strength of the %s that was not beaten, however often it falls and whatever an older version does beside it', (kind) => {
+    const store = makeStore();
+    let seed = 1;
+    const win = (of: BossKind, strength: number): number => {
+      const before = loadProfile(store);
+      const g = newRun(seed++, before, of, strength);
+      g.boss.mode = 'fallen';
+      cashIn(store, g);
+      return loadProfile(store).echoes - before.echoes;
+    };
+    /** The version from before the maps only counts one more. */
+    const winBefore = (wins: number): void => {
+      const { bossWins, ...rest } = profileOf(store);
+      expect(bossWins).toEqual({ 3: wins });
+      store.setItem(PROFILE, JSON.stringify({ ...rest, bossWins: { 3: wins + 1 } }));
+    };
+    const strengths = (): number[] => BOSS_KINDS.map((of) => loadProfile(store).bosses[of].strengths);
+
+    for (const of of BOSS_KINDS) win(of, 0);
+    for (let i = 0; i < 5; i++) expect(win(kind, 0)).toBe(bossPay(kind, 0));
+    expect(strengths()).toEqual([1, 1, 1]);
+    expect(loadProfile(store).bosses[kind].wins).toBe(6);
+    // There, the Keeper is next, at its second strength.
+    winBefore(3);
+    expect(strengths()).toEqual([2, 1, 1]);
+    win(kind, 0);
+    winBefore(4);
+    win(kind, 0);
+    expect(strengths()).toEqual([2, 2, 1]);
+    const last = openStrengths(loadProfile(store).bosses[kind]) - 1;
+    expect(win(kind, last)).toBe(bossPay(kind, last));
+    expect(strengths()).toEqual({ keeper: [3, 2, 1], choir: [2, 3, 1], listener: [2, 2, 2] }[kind]);
+  });
+
+  it('count for an older version one by one again once every strength is beaten', () => {
+    const store = makeStore();
+    const record = (wins: number): { wins: number; strengths: number } => ({ wins, strengths: 4 });
+    saveProfile(store, { ...loadProfile(store), bosses: { keeper: record(9), choir: record(5), listener: record(7) } });
+    expect(profileOf(store)).toMatchObject({ bossWins: { 3: 16 } });
+    expect(loadProfile(store).bosses).toEqual({ keeper: record(9), choir: record(5), listener: record(7) });
+  });
+
   it('never go down, also when a tab with an old profile saves later', () => {
     const store = storeWith({ bossesBeaten: 2, bossWins: { 3: 3 } });
     const early = loadProfile(store);
@@ -282,5 +324,15 @@ describe('a win that nobody has seen yet', () => {
     expect(stored({ ...rest, bossNumber: 2, bossKinds: undefined, bossPay: undefined })).toMatchObject({ bossNumber: 2, bossKinds: 2, bossPay: 1_000 });
     expect(stored({ ...rest, bossNumber: 2, bossKinds: 3, beatenBefore: undefined })).toMatchObject({ bossNumber: 2, bossKinds: 3, beatenBefore: 2, bossPay: 1_000 });
     expect(stored({ ...rest, boss: { kind: 'vise', strength: 0 } })).toBeNull();
+  });
+
+  it('shows what an older version has paid for it, also where that boss pays more today', () => {
+    const store = makeStore();
+    const paid = (bossNumber: number, bossKinds?: number): number | undefined => {
+      store.setItem('gravelheart.win', JSON.stringify({ seed: 1, bossNumber, bossKinds, deepestRow: 520, playTime: 9, echoes: 33 }));
+      return loadWin(store)?.bossPay;
+    };
+    expect([0, 1, 2, 3, 4, 5, 11].map((number) => paid(number, 3))).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000, 1_000]);
+    expect([0, 1, 2, 3].map((number) => paid(number))).toEqual([500, 750, 1_000, 1_000]);
   });
 });
