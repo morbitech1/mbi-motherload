@@ -281,6 +281,33 @@ describe('what the Keeper does to a rig on its back', () => {
     }
   });
 
+  it('rests less after two of them at each strength, by the same share as its other attacks', () => {
+    const restOf = (strength: number, paired: boolean): number => {
+      const g = facing({ kind: 'spines', left: DT / 2 }, 0, 0, enterKeeper(1, 4, strength * BOSS_KINDS.length));
+      const k = keeperOf(g);
+      Object.assign(k, { hp: keeperHealth(g.bossNumber), paired });
+      g.rng.state = 5;
+      step(g, NO_INPUT, DT);
+      return k.attack.kind === 'stalk' ? k.attack.left : NaN;
+    };
+    for (const strength of [1, 2, 3]) {
+      expect(restOf(strength, true) / restOf(0, true), `strength ${strength + 1}`).toBeCloseTo(1 - 0.07 * strength);
+      expect(restOf(strength, false)).toBe(restOf(0, false));
+    }
+  });
+
+  it('begins with a new two for a rig that comes back, also if it left between two of them', () => {
+    const g = facing({ kind: 'stalk', left: DT / 2 }, 9, -2.8);
+    const k = keeperOf(g);
+    k.paired = true;
+    step(g, NO_INPUT, DT);
+    expect(k.attack.kind).toBe('windup');
+    // The first one after that has a second one right behind it, and no rest.
+    Object.assign(k, { attack: { kind: 'spines', left: DT / 2 } });
+    step(g, NO_INPUT, DT);
+    expect(k.attack.kind === 'stalk' && k.attack.left).toBeLessThan(0.1);
+  });
+
   it('reaches every place on its back, over it, and close beside it, also for a rig that moves along with it', () => {
     const places = [[0, 0], [-1.9, 0], [0, 0.4], [1.55, 1.5], [0, 3], [-1.9, 6], [2.3, 2], ...[2.65, 3.1, 3.55].flatMap((at) => [0.3, 1, 1.5, 3, 6].map((up) => [at, up] as const))] as const;
     const game = onBack(1, SAID);
@@ -732,6 +759,12 @@ describe('the red arrow', () => {
     expect(aim(rubble(1), LANE, 2)).toBeNull();
     expect(aim(rubble(1), 2 * LANE, 0.5)).toMatchObject({ x: 20 + 2 * LANE, y: CEILING });
     expect(aim(rubble(1), 4.2, 0.5)).toBeNull();
+    // It shows as far as the rocks reach, and a little further, also while they fall.
+    const falling = (at: number): unknown => { const g = facing(rubble(1), at); until(g, () => keeperOf(g).rocks.length > 0); Object.assign(g.rig, { x: 20 + at, y: FLOOR - 6 }); return dangerAt(g); };
+    for (const [at, isNear] of [[0.76, true], [0.84, true], [0.87, false]] as const) {
+      expect(aim(rubble(1), at) !== null, `dust ${at}`).toBe(isNear);
+      expect(falling(at) !== null, `rocks ${at}`).toBe(isNear);
+    }
     // The one beside its back falls a bit later.
     const soon = (at: number): number => { const g = facing(rubble(1), at, 0.5); return keeperDangers(g, keeperOf(g))[0]?.soon ?? NaN; };
     expect(soon(2 * LANE)).toBeGreaterThan(soon(0) + 0.1);
@@ -792,6 +825,12 @@ describe('a save in the middle of the fight', () => {
     const hpOf = (odd: Record<string, unknown>): number => keeperOf(load(facing(SPINES, 0), (fight) => { Object.assign(fight, odd); })).hp;
     expect(hpOf({ hp: 1e9 })).toBe(KEEPER.maxHp);
     for (const maxHp of [0, -5, 'many', null]) expect(hpOf({ maxHp })).toBeGreaterThan(0);
+  });
+
+  it('with a rock that never comes loose drops it soon', () => {
+    const g = load(facing({ kind: 'stalk', left: 3 }, 9), (fight) => { fight.rocks = [{ x: 20, y: CEILING + 0.4, vy: 0, warn: 1e12, dusty: true }]; });
+    const [rock] = keeperOf(g).rocks;
+    until(g, () => !keeperOf(g).rocks.some((it) => it === rock), {}, 8);
   });
 
   it('close to a wall, where it no longer goes, leaves it there until the rig lures it away', () => {
