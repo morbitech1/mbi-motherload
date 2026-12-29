@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS } from '../src/data/bosses';
+import { PARTS } from '../src/data/parts';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { step } from '../src/sim/game';
@@ -196,6 +197,8 @@ function damage(g: Game, at: number, up: number, after = 0): number {
 const SPINES: Attack = { kind: 'windup', next: 'spines', left: 0.75 };
 const LEFT_HALF: Attack = { ...SPINES, side: -1 };
 const LEAP: Attack = { kind: 'windup', next: 'leap', left: 0.85 };
+/** What a tier of the shield, counted from 0, keeps out. */
+const blockedBy = (cooling: number): number => PARTS.cooling.tiers[cooling]?.value ?? NaN;
 const rubble = (free: Lane): Attack => ({ kind: 'windup', next: 'rubble', left: 0.75, free });
 
 describe('what the Keeper does to a rig on its back', () => {
@@ -409,6 +412,20 @@ describe('what the Keeper does to a rig on its back', () => {
 
   it('hits a rig that stays under falling rocks twice', () => {
     expect(damage(facing(rubble(1), 0), 0, 0)).toBe(52);
+  });
+
+  it.each([
+    ['the whole spines', SPINES, 0, 30], ['the spines at the edges', SPINES, KEEPER.halfWidth + 0.5, 30], ['half the spines', LEFT_HALF, -1, 30],
+    ['the leap', LEAP, 0, 25], ['the rocks on its back', rubble(1), 0, 52],
+  ] as const)('costs more behind a thin shield and less behind the best one: %s', (_, attack, at, usual) => {
+    const up = attack === LEAP ? 1.2 : at > KEEPER.halfWidth ? 0.6 : 0;
+    const costs = (cooling: number): number => {
+      const g = facing(attack, at, up);
+      g.upgrades.cooling = cooling;
+      return damage(g, at, up);
+    };
+    expect(costs(4)).toBeCloseTo(usual, 4);
+    for (const cooling of [0, 6]) expect(costs(cooling), `tier ${cooling + 1}`).toBeCloseTo(usual * (1 - blockedBy(cooling)) / (1 - blockedBy(4)), 4);
   });
 
   it('carries a rig that is about to land on it, and no other one in the air', () => {
