@@ -13,7 +13,8 @@ export interface FeedbackEnv {
 const MOST_CHARACTERS = 100_000;
 const MOST_A_DAY = 50;
 const DAY = 24 * 60 * 60 * 1000;
-const PATIENCE = 10_000;
+/** For each of the two questions to GitHub. The page waits 15 seconds, and must not give up on a report that still arrives. */
+const PATIENCE = 6_000;
 
 /** Whether a page at this address is the game that this Worker belongs to, or a preview of it. */
 function isOurs(origin: string, { protocol, host }: URL): boolean {

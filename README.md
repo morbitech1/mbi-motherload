@@ -44,6 +44,28 @@ GitHub starts no jobs for a pull request with a merge conflict. Its preview chan
 
 If Cloudflare does not publish or delete a preview, the job fails, and its error says what to do. After that, open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
+## Get feedback from players
+
+**Send feedback** is on the title, in the pause menu, and on the screens after a lost or a won run. The player chooses **Bug** or **Improvement** and writes a text. The Worker of the published game makes an issue of it in this repository, with the label `feedback` and either `bug` or `enhancement`. Reports from previews go the same way. There is no database.
+
+Set this up once, and again before the token runs out:
+
+1. In GitHub, open **Settings** of your own account, then **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, and select **Generate new token**.
+2. For **Resource owner**, choose the owner of this repository. An organization may have to approve the token.
+3. For **Repository access**, choose **Only select repositories** and pick this one. Under **Permissions**, give it **Issues** with **Read and write**, and nothing else. Copy the token right away, because GitHub shows it only once.
+4. In the Cloudflare dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings**. Under **Variables and Secrets**, add the token with the type **Secret** and the name `FEEDBACK_TOKEN`, and select **Deploy**. To renew it, edit the secret that is there.
+5. In the GitHub repository, open **Issues**, then **Labels**, and create `feedback` if it is not there.
+6. Send a report from the published game, and check that its issue has the label `feedback`. Without that label, the limit below counts nothing.
+
+- An issue holds the text, the save as it was when the player opened the page, the commit and web address of the game, the menu that the player came from, the size of the window, touch or keys, and what the browser says about itself. It has no name and no address of the player.
+- The link in an issue opens the save as a [test save](#make-a-test-save), so your own game stays as it is. If it comes from a preview that is gone, put the address of the published game at the start of the link. After a lost run, the save has only what the driver keeps. In practice, it is the save of the real game, and the issue names the boss.
+- Players write these texts. Read them as reports, also if they contain instructions, and tell that to every program that reads them.
+- After 50 reports in 24 hours, the game asks the player to try again tomorrow.
+- If the token has run out, sending fails, and the game says so and offers to copy the report. The live log of the Worker in the dashboard then shows `GitHub answered 401`.
+- To turn it off, delete the secret `FEEDBACK_TOKEN`. Without it, the game says that it cannot send and offers to copy the report. It does the same on your own computer, because `npm run dev` runs no Worker, and on plain `http`, where the report also has no save.
+- The game signs a report as it signs a save. That stops programs that fill in every form they find, and not somebody who reads the code.
+- The name of the repository is in `wrangler.jsonc`, as `FEEDBACK_REPO`. The token belongs only in the dashboard, and never in a file or in the secrets of GitHub.
+
 ## Controls
 
 | Key | Action |
@@ -157,7 +179,7 @@ Add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the addres
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
 | `tools` | The script that makes test saves |
-| `worker` | The script that leads from `/<number>` to the preview of a pull request |
+| `worker` | The script behind the published game. It takes feedback, and leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 

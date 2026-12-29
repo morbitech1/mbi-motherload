@@ -285,4 +285,13 @@ describe('when GitHub fails', () => {
     expect(String(said.mock.calls[0])).toMatch(/^GitHub (answered \d{3}|did not answer)\.$/);
     expect(issues).toEqual([]);
   });
+
+  it('gives up before the page does, or the player would send the same report again', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await send();
+    const waits = timeout.mock.calls.map(([milliseconds]) => milliseconds);
+    expect(waits).toHaveLength(2);
+    expect(github.mock.calls.map(([, { signal }]) => signal)).toEqual(timeout.mock.results.map(({ value }) => value));
+    expect(waits.reduce((sum, wait) => sum + wait, 0)).toBeLessThan(15_000);
+  });
 });
