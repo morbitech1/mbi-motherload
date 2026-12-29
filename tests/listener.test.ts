@@ -137,7 +137,7 @@ describe('the chamber of the Listener', () => {
     const g = inFight(6.5);
     open(g, 28, 36);
     g.seen.fill(0);
-    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32) }] satisfies Act[]) {
+    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32), shakeAt: 0 }] satisfies Act[]) {
       act(g, next);
       run(g, DT);
       for (const [x, y] of [[31, FLOOR_ROW - 1], [33, TOP + 1], [32, FLOOR_ROW]] as const) expect(sightAt(g, x, y), `${next.kind} ${x}`).toBe('lit');
@@ -478,7 +478,7 @@ describe('its throat', () => {
     open(g, 12, 18, CEILING, CEILING + 4);
     open(g, 15, 15, CEILING - 3, CEILING - 1);
     Object.assign(g.rig, { y: CEILING + 5 - RIG.halfHeight });
-    act(g, { kind: 'gape', left: DT, spot: spot(15, CEILING + 5) });
+    act(g, { kind: 'gape', left: DT, spot: spot(15, CEILING + 5), shakeAt: 0 });
     expect(kinds(run(g, 2 * DT))).toContain('caveIn');
     const reached = new Set<number>([Math.floor(g.rig.y) * WORLD.width + Math.floor(g.rig.x)]);
     for (const cell of reached) for (const next of [cell - 1, cell + 1, cell - WORLD.width, cell + WORLD.width]) if (g.world.cells[next] === CELL.empty) reached.add(next);
@@ -739,7 +739,7 @@ describe('a charge as bait', () => {
   it('hurts it a fifth more in its open throat than beside it', () => {
     const blastAt = (x: number): number => {
       const g = inFight(x);
-      act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+      act(g, { kind: 'gape', left: 1e6, spot: spot(15), shakeAt: 0 });
       run(g, 0.1);
       use(g, 'cap');
       const { hp } = listenerOf(g);
@@ -754,7 +754,7 @@ describe('a charge as bait', () => {
   it('lies on the open throat, and on nothing while the Listener moves', () => {
     const g = inFight();
     const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next)).map((platform) => platform.top);
-    expect(top({ kind: 'gape', left: 1, spot: spot(15) })).toEqual([FLOOR_ROW]);
+    expect(top({ kind: 'gape', left: 1, spot: spot(15), shakeAt: 0 })).toEqual([FLOOR_ROW]);
     expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
     expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false, blind: false })).toEqual([]);
     expect(top({ kind: 'sink', left: 1, spot: spot(15), again: false })).toEqual([]);
@@ -776,7 +776,7 @@ describe('a charge as bait', () => {
     const g = inFight();
     g.bossesBeaten = 2;
     open(g, 15, 15, CEILING, TOP);
-    act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+    act(g, { kind: 'gape', left: 1e6, spot: spot(15), shakeAt: 0 });
     Object.assign(g.rig, { x: 15.5, y: CEILING + 1, vy: 0, grounded: false, fallFrom: CEILING + 1, press: 'none' });
     const { hp } = listenerOf(g);
     const events: GameEvent[] = [];
@@ -855,7 +855,7 @@ describe('a fight that has no end in sight', () => {
 
   it('is won by the drill in its throat, and the run ends', () => {
     const g = inFight();
-    act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+    act(g, { kind: 'gape', left: 1e6, spot: spot(15), shakeAt: 0 });
     listenerOf(g).hp = 20;
     const events = run(g, 1, { down: true });
     expect(kinds(events)).toContain('bossFell');
@@ -909,7 +909,7 @@ describe('a save in the fight with the Listener', () => {
       { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is, blind: is },
       { kind: 'sink', left: 0.5, spot: spot(20), again: is },
     ]),
-    { kind: 'gape', left: 2, spot: spot(20) },
+    { kind: 'gape', left: 2, spot: spot(20), shakeAt: 0 },
   ];
   it.each(ACTS)('brings back all that it knows in $kind', (now) => {
     const g = inFight();

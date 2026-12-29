@@ -229,7 +229,7 @@ describe('the sign of the Listener', () => {
     for (const [name, act, charges, after] of [
       ['a burst', { kind: 'rise', left: 0.02, spot, blind: false }, [], 'burst'],
       ['a charge', { kind: 'rise', left: 0.02, spot, blind: false }, [charge], 'burst'],
-      ['a cave-in', { kind: 'gape', left: 0.02, spot }, [], 'sink'],
+      ['a cave-in', { kind: 'gape', left: 0.02, spot, shakeAt: 0 }, [], 'sink'],
     ] as const) {
       const game = meet();
       Object.assign(game.rig, { x: 5.5, y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });

@@ -3,7 +3,7 @@ import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { listenerHealth, LISTENER, pathOf, type Side, type Spot } from '../src/sim/listener';
+import { listenerHealth, LISTENER, pathOf, throatOf, type Listener, type Side, type Spot } from '../src/sim/listener';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
@@ -14,12 +14,12 @@ import { DT, listenerOf } from './helpers';
 export interface Style {
   /** Seconds until they see what has changed. */
   readonly reaction: number;
-  /** Seconds before the snap at which they leave the throat. */
-  readonly leaves: number;
+  /** What they do in the open throat: go by its signs, get out at each of them, get out after so many seconds, or stay. */
+  readonly throat: 'reads' | 'leaves' | 'stays' | number;
   /** Makes a noise to call it, and stops while it listens. */
   readonly noise: 'bait' | 'never' | 'always';
-  /** Gets out of the way of the sign. */
-  readonly dodges: boolean;
+  /** What they do when a sign shows: get out of what is red, or always the same thing. `out` is away from the wall that they drill, and `in` is on into it. */
+  readonly dodges: 'reads' | 'out' | 'in' | 'down' | 'never';
   /** How often they miss a sign completely. */
   readonly slips: number;
   readonly charges: number;
@@ -28,13 +28,18 @@ export interface Style {
 }
 
 export const STYLES = {
-  careful: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 0 },
-  bomber: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 4 },
-  sharp: { reaction: 0.2, leaves: 1, noise: 'bait', dodges: true, slips: 0.02, charges: 0, arrow: true },
-  clumsy: { reaction: 0.45, leaves: 0.7, noise: 'bait', dodges: true, slips: 0.3, charges: 0 },
-  silent: { reaction: 0.25, leaves: 1, noise: 'never', dodges: true, slips: 0.03, charges: 0 },
-  noisy: { reaction: 0.25, leaves: 1, noise: 'always', dodges: true, slips: 0.03, charges: 0 },
-  careless: { reaction: 0.25, leaves: 0, noise: 'always', dodges: false, slips: 0, charges: 0 },
+  careful: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 0 },
+  bomber: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 4 },
+  sharp: { reaction: 0.2, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.02, charges: 0, arrow: true },
+  clumsy: { reaction: 0.45, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.3, charges: 0 },
+  silent: { reaction: 0.25, throat: 'reads', noise: 'never', dodges: 'reads', slips: 0.03, charges: 0 },
+  noisy: { reaction: 0.25, throat: 'reads', noise: 'always', dodges: 'reads', slips: 0.03, charges: 0 },
+  careless: { reaction: 0.25, throat: 'stays', noise: 'always', dodges: 'never', slips: 0, charges: 0 },
+  // These go through the same loop each time: a noise at a wall, one step, the drill, and out.
+  loopOut: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
+  loopIn: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'in', slips: 0, charges: 0 },
+  loopDown: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'down', slips: 0, charges: 0 },
+  loopClock: { reaction: 0.25, throat: 1.5, noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
 } as const satisfies Record<string, Style>;
 
 type Cell = readonly [x: number, y: number];
@@ -141,6 +146,12 @@ export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
   return g;
 }
 
+/** What a driver can see of it. */
+const looksOf = ({ act }: Listener): string => (act.kind === 'gape' ? `gape ${throatOf(act)}` : act.kind);
+
+/** On which side the wall was at the last noise, and where the rig was when the last sign came. */
+interface Step { x: number; y: number; wall: number }
+
 export function simulate(g: Game, style: Style, limit = 400): Fight {
   const l = listenerOf(g);
   const { rig } = g;
@@ -150,21 +161,26 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
   let [seen, wasKind, slip]: [string, string, boolean] = ['roam', '', false];
   let input: Partial<Controls> = {};
   let charges = style.charges;
+  const from: Step = { x: rig.x, y: rig.y, wall: 1 };
   let planIn = 0;
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
     const { act } = l;
-    if (act.kind !== wasKind) {
-      wasKind = act.kind;
+    if (rig.action.kind === 'digging' && act.kind === 'roam') from.wall = rig.action.dir === 'left' ? -1 : 1;
+    if (looksOf(l) !== wasKind) {
+      if (act.kind === 'gape' && !wasKind.startsWith('gape')) gapes++;
+      wasKind = looksOf(l);
       wait = style.reaction;
-      if (act.kind === 'rise' || act.kind === 'feint') slip = rng() < style.slips;
-      if (act.kind === 'gape') gapes++;
+      if (act.kind === 'rise' || act.kind === 'feint') {
+        slip = rng() < style.slips;
+        Object.assign(from, { x: rig.x, y: rig.y });
+      }
     }
     wait -= DT;
-    if (wait <= 0) seen = act.kind;
+    if (wait <= 0) seen = wasKind;
     planIn -= DT;
     if (planIn <= 0) {
       planIn = 0.05;
-      input = plan(g, style, seen, slip, () => { if (charges <= 0) return false; charges -= 1; g.items.breach = 1; return useItem(g, 'breach'); });
+      input = plan(g, style, seen, slip, from, () => { if (charges <= 0) return false; charges -= 1; g.items.breach = 1; return useItem(g, 'breach'); });
     }
     step(g, { ...NO_INPUT, ...input }, DT);
     hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
@@ -180,22 +196,28 @@ function scout(g: Game): Partial<Controls> {
     ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
 }
 
-function plan(g: Game, style: Style, seen: string, slip: boolean, bomb: () => boolean): Partial<Controls> {
+function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bomb: () => boolean): Partial<Controls> {
   const { act } = listenerOf(g);
   const { rig } = g;
   const [cx, cy] = [Math.floor(rig.x), Math.floor(rig.y)];
   if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
   const sign = signOf(g, style);
   if ((seen === 'feint' || seen === 'rise' || seen === 'burst') && sign) {
-    if (style.dodges && !slip) {
+    const gone = (rig.x - from.x) * from.wall;
+    if (style.dodges === 'out') return gone > -2.6 ? { left: from.wall > 0, right: from.wall < 0 } : {};
+    if (style.dodges === 'in') return gone < 2.4 ? { left: from.wall < 0, right: from.wall > 0 } : {};
+    if (style.dodges === 'down') return rig.y < from.y + 0.9 ? { down: true } : {};
+    if (style.dodges === 'reads' && !slip) {
       if (isSafe(sign, cx, cy) && isSafe(sign, Math.floor(rig.x - 0.25), cy) && isSafe(sign, Math.floor(rig.x + 0.25), cy)) return {};
       return follow(g, wayTo(g, (x, y) => isSafe(sign, x, y), 2));
     }
     return style.noise === 'always' ? { down: true } : {};
   }
-  if (seen === 'gape' && act.kind === 'gape') {
+  if (seen.startsWith('gape') && act.kind === 'gape') {
     const middle = act.spot.column;
-    if (act.left > style.leaves) {
+    const isSign = seen === 'gape shaking' || seen === 'gape closing' || seen === 'gape shakes';
+    const isTime = style.throat === 'reads' ? seen === 'gape closing' : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : LISTENER.gapeSeconds - act.left > style.throat;
+    if (!isTime) {
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
       return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) <= 1 && y === act.spot.floor - 1, 2));
     }
