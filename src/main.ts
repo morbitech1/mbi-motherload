@@ -97,6 +97,8 @@ let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
+/** Whether a new game still has to note how far the run was that it replaces. The browser can refuse that at first. */
+let replaces = false;
 let fuelWatch = new FuelWatch();
 let lookIn = 0;
 /** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
@@ -198,17 +200,23 @@ function begin(next: Game): void {
 
 /** Whether the run has ended or goes on in another tab. The save may hold something newer then. */
 const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
+
+function storeRun(): boolean {
+  if (replaces) replaces = !leaveRun(store);
+  return saveGame(store, game);
+}
+
 /** What happened since the last frame has to count first, or a reload would forget it. */
 function save(): boolean {
   drainEvents();
-  return !isTaken() && saveGame(store, game);
+  return !isTaken() && storeRun();
 }
 
 /** Saves while the game runs. If the browser refuses, the player hears it once and not at every step. */
 function autosave(): void {
   saveIn = SAVE_EVERY;
   if (isTaken()) { showTaken(); return; }
-  const stored = saveGame(store, game);
+  const stored = storeRun();
   if (!stored && !toldRefused) toast.show('Not saved. The browser refused to store your run.');
   toldRefused = !stored;
 }
@@ -222,9 +230,9 @@ function startNew(): void {
     watchGame(store, saved.game, page); // The run also proves achievements that nobody has counted yet.
     if (!cashIn(store, saved.game)) { showNotStored(saved.game, startNew, showTitle); return; }
   }
-  leaveRun(store);
   const { perks, bossesBeaten } = loadProfile(store);
   begin(createGame(newSeed(), perks, bossesBeaten));
+  replaces = true;
   startRadio(game);
   autosave();
 }

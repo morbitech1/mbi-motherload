@@ -156,12 +156,16 @@ function farthest(store: SaveStore): Record<string, unknown> {
   return { ...readLeft(store), ...(here && { [here.seed]: here.playTime }) };
 }
 
-/** Call this before a new game takes the place of a run. An older copy of that run would take it back in time. */
-export function leaveRun(store: SaveStore): void {
+/**
+ * Call this before a new game takes the place of a run. An older copy of that run would take it back in time.
+ * Returns false if the browser refused it. The new game matters more.
+ */
+export function leaveRun(store: SaveStore): boolean {
   try {
     store.setItem(LEFT_KEY, JSON.stringify(farthest(store)));
+    return true;
   } catch {
-    // The new game matters more.
+    return false;
   }
 }
 

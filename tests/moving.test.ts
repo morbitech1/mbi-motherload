@@ -905,6 +905,14 @@ describe('a link with a save', () => {
       follow(await older());
       await isRefused();
     });
+
+    it.each([['by itself', () => play(1.5)], ['in the pause menu', () => tap('Escape')]])('does not go back in it later either, once the browser has stored the new game %s', async (_, store) => {
+      vi.restoreAllMocks();
+      store();
+      expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: currentGame().seed } });
+      follow(await older());
+      await isRefused();
+    });
   });
 
   it('asks again if another tab takes the run on the screen before the answer', async () => {
