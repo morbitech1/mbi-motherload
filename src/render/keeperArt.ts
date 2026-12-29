@@ -1,5 +1,5 @@
 import { WORLD } from '../config';
-import { KEEPER, PAST_MIDDLE, rubbleAt, shellAt, type Keeper } from '../sim/keeper';
+import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, rubbleAt, shellAt, type Keeper } from '../sim/keeper';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -38,7 +38,7 @@ function glowBack(ctx: Ctx, side: number, time: number): void {
 function drawDust(ctx: Ctx, k: Keeper, x: number, top: number, time: number): void {
   const bottom = shellAt(k, x)[0]?.top ?? FLOOR;
   if (top >= bottom) return;
-  const half = 0.58;
+  const half = LANE / 2 - 0.12;
   ctx.fillStyle = 'rgba(226,196,150,0.2)';
   ctx.fillRect(x - half, top, half * 2, bottom - top);
   const rows = bottom - WORLD.soilRows;
@@ -180,14 +180,23 @@ export function drawKeeper(ctx: Ctx, k: Keeper, time: number): void {
 
   // Heartstone growth on the back.
   if (!fallen) {
-    if (winding === 'spines' || spinesOut) glowBack(ctx, side, time);
+    const isGlowing = winding === 'spines' || spinesOut;
+    if (isGlowing) glowBack(ctx, side, time);
     for (let i = 0; i < 9; i++) {
       const t = (i - 4) / 4.4;
-      const hot = (winding === 'spines' || spinesOut) && (side === 0 || t * side >= 0);
+      const x = t * hw * 0.88;
+      const hot = isGlowing && (side === 0 || x * side > -PAST_MIDDLE);
       // What stays in lies flat, so half a back looks different from a whole one.
-      const reach = hot ? (spinesOut ? 1 : 0.42) : side !== 0 || winding === 'leap' ? 0.02 : 0.24;
+      const reach = hot ? (spinesOut ? 0.65 : 0.42) : side !== 0 || winding === 'leap' ? 0.02 : 0.24;
       const y = -hh * 0.98 * Math.sqrt(Math.max(0, 1 - t * t * 0.85)) + 0.18;
-      crystal(ctx, t * hw * 0.88, y, 0.3 + reach * (0.9 + hash2(i, 9) * 0.5), 0.17, t * 0.2, hot);
+      const long = y + hh + LONG_SPINES - hash2(i, 9) * 0.3;
+      if (hot && side !== 0 && !spinesOut) {
+        // On half its back they get long. Pale ones show how far, before they are there.
+        ctx.globalAlpha = 0.55 + 0.2 * Math.sin(time * 26);
+        crystal(ctx, x, y, long, 0.17, t * 0.2, true);
+        ctx.globalAlpha = 1;
+      }
+      crystal(ctx, x, y, hot && side !== 0 && spinesOut ? long : 0.3 + reach * (0.9 + hash2(i, 9) * 0.5), 0.17, t * 0.2, hot);
     }
   }
   for (const [x, y, h] of [[-1.7, 0.75, 0.7], [-0.4, 0.85, 0.5], [1.75, 0.8, 0.6]] as const) {

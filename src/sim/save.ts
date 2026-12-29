@@ -338,7 +338,7 @@ function parseKeeper(k: Record<string, unknown>, health: number): Keeper {
     x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: keeperRow(attack, num(k, 'y')), hp: num(k, 'hp', 0, health),
     facing: k['facing'] === 1 ? 1 : -1, attack, attacksMade: num(k, 'attacksMade'),
     // A fight from before it had more than spines begins with them again.
-    lastMove: BACK_MOVES.find((move) => move === k['lastMove']) ?? null, repeats: count(k['repeats'], 2), paired: k['paired'] === true,
+    lastMove: BACK_MOVES.find((move) => move === k['lastMove']) ?? null, repeats: count(k['repeats'], 2), paired: k['paired'] === true, isNew: k['isNew'] === true,
     shards: records(k, 'shards').map((s) => ({ x: signed(s, 'x'), y: num(s, 'y'), vx: signed(s, 'vx'), vy: signed(s, 'vy'), left: num(s, 'left') })),
     waves: records(k, 'waves').map((w) => ({ x: signed(w, 'x'), dir: w['dir'] === 1 ? 1 : -1, left: num(w, 'left') })),
     rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn', 5), ...(r['dusty'] === true && { dusty: true as const }) })),

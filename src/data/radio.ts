@@ -208,7 +208,7 @@ const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER];
 
 /** What to do about each attack of the Keeper, right when it comes for the first time. Nobody can read all of that at once and fight. */
 const KEEPER_SIGNS = {
-  half: 'Only one side glows. Cross to the other.',
+  half: 'Long spines on one side. Cross to the other.',
   leap: 'It is about to jump. Hold on, or get aside.',
   rubble: 'Dust means rocks. Stand where none falls.',
   slam: 'Jump the shock when it slams.',

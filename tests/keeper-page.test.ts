@@ -5,7 +5,7 @@ import { RIG } from '../src/config';
 import { Effects } from '../src/render/fx';
 import { drawKeeper, drawKeeperAttacks } from '../src/render/keeperArt';
 import { FLOOR } from '../src/sim/arena';
-import { KEEPER, LANE, PAST_MIDDLE, signOf, type Attack, type AttackKind } from '../src/sim/keeper';
+import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, signOf, type Attack, type AttackKind } from '../src/sim/keeper';
 import type { Game } from '../src/sim/state';
 import { keeperOf } from './helpers';
 import { enterKeeper } from './keeperPilot';
@@ -61,11 +61,12 @@ describe('the signs of the Keeper', () => {
     return Array.from({ length: 9 }, (_, n) => heights.get(`${n}`) ?? NaN);
   };
 
-  it('show half the spines on that half and on the middle one, and flat ones on the other half', () => {
+  it('show half the spines on that half and just past the middle, and flat ones on the other half', () => {
     const [all, half, rest] = [spines(SIGNS.spines), spines(SIGNS.half), spines(REST)];
     expect(all.every((height, i) => height > Number(rest[i]))).toBe(true);
     half.forEach((height, i) => {
-      if (i >= 4) expect(height, `${i}`).toBeCloseTo(Number(all[i]));
+      // The one left of the middle belongs to both halves too.
+      if (i >= 3) expect(height, `${i}`).toBeCloseTo(Number(all[i]));
       else expect(height, `${i}`).toBeLessThan(Number(rest[i]) - 0.1);
     });
     const [glow] = named(drawn(SIGNS.half), 'rect');
@@ -73,6 +74,16 @@ describe('the signs of the Keeper', () => {
     const [other] = named(drawn({ ...SIGNS.half, side: -1 }), 'rect');
     expect(Number(other?.[0]) + Number(other?.[2])).toBeCloseTo(PAST_MIDDLE);
     expect(named(drawn(REST), 'rect')).toEqual([]);
+  });
+
+  it('show how far the spines on half the back will come, which is much further than the whole ones', () => {
+    /** The highest corner of anything that is drawn over the back, on the glowing half. */
+    const top = (attack: Attack): number => KEEPER.halfHeight + Math.min(...drawn(attack).filter(({ name, args }) => name === 'lineTo' && Number(args[0]) > 0.5).map(({ args }) => Number(args[1])));
+    const out = { kind: 'spines', left: 0.4 } as const;
+    expect(top(SIGNS.half)).toBeCloseTo(-LONG_SPINES, 0);
+    expect(top({ ...out, side: 1 })).toBeCloseTo(top(SIGNS.half));
+    expect(top(out)).toBeGreaterThan(-LONG_SPINES + 0.5);
+    expect(top(SIGNS.spines)).toBeGreaterThan(-LONG_SPINES + 1);
   });
 
   it('show the way of the leap with arcs that rise over the back', () => {

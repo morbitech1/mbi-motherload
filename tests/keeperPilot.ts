@@ -2,7 +2,7 @@ import { RIG, WORLD } from '../src/config';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { step, useItem } from '../src/sim/game';
-import { KEEPER, keeperHealth, LANE, type Attack, type Keeper } from '../src/sim/keeper';
+import { KEEPER, keeperHealth, LANE, PAST_MIDDLE, type Attack, type Keeper } from '../src/sim/keeper';
 import { climbSpeed, driveSpeed } from '../src/sim/rig';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
@@ -17,11 +17,25 @@ export interface Style {
   readonly varies: number;
   /**
    * What they do about a sign while they are over the Keeper: what it asks for, straight up and wait whatever
-   * it is, off to the nearest side whatever it is, or nothing at all.
+   * it is, off to the nearest side whatever it is, a hop when any spine glows and nothing else, or nothing at all.
    */
-  readonly answer: 'fitting' | 'up' | 'side' | 'none';
+  readonly answer: 'fitting' | 'up' | 'side' | 'hop' | 'none';
   /** How often they miss a sign completely. */
   readonly slips: number;
+  /** A sign that means nothing to them. */
+  readonly ignores?: 'spines' | 'half' | 'crouch' | 'dust';
+  readonly hop?: {
+    /** How far up, in tiles. */
+    readonly height: number;
+    /** They hold the key for so many seconds, and do not wait until the spines are in. */
+    readonly seconds?: number;
+    /** They lure the Keeper to the wall first, and stand in the corner. */
+    readonly isAtWall?: true;
+    /** They stand on the edge of its back, and step over it instead of up. */
+    readonly isOverEdge?: true;
+  };
+  /** What they bring, and use as soon as it helps. */
+  readonly items?: { readonly foam: number; readonly cap: number; readonly breach: number };
 }
 
 export const STYLES = {
@@ -31,8 +45,14 @@ export const STYLES = {
   hopper: { reaction: 0.3, varies: 0.08, answer: 'up', slips: 0.05 },
   /** One answer that is right for each sign, but costs time, and the Keeper attacks a rig beside it too. */
   leaver: { reaction: 0.3, varies: 0.08, answer: 'side', slips: 0.05 },
+  /** Up when the spines glow, down when they are in, and nothing about crouches and dust. */
+  lowHop: { reaction: 0.3, varies: 0.08, answer: 'hop', slips: 0.05, hop: { height: 0.5 } },
+  highHop: { reaction: 0.3, varies: 0.08, answer: 'hop', slips: 0.05, hop: { height: 2.4 } },
   careless: { reaction: 0.3, varies: 0, answer: 'none', slips: 0 },
 } as const satisfies Record<string, Style>;
+
+/** What practice gives, and what a driver who prepares brings to a run. */
+export const PRACTICE_ITEMS = { foam: 3, cap: 5, breach: 2 } as const;
 
 /** What the screen shows of the Keeper. Three of its attacks begin with the same look. */
 type Sign =
@@ -97,6 +117,8 @@ export function enterKeeper(seed: number, tier: number, bossNumber = 0): Game {
   return g;
 }
 
+/** How far from the middle a rig is safe from the spines on the other half. */
+const HALF = PAST_MIDDLE + RIG.halfWidth;
 /** Half the width of the back, and how close to it the side of the Keeper hurts. */
 const BACK = KEEPER.halfWidth;
 /** How far a driver stays away from what flies, on top of what they have to. */
@@ -153,8 +175,13 @@ function dodge(g: Game, view: View, now: number, keys: Partial<Controls>, to: { 
   return best.keys;
 }
 
+/** What a driver keeps in mind from one moment to the next. */
+interface Memory { corner: -1 | 1 | null; isInCorner: boolean; hopped: number; upUntil: number }
+
+const isIgnored = ({ ignores }: Style, { kind }: Sign): boolean => ignores === kind || (ignores === 'crouch' && kind === 'leap');
+
 /** What the driver does about what they see. */
-function plan(g: Game, style: Style, view: View, now: number, slips: boolean): Partial<Controls> {
+function plan(g: Game, style: Style, view: View, now: number, slips: boolean, memory: Memory): Partial<Controls> {
   const { rig } = g;
   if (!isInArena(g)) return {};
   const back = view.y - KEEPER.halfHeight;
@@ -162,14 +189,14 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
   const dx = rig.x - view.x;
   const outward = dx < 0 ? -1 : 1;
   const isOver = rig.onBoss || (Math.abs(dx) < BACK + 0.2 && feet <= back + 0.35);
-  const sign: Sign = slips ? { kind: 'none' } : view.sign;
+  const sign: Sign = slips || isIgnored(style, view.sign) ? { kind: 'none' } : view.sign;
   const go = (x: number, y: number, isFree = false): Partial<Controls> => {
     const to = { x: Math.max(1, Math.min(WORLD.width - 1, x)), y };
     const keys = toward(g, to.x, to.y);
     return isFree ? keys : dodge(g, view, now, keys, to);
   };
   /** Where to be over the back: this far from the middle, or as near to that as falling rocks allow. */
-  const free = slips || style.answer === 'none' ? null : view.free;
+  const free = slips || style.answer === 'none' || style.answer === 'hop' || style.ignores === 'dust' ? null : view.free;
   const over = (at: number): number => (free === null ? at : Math.max((free - 0.35) * LANE, Math.min((free + 0.35) * LANE, at)));
   const hover = (): Partial<Controls> => go(view.x + over(0), back - 2);
   /** Onto its back, this far from the middle, and drill. */
@@ -198,21 +225,49 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
   };
 
   if (style.answer === 'none') return land(0);
+  if (style.answer === 'hop' && style.hop) {
+    const { height, seconds, isAtWall, isOverEdge } = style.hop;
+    if (isAtWall && !memory.isInCorner) {
+      const corner = memory.corner ??= rig.x < WORLD.width / 2 ? -1 : 1;
+      memory.isInCorner = (corner < 0 ? view.x : WORLD.width - view.x) < KEEPER.halfWidth + 1.2;
+      return go(corner < 0 ? 1 : WORLD.width - 1, FLOOR - 5.5);
+    }
+    const isGlowing = sign.kind === 'spines' || sign.kind === 'half';
+    if (isOverEdge) return isGlowing ? go(view.x + outward * (BACK + 0.45), back - height) : land(outward * 1.9);
+    if (!isOver) return land(0);
+    if (seconds !== undefined && isGlowing && memory.hopped !== view.attack) Object.assign(memory, { hopped: view.attack, upUntil: now + seconds });
+    if (seconds === undefined ? isGlowing : now < memory.upUntil) return { up: seconds !== undefined || feet + rig.vy * 0.15 > back - height };
+    if (isAtWall && memory.corner) return { ...toward(g, view.x + memory.corner * 1.9, FLOOR), up: false, down: true };
+    return { down: true, left: dx > 1.7, right: dx < -1.7 };
+  }
   if (style.answer === 'up' && isOver) return sign.kind === 'none' && free === null ? land(Math.max(-1.5, Math.min(1.5, dx))) : { up: rig.onBoss || rig.y + rig.vy * 0.2 > back - 2.4 };
   if (style.answer === 'side' && isOver) return sign.kind === 'none' && free === null ? land(Math.max(-1.9, Math.min(1.9, outward * 1.9))) : go(view.x + outward * (BACK + 2.2), back - 1.5);
   switch (sign.kind) {
     case 'none': return free === null || isOver ? land(0) : go(view.x + outward * (BACK + 1.6), back - 1.5);
     case 'spines': return isOver ? hover() : go(view.x + outward * (BACK + 1.5), back - 2);
-    // Rocks can fall on the half that is safe from the spines. Then only the air is left.
-    case 'half': return over(-sign.side * 0.9) * -sign.side > 0.3 ? land(-sign.side * 0.9) : isOver ? hover() : go(view.x + outward * (BACK + 1.6), back - 1.5);
+    case 'half': {
+      const safe = -sign.side * 1.35;
+      // Those spines are long. If rocks fall on the other half, or if it is too far, only the side is left.
+      const isNear = Math.abs(dx - safe) < BACK + 0.6 - dx * sign.side;
+      return over(safe) * -sign.side > HALF && isNear ? land(safe) : go(view.x + outward * (BACK + 1.6), back - 1.5);
+    }
     case 'crouch':
       if (rig.onBoss) return land(0);
-      // From right above it, landing is quicker than leaving.
-      return isOver && back - feet < 1.2 && now - view.at < 0.35 ? land(0) : aside();
+      // Down on it in time is safe too, and quicker than leaving.
+      return isOver && back - feet < 2.4 ? land(0) : aside();
     case 'leap': return rig.onBoss ? land(0) : aside();
     case 'jump': return rig.onBoss ? land(0) : isOver ? aside() : go(rig.x, Math.min(rig.y, FLOOR - 2.5));
     case 'shake': return roam();
   }
+}
+
+/** Welds the hull as soon as nothing of it is wasted, and sets a charge whenever the Keeper does not brace. */
+function spend(g: Game): void {
+  const { rig, items } = g;
+  const k = keeperOf(g);
+  if (rig.hull < maxHull(g) - 40) useItem(g, 'foam');
+  const isClose = Math.abs(rig.x - k.x) < 1.8 && Math.abs(rig.y + RIG.halfHeight - k.y + KEEPER.halfHeight) < 1.5;
+  if (isClose && g.charges.length === 0 && k.braced === 0) useItem(g, items.breach > 0 ? 'breach' : 'cap');
 }
 
 export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Game, seconds: number, slipped: boolean) => void = () => {}): Fight {
@@ -221,6 +276,8 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
   const rng = makeRng(g.seed ^ 0x51f15e);
   const views: View[] = [];
   const hits: Record<number, number> = {};
+  const memory: Memory = { corner: null, isInCorner: false, hopped: -1, upUntil: 0 };
+  if (style.items) Object.assign(g.items, style.items);
   let view = lookAt(g, 0);
   let input: Partial<Controls> = {};
   let [seconds, planIn, slipped, seen, late] = [0, 0, -1, 0, style.reaction];
@@ -235,7 +292,8 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
         seen = view.attack;
         if (rng() < style.slips) slipped = seen;
       }
-      input = plan(g, style, view, seconds, slipped === seen);
+      input = plan(g, style, view, seconds, slipped === seen, memory);
+      if (style.items) spend(g);
     }
     step(g, { ...NO_INPUT, ...input }, DT);
     watch(g, seconds, slipped === seen);

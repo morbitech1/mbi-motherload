@@ -55,6 +55,8 @@ export interface Keeper extends BossState {
   repeats: number;
   /** The next attack comes right after the last one, and is the second and last of the two. */
   paired: boolean;
+  /** Quill talks about this attack for the first time in this run, so more rest follows it. */
+  isNew: boolean;
   shards: Shard[];
   waves: Wave[];
   rocks: Rock[];
@@ -69,16 +71,22 @@ const CROUCH_SPEED = 2.5;
 const LEAP_ROWS = WORLD.chamberRows - 2 * KEEPER.halfHeight - 2 * RIG.halfHeight - 0.1;
 const JUMP_GRAVITY = 26;
 const LEAP_SPEED = Math.sqrt(2 * JUMP_GRAVITY * (LEAP_ROWS + CROUCH));
-/** The middle of each lane is this far from the next one. A rock reaches half of it to each side. */
-export const LANE = 1.42;
+/** The middle of each lane is this far from the next one. A rock on its back reaches half of it to each side. */
+export const LANE = 1.55;
+/** Half the size of a rock that falls on its back. The outer lanes go on to the edge, so nobody can stand beside them. */
+const DUSTY_ROCK = LANE / 2 - RIG.halfWidth;
 const LANES: readonly Lane[] = [-1, 0, 1];
 /** A rig this close to the middle of a lane with dust is in its way, or nearly. */
-const DUSTY = 0.8;
+const DUSTY = 0.85;
 const ROCK_GRAVITY = 18;
-/** The spine in the middle belongs to both halves, so half a back is a bit more than half of it. */
-export const PAST_MIDDLE = 0.32;
+/** The spines close to the middle belong to both halves, so half a back is a bit more than half of it. */
+export const PAST_MIDDLE = 0.78;
 /** Spines reach a rig that stands with any part of itself over them. */
 const HALF_REACH = PAST_MIDDLE + RIG.halfWidth;
+/** On half its back they are this long, so a hop is no way out. On all of it they are short. */
+export const LONG_SPINES = 1.9;
+/** It comes no closer to a wall than this, or a rig in the corner would stand beside its outer lane. */
+const WALL = KEEPER.halfWidth + 0.6;
 /** The body itself is a danger to a rig within this many columns of its side. */
 const CLOSE_BY = 1.2;
 
@@ -91,7 +99,7 @@ export const keeperHealth = (bossNumber: number, bossKinds?: number): number => 
 export function createKeeper(bossNumber: number, bossKinds?: number): Keeper {
   return {
     kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber, bossKinds), facing: -1,
-    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, lastMove: null, repeats: 0, paired: false, saidHalf: false, hurtFlash: 0, braced: 0,
+    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, lastMove: null, repeats: 0, paired: false, isNew: false, saidHalf: false, hurtFlash: 0, braced: 0,
     shards: [], waves: [], rocks: [],
   };
 }
@@ -153,13 +161,15 @@ export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.
 /** Whether the rig is as high as the body of the Keeper, so that it bumps into it from the side. */
 const isLevel = (rig: Rig, { y }: Keeper): boolean => rig.y + RIG.halfHeight > y - KEEPER.halfHeight + 0.35 && rig.y - RIG.halfHeight < y + KEEPER.halfHeight;
 
-/** Whether the rig is on its back or somewhere right above it. */
-function isOverBack({ rig }: Game, k: Keeper): boolean {
-  return rig.onBoss || (Math.abs(rig.x - k.x) < KEEPER.halfWidth && rig.y + RIG.halfHeight <= k.y - KEEPER.halfHeight + 0.35);
+/** Whether the rig is on its back or somewhere right above it, or above and no further than this beside it. */
+function isOverBack({ rig }: Game, k: Keeper, beside = 0): boolean {
+  return rig.onBoss || (Math.abs(rig.x - k.x) < KEEPER.halfWidth + beside && rig.y + RIG.halfHeight <= k.y - KEEPER.halfHeight + 0.35);
 }
 
-/** Whether spines on this side reach a rig on its back. */
-const reaches = ({ rig }: Game, k: Keeper, side: Side | undefined): boolean => side === undefined || (rig.x - k.x) * side > -HALF_REACH;
+/** Whether the rig is over these spines, at any height. */
+const isOverSpines = (g: Game, k: Keeper, side: Side | undefined): boolean => isOverBack(g, k) && (side === undefined || (g.rig.x - k.x) * side > -HALF_REACH);
+/** How far the rig is above the tips of these spines. The ones on all of its back only reach a rig that stands there. */
+const aboveSpines = ({ rig }: Game, k: Keeper, side: Side | undefined): number => k.y - KEEPER.halfHeight - rig.y - RIG.halfHeight - (side === undefined ? 0 : LONG_SPINES);
 
 /** The lane of its back that is under this column, or the nearest one. */
 const laneAt = (k: Keeper, x: number): Lane => (x < k.x - LANE / 2 ? -1 : x > k.x + LANE / 2 ? 1 : 0);
@@ -174,7 +184,13 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
   const beside = Math.abs(rig.x - x) - KEEPER.halfWidth;
   const isOver = isOverBack(g, k);
   const dangers: Danger[] = [];
-  const spines = (side: Side | undefined, soon: number): void => { if (isOver && reaches(g, k, side)) dangers.push({ x: rig.x, y: back, soon, what: attack }); };
+  /** The rig may still come down on them. */
+  const spines = (side: Side | undefined, left: number): void => {
+    if (!isOverSpines(g, k, side)) return;
+    const above = aboveSpines(g, k, side);
+    const fall = rig.onBoss || above <= 0 ? 0 : fallSeconds(above, rig.vy, RIG.gravity);
+    dangers.push({ x: rig.x, y: back, soon: Math.max(left, fall), what: attack });
+  };
   /** It carries a rig on its back, and hits one above it on the way up. The wave comes when it is down again. */
   const leapDanger = (wait: number, speed: number): void => {
     if (rig.onBoss) return;
@@ -203,7 +219,7 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
       dangers.push({ x, y: beside < CLOSE_BY ? y : FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, JUMP_GRAVITY) + Math.max(0, beside) / WAVE_SPEED, what: attack });
       break;
     case 'leap': leapDanger(0, -attack.vy); break;
-    case 'spines': spines(attack.side, rig.onBoss ? 0 : fallSeconds(back - rig.y - RIG.halfHeight, rig.vy, RIG.gravity)); break;
+    case 'spines': spines(attack.side, 0); break;
     default: {
       const _exhaustive: never = attack;
       return _exhaustive;
@@ -230,40 +246,45 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
 const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber, g.bossKinds).pace });
 
 /**
- * Seconds that each of these shows before it can hit, calm and below half health. A driver with parts of shop tier 4
- * who sees it after 0.3 seconds gets away from each of them, wherever they are.
+ * Seconds that each of these shows before it can hit. A driver with parts of shop tier 4 who sees it after 0.3 seconds
+ * gets away from each of them, wherever they are.
  */
-const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
-  spines: [0.8, 0.75],
-  half: [0.8, 0.75],
-  leap: [0.9, 0.85],
-  rubble: [0.8, 0.75],
-};
+const SIGN: Readonly<Record<BackMove, number>> = { spines: 0.75, half: 0.75, leap: 0.85, rubble: 0.75 };
 /** What the driver meets for the first time in this run shows this long, and so do the first spines of each fight. */
 const NEW_SIGN = 1.7;
+/** Quill's line about a sign goes when the next one starts, so there is this much more time to read it. */
+const NEW_REST = 1.2;
 /** Seconds until its first attack, if the driver has not met it in this run. Quill has something to say first. */
 const FIRST_WAIT = 3.5;
 /** Seconds of rest after an attack on its back, calm and below half health. It varies by this share, so nobody can count it. */
-const REST = [0.3, 0.2] as const;
+const REST = [0.1, 0.05] as const;
 const REST_VARIES = 0.7;
 /** This share of the attacks on its back brings another one right after it, calm and below half health. */
-const PAIR_SHARE = [0.7, 1] as const;
+const PAIR_SHARE = [0.8, 1] as const;
 const PAIR_PAUSE = 0.05;
 /** The next sign can come while the last rocks still fall. The lane without dust is safe from both of them, on the back or in the air. */
-const RUBBLE_PAUSE = 0.7;
-const SPINES_OUT = 0.5;
+const RUBBLE_PAUSE = 0.5;
+/** The second rock of a lane falls this long after the first one. After a hit, nothing hurts the rig for 0.9 seconds. */
+const SECOND_ROCK = 1;
+const SPINES_OUT = 0.4;
 
-/** How often it does each of these to a rig on its back, and to one right above it. Spines do not reach that one, and a leap does. */
-const ODDS_BELOW: Readonly<Record<BackMove, number>> = { spines: 3, half: 4, leap: 1, rubble: 3 };
-const ODDS_ABOVE: Readonly<Record<BackMove, number>> = { spines: 2, half: 2, leap: 4, rubble: 3 };
+/** How often it does each of these to a rig on its back, and to one above it or close beside that. */
+const ODDS_BELOW: Readonly<Record<BackMove, number>> = { spines: 5, half: 7, leap: 1, rubble: 9 };
+const ODDS_ABOVE: Readonly<Record<BackMove, number>> = { spines: 2, half: 4, leap: 1, rubble: 8 };
+
+/** Whether the last rocks leave a rig room for this attack. New rocks could take its lane, and spines on either half reach the middle one. */
+function isRoomFor(k: Keeper, move: BackMove): boolean {
+  if (k.rocks.length === 0) return true;
+  return move !== 'rubble' && (move !== 'half' || k.rocks.some(({ x }) => Math.abs(x - k.x) < LANE / 2));
+}
 
 /**
- * The first one in a fight is the lesson. After that it is any of them, but never the same three times in a row, and
- * the second of two is another one, or spines on the other half. Nobody could tell where it is safe if rocks fell before the last ones are down.
+ * The first one in a fight is the lesson. After that it is any of them, but never the same three times in a row. The
+ * second of two is of another kind, except that spines on half its back can come twice.
  */
 function chooseBackMove(g: Game, k: Keeper): BackMove {
   if (k.lastMove === null) return 'spines';
-  const moves = BACK_MOVES.filter((move) => (move !== k.lastMove || (k.repeats < 2 && (!k.paired || move === 'half'))) && (move !== 'rubble' || k.rocks.length === 0));
+  const moves = BACK_MOVES.filter((move) => isRoomFor(k, move) && (move !== k.lastMove || (k.repeats < 2 && (!k.paired || move === 'half'))));
   const odds = g.rig.onBoss ? ODDS_BELOW : ODDS_ABOVE;
   let roll = g.rng() * moves.reduce((sum, move) => sum + odds[move], 0);
   return moves.find((move) => (roll -= odds[move]) < 0) ?? 'spines';
@@ -277,7 +298,8 @@ function chooseBackAttack(g: Game, k: Keeper): Attack {
   k.lastMove = move;
   // What the driver has not seen in this run shows longer, so there is time to read what Quill says about it.
   const isNew = move === 'spines' ? isFirst : !g.radioLog.includes(signId(move));
-  const left = isNew ? NEW_SIGN : SIGN[move][isEnraged(g, k) ? 1 : 0];
+  k.isNew = isNew && !isFirst;
+  const left = isNew ? NEW_SIGN : SIGN[move];
   switch (move) {
     case 'spines':
     case 'leap': return { kind: 'windup', next: move, left };
@@ -299,12 +321,14 @@ function chooseBackAttack(g: Game, k: Keeper): Attack {
 
 function restAfter(g: Game, k: Keeper, move: BackMove): Attack {
   const mood = isEnraged(g, k) ? 1 : 0;
+  const more = (move === 'rubble' ? RUBBLE_PAUSE : 0) + (k.isNew ? NEW_REST : 0);
+  k.isNew = false;
   if (!k.paired && g.rng() < PAIR_SHARE[mood]) {
     k.paired = true;
-    return { kind: 'stalk', left: PAIR_PAUSE + (move === 'rubble' ? RUBBLE_PAUSE : 0) };
+    return { kind: 'stalk', left: more + PAIR_PAUSE };
   }
   k.paired = false;
-  return rest(g, REST[mood] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
+  return rest(g, more + REST[mood] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
 }
 
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
@@ -312,7 +336,8 @@ function chooseAttack(g: Game, k: Keeper): Attack {
   const enraged = isEnraged(g, k);
   const pace = enraged ? 0.75 : 1;
   k.attacksMade += 1;
-  if (g.rig.onBoss || (k.lastMove !== null && isOverBack(g, k))) return chooseBackAttack(g, k);
+  // One step over the edge is not away, or that would be a way around all of these.
+  if (g.rig.onBoss || (k.lastMove !== null && isOverBack(g, k, CLOSE_BY))) return chooseBackAttack(g, k);
   k.paired = false;
   const roll = g.rng();
   if (enraged && roll < 0.3) return { kind: 'windup', next: 'rockfall', left: 0.7 };
@@ -345,7 +370,7 @@ function release(g: Game, k: Keeper, attack: Windup): Attack {
       return { kind: 'spines', left: SPINES_OUT, ...(attack.side && { side: attack.side }) };
     case 'rubble':
       for (const x of rubbleAt(k, attack.free)) {
-        for (const warn of [0, 0.35]) k.rocks.push({ x, y: CEILING + 0.4, vy: 0, warn, dusty: true });
+        for (const warn of [0, SECOND_ROCK]) k.rocks.push({ x, y: CEILING + 0.4, vy: 0, warn, dusty: true });
       }
       return restAfter(g, k, 'rubble');
     case 'rockfall':
@@ -393,7 +418,7 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
       if (Math.abs(gap) > 0.6 && !rig.onBoss) {
         k.facing = gap > 0 ? 1 : -1;
         const dx = k.facing * (isEnraged(g, k) ? 2.4 : 1.6) * dt / bossStrength(g.bossNumber, g.bossKinds).pace;
-        k.x = clamp(k.x + dx, KEEPER.halfWidth + 0.2, WORLD.width - KEEPER.halfWidth - 0.2);
+        k.x = clamp(k.x + dx, Math.min(k.x, WALL), Math.max(k.x, WORLD.width - WALL));
       }
       if (attack.left <= 0) {
         const next = chooseAttack(g, k);
@@ -428,7 +453,7 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
     }
     case 'spines':
       attack.left -= dt;
-      if (rig.onBoss && reaches(g, k, attack.side)) hitRig(g, 'keeper', 30, (rig.x < k.x ? -1 : 1) * 4, -8);
+      if (isOverSpines(g, k, attack.side) && (rig.onBoss || (attack.side && aboveSpines(g, k, attack.side) < 0))) hitRig(g, 'keeper', 30, (rig.x < k.x ? -1 : 1) * 4, -8);
       if (attack.left <= 0) k.attack = restAfter(g, k, attack.side ? 'half' : 'spines');
       return;
     default: {
@@ -459,7 +484,7 @@ function stepHazards(g: Game, k: Keeper, dt: number): void {
     if (r.warn > 0) { r.warn -= dt; continue; }
     r.vy = Math.min(13, r.vy + ROCK_GRAVITY * dt);
     r.y += r.vy * dt;
-    if (touches(g, r.x, r.y, 0.35)) { hitRig(g, 'keeper', 26, 0, 4); r.y = FLOOR + 1; }
+    if (touches(g, r.x, r.y, r.dusty ? DUSTY_ROCK : 0.35)) { hitRig(g, 'keeper', 26, 0, 4); r.y = FLOOR + 1; }
     else if (r.dusty && shellAt(k, r.x).some(({ left, right, top }) => r.x > left && r.x < right && r.y > top)) {
       g.events.push({ kind: 'rubble', x: r.x, y: r.y });
       r.y = FLOOR + 1;
