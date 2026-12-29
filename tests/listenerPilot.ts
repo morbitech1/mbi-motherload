@@ -1,4 +1,5 @@
 import { RIG, WORLD } from '../src/config';
+import { ITEMS, type ItemId } from '../src/data/items';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
@@ -22,7 +23,8 @@ export interface Style {
   readonly dodges: 'reads' | 'out' | 'in' | 'down' | 'up' | 'never';
   /** How often they miss a sign completely. */
   readonly slips: number;
-  readonly charges: number;
+  /** What they bring. They set charges as bait, and use foam as soon as all of it does something. */
+  readonly items?: Partial<Record<ItemId, number>>;
   /** Trusts the red arrow more than the signs. */
   readonly arrow?: boolean;
   /** Signs that they do not react to at all. */
@@ -47,23 +49,25 @@ function isIgnored({ ignores = [] }: Style, act: Act): boolean {
 }
 
 export const STYLES = {
-  careful: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 0 },
-  bomber: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 4 },
-  sharp: { reaction: 0.2, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.02, charges: 0, arrow: true },
+  careful: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03 },
+  bomber: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, items: { breach: 4 } },
+  sharp: { reaction: 0.2, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.02, arrow: true },
   /** Needs 0.4 s to react, and misses one sign in ten. */
-  ordinary: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, charges: 0 },
-  ordinaryArrow: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, charges: 0, arrow: true },
-  clumsy: { reaction: 0.45, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.3, charges: 0 },
-  silent: { reaction: 0.25, throat: 'reads', noise: 'never', dodges: 'reads', slips: 0.03, charges: 0 },
-  noisy: { reaction: 0.25, throat: 'reads', noise: 'always', dodges: 'reads', slips: 0.03, charges: 0 },
-  careless: { reaction: 0.25, throat: 'stays', noise: 'always', dodges: 'never', slips: 0, charges: 0 },
+  ordinary: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1 },
+  ordinaryArrow: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, arrow: true },
+  /** The same driver with what practice puts into the bay. */
+  ordinaryItems: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, items: { foam: 3, cap: 5, breach: 2 } },
+  clumsy: { reaction: 0.45, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.3 },
+  silent: { reaction: 0.25, throat: 'reads', noise: 'never', dodges: 'reads', slips: 0.03 },
+  noisy: { reaction: 0.25, throat: 'reads', noise: 'always', dodges: 'reads', slips: 0.03 },
+  careless: { reaction: 0.25, throat: 'stays', noise: 'always', dodges: 'never', slips: 0 },
   // These go through the same loop each time: a noise at a wall, one step, the drill, and out.
-  loopOut: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
-  loopIn: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'in', slips: 0, charges: 0 },
-  loopDown: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'down', slips: 0, charges: 0 },
-  loopUp: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'up', slips: 0, charges: 0 },
-  loopReads: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
-  loopClock: { reaction: 0.25, throat: 1.5, noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
+  loopOut: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'out', slips: 0 },
+  loopIn: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'in', slips: 0 },
+  loopDown: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'down', slips: 0 },
+  loopUp: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'up', slips: 0 },
+  loopReads: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'out', slips: 0 },
+  loopClock: { reaction: 0.25, throat: 1.5, noise: 'bait', dodges: 'out', slips: 0 },
 } as const satisfies Record<string, Style>;
 
 type Cell = readonly [x: number, y: number];
@@ -140,14 +144,34 @@ function sideOfArrow(g: Game): Side | null {
   return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'above' : 'below';
 }
 
+/** What a driver can see of it. */
+const looksOf = ({ act }: Listener): string => (act.kind === 'gape' ? `gape ${throatOf(act)}` : act.kind);
+
+/** What the driver sees at one moment, and whether they miss it. */
+interface Sight { readonly looks: string; readonly act: Act; readonly arrow: Side | null; readonly slip: boolean }
+
+/** The eyes of a driver. All that changes gets to them in turn, and each time as late as they react. */
+function eyesOf(g: Game, reaction: number, misses: () => boolean): (now: number) => Sight {
+  const l = listenerOf(g);
+  const look = (): Sight => ({ looks: looksOf(l), act: l.act, arrow: sideOfArrow(g), slip: misses() });
+  let [last, seen] = [look(), look()];
+  const coming: { readonly at: number; readonly sight: Sight }[] = [];
+  return (now) => {
+    if (looksOf(l) !== last.looks) {
+      last = look();
+      coming.push({ at: now + reaction, sight: last });
+    }
+    while (coming[0] && coming[0].at <= now) seen = coming.shift()!.sight;
+    return seen;
+  };
+}
+
 /** Where the driver thinks that it comes out. All that they see of a false sign is the sign. The arrow only says the side. */
-function signOf(g: Game, style: Style): Spot | null {
-  const { act } = listenerOf(g);
+function signOf({ act, arrow }: Sight, style: Style): Spot | null {
   if (act.kind === 'rise' || act.kind === 'burst') return act.spot;
   if (act.kind !== 'feint') return null;
-  const side = style.arrow ? sideOfArrow(g) : null;
-  if (!side) return act.lie;
-  return { ...act.lie, side, top: act.lie.floor - (side === 'left' || side === 'right' ? LISTENER.tall : LISTENER.rows) };
+  if (!style.arrow || !arrow) return act.lie;
+  return { ...act.lie, side: arrow, top: act.lie.floor - (arrow === 'left' || arrow === 'right' ? LISTENER.tall : LISTENER.rows) };
 }
 
 /** A cell in a hollow next to loose ground that it can dig, so that a noise there opens the throat. */
@@ -170,42 +194,45 @@ export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
   return g;
 }
 
-/** What a driver can see of it. */
-const looksOf = ({ act }: Listener): string => (act.kind === 'gape' ? `gape ${throatOf(act)}` : act.kind);
-
-/** On which side the wall was at the last noise, and where the rig was when the last sign came. */
+/** On which side the wall was at the last noise, and where the rig was when the driver saw the last sign. */
 interface Step { x: number; y: number; wall: number; opened: number }
 
-export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number) => void = () => {}): Fight {
+const BAIT = ['breach', 'cap'] as const satisfies readonly ItemId[];
+const FOAM = ITEMS.foam.effect.kind === 'repair' ? ITEMS.foam.effect.points : Infinity;
+
+export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Partial<Controls>) => void = () => {}): Fight {
   const l = listenerOf(g);
   const { rig } = g;
   // The driver has dice of their own, so the boss does the same against each.
   const rng = makeRng(g.seed ^ 0x51f15e);
-  let [hits, gapes, seconds, wait] = [0, 0, 0, 0];
-  let [seen, wasKind, slip]: [string, string, boolean] = ['roam', '', false];
+  let [hits, gapes, seconds] = [0, 0, 0];
+  const look = eyesOf(g, style.reaction, () => rng() < style.slips);
+  let seen = look(0);
   let input: Partial<Controls> = {};
-  let charges = style.charges;
+  Object.assign(g.items, { foam: 0, breach: 0, cap: 0, ...style.items });
+  const bomb = (): boolean => {
+    const id = BAIT.find((it) => g.items[it] > 0);
+    return id !== undefined && g.charges.length === 0 && useItem(g, id);
+  };
   const from: Step = { x: rig.x, y: rig.y, wall: 1, opened: 0 };
   let planIn = 0;
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
     const { act } = l;
     if (rig.action.kind === 'digging' && act.kind === 'roam') from.wall = rig.action.dir === 'left' ? -1 : 1;
-    if (looksOf(l) !== wasKind) {
-      if (act.kind === 'gape' && !wasKind.startsWith('gape')) { gapes++; from.opened = g.playTime; }
-      wasKind = looksOf(l);
-      wait = style.reaction;
-      if (wasKind === 'rise' || wasKind === 'feint' || wasKind === 'gape closing') slip = rng() < style.slips;
-      if (act.kind === 'rise' || act.kind === 'feint') Object.assign(from, { x: rig.x, y: rig.y });
+    const before = seen;
+    seen = look(seconds);
+    if (seen !== before) {
+      if (seen.act.kind === 'gape' && before.act.kind !== 'gape') { gapes++; from.opened = g.playTime; }
+      if (seen.act.kind === 'rise' || seen.act.kind === 'feint') Object.assign(from, { x: rig.x, y: rig.y });
     }
-    wait -= DT;
-    if (wait <= 0) seen = wasKind;
     planIn -= DT;
     if (planIn <= 0) {
       planIn = 0.05;
-      input = plan(g, style, seen, slip, from, () => { if (charges <= 0) return false; charges -= 1; g.items.breach = 1; return useItem(g, 'breach'); });
+      if (g.items.foam > 0 && maxHull(g) - rig.hull >= FOAM) useItem(g, 'foam');
+      input = plan(g, style, seen, from, bomb);
     }
     step(g, { ...NO_INPUT, ...input }, DT);
-    onStep(DT);
+    onStep(input);
     hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
   }
   return { won: l.mode === 'fallen', lost: g.status.kind !== 'active' && l.mode !== 'fallen', seconds, hits, gapes, hull: rig.hull / maxHull(g), left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
@@ -216,11 +243,10 @@ export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits'
   const l = listenerOf(g);
   const { rig } = g;
   const middle = Math.floor(rig.x) + 0.5;
-  let [hits, wait, was, seen, stays] = [0, 0, '', '', 0];
+  const look = eyesOf(g, 0.25, () => false);
+  let [hits, stays] = [0, 0];
   for (let t = 0; t < limit && g.status.kind === 'active' && l.mode !== 'fallen'; t += DT) {
-    if (looksOf(l) !== was) [was, wait] = [looksOf(l), 0.25];
-    wait -= DT;
-    if (wait <= 0) seen = was;
+    const seen = look(t).looks;
     const up = { left: rig.x > middle + 0.06, right: rig.x < middle - 0.06, up: rig.y > CEILING - 1.3 || rig.vy > 0.5 };
     // After each noise, it waits up there for a moment to see what comes.
     stays = rig.action.kind === 'digging' ? 0.5 : stays - DT;
@@ -230,6 +256,40 @@ export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits'
     hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
   }
   return { won: l.mode === 'fallen', hits, left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
+}
+
+/** The same game once more, so a test can try something in it. */
+function copyOf({ rng, events: _, ...rest }: Game): Game {
+  return { ...structuredClone(rest), rng: Object.assign(makeRng(0), { state: rng.state }), events: [] };
+}
+
+const HOLDS = [{}, { left: true }, { right: true }, { up: true }, { down: true }, { up: true, left: true }, { up: true, right: true }] as const satisfies readonly Partial<Controls>[];
+
+/**
+ * Whether anything gets the rig out of the attack whose sign has just begun. The driver needs `late` seconds to see it, and
+ * goes on with `held` until then. After that they hold one of the keys, or two of them in turn.
+ */
+export function hasWayOut(now: Game, held: Partial<Controls>, late = 0.3): boolean {
+  /** Holds these keys for so long, or until the attack is over. */
+  const tryOut = (g: Game, keys: Partial<Controls>, seconds: number): 'hit' | 'on' | 'over' => {
+    for (let t = 0; t < seconds; t += DT) {
+      step(g, { ...NO_INPUT, ...keys }, DT);
+      if (g.events.splice(0).some(({ kind }) => kind === 'caught' || kind === 'wrecked')) return 'hit';
+      const { act: { kind } } = listenerOf(g);
+      if (kind !== 'rise' && kind !== 'burst') return 'over';
+    }
+    return 'on';
+  };
+  const start = copyOf(now);
+  if (tryOut(start, held, late) !== 'on') return false;
+  if (HOLDS.some((keys) => tryOut(copyOf(start), keys, 9) === 'over')) return true;
+  for (let first = 0.1; first < 1.5; first += 0.1) {
+    for (const keys of HOLDS) {
+      const half = copyOf(start);
+      if (tryOut(half, keys, first) === 'on' && HOLDS.some((then) => tryOut(copyOf(half), then, 9) === 'over')) return true;
+    }
+  }
+  return false;
 }
 
 /** The shortest move out of what is red: to the side, or up. */
@@ -251,12 +311,12 @@ function scout(g: Game): Partial<Controls> {
     ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
 }
 
-function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bomb: () => boolean): Partial<Controls> {
-  const { act } = listenerOf(g);
+function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boolean): Partial<Controls> {
+  const { looks: seen, act, slip } = sight;
   const { rig } = g;
   const [cx, cy] = [Math.floor(rig.x), Math.floor(rig.y)];
   if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
-  const sign = signOf(g, style);
+  const sign = signOf(sight, style);
   if ((seen === 'feint' || seen === 'rise' || seen === 'burst') && sign) {
     if (isIgnored(style, act)) return {};
     const gone = (rig.x - from.x) * from.wall;
@@ -287,8 +347,8 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   if (style.noise === 'never') return {};
   if (style.noise === 'always') return { [Math.floor(rig.x / 9) % 2 === 0 ? 'right' : 'left']: true };
   if (seen === 'listen') return {};
-  if (seen === 'wake' && act.kind === 'wake') return scout(g);
-  if (seen !== 'roam' || act.kind !== 'roam') return {};
+  if (seen === 'wake') return scout(g);
+  if (seen !== 'roam') return {};
   const isHome = (x: number): boolean => !style.home || (x >= style.home[0] && x <= style.home[1]);
   if (isBaitPlace(g, cx, cy) && isHome(cx) && rig.grounded) {
     if (bomb()) return {};

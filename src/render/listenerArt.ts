@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
-import { biteOf, boxOf, isRumbling, LISTENER, middleOf, pathOf, shakeOf, throatOf, type Act, type Area, type Listener, type Spot } from '../sim/listener';
+import { biteOf, boxOf, isRumbling, LISTENER, middleOf, neckOf, shakeOf, throatOf, type Act, type Area, type Listener, type Spot } from '../sim/listener';
 import type { Game, Rig } from '../sim/state';
 import { isSolid, type World } from '../sim/world';
 import { clamp, hash2, pick } from '../util';
@@ -19,18 +19,18 @@ const NECK = 1.42;
 
 /**
  * The way that it takes out of the ground. `x` and `y` are where it breaks out, in the middle of its neck, and `dx` and
- * `dy` say where it goes from there. It opens `long` tiles of ground, and there are `back` tiles behind it.
+ * `dy` say where it goes from there. It opens `long` tiles of ground. The chamber goes on for `back` tiles behind them, and for `ahead` tiles after them.
  */
-interface Way { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly long: number; readonly back: number }
+interface Way { readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly long: number; readonly back: number; readonly ahead: number }
 
 function wayOf(spot: Spot): Way {
   const { left, right, top, bottom } = boxOf(spot);
   const [x, y] = [(left + right) / 2, (top + bottom) / 2];
   switch (spot.side) {
-    case 'below': return { x, y: bottom, dx: 0, dy: -1, long: bottom - top, back: FLOOR - bottom };
-    case 'above': return { x, y: top, dx: 0, dy: 1, long: bottom - top, back: top - CEILING };
-    case 'left': return { x: left, y, dx: 1, dy: 0, long: right - left, back: left };
-    case 'right': return { x: right, y, dx: -1, dy: 0, long: right - left, back: WORLD.width - right };
+    case 'below': return { x, y: bottom, dx: 0, dy: -1, long: bottom - top, back: FLOOR - bottom, ahead: top - CEILING };
+    case 'above': return { x, y: top, dx: 0, dy: 1, long: bottom - top, back: top - CEILING, ahead: FLOOR - bottom };
+    case 'left': return { x: left, y, dx: 1, dy: 0, long: right - left, back: left, ahead: WORLD.width - right };
+    case 'right': return { x: right, y, dx: -1, dy: 0, long: right - left, back: WORLD.width - right, ahead: left };
     default: {
       const _exhaustive: never = spot.side;
       return _exhaustive;
@@ -164,7 +164,7 @@ export function drawListener(ctx: Ctx, l: Listener, time: number): void {
   const pose = poseOf(l);
   if (!pose) return;
   const { spot, out, open, tremble } = pose;
-  const { left, right, top, bottom } = pathOf(spot);
+  const { left, right, top, bottom } = neckOf(spot);
   const way = wayOf(spot);
   const flash = l.hurtFlash > 0;
   const head = at(way, out, tremble * Math.sin(time * 70));
@@ -295,16 +295,48 @@ function drawHeading(ctx: Ctx, way: Way, rig: Rig, time: number, color: string):
   }
 }
 
+/** The two edges of its way, so it is clear how far away is far enough. */
+function drawEdges(ctx: Ctx, way: Way, color: string): void {
+  ctx.lineWidth = 0.12;
+  ctx.strokeStyle = color;
+  for (const aside of [-1.5, 1.5]) {
+    ctx.beginPath();
+    ctx.moveTo(...at(way, -way.back, aside));
+    ctx.lineTo(...at(way, way.long + way.ahead, aside));
+    ctx.stroke();
+  }
+}
+
+/** What it hits ahead of its head: the ground breaks all along its way, and stones fly out of it. */
+function drawBreak(ctx: Ctx, spot: Spot, left: number): void {
+  const way = wayOf(spot);
+  const gone = 1 - left;
+  ctx.fillStyle = `${RED}${0.45 * left})`;
+  fillWay(ctx, way, way.long, way.long + way.ahead);
+  ctx.lineCap = 'round';
+  for (let i = 0; i < way.ahead * 2; i++) {
+    const along = way.long + i * 0.5 + gone * 2;
+    if (along > way.long + way.ahead) break;
+    const aside = (hash2(i, spot.column, spot.floor) - 0.5) * 2.8;
+    ctx.beginPath();
+    ctx.moveTo(...at(way, along - 0.5, aside));
+    ctx.lineTo(...at(way, along, aside));
+    ctx.lineWidth = 0.14 + 0.2 * hash2(i, spot.floor);
+    ctx.strokeStyle = `rgba(239,230,210,${left})`;
+    ctx.stroke();
+  }
+}
+
 /** All of its way turns red, and the place that it is about to fill gets full from the side that it comes from. If it comes `blind`, its teeth are shut. */
 function drawSign(ctx: Ctx, { rig, world }: Game, spot: Spot, part: number, time: number, blind: boolean): void {
   const way = wayOf(spot);
   const color = blind ? PALE : '#ff8f80';
   ctx.fillStyle = `${RED}${0.17 + 0.07 * Math.sin(time * 24)})`;
-  fillWay(ctx, way, -way.back, way.long);
+  fillWay(ctx, way, -way.back, way.long + way.ahead);
   fillWay(ctx, way, -way.back, part * way.long);
   drawCracks(ctx, world, spot, way, part * way.long, blind ? PALE : '#ffb08a');
   drawHeading(ctx, way, rig, time, color);
-  drawCorners(ctx, boxOf(spot), color);
+  drawEdges(ctx, way, color);
   if (!blind) return;
   for (const [width, ink] of [[0.26, INK], [0.12, TOOTH]] as const) {
     ctx.beginPath();
@@ -319,12 +351,12 @@ function drawSign(ctx: Ctx, { rig, world }: Game, spot: Spot, part: number, time
   }
 }
 
-/** A false sign. It has no corners and no arrowheads, and it goes back before it is full. */
+/** A false sign. It has no edges and no arrowheads, and it goes back before it is full. */
 function drawLie(ctx: Ctx, world: World, spot: Spot, part: number, time: number): void {
   const way = wayOf(spot);
   const reach = 0.7 * Math.sin(part * Math.PI) * way.long;
   ctx.fillStyle = `${RED}${(0.17 + 0.07 * Math.sin(time * 24)) * Math.min(1, 2.5 * (1 - part))})`;
-  fillWay(ctx, way, -way.back, way.long);
+  fillWay(ctx, way, -way.back, way.long + way.ahead);
   fillWay(ctx, way, -way.back, reach);
   drawCracks(ctx, world, spot, way, reach, '#ffb08a');
 }
@@ -386,6 +418,7 @@ export function drawListenerSigns(ctx: Ctx, g: Game, l: Listener, time: number):
     drawThroatSign(ctx, act, time);
     if (!g.rig.onBoss && throatOf(act) !== 'closing') drawWayIn(ctx, act.spot, time);
   }
-  if (act.kind === 'feint') drawLie(ctx, g.world, act.lie, clamp(1 - act.left / LISTENER.feintSeconds, 0, 1), time);
+  if (act.kind === 'feint') drawLie(ctx, g.world, act.lie, clamp(1 - act.left / LISTENER.minSign, 0, 1), time);
+  if (act.kind === 'burst') drawBreak(ctx, act.spot, clamp(act.left / LISTENER.burstSeconds, 0, 1));
   if (act.kind === 'rise') drawSign(ctx, g, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time, act.blind);
 }

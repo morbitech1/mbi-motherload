@@ -102,7 +102,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
-const LISTENER_WAKES = 'Make noise, and the Listener comes from any side. The red arrow shows which. Get out of all that turns red. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long.';
+const LISTENER_WAKES = 'Make noise, and the Listener comes from any side. Get out of the red: sideways, up, or down with the drill. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long.';
 
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {

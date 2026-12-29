@@ -5,7 +5,7 @@ import { Effects } from '../src/render/fx';
 import { drawListener, drawListenerSigns } from '../src/render/listenerArt';
 import { Scene } from '../src/render/scene';
 import { CEILING, FLOOR } from '../src/sim/arena';
-import { LISTENER, listenerPlatforms, mouthAt, pathOf, type Act, type Side, type Spot } from '../src/sim/listener';
+import { LISTENER, listenerPlatforms, mouthAt, neckOf, pathOf, type Act, type Side, type Spot } from '../src/sim/listener';
 import type { Game } from '../src/sim/state';
 import { choirOf, listenerOf, plainGame } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call } from './recorder';
@@ -91,25 +91,39 @@ describe.each([
     // The corners of an area have three points too, but no straight middle line.
     return Math.min(Math.abs(x), Math.abs(y)) < 0.01 ? [[Math.sign(Math.round(x * 10)) + 0, Math.sign(Math.round(y * 10)) + 0] as const] : [];
   });
-  const corners = (calls: readonly Call[]): number => calls.filter(({ name, args }, i) => {
+  /** Where the long lines are that go through the whole chamber: the columns of those that go down, or the rows of those that go across. */
+  const edges = (calls: readonly Call[]): readonly number[] => calls.flatMap(({ name, args }, i) => {
     const next = calls[i + 1];
-    return name === 'moveTo' && next?.name === 'lineTo' && Math.abs(Number(args[0]) - Number(next.args[0])) === 0.5 && args[1] === next.args[1];
-  }).length;
+    if (name !== 'moveTo' || next?.name !== 'lineTo') return [];
+    const [ax = 0, ay = 0, bx = 0, by = 0] = [...args, ...next.args].map(Number);
+    if (ax === bx && Math.min(ay, by) === CEILING && Math.max(ay, by) === FLOOR) return [ax];
+    return ay === by && Math.min(ax, bx) === 0 && Math.max(ax, bx) === WORLD.width ? [ay] : [];
+  });
 
-  it('turns all of its way red, with arrowheads that come from there and corners around the place', () => {
+  it('turns all of its way red, through the whole chamber, with arrowheads that come from there and a line along both edges', () => {
     const calls = signs({ kind: 'rise', left: 0.5, spot: spotOn(side), blind: false });
     expect(redOver(calls, pathOf(spotOn(side)))).toBe(true);
     expect(heads(calls).length).toBeGreaterThan(0);
     expect(heads(calls).filter(([x, y]) => x !== dx || y !== dy)).toEqual([]);
-    expect(corners(calls)).toBeGreaterThan(0);
+    const { left, right, top, bottom } = pathOf(spotOn(side));
+    expect(edges(calls).toSorted((a, b) => a - b)).toEqual(dx === 0 ? [left, right] : [top, bottom]);
+  });
+
+  it('stays red ahead of its head while it bursts out, because it hits all of that too', () => {
+    const calls = signs({ kind: 'burst', left: 0.2, spot: spotOn(side), stuck: false, blind: false });
+    const [path, neck] = [pathOf(spotOn(side)), neckOf(spotOn(side))];
+    expect(redOver(calls, {
+      left: dx > 0 ? neck.right : path.left, right: dx < 0 ? neck.left : path.right,
+      top: dy > 0 ? neck.bottom : path.top, bottom: dy < 0 ? neck.top : path.bottom,
+    })).toBe(true);
   });
 
   it('has none of these on a false sign, which does not show the real place either', () => {
-    const other = side === 'below' ? 'left' : 'below';
+    const other = dx === 0 ? 'left' : 'below';
     const calls = signs({ kind: 'feint', left: 0.4, lie: spotOn(side), spot: spotOn(other), blind: false });
     expect(redOver(calls, pathOf(spotOn(side)))).toBe(true);
     expect(redOver(calls, pathOf(spotOn(other)))).toBe(false);
-    expect([heads(calls), corners(calls)]).toEqual([[], 0]);
+    expect([heads(calls), edges(calls)]).toEqual([[], []]);
   });
 });
 
@@ -131,7 +145,7 @@ it('the throat turns red before it snaps shut, and both sides of it before the h
 
 it('the place where the Listener comes up turns red before it does', () => {
   const g = inFight(2);
-  const red = { name: 'fillRect', args: [23, FLOOR - 5, 3, 5] };
+  const red = { name: 'fillRect', args: [23, CEILING, 3, WORLD.chamberRows] };
   listenerOf(g).act = { kind: 'roam', left: 3 };
   expect(drawn(g)).not.toContainEqual(red);
   listenerOf(g).act = { kind: 'rise', left: 0.5, spot: { side: 'below', column: 24, floor: FLOOR - 1, top: FLOOR - 5 }, blind: false };
