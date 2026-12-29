@@ -1,4 +1,4 @@
-import { CUT, RIG, WORLD } from '../src/config';
+import { CUT, MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
 import { ITEMS, type ItemId } from '../src/data/items';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
@@ -47,6 +47,8 @@ export interface Style {
   readonly cuts?: 'signs' | 'helps';
 }
 
+/** As many of each as a rig can carry. */
+export const FULL = { foam: MAX_ITEM_STACK, cap: MAX_ITEM_STACK, breach: MAX_ITEM_STACK } as const satisfies Partial<Record<ItemId, number>>;
 /** What practice puts into the bay. */
 const PRACTICE = { foam: 3, cap: 5, breach: 2 } as const satisfies Partial<Record<ItemId, number>>;
 
@@ -322,10 +324,10 @@ export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits'
 }
 
 /** A driver who digs a tunnel along the bottom from wall to wall, drives to and fro there without a stop, and drops charges. They never look at a sign. */
-export function simulateRunning(g: Game, limit = 300): Pick<Fight, 'won' | 'hits' | 'left'> {
+export function simulateRunning(g: Game, foam = 3, limit = 300): Pick<Fight, 'won' | 'hits' | 'left'> {
   const l = listenerOf(g);
   const { rig } = g;
-  Object.assign(g.items, { breach: 10, foam: 3 });
+  Object.assign(g.items, { breach: 10, foam });
   let way = rig.x < WORLD.width / 2 ? -1 : 1;
   let [hits, walls] = [0, 0];
   for (let t = 0; t < limit && g.status.kind === 'active' && l.mode !== 'fallen'; t += DT) {

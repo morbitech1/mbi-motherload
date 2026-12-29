@@ -16,17 +16,26 @@ interface Particle {
   color: string;
 }
 
-/** `line` counts the labels below this one that started at about the same place. */
-interface Label { x: number; y: number; line: number; text: string; color: string; age: number; life: number }
+interface Label { x: number; y: number; text: string; color: string; age: number; life: number }
 
 const MAX_PARTICLES = 700;
 /** How much the ground shakes while the Listener moves right under the rig. */
 const RUMBLE = 0.05;
 
+/** About half the width of a letter, in tiles. Only the canvas knows it exactly. */
+const HALF_LETTER = 0.0625;
+/** How far apart two rows of words are, in tiles. */
+const WORD_ROW = 0.34;
+
+/** A label at the edge of the map or of the screen moves inward to stay whole. `half` is half of its width. */
+const inside = (x: number, half: number, from: number, to: number): number => clamp(x, Math.max(0, from) + half, Math.min(WORLD.width, to) - half);
+
 /** Particles, floating labels and camera shake. Visual only, so it may use Math.random. */
 export class Effects {
   private particles: Particle[] = [];
   private labels: Label[] = [];
+  /** The columns on the screen and the size of the words, from the last frame. */
+  private view: { readonly from: number; readonly to: number; readonly scale: number } = { from: 0, to: WORLD.width, scale: 1 };
   private shakePower = 0;
   /** Seconds until another "too hard" label may appear. */
   private hintWait = 0;
@@ -43,9 +52,23 @@ export class Effects {
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
 
   label(x: number, y: number, text: string, color: string, life = 1.3): void {
-    // Stack labels that would start on top of each other.
-    const line = this.labels.filter((l) => Math.abs(l.x - x) < 1.5 && l.age < 0.45).length;
-    this.labels.push({ x, y, line, text, color, age: 0, life });
+    // It starts on the lowest free row, or it would cover another one. All labels rise at the same speed, so it stays clear of them.
+    const row = WORD_ROW * this.view.scale;
+    const own = this.spanOf(x, text);
+    let start = y;
+    for (const l of [...this.labels].sort((a, b) => b.y - a.y)) {
+      const other = this.spanOf(l.x, l.text);
+      const isBeside = Math.abs(other.middle - own.middle) >= other.half + own.half;
+      if (!isBeside && Math.abs(l.y - start) < row * 0.99) start = l.y - row;
+    }
+    this.labels.push({ x, y: start, text, color, age: 0, life });
+  }
+
+  /** The columns that a label takes on the screen. One from outside of it is at the edge. */
+  private spanOf(x: number, { length }: string): { readonly middle: number; readonly half: number } {
+    const { from, to, scale } = this.view;
+    const half = length * HALF_LETTER * scale + 0.1;
+    return { middle: inside(x, half, from, to), half };
   }
 
   burst(x: number, y: number, count: number, colors: readonly string[], speed: number, options: Partial<Particle> = {}): void {
@@ -194,6 +217,7 @@ export class Effects {
       case 'digStart':
       case 'digRefused':
       case 'chargeSet':
+      case 'firstBlast':
       case 'blastSeen':
       case 'hitWasted':
       case 'rockHeld':
@@ -244,6 +268,8 @@ export class Effects {
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
+    } else if (event.kind === 'firstBlast') {
+      this.label(x, y - 0.7, 'Charges hurt it less from now on', '#ffd27a', 2.6);
     } else if (event.kind === 'traveled' || (event.kind === 'itemUsed' && ['slingshot', 'recall', 'outpost'].includes(event.id))) {
       this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
     } else if (event.kind === 'wrecked') {
@@ -310,16 +336,15 @@ export class Effects {
     ctx.globalAlpha = 1;
   }
 
-  /** `scale` is 1 at the usual size. */
-  /** `from` and `to` are the first and the last column on the screen. */
+  /** `scale` is 1 at the usual size. `from` and `to` are the first and the last column on the screen. */
   drawLabels(ctx: Ctx, scale: number, from = 0, to: number = WORLD.width): void {
+    this.view = { from, to, scale };
     for (const l of this.labels) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
       ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
-      // A label at the edge of the map or of the screen moves inward to stay whole.
       const half = (ctx.measureText(l.text).width / 200) * scale + 0.1;
-      ctx.translate(clamp(l.x, Math.max(0, from) + half, Math.min(WORLD.width, to) - half), l.y - l.line * 0.34 * scale);
+      ctx.translate(inside(l.x, half, from, to), l.y);
       ctx.scale(0.01 * scale, 0.01 * scale);
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';

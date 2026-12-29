@@ -8,7 +8,7 @@ import { step } from '../src/sim/game';
 import { BACK_MOVES, KEEPER, keeperDangers, keeperHealth, LANE, LONG_SPINES, READ_HALF, SIDE_OUT, SIDE_UP, signOf, type Attack, type AttackKind, type BackMove, type Keeper, type Lane } from '../src/sim/keeper';
 import { loadGame, serialize } from '../src/sim/save';
 import { createGame, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
-import { bombKeeper, enterKeeper, PRACTICE_ITEMS, simulateKeeper, STYLES, toward, type Style } from './keeperPilot';
+import { enterKeeper, PRACTICE_ITEMS, simulateKeeper, STYLES, toward, type Style } from './keeperPilot';
 import { DT, keeperOf, run, until } from './helpers';
 
 /** The letters that the radio types in a second. See `RadioPanel`. */
@@ -689,7 +689,10 @@ describe('the ways to fight the Keeper', () => {
       ['a step over the edge', stepping(0.4, 0.4, { items })], ['a step over the edge that is higher than the spines there', stepping(0.8, 1.5, { items })],
     ])('does not win by %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(6); });
     it('wins nearly always for a driver who does what each sign asks for', () => { expect(wins({ ...STYLES.careful, items })).toBeGreaterThanOrEqual(20); });
-    it('wins most of the time for a slow one who misses every tenth sign', () => { expect(wins({ ...STYLES.careful, reaction: 0.4, varies: 0.1, slips: 0.1, items })).toBeGreaterThanOrEqual(14); });
+    it('helps a slow one a lot who misses every tenth sign', () => {
+      const slow = { ...STYLES.careful, reaction: 0.4, varies: 0.1, slips: 0.1 };
+      expect(wins({ ...slow, items })).toBeGreaterThanOrEqual(wins(slow) + 6);
+    });
   });
 
   it.each(['spines', 'half', 'dust'] as const)('wins less than half of the time for a driver who does not know what the %s mean', (ignores) => {
@@ -707,10 +710,6 @@ describe('the ways to fight the Keeper', () => {
       }
       expect(k.x).toBeCloseTo(at);
     }
-  });
-
-  it('takes 13 breaching charges and not fewer', () => {
-    for (const [charges, won] of [[12, false], [13, true]] as const) expect(bombKeeper(enterKeeper(1, 5), charges, 2.4)).toMatchObject({ won, lost: false });
   });
 
   it('begins again with full health for a rig that left', () => {

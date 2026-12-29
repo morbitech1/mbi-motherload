@@ -160,6 +160,8 @@ export type GameEvent =
   | { readonly kind: 'chargeSet'; readonly x: number; readonly y: number }
   /** The boss saw a charge coming from high up, and braced for it. */
   | { readonly kind: 'blastSeen' }
+  /** The first charge of a fight has hurt the boss. The next ones do less. */
+  | { readonly kind: 'firstBlast' }
   /** A blast or a slam did less than it could, and this is why. */
   | { readonly kind: 'hitWasted'; readonly why: string }
   | { readonly kind: 'explosion'; readonly x: number; readonly y: number; readonly radius: number }

@@ -51,7 +51,7 @@ export const VISE = {
   hingeSeconds: 8.5,
   trembleSeconds: 0.8,
   drillDamagePerSecond: 18,
-  /** A blast at the hinge does this many times its damage. With more, a few charges would beat it without the drill. */
+  /** A blast at the hinge does this many times its damage. On their own, all the charges that a driver can bring do not break a jaw. */
   blastShare: 1.2,
   /**
    * After the first bite, a driver who only waits in one row gets into trouble in two ways. The orange light
@@ -214,7 +214,7 @@ export const jawHealth = (bossNumber: number, bossKinds?: number): number => VIS
 export function createVise(bossNumber: number, bossKinds?: number): Vise {
   const hp = jawHealth(bossNumber, bossKinds);
   return {
-    kind: 'vise', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
+    kind: 'vise', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasted: 0,
     jaws: [{ hp, out: VISE.rest }, { hp, out: VISE.rest }],
     // The first round is always the same, so a driver sees one thing after the other.
     turn: { kind: 'wake', left: VISE.wakeSeconds }, plan: ['spit', 'bite'], shots: [], volley: { left: 0, next: 0 }, led: { side: 0, times: 0 }, wasDark: false,

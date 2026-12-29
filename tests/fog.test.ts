@@ -472,6 +472,71 @@ describe('the scene', () => {
       expect(texts(fx)).toContain('Ironstone needs Twin-cone bore');
     });
 
+    // The Listener swallows a charge near the rig, breaks out, and hits it, all in the same moment.
+    it.each([
+      ['in the hole', 0, 0], ['beside it', 2.5, 0], ['on the other side, a bit higher', -4, -0.6], ['a bit lower', 3, 0.7], ['just below it', 1, 1],
+    ])('and keeps words apart that come at the same time, with the rig %s', (_, dx, dy) => {
+      const g = gameAt(10, 60);
+      const { x, y } = g.rig;
+      const [swallowed, first, hurt] = [{ kind: 'swallowed', x: x - dx, y: y + 0.5 - dy, isBait: true }, { kind: 'firstBlast' }, { kind: 'hurt', amount: 30, cause: 'listener' }] as const satisfies readonly GameEvent[];
+      for (const events of [[swallowed, first, hurt], [hurt, swallowed, first]]) for (const scale of [1, 1.6]) {
+        const fx = new Effects();
+        // The size of the words is known from the frame before.
+        fx.drawLabels(makeContext(100, 100), scale);
+        for (const event of events) { fx.onEvent(event); fx.onRigEvent(g, event); }
+        const ctx = makeContext(100, 100);
+        fx.drawLabels(ctx, scale);
+        const rows = ctx.calls.filter(({ name }) => name === 'translate').map(({ args }) => Number(args[1])).sort((a, b) => a - b);
+        expect(rows).toHaveLength(3);
+        for (const [i, row] of rows.slice(1).entries()) expect(row - (rows[i] ?? 0)).toBeGreaterThan(0.3 * scale);
+      }
+    });
+
+    /** The rows of all labels as they are drawn, in the order in which they came. */
+    const rowsOf = (fx: Effects, from?: number, to?: number): readonly number[] => {
+      const ctx = makeContext(100, 100);
+      fx.drawLabels(ctx, 1, from, to);
+      return ctx.calls.filter(({ name }) => name === 'translate').map(({ args }) => Number(args[1]));
+    };
+    /** A find in row 60, and one more after so many seconds, so far beside it and below it. Gives how far over its own place that starts, and over the first one. */
+    const findAgain = (later: number, dx: number, dy: number): { readonly up: number; readonly over: number } => {
+      const fx = new Effects();
+      fx.label(10, 60, '+1 Iron', '#fff');
+      fx.step(later);
+      fx.label(10 + dx, 60 + dy, '+1 Iron', '#fff');
+      const [first = 0, second = 0] = rowsOf(fx);
+      return { up: 60 + dy - second, over: first - second };
+    };
+
+    it.each([
+      ['at the same moment', 0, 0, 0], ['0.4 seconds later', 0.4, 0, 0], ['half a tile to the side', 0, 0.5, 0], ['a bit higher', 0, 0, -0.2], ['a bit lower', 0, 0, 0.2],
+    ])('and puts a second find close by over the first one: %s', (_, later, dx, dy) => {
+      expect(findAgain(later, dx, dy).over).toBeGreaterThan(0.3);
+    });
+
+    it.each([['half a second later', 0.5, 0, 0], ['a tile higher', 0, 0, -1], ['a tile lower', 0, 0, 1], ['2 tiles to the side', 0, 2, 0]])('but starts it at its own place: %s', (_, later, dx, dy) => {
+      expect(findAgain(later, dx, dy).up).toBeCloseTo(0, 6);
+    });
+
+    it('so the words of many finds in a row do not climb', () => {
+      const fx = new Effects();
+      for (let x = 10; x < 25; x++) {
+        fx.label(x, 60, '+1 Iron', '#fff');
+        expect(60 - (rowsOf(fx).at(-1) ?? 0)).toBeLessThan(1);
+        fx.step(0.2);
+      }
+    });
+
+    // On a phone, a driver who drives away from a charge does not see where the Listener swallows it. The words about it move in to the edge.
+    it('and keeps words from outside of the screen off the others', () => {
+      const fx = new Effects();
+      rowsOf(fx, 10, 19.5);
+      fx.label(26, 60, 'Swallowed, so its throat stays shut', '#fff');
+      fx.label(14.75, 60.1, 'Charges hurt it less from now on', '#fff');
+      const [swallowed = 0, weaker = 0] = rowsOf(fx, 10, 19.5);
+      expect(Math.abs(swallowed - weaker)).toBeGreaterThan(0.3);
+    });
+
     it('and names what a slam has lost', () => {
       expect(texts(play(gameAt(10, 60), [{ kind: 'lost', what: 'Cobalt', x: 10.5, y: 61.5 }, { kind: 'lost', what: 'Echo', x: 10.5, y: 62.5 }]))).toEqual(['Cobalt lost', 'Echo lost']);
     });

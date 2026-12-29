@@ -2,6 +2,7 @@ import { CUT, DIG, RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Mouth, type Platform } from './arena';
+import { countBlast, fadedDamage } from './blasts';
 import { driveSpeed, soilSeconds } from './rig';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
@@ -34,7 +35,7 @@ export const LISTENER = {
   throat: 1.3,
   /** So many columns beside the middle of its throat, and all along its neck, Down takes the rig into the throat. Its jaws reach nearly this far. */
   beside: 2.5,
-  /** A charge that goes off in its open throat does this many times its damage. With more, a few of them would beat it without the drill. */
+  /** A charge that goes off in its open throat does this many times its damage. On their own, all the charges that a driver can bring do not beat it. */
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,
@@ -148,7 +149,7 @@ export const listenerHealth = (bossNumber: number, bossKinds?: number): number =
 
 export function createListener(bossNumber: number, bossKinds?: number): Listener {
   return {
-    kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
+    kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasted: 0,
     x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2, passed: 0, more: 0, lost: 0, sides: [],
   };
 }
@@ -535,7 +536,8 @@ function swallow(g: Game, l: Listener, spot: Spot, bait: readonly Charge[]): voi
     if (spot.floor > charge.seenBelow) { g.events.push({ kind: 'blastSeen' }); continue; }
     g.events.push({ kind: 'swallowed', x: charge.x, y: spot.floor, isBait: true });
     l.braced = BRACE_SECONDS;
-    hurtListener(g, l, charge.bossDamage);
+    hurtListener(g, l, fadedDamage(l, charge.bossDamage));
+    countBlast(g, l, charge.bossDamage);
   }
 }
 

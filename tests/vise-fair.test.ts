@@ -136,13 +136,13 @@ describe('no cheap way wins', () => {
     }
   });
 
-  it('with charges alone, unless the driver brings ten', () => {
+  it('with charges alone, also if twenty breaching ones hit a hinge', () => {
     const g = plainGame(1, bossAt('vise'));
     const v = viseOf(g);
     Object.assign(v, { mode: 'fighting' });
     let charges = 0;
     for (const side of SIDES) {
-      while (v.jaws[side].hp > 0) {
+      while (v.jaws[side].hp > 0 && charges < 20) {
         const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
         for (const jaw of v.jaws) jaw.out = 13;
         Object.assign(v, { turn: { kind: 'hinge', left: 4, side, bite, next: 99, last: null, heat: 0 }, braced: 0 });
@@ -153,8 +153,10 @@ describe('no cheap way wins', () => {
         charges += 1;
       }
     }
-    expect(charges).toBe(10);
-    expect(v.mode).toBe('fallen');
+    // Without the rule in `blasts.ts`, five of them break a jaw.
+    expect(charges).toBe(20);
+    expect(v.jaws[0].hp / jawHealth(3)).toBeCloseTo(0.4, 1);
+    expect(v.mode).toBe('fighting');
   });
 });
 

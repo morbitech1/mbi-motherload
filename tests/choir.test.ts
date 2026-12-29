@@ -3,6 +3,7 @@ import { RIG, WORLD } from '../src/config';
 import { ROUNDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
 import { CEILING, FLOOR } from '../src/sim/arena';
+import { BLAST_FADE } from '../src/sim/blasts';
 import { blastBoss, bossHealth } from '../src/sim/boss';
 import { bellHealth, CHOIR, choirPlatforms, hurtBell, wholeBells, type Bell, type BellPlace, type Choir, type Turn } from '../src/sim/choir';
 import { buyItem, isOffered, step, useItem } from '../src/sim/game';
@@ -479,7 +480,7 @@ describe('charges against the Choir', () => {
     expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 140 * CHOIR.blastShare);
     run(g, 3.1);
     blastBoss(g, 20, FLOOR - 1, 2, 140);
-    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - 2 * 140 * CHOIR.blastShare);
+    expect(bell.hp).toBeCloseTo(CHOIR.bellHp - (1 + BLAST_FADE) * 140 * CHOIR.blastShare);
     expect(bell.hp).toBeGreaterThan(0);
   });
 

@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { WORLD } from '../src/config';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { Effects } from '../src/render/fx';
+import { FLOOR } from '../src/sim/arena';
 import { CHOIR, hurtBell } from '../src/sim/choir';
 import { KEEPER } from '../src/sim/keeper';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { choirOf, keeperOf } from './helpers';
 import { begin, menuTitle, play, tap } from './page';
+import { makeContext } from './recorder';
 
 let game: Game;
 const gray = (): boolean => document.querySelector('.boss')?.classList.contains('braced') ?? false;
@@ -37,6 +40,36 @@ describe('the health bar of the Keeper', () => {
     expect(gray()).toBe(true);
     play(0.5);
     expect(gray()).toBe(false);
+  });
+
+  it('says at the rig after the first charge that the next ones do less, long enough to read it', () => {
+    const drawn = vi.spyOn(Effects.prototype, 'drawLabels');
+    /** The words over the ground right now. */
+    const words = (): readonly unknown[] => {
+      const fx = drawn.mock.contexts.at(-1);
+      const ctx = makeContext(100, 100);
+      if (!(fx instanceof Effects)) throw new Error('the page draws no words');
+      fx.drawLabels(ctx, 1);
+      return ctx.calls.filter(({ name }) => name === 'fillText').map(({ args }) => args[0]);
+    };
+    const charge = (): void => {
+      const k = keeperOf(game);
+      const { hp } = k;
+      k.braced = 0;
+      game.charges.push({ x: k.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
+      play(0.1);
+      expect(k.hp).toBeLessThan(hp);
+    };
+    const WEAKER = 'Charges hurt it less from now on';
+    charge();
+    expect(words()).toContain(WEAKER);
+    play(2.3);
+    expect(words()).toContain(WEAKER);
+    play(0.4);
+    expect(words()).not.toContain(WEAKER);
+    charge();
+    expect(words()).not.toContain(WEAKER);
+    drawn.mockRestore();
   });
 
   it('comes with a message when you try again too early', () => {

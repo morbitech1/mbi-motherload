@@ -3,6 +3,7 @@ import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
 import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Mouth, type Platform } from './arena';
+import { countBlast, fadedDamage } from './blasts';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, mouthAt, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, DigDirection, Game } from './state';
@@ -218,7 +219,7 @@ function blastHit(g: Game, x: number, y: number, radius: number, damage: number)
   }
 }
 
-export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow = FLOOR): void {
+function hitBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow = FLOOR): void {
   const { boss } = g;
   if (boss.mode !== 'fighting' || boss.braced > 0) return;
   const hit = blastHit(g, x, y, radius, damage);
@@ -226,6 +227,16 @@ export function blastBoss(g: Game, x: number, y: number, radius: number, damage:
   boss.braced = BRACE_SECONDS;
   if (hit.top > seenBelow) g.events.push({ kind: 'blastSeen' });
   else hit.strike();
+}
+
+const healthLeft = (g: Game): number => bossHealth(g).reduce((sum, share) => sum + share, 0);
+
+/** A charge goes off here. `damage` is what it does as the first one of a fight. */
+export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow?: number): void {
+  const before = healthLeft(g);
+  hitBoss(g, x, y, radius, fadedDamage(g.boss, damage), seenBelow);
+  // One that missed, that the boss saw coming, or that only shook a bell loose does not count.
+  if (healthLeft(g) < before) countBlast(g, g.boss, damage);
 }
 
 /** What the weight of the rig does to the boss that it landed on. The top of what it hit is at this row. */
@@ -236,8 +247,9 @@ export function slamBoss(g: Game, row: number): void {
   if (boss.kind === 'choir') { slamBell(g, boss, row); return; }
   if (boss.kind === 'vise') { g.events.push({ kind: 'hitWasted', why: 'It does not feel that. Only its hinges are soft' }); return; }
   // To the others, this is one more blast. They brace, so nobody can hammer them.
+  // But it is no charge. So it stays as strong as it is, and the next charge does too.
   if (boss.braced > 0) g.events.push({ kind: 'hitWasted', why: `The ${bossName(g.bossNumber, g.bossKinds)} is braced` });
-  else blastBoss(g, rig.x, row, 1, CAP_DAMAGE);
+  else hitBoss(g, rig.x, row, 1, CAP_DAMAGE);
 }
 
 export function stepBoss(g: Game, drilling: boolean, dt: number): void {
