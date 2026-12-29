@@ -9,14 +9,14 @@ import { watchGame } from '../src/sim/achievements';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { hurtBell } from '../src/sim/choir';
 import { startRadio, useItem } from '../src/sim/game';
-import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run } from './helpers';
 import { hurtListener } from '../src/sim/listener';
-import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
+import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
 const WIN = 'gravelheart.win';
@@ -79,7 +79,7 @@ describe('beating the boss', () => {
     play(1 / 60);
     expect(menuTitle()).toBeNull();
     expect(hasSave(localStorage)).toBe(false);
-    expect(profile()).toMatchObject({ echoes: 9 + 500, runsEnded: 1, bossesBeaten: 1, endedSeeds: [1] });
+    expect(profile()).toMatchObject({ echoes: 9 + 500, runsEnded: 1, bosses: beatenInTurn(1), endedSeeds: [1] });
     // Closing the page before the story changes nothing about that.
     reload();
     expect(profile()).toMatchObject({ echoes: 509, runsEnded: 1, bossesBeaten: 1 });
@@ -109,7 +109,7 @@ describe('beating the boss', () => {
     expect(hud.hidden).toBe(true);
     expect(text('.menu-body')).toContain('509 echoes');
     expect(text('.menu-body')).toMatch(/get echoes .*digging.* beating a boss/);
-    click('start');
+    newGame('start');
     expect(menuTitle()).toBeNull();
     expect(currentGame()).toMatchObject({ bossNumber: 1, cash: 20, echoes: 0, status: { kind: 'active' } });
     expect(currentGame().seed).not.toBe(1);
@@ -289,7 +289,7 @@ describe('an ending that the page closed on', () => {
     reload();
     click('summary');
     expect(text('.stats')).toBe(STATS);
-    click('new');
+    newGame();
     expect(currentGame()).toMatchObject({ bossNumber: 1, echoes: 0, status: { kind: 'active' } });
     paidOnce();
   });
@@ -341,7 +341,8 @@ describe('an ending that the page closed on', () => {
     saveGame(localStorage, createGame(9));
     reload();
     expect(waits()).toBe(true);
-    click('summary', 'new');
+    click('summary');
+    newGame();
     expect(menuTitle()).toBe('Replace your save?');
     click('keep');
     expect(has('continue')).toBe(true);
@@ -529,29 +530,33 @@ describe('a run that is won', () => {
 
 describe('how many bosses a driver has beaten', () => {
   it('decides the boss of the next run, and a lost run changes nothing', () => {
-    setProfile({ echoes: 0, perks: {}, runsEnded: 4, endedSeeds: [], bossesBeaten: 2, bossWins: { 3: 3 } });
+    setProfile({ echoes: 0, perks: {}, runsEnded: 4, endedSeeds: [], bossesBeaten: 1 });
     tap('Escape');
-    click('title', 'new', 'replace');
+    click('title');
+    newGame();
+    click('replace');
     game = currentGame();
-    expect(game.bossNumber).toBe(3);
+    expect(game.boss.kind).toBe('choir');
     wreck(game, 'fall');
     play(3);
-    expect(profile().bossesBeaten).toBe(3);
+    expect(profile()).toMatchObject({ bossesBeaten: 1, bosses: beatenInTurn(1) });
   });
 
-  it('is at least one more than the number of the boss that fell, and never less than before', () => {
-    const wins = (bossNumber: number, before: number): number => {
-      setProfile({ bossWins: { 3: before } });
-      const g = createGame(50 + bossNumber, undefined, bossNumber);
+  it('grows with each boss that falls for the first time, and every win counts for its own boss', () => {
+    const win = (seed: number, bossNumber: number): ReturnType<typeof profile> => {
+      const g = createGame(seed, undefined, bossNumber);
       g.boss.mode = 'fallen';
       cashIn(localStorage, g);
-      return profile().bossesBeaten;
+      cashIn(localStorage, g); // A run counts once.
+      return profile();
     };
-    expect(wins(0, 0)).toBe(1);
-    expect(wins(2, 2)).toBe(3);
-    // A second run with a boss that has fallen in another tab in the meantime.
-    expect(wins(2, 3)).toBe(3);
-    expect(wins(2, 7)).toBe(7);
+    setProfile({});
+    expect(win(50, 0)).toMatchObject({ bossesBeaten: 1, bosses: { keeper: { wins: 1, strengths: 1 }, choir: { wins: 0, strengths: 0 } } });
+    // Again, and then one strength higher. No other boss has fallen by that.
+    expect(win(51, 0)).toMatchObject({ bossesBeaten: 1, bosses: { keeper: { wins: 2, strengths: 1 }, choir: { wins: 0 } } });
+    expect(win(52, 3)).toMatchObject({ bossesBeaten: 1, bosses: { keeper: { wins: 3, strengths: 2 }, choir: { wins: 0 } } });
+    expect(win(53, 0)).toMatchObject({ bossesBeaten: 1, bosses: { keeper: { wins: 4, strengths: 2 } } });
+    expect(win(54, 1)).toMatchObject({ bossesBeaten: 2, bosses: { choir: { wins: 1, strengths: 1 }, listener: { wins: 0 } } });
   });
 
   it('is one for a profile from before bosses were counted, if it has the achievement', () => {
@@ -612,16 +617,16 @@ describe('a run from before a win ended it', () => {
   it.each<[string, () => void]>([
     ['the loss of the rig', () => { wreck(game, 'fall'); play(3); }],
     ['scuttling', () => { tap('Escape'); click('scuttle', 'scuttle'); play(3); }],
-    ['a new game over its save', () => { tap('Escape'); click('title', 'new', 'replace'); }],
+    ['a new game over its save', () => { tap('Escape'); click('title'); newGame(); click('replace'); }],
   ])('pays its reward once with %s, and counts as beaten', (_, end) => {
     game = openOldWin(77);
     game.echoes = 3;
     end();
-    expect(profile()).toMatchObject({ echoes: 503, runsEnded: 1, bossesBeaten: 1, endedSeeds: [77] });
+    expect(profile()).toMatchObject({ echoes: 503, runsEnded: 1, bosses: beatenInTurn(1), endedSeeds: [77] });
     expect(profile().achievements.beat).toBeDefined();
     if (menuTitle() !== null) {
       expect(text('.stats')).toContain('Echoes kept3Echoes for the Keeper500');
-      click('new');
+      newGame();
     }
     expect(currentGame()).toMatchObject({ bossNumber: 1, status: { kind: 'active' } });
     reload();
@@ -638,18 +643,21 @@ describe('a run from before a win ended it', () => {
     localStorage.removeItem(PROFILE);
     // Another tab was the last one to hold this save.
     localStorage.setItem('gravelheart.page', 'another tab');
-    click('new');
+    newGame();
     expect(text('.menu-body')).toContain('has beaten the Keeper, so you keep its echoes, 502 in all');
     expect(text('.menu-body')).not.toContain('You also lose');
     click('replace');
-    expect(profile()).toMatchObject({ echoes: 502, bossesBeaten: 1 });
+    // The choice knew of the win too, so the next map was open and selected.
+    expect(currentGame().boss.kind).toBe('choir');
+    expect(profile()).toMatchObject({ echoes: 502, bosses: beatenInTurn(1) });
     expect(Object.keys(profile().achievements)).toEqual(expect.arrayContaining(['beat', 'echo']));
   });
 
   it('is not replaced when the browser cannot store its echoes', () => {
     game = openOldWin(79);
     tap('Escape');
-    click('title', 'new');
+    click('title');
+    newGame();
     const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     click('replace');
     expect(menuTitle()).toBe('Echoes not stored');

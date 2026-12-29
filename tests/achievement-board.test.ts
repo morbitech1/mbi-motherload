@@ -9,7 +9,7 @@ import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { finishGear, finishJob, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, place, play, reload, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, newGame, place, play, reload, tap, up } from './page';
 
 let game: Game;
 const ring = vi.spyOn(Sound.prototype, 'unlock');
@@ -448,7 +448,7 @@ describe('a lost rig', () => {
     expect(document.querySelectorAll('.notices > div')).toHaveLength(4);
     ring.mockClear();
     button('perks').click();
-    button('start').click();
+    newGame('start');
     game = currentGame();
     play(1);
     expect(banner()).toBeNull();

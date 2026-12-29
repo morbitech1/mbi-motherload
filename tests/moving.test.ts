@@ -14,7 +14,7 @@ import { makeStore, oldWin, putInCell } from './helpers';
 
 // jsdom cannot go to another page.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, down, menuTitle, mouseClick, play, playUntil, reload, tap, up } = await import('./page');
+const { begin, button, currentGame, down, menuTitle, mouseClick, newGame, play, playUntil, reload, tap, up } = await import('./page');
 
 /** What a player reads, so a no-break space is a space. */
 const wordsOf = (part: Element | null | undefined): string => (part?.textContent ?? '').replaceAll('\u00a0', ' ');
@@ -621,7 +621,7 @@ describe('the menu that opens a save', () => {
     play(2);
     tap('Escape');
     button('title').click();
-    button('new').click();
+    newGame();
     button('replace').click();
     expect(currentGame().seed).not.toBe(11);
     tap('Escape');
@@ -817,7 +817,7 @@ describe('a link with a save', () => {
     if (had) localStorage.setItem('gravelheart.save', had);
     reload('kill');
     refuse();
-    button('new').click();
+    newGame();
     if (had) button('replace').click();
     play(0.1);
     follow(await sealSave(elsewhere(21)));
@@ -882,7 +882,7 @@ describe('a link with a save', () => {
 
     beforeEach(() => {
       refuse();
-      button('new').click();
+      newGame();
       button('replace').click();
       play(0.1);
       expect(currentGame().seed).not.toBe(11);
