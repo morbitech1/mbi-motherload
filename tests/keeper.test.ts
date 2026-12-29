@@ -194,6 +194,15 @@ function damage(g: Game, at: number, up: number, after = 0): number {
   return hull - g.rig.hull;
 }
 
+/** The same game after a new start of the page, with a change to the fight in its save. */
+const load = (g: Game, edit: (fight: Record<string, unknown>) => void = () => {}): Game => {
+  const data = JSON.parse(serialize(g));
+  edit(data.fight);
+  const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error('it did not load');
+  return loaded.game;
+};
+
 const SPINES: Attack = { kind: 'windup', next: 'spines', left: 0.75 };
 const LEFT_HALF: Attack = { ...SPINES, side: -1 };
 const LEAP: Attack = { kind: 'windup', next: 'leap', left: 0.85 };
@@ -539,13 +548,35 @@ describe('what the Keeper does to a rig on its back', () => {
     expect([...after.middle].sort()).toEqual(['leap', 'spines']);
   });
 
+  it.each([
+    ['rocks', rubble(1)], ['a leap', LEAP], ['the whole spines', SPINES], ['half the spines', LEFT_HALF], ['spines that are out', { kind: 'spines', left: 0.4 }],
+  ] as const satisfies readonly (readonly [string, Attack])[])('shows no sign anymore once it is beaten, also after a new start of the game: %s', (_, attack) => {
+    for (const isNewStart of [false, true]) {
+      let g = facing(attack, 0);
+      Object.assign(g.rig, { hull: maxHull(g), fuel: 50, mercy: 1 });
+      run(g, 0.2);
+      expect(keeperOf(g).attack).toMatchObject({ kind: attack.kind });
+      keeperOf(g).hp = 0.01;
+      if (isNewStart) g = load(g);
+      g.rig.mercy = 1;
+      expect(keeperOf(g).attack).toMatchObject({ kind: attack.kind });
+      until(g, () => g.status.kind === 'won', { down: true }, 0.1);
+      expect(keeperOf(g)).toMatchObject({ mode: 'fallen', y: FLOOR - KEEPER.halfHeight, attack: { kind: 'stalk' }, rocks: [] });
+      expect(keeperOf(load(g))).toMatchObject({ mode: 'fallen', attack: { kind: 'stalk' } });
+    }
+  });
+
   it('falls to the floor when it is beaten in the air', () => {
     const g = facing(LEAP, 0);
     const k = keeperOf(g);
     until(g, () => k.attack.kind === 'leap' && k.y < FLOOR - 4, { down: true });
     k.hp = 0.01;
     until(g, () => g.status.kind === 'won', { down: true });
-    expect(k.y).toBeLessThan(FLOOR - 3);
+    const top = k.y;
+    expect(top).toBeLessThan(FLOOR - 3);
+    run(g, 0.1);
+    expect(k.y - top).toBeGreaterThan(0);
+    expect(k.y - top).toBeLessThan(0.5);
     run(g, 1.5);
     expect(k.y).toBe(FLOOR - KEEPER.halfHeight);
   });
@@ -708,13 +739,6 @@ describe('the red arrow', () => {
 });
 
 describe('a save in the middle of the fight', () => {
-  const load = (g: Game, edit: (fight: Record<string, unknown>) => void = () => {}): Game => {
-    const data = JSON.parse(serialize(g));
-    edit(data.fight);
-    const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
-    if (loaded.kind !== 'loaded') throw new Error('it did not load');
-    return loaded.game;
-  };
   const ATTACKS = [
     SPINES, LEFT_HALF, LEAP, rubble(-1), { kind: 'spines', left: 0.4, side: 1 }, { kind: 'spines', left: 0.4 },
     { kind: 'leap', vy: -12, ridden: true }, { kind: 'leap', vy: -12, ridden: false },

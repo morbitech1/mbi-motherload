@@ -134,6 +134,8 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   if (k.hp <= 0) {
     k.mode = 'fallen';
     k.y = Math.min(k.y, REST_Y);
+    // Or its sign would go on until the ending is over. A jump still has to come down.
+    if (k.attack.kind !== 'slam' && k.attack.kind !== 'leap') k.attack = { kind: 'stalk', left: 0 };
     k.shards = [];
     k.waves = [];
     k.rocks = [];

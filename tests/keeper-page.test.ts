@@ -7,7 +7,7 @@ import { drawKeeper, drawKeeperAttacks } from '../src/render/keeperArt';
 import { FLOOR } from '../src/sim/arena';
 import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, SIDE_OUT, SIDE_UP, signOf, type Attack, type AttackKind } from '../src/sim/keeper';
 import type { Game } from '../src/sim/state';
-import { keeperOf } from './helpers';
+import { keeperOf, until } from './helpers';
 import { enterKeeper } from './keeperPilot';
 import { begin, currentGame, play, playUntil } from './page';
 import { makeContext, type Call } from './recorder';
@@ -143,6 +143,22 @@ describe('the signs of the Keeper', () => {
     const lowest = (lane: number): number => Math.max(...named(drawn(SIGNS.rubble), 'fillRect').filter(([x, , width]) => Math.abs(Number(x) + Number(width) / 2 - 20 - lane * LANE) < 0.6).map(([, y, , height]) => Number(y) + Number(height)));
     expect(lowest(2)).toBeGreaterThan(FLOOR - 0.3);
     expect(lowest(0)).toBeLessThan(FLOOR - 2 * KEEPER.halfHeight + 0.3);
+  });
+
+  it('are gone from the picture once it is beaten, and so is its shaking and stamping', () => {
+    const beaten = (attack: Attack, time: number): { readonly body: readonly Call[]; readonly around: readonly Call[] } => {
+      const g = facing(attack);
+      const k = keeperOf(g);
+      k.hp = 0.01;
+      until(g, () => g.status.kind === 'won', { down: true }, 0.1);
+      const [body, around] = [makeContext(400, 400), makeContext(400, 400)];
+      drawKeeper(body, k, time);
+      drawKeeperAttacks(around, k, time);
+      return { body: body.calls, around: around.calls };
+    };
+    for (const time of [1, 1.03]) for (const [name, attack] of Object.entries(SIGNS)) {
+      expect(beaten(attack, time), `${name} ${time}`).toEqual({ body: beaten(REST, time).body, around: [] });
+    }
   });
 
   it('come up on the real page, each with the event that brings its sound', () => {
