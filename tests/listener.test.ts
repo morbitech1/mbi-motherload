@@ -7,7 +7,7 @@ import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, spotSides, type Act, type Listener, type Noise, type Spot } from '../src/sim/listener';
+import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf, look, sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
@@ -50,7 +50,9 @@ function act(g: Game, next: Act): Listener {
 /** Drives at the ground beside the rig until the drill is in it. */
 const startDig = (g: Game, input: Partial<Controls>): number => until(g, () => g.rig.action.kind === 'digging', input, 2);
 
-const spot = (column: number, floor = FLOOR_ROW): Spot => ({ column, floor, top: floor - LISTENER.rows });
+/** How long it listens in these tests. In the game, that changes each time. */
+const LISTENS = 2;
+const spot = (column: number, floor = FLOOR_ROW, side: Side = 'below'): Spot => ({ side, column, floor, top: floor - (side === 'left' || side === 'right' ? LISTENER.tall : LISTENER.rows) });
 const kindOf = (g: Game): string => listenerOf(g).act.kind;
 const spotOf = (g: Game): Spot => {
   const { act: now } = listenerOf(g);
@@ -297,7 +299,7 @@ describe('where and when it comes up', () => {
   it('never shows a sign for less than three quarters of a second, however often it was beaten', () => {
     for (const round of [0, 1, 2, 3, 9]) for (const share of [1, 0.1]) {
       const g = inFight(15.5, bossAt('listener', round));
-      const l = act(g, { kind: 'listen', left: LISTENER.listenSeconds - LISTENER.settleSeconds });
+      const l = act(g, { kind: 'listen', left: LISTENS - LISTENER.settleSeconds, of: LISTENS });
       l.hp = listenerHealth(g.bossNumber) * share;
       use(g, 'cap');
       expect(kindOf(g)).toBe('rise');
@@ -326,9 +328,9 @@ describe('where and when it comes up', () => {
 
   it('opens three columns and four rows, and leaves the ground above the chamber alone', () => {
     const g = inFight(8.5);
-    act(g, { kind: 'rise', left: DT, spot: { column: 33, floor: CEILING + 2, top: CEILING }, blind: false });
+    act(g, { kind: 'rise', left: DT, spot: { side: 'below', column: 33, floor: CEILING + 2, top: CEILING }, blind: false });
     run(g, 0.05);
-    const { left, right } = spotSides(spot(33));
+    const { left, right } = boxOf(spot(33));
     expect(right - left).toBe(3);
     for (let x = left - 1; x <= right; x++) for (let y = CEILING - 1; y <= CEILING + 2; y++) {
       expect(getCell(g.world, x, y) === CELL.empty, `${x} ${y}`).toBe(x >= left && x < right && y >= CEILING && y < CEILING + 2);
@@ -345,7 +347,7 @@ describe('where and when it comes up', () => {
       Object.assign(g.rig, { x, y: ON_FLOOR });
       use(g, 'cap');
       until(g, () => kindOf(g) === 'burst');
-      const { left, right } = spotSides(spotOf(g));
+      const { left, right } = boxOf(spotOf(g));
       expect(left).toBeGreaterThanOrEqual(0);
       expect(right).toBeLessThanOrEqual(WORLD.width);
       expect(x > left && x < right).toBe(true);
@@ -447,7 +449,7 @@ describe('its throat', () => {
     // A hole that is too low is no hollow, like one in a save from before this rule.
     const g = inFight(8.5);
     pack(g);
-    act(g, { kind: 'rise', left: DT, spot: { column: 32, floor: CEILING + 1, top: CEILING }, blind: false });
+    act(g, { kind: 'rise', left: DT, spot: { side: 'below', column: 32, floor: CEILING + 1, top: CEILING }, blind: false });
     expect(run(g, 0.1)).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: false }));
   });
 
@@ -527,7 +529,7 @@ describe('when the rumble stops', () => {
     const digAt = (listened: number): Game => {
       const g = inFight(25.5);
       g.upgrades.drill = drill;
-      act(g, { kind: 'listen', left: LISTENER.listenSeconds - listened });
+      act(g, { kind: 'listen', left: LISTENS - listened, of: LISTENS });
       startDig(g, { right: true });
       return g;
     };
@@ -559,8 +561,8 @@ describe('when the rumble stops', () => {
     g.upgrades.drill = 0;
     startDig(g, { right: true });
     if (g.rig.action.kind === 'digging') g.rig.action = { ...g.rig.action, duration: 5 };
-    act(g, { kind: 'listen', left: LISTENER.listenSeconds });
-    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENER.listenSeconds, 1);
+    act(g, { kind: 'listen', left: LISTENS, of: LISTENS });
+    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENS, 1);
     run(g, 2 * DT);
     expect([kindOf(g), listenerOf(g).heard?.what]).toEqual(['come', 'drill']);
   });
@@ -601,7 +603,7 @@ describe('when the rumble stops', () => {
     for (const [isInShaft, kind, column] of [[true, 'come', 10], [false, 'rise', 15]] as const) {
       const g = inFight();
       if (isInShaft) putInCell(g, 30, CEILING - 2);
-      act(g, { kind: 'listen', left: 1 });
+      act(g, { kind: 'listen', left: 1, of: LISTENS });
       makeNoise(g, 'blast', 10.5, FLOOR_ROW);
       expect(kindOf(g)).toBe(kind);
       until(g, () => kindOf(g) === 'rise');
@@ -632,7 +634,7 @@ describe('when the rumble stops', () => {
     const g = inFight();
     open(g, 10, 20, CEILING);
     Object.assign(g.rig, { y: CEILING + 1.5, grounded: false });
-    const l = act(g, { kind: 'listen', left: DT });
+    const l = act(g, { kind: 'listen', left: DT, of: LISTENS });
     l.quiet = LISTENER.patience - 1;
     run(g, 2 * DT);
     expect(kindOf(g)).toBe('rise');
@@ -900,7 +902,7 @@ describe('a save in the fight with the Listener', () => {
   const ACTS: readonly Act[] = [
     { kind: 'wake', left: 7 },
     { kind: 'roam', left: 3 },
-    { kind: 'listen', left: 1.2 },
+    { kind: 'listen', left: 1.2, of: LISTENS },
     { kind: 'come', left: 0.3 },
     ...[false, true].flatMap((is): readonly Act[] => [
       { kind: 'rise', left: 0.6, spot: spot(20), blind: is },

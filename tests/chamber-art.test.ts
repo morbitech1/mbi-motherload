@@ -42,7 +42,7 @@ function groundLines(g: Game, time: number): readonly string[] {
 
 it.each([
   ['wave while the Listener moves', { kind: 'roam', left: 3 }, false],
-  ['stand still while it listens', { kind: 'listen', left: 1 }, true],
+  ['stand still while it listens', { kind: 'listen', left: 1, of: 2 }, true],
 ] as const satisfies readonly (readonly [string, Act, boolean])[])('the lines in the ground %s', (_, act, isStill) => {
   const g = inFight(2);
   Object.assign(listenerOf(g), { act: { ...act }, x: 24 });
@@ -56,7 +56,7 @@ it('the place where the Listener comes up turns red before it does', () => {
   const red = { name: 'fillRect', args: [23, FLOOR - 5, 3, 5] };
   listenerOf(g).act = { kind: 'roam', left: 3 };
   expect(drawn(g)).not.toContainEqual(red);
-  listenerOf(g).act = { kind: 'rise', left: 0.5, spot: { column: 24, floor: FLOOR - 1, top: FLOOR - 5 }, blind: false };
+  listenerOf(g).act = { kind: 'rise', left: 0.5, spot: { side: 'below', column: 24, floor: FLOOR - 1, top: FLOOR - 5 }, blind: false };
   expect(drawn(g)).toContainEqual(red);
 });
 

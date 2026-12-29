@@ -383,7 +383,7 @@ describe('the red arrow in a fight', () => {
   it('points down for the Listener, also when the rig is deeper than the noise', () => {
     const g = inFight(2);
     g.world.cells.fill(CELL.empty, CEILING * WORLD.width);
-    const spot = { column: 20, floor: CEILING + 5, top: CEILING + 1 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 5, top: CEILING + 1 };
     for (const act of [{ kind: 'rise', left: 0.5, spot, blind: false }, { kind: 'burst', left: 0.1, spot, stuck: false, again: false, blind: false }] as const) {
       for (const x of [20.5, 21.4, 24]) for (const y of [CEILING + 4, CEILING + 9, FLOOR - 0.4]) {
         Object.assign(g.rig, { x, y });

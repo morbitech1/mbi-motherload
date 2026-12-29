@@ -1,8 +1,9 @@
 import { RIG, WORLD } from '../src/config';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
+import { dangerAt } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { listenerHealth, LISTENER, spotSides, type Spot } from '../src/sim/listener';
+import { listenerHealth, LISTENER, pathOf, type Side, type Spot } from '../src/sim/listener';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
@@ -22,11 +23,14 @@ export interface Style {
   /** How often they miss a sign completely. */
   readonly slips: number;
   readonly charges: number;
+  /** Trusts the red arrow more than the signs. */
+  readonly arrow?: boolean;
 }
 
 export const STYLES = {
   careful: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 0 },
   bomber: { reaction: 0.25, leaves: 1, noise: 'bait', dodges: true, slips: 0.03, charges: 4 },
+  sharp: { reaction: 0.2, leaves: 1, noise: 'bait', dodges: true, slips: 0.02, charges: 0, arrow: true },
   clumsy: { reaction: 0.45, leaves: 0.7, noise: 'bait', dodges: true, slips: 0.3, charges: 0 },
   silent: { reaction: 0.25, leaves: 1, noise: 'never', dodges: true, slips: 0.03, charges: 0 },
   noisy: { reaction: 0.25, leaves: 1, noise: 'always', dodges: true, slips: 0.03, charges: 0 },
@@ -94,10 +98,28 @@ function follow(g: Game, way: readonly Cell[] | null): Partial<Controls> {
   return aim;
 }
 
-const isSafe = ({ column, top }: Spot, x: number, y: number): boolean => {
-  const { left, right } = spotSides({ column, top, floor: FLOOR });
-  return x < left || x >= right || y < top - 1;
+const isSafe = (spot: Spot, x: number, y: number): boolean => {
+  const { left, right, top, bottom } = pathOf(spot);
+  return x < left || x >= right || y < top - 1 || y >= bottom;
 };
+
+/** The side that the red arrow shows, as a driver reads it: the way that it points most. */
+function sideOfArrow(g: Game): Side | null {
+  const danger = dangerAt(g);
+  if (!danger) return null;
+  const [dx, dy] = [danger.x - g.rig.x, danger.y - g.rig.y];
+  return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'above' : 'below';
+}
+
+/** Where the driver thinks that it comes out. All that they see of a false sign is the sign. The arrow only says the side. */
+function signOf(g: Game, style: Style): Spot | null {
+  const { act } = listenerOf(g);
+  if (act.kind === 'rise' || act.kind === 'burst') return act.spot;
+  if (act.kind !== 'feint') return null;
+  const side = style.arrow ? sideOfArrow(g) : null;
+  if (!side) return act.lie;
+  return { ...act.lie, side, top: act.lie.floor - (side === 'left' || side === 'right' ? LISTENER.tall : LISTENER.rows) };
+}
 
 /** A cell in a hollow next to loose ground that it can dig, so that a noise there opens the throat. */
 function isBaitPlace(g: Game, x: number, y: number): boolean {
@@ -134,7 +156,7 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
     if (act.kind !== wasKind) {
       wasKind = act.kind;
       wait = style.reaction;
-      if (act.kind === 'rise') slip = rng() < style.slips;
+      if (act.kind === 'rise' || act.kind === 'feint') slip = rng() < style.slips;
       if (act.kind === 'gape') gapes++;
     }
     wait -= DT;
@@ -163,10 +185,11 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, bomb: () => bo
   const { rig } = g;
   const [cx, cy] = [Math.floor(rig.x), Math.floor(rig.y)];
   if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
-  if ((seen === 'rise' || seen === 'burst') && (act.kind === 'rise' || act.kind === 'burst')) {
+  const sign = signOf(g, style);
+  if ((seen === 'feint' || seen === 'rise' || seen === 'burst') && sign) {
     if (style.dodges && !slip) {
-      if (isSafe(act.spot, cx, cy) && isSafe(act.spot, Math.floor(rig.x - 0.25), cy) && isSafe(act.spot, Math.floor(rig.x + 0.25), cy)) return {};
-      return follow(g, wayTo(g, (x, y) => isSafe(act.spot, x, y), 2));
+      if (isSafe(sign, cx, cy) && isSafe(sign, Math.floor(rig.x - 0.25), cy) && isSafe(sign, Math.floor(rig.x + 0.25), cy)) return {};
+      return follow(g, wayTo(g, (x, y) => isSafe(sign, x, y), 2));
     }
     return style.noise === 'always' ? { down: true } : {};
   }
@@ -176,7 +199,7 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, bomb: () => bo
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
       return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) <= 1 && y === act.spot.floor - 1, 2));
     }
-    return follow(g, wayTo(g, (x, y) => isSafe(act.spot, x, y) || y <= act.spot.floor - 3, 2));
+    return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) > 1 || y <= act.spot.floor - 3, 2));
   }
   if (style.noise === 'never') return {};
   if (style.noise === 'always') return { [Math.floor(rig.x / 9) % 2 === 0 ? 'right' : 'left']: true };

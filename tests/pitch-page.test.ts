@@ -79,7 +79,7 @@ describe('the sign of the Listener', () => {
     expect(text('.boss > span')).toBe('The Listener is waking up');
     play(LISTENER.wakeSeconds);
     expect(text('.boss > span')).toBe('The Listener');
-    listenerOf(game).act = { kind: 'listen', left: 1 };
+    listenerOf(game).act = { kind: 'listen', left: 1, of: 2 };
     play(0.1);
     expect(text('.boss > span')).toBe('The Listener is listening');
     expect(document.querySelector('.boss')?.classList.contains('listening')).toBe(true);
@@ -93,7 +93,7 @@ describe('the sign of the Listener', () => {
     ['a noise', false, 'The Listener', /heard you/],
   ] as const)('says that it comes for %s, before it does and after it broke the rig', (_, blind, name, end) => {
     const game = meet();
-    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
     listenerOf(game).act = { kind: 'rise', left: 0.5, spot, blind };
     Object.assign(game.rig, { y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });
     play(0.1);
@@ -163,7 +163,7 @@ describe('the sign of the Listener', () => {
     Object.assign(listenerOf(game), { act: { kind: 'roam', left: 9 }, x: 20.5 });
     play(2);
     expect(signs()).toEqual([true, true, true]);
-    listenerOf(game).act = { kind: 'listen', left: 1.9 };
+    listenerOf(game).act = { kind: 'listen', left: 1.9, of: 2 };
     play(0.1);
     expect(levelOf(130)).toBe(0);
     play(1.5);
@@ -175,7 +175,7 @@ describe('the sign of the Listener', () => {
 
   describe('on the screen', () => {
     afterEach(() => { vi.restoreAllMocks(); });
-    const spot = { column: 20, floor: CEILING + 8, top: CEILING + 4 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 8, top: CEILING + 4 };
     const shakeIn = (act: Act, x = 20): number => {
       const game = meet();
       Object.assign(listenerOf(game), { act, x });
@@ -190,7 +190,7 @@ describe('the sign of the Listener', () => {
       expect(near).toBeLessThan(0.15);
       expect(shakeIn({ kind: 'roam', left: 3 }, 2)).toBeLessThan(near);
       expect(shakeIn({ kind: 'rise', left: 1, spot, blind: false })).toBeGreaterThan(0);
-      expect(shakeIn({ kind: 'listen', left: 1 })).toBe(0);
+      expect(shakeIn({ kind: 'listen', left: 1, of: 2 })).toBe(0);
     });
 
     it('looks different when it comes for the engine: another color, and teeth that are shut', () => {
@@ -219,7 +219,7 @@ describe('the sign of the Listener', () => {
   });
 
   it('is saved at once when it breaks out, when it swallows a charge, and when a hollow falls in', () => {
-    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
     const saved = (): Game => {
       const loaded = loadGame(localStorage);
       if (loaded.kind !== 'loaded') throw new Error('the save did not load');

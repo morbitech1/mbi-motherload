@@ -102,7 +102,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
-const LISTENER_WAKES = 'That is the Listener. Make a noise and move away. The red arrow shows where it comes up. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
+const LISTENER_WAKES = 'That is the Listener. Make some noise and move away. It comes from any side, and the red arrow shows which. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
 
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {
@@ -131,7 +131,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
   doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
   wake: quill(LISTENER_WAKES),
-  half: quill('Half of it is gone, and so is its patience. When it misses, it comes again at once, right under you.'),
+  half: quill('Half of it is gone, and now it lies. It shows itself on one side and comes from another. The red arrow knows. And when it misses, it comes again at once, right where you are.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
 };
 
@@ -183,7 +183,7 @@ const RETURNS = {
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
     d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
-    half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
+    half: quill('Half of it is gone, so now it lies about its side. Trust the red arrow. And when it misses, it comes again at once.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;
