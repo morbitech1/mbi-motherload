@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buyPerk, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
+import { parseReport } from '../src/sim/report';
+import { unseal } from '../src/sim/seal';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { hurtKeeper } from '../src/sim/keeper';
 import { collectSave, readSave, sealSave, storeOf } from '../src/sim/transfer';
@@ -176,6 +178,25 @@ describe('a test save on its own page', () => {
     if (result.kind !== 'read') throw new Error(result.reason);
     expect(result.save).toMatchObject({ isTest: true, note: 'Try the fork.' });
     expect(loadGame(storeOf(result.save))).toMatchObject({ kind: 'loaded', game: { seed: 43 } });
+  });
+
+  it('is what goes along with feedback, and never the own game', async () => {
+    const server = vi.fn(async (_url: string, init: RequestInit) => new Response(null, { status: init.method === 'POST' ? 201 : 204 }));
+    vi.stubGlobal('fetch', server);
+    await open(await testCode(43, 'Try the fork.'));
+    button('feedback').click();
+    await until('Send feedback');
+    button('bug').click();
+    Object.assign(document.querySelector<HTMLTextAreaElement>('#screen textarea')!, { value: 'It hums.' }).dispatchEvent(new Event('input'));
+    button('send').click();
+    await until('Thank you');
+    vi.unstubAllGlobals();
+    const sealed = await unseal(String(server.mock.calls.at(-1)?.[1].body));
+    const result = await readSave((sealed.kind === 'open' && parseReport(sealed.content)?.save) || '');
+    if (result.kind !== 'read') throw new Error(result.reason);
+    expect(result.save).toMatchObject({ isTest: true, note: expect.stringMatching(/^Feedback of /) });
+    expect(loadGame(storeOf(result.save))).toMatchObject({ kind: 'loaded', game: { seed: 43 } });
+    button('back').click();
   });
 
   it('breaks a long word in its note, so a phone shows all of it', async () => {

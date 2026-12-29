@@ -68,10 +68,12 @@ export interface PracticeHooks {
   readonly onClose: (() => void) | undefined;
   readonly start: () => void;
   readonly controls: () => void;
+  /** The button to write to the people who make the game. */
+  readonly feedback: HTMLElement;
   readonly leaveText: string;
 }
 
-export function practiceView({ practice, met, note, choose, start, controls, onClose, leaveText }: PracticeHooks): MenuView {
+export function practiceView({ practice, met, note, choose, start, controls, feedback, onClose, leaveText }: PracticeHooks): MenuView {
   const { number, isOwnRig, leave } = practice;
   const strength = strengthOf(number);
   const boss = metAs(met, number);
@@ -93,6 +95,7 @@ export function practiceView({ practice, met, note, choose, start, controls, onC
       parts ? row('rig', 'Parts', isOwnRig ? 'As in your last fight' : 'All of tier 5', { isOwnRig: !isOwnRig }) : null,
       h('p', { class: 'dim' }, `${parts && isOwnRig ? `Their tiers: ${tiersOf(parts)}.` : 'Every part of your rig has tier 5.'} Your permanent upgrades count too.`),
       h('button', { class: 'wide', key: 'controls', onClick: controls }, 'Controls'),
+      feedback,
       h('button', { class: 'wide', key: 'leave', onClick: leave }, leaveText),
     ],
   };

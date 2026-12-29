@@ -18,13 +18,14 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
+import { cashIn, dropEndedSave, hasEnded, loadProfile, PROFILE_KEY } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
-import { leaveRun, noteOf } from './sim/transfer';
+import { lastStored, leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
-import { byId, h } from './ui/dom';
+import { byId, h, isField } from './ui/dom';
+import { showFeedback, type EndedRun } from './ui/feedback';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
@@ -103,6 +104,8 @@ let phase: Phase = 'title';
 let endTimer = 0;
 let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
+/** The last run that ended on this page. It goes nowhere but into a report, as a test save. */
+let lastEnded: EndedRun | null = null;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
 /** Whether a new game still has to note how far the run was that it replaces. The browser can refuse that at first. */
@@ -120,6 +123,7 @@ const transfer: TransferHooks = {
   isTest, page, openMenu, refresh: () => menu.refresh(), watchMenu: () => menu.watch(),
   onScreen: () => (phase === 'title' || isTaken() ? null : game),
   arrive: (toTest) => {
+    lastEnded = null;
     if (practice === null && toTest === isTest) showStart();
     else openPage(toTest);
   },
@@ -189,6 +193,7 @@ function begin(next: Game): void {
   game = next;
   takeSave(store, page);
   if (practice === null) {
+    lastEnded = null;
     const watched = watchGame(store, game, page);
     watch = watched.watch;
     banner.addEarlier(watched.earlier.length);
@@ -305,6 +310,7 @@ function showPractice(p: Practice, note?: string): void {
     },
     start: () => startPractice(chosen),
     controls: () => openMenu(() => controlsView(() => showPractice(chosen))),
+    feedback: feedbackButton(`Practice menu. ${said ?? ''}`.trim(), () => showPractice(chosen, said)),
     onClose: asked === null ? p.leave : undefined,
     leaveText: asked === null ? 'Back' : 'Back to the real game',
   }));
@@ -447,6 +453,13 @@ const TEST_TEXT = 'This is a test. Your own game is untouched.';
 
 const transferButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Transfer progress');
 
+/** `place` tells the people who read the report where the player was. */
+const feedbackButton = (place: string, back: () => void, isEnd = false): HTMLElement =>
+  h('button', {
+    class: 'wide', key: 'feedback',
+    onClick: () => void showFeedback(transfer, { place, practice: practice?.number ?? null, back, isEnd, ended: lastEnded }),
+  }, 'Send feedback');
+
 function showTitle(): void {
   if (practice !== null) { showPractice(practice); return; }
   phase = 'title';
@@ -471,6 +484,7 @@ function showTitle(): void {
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
       transferButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
+      feedbackButton('Title.', showTitle),
     ],
   }));
 }
@@ -580,6 +594,7 @@ function showPause(): void {
         if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
         else void showExport(transfer, { isTest, back: showPause });
       }),
+      feedbackButton('Pause menu.', showPause),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
@@ -596,6 +611,7 @@ function showPracticePause(p: Practice): void {
       h('button', { class: 'wide', key: 'again', onClick: () => startPractice(p) }, 'Start over'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Stop'),
       ...settings(),
+      feedbackButton('Pause menu.', () => showPracticePause(p)),
     ],
   }));
 }
@@ -620,7 +636,15 @@ function endRun(next: 'won' | 'wrecked', delay: number, then: () => void): void 
   endTimer = delay;
   const taken = isTaken();
   afterEnd = taken ? showTaken : then;
-  if (!taken) cashIn(store, game);
+  if (!taken) settle();
+}
+
+/** Puts the echoes of the run into the profile, unless they are there already. That erases the run, so a report gets it first. */
+function settle(): boolean {
+  const save = practice === null ? lastStored(store, game) : null;
+  const kept = cashIn(store, game);
+  if (save) lastEnded = { save, profile: store.getItem(PROFILE_KEY) };
+  return kept;
 }
 
 /** The run is still in its save then, because nothing gets erased before the profile has its echoes. */
@@ -647,7 +671,7 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
 /** `seen` are the achievements of the run, for a driver who comes back to this menu. */
 function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   // This does nothing if the echoes went to the profile when the rig was lost.
-  if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
+  if (!settle()) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = seen ?? banner.empty();
   openMenu(() => ({
@@ -659,6 +683,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
       game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showWreck(cause, unseen), true),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
       noticesView(unseen),
     ],
@@ -670,7 +695,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
  * an earlier page, and its echoes are stored already. This is the last the driver sees of it, so it does not come again.
  */
 function showWin(win: Win, seen?: readonly Notice[]): void {
-  if (win === game && !cashIn(store, game)) { showNotStored(game, () => showWin(win)); return; }
+  if (win === game && !settle()) { showNotStored(game, () => showWin(win)); return; }
   forgetWin(store, win);
   const unseen = seen ?? banner.empty();
   const next = loadProfile(store).bossesBeaten;
@@ -685,6 +710,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
       practiceButton(win, false, () => showWin(win, unseen)),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      feedbackButton(`Won against the ${bossName(win.bossNumber, win.bossKinds)}.`, () => showWin(win, unseen), true),
       noticesView(unseen),
     ],
   }));
@@ -919,7 +945,8 @@ window.addEventListener('resize', () => {
   if (way !== screenWay()) steer.release(); // The rig is somewhere else on the screen now, but the finger is not.
   way = screenWay();
   scene.zoom = zooms[way];
-  menu.refresh(); // The menus tell how much the screen shows.
+  // The menus tell how much the screen shows. The keyboard of a phone changes the size too, and a redraw would close it.
+  if (!isField(document.activeElement)) menu.refresh();
 });
 /**
  * The page may never come back once it is hidden, so this is the last sure moment to save. A window that only

@@ -135,6 +135,12 @@ describe('the built files', () => {
     expect(preview('echo open b').actions).toEqual([...onlyNodeVersion, ['actions/download-artifact', { name: files.name, path: 'site' }]]);
   });
 
+  // GitHub builds a pull request as it would be after the merge, and that commit is on no branch. Nobody could look it up later.
+  it.each([['checks', pull(16, 'opened'), 'b'], ['checks', push('a'), 'a'], ['publish', push('a'), 'a']] as const)('of the job %s know the commit that a report has to name', (job, github, commit) => {
+    const { log } = runJob(job, github, 'npm() { echo "npm $* for $VITE_COMMIT"; }; npx() { :; }; gh() { echo "$GITHUB_SHA"; }');
+    expect(log.split('\n')).toContain(`npm run build for ${commit}`);
+  });
+
   it.each([['of a push', push('a'), ':'], ['when a test fails', pull(16, 'opened'), '[ "$1" != test ]']])('are not handed over %s', (_, github, npm) => {
     expect(check(github, npm).actions.map(([action]) => action)).toEqual(['actions/checkout', 'actions/setup-node']);
   });

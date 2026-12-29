@@ -16,7 +16,7 @@ const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
 
 /** Keys that a menu still answers while the player types in it. */
 const LEAVES_TEXT: ReadonlySet<string> = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
-type Control = HTMLButtonElement | HTMLInputElement;
+type Control = HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement;
 
 /** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
 const DOUBLE_CLICK = 500;
@@ -116,16 +116,18 @@ export class MenuHost {
     return main ?? buttons[0];
   }
 
-  /** With the lines to type in. */
+  /** With the fields to type in. */
   private buttons(): Control[] {
-    return [...this.root.querySelectorAll<Control>('button, input:not([hidden])')].filter((b) => !b.disabled);
+    return [...this.root.querySelectorAll<Control>('button, input:not([hidden]), textarea')].filter((b) => !b.disabled);
   }
 
   private onKey(e: KeyboardEvent): void {
     if (!this.view || e.defaultPrevented) return;
     if (e.target instanceof HTMLInputElement && !LEAVES_TEXT.has(e.code)) return;
     const { onClose } = this.view;
-    if ((e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') && onClose) {
+    // Where there is a text to write, a player may start before the field has the focus.
+    const closes = e.code === 'Escape' || ((e.code === 'KeyE' || e.code === 'KeyP') && !this.root.querySelector('textarea'));
+    if (closes && onClose) {
       e.preventDefault();
       if (!e.repeat) onClose();
       return;
@@ -162,6 +164,7 @@ function nearest(start: Element, buttons: readonly Control[], dx: number, dy: nu
   let bestScore = Infinity;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();
+    if (r.width === 0) continue; // A hidden one seems to be in the corner.
     // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
     const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
     if (ahead < -4) continue;
