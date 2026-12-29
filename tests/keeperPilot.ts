@@ -17,9 +17,9 @@ export interface Style {
   readonly varies: number;
   /**
    * What they do about a sign while they are over the Keeper: what it asks for, straight up and wait whatever
-   * it is, or nothing at all.
+   * it is, off to the nearest side whatever it is, or nothing at all.
    */
-  readonly answer: 'fitting' | 'up' | 'none';
+  readonly answer: 'fitting' | 'up' | 'side' | 'none';
   /** How often they miss a sign completely. */
   readonly slips: number;
 }
@@ -29,6 +29,8 @@ export const STYLES = {
   quick: { reaction: 0.2, varies: 0.05, answer: 'fitting', slips: 0.02 },
   /** The way that beat it before it had more than spines. */
   hopper: { reaction: 0.3, varies: 0.08, answer: 'up', slips: 0.05 },
+  /** One answer that is right for each sign, but costs time, and the Keeper attacks a rig beside it too. */
+  leaver: { reaction: 0.3, varies: 0.08, answer: 'side', slips: 0.05 },
   careless: { reaction: 0.3, varies: 0, answer: 'none', slips: 0 },
 } as const satisfies Record<string, Style>;
 
@@ -197,6 +199,7 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
 
   if (style.answer === 'none') return land(0);
   if (style.answer === 'up' && isOver) return sign.kind === 'none' && free === null ? land(Math.max(-1.5, Math.min(1.5, dx))) : { up: rig.onBoss || rig.y + rig.vy * 0.2 > back - 2.4 };
+  if (style.answer === 'side' && isOver) return sign.kind === 'none' && free === null ? land(Math.max(-1.9, Math.min(1.9, outward * 1.9))) : go(view.x + outward * (BACK + 2.2), back - 1.5);
   switch (sign.kind) {
     case 'none': return free === null || isOver ? land(0) : go(view.x + outward * (BACK + 1.6), back - 1.5);
     case 'spines': return isOver ? hover() : go(view.x + outward * (BACK + 1.5), back - 2);

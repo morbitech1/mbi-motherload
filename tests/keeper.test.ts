@@ -285,9 +285,11 @@ describe('a driver with parts of shop tier 4 who needs 0.3 s to see a sign', () 
 });
 
 describe('the ways to fight the Keeper', () => {
-  const wins = (style: Style, tier = 4): number => Array.from({ length: 24 }, (_, i) => simulateKeeper(enterKeeper(i + 1, tier), style)).filter(({ won }) => won).length;
+  /** Out of 24 fights, with parts of shop tier 5. */
+  const wins = (style: Style): number => Array.from({ length: 24 }, (_, i) => simulateKeeper(enterKeeper(i + 1, 4), style)).filter(({ won }) => won).length;
 
   it('no longer wins by flying up at every sign and coming down again', () => { expect(wins(STYLES.hopper)).toBeLessThanOrEqual(4); });
+  it('does not win by leaving to the side at every sign', () => { expect(wins(STYLES.leaver)).toBeLessThanOrEqual(4); });
   it('does not win by staying on its back whatever happens', () => { expect(wins(STYLES.careless)).toBeLessThanOrEqual(2); });
   it('wins most of the time for a driver who does what each sign asks for', () => {
     const won = wins(STYLES.careful);
