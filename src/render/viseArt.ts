@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { biteOf, CHARGE_REACH, isWhole, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -21,11 +21,13 @@ const DANGER = '#ef4a4a';
 /** How long the teeth are, and how thick the plate is that they stand in. */
 const TOOTH_LENGTH = 1.2;
 const PLATE = 3;
+/** Tiles from one arrowhead to the next. A narrow screen shows at least three of them. */
+const ARROW_EVERY = 2;
 
 type Look = 'plain' | 'gap' | 'crack' | 'broken';
 
 const lookOf = (bite: Bite | null, side: Side, slot: number): Look =>
-  (!bite ? 'plain' : slot === bite.gap ? 'gap' : slot !== bite.crack ? 'plain' : bite.opened === side ? 'broken' : 'crack');
+  (!bite ? 'plain' : slot === bite.gap ? 'gap' : slot !== bite.crack || side !== bite.cracked || !isCrackLit(bite) ? 'plain' : bite.opened === side ? 'broken' : 'crack');
 
 /** One tooth between its gum and its tip, with the row `top` at its upper edge. */
 function drawTooth(ctx: Ctx, gum: number, top: number, slot: number, isDead: boolean): void {
@@ -59,8 +61,7 @@ function drawCracks(ctx: Ctx, gum: number, top: number, glow: number): void {
 }
 
 /** The room behind the cracked tooth, with the hinge at its back. */
-function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boolean, heat: number): void {
-  const back = out - VISE.roomDepth;
+function drawRoom(ctx: Ctx, out: number, back: number, top: number, time: number, flash: boolean, heat: number | null): void {
   const gum = out - TOOTH_LENGTH;
   ctx.fillStyle = '#2a1c18';
   ctx.fillRect(back - 0.9, top, gum - back + 0.95, 2);
@@ -70,13 +71,18 @@ function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boole
   ctx.fill();
   poly(ctx, [[gum - 0.05, top + 1.95], [gum + 0.42, top + 1.9], [gum + 0.18, top + 1.62], [gum - 0.05, top + 1.68]]);
   ctx.fill();
-  const glow = ctx.createRadialGradient(back - 0.3, top + 1, 0.1, back - 0.3, top + 1, 2.4);
-  glow.addColorStop(0, 'rgba(255,176,74,0.7)');
-  glow.addColorStop(1, 'rgba(255,176,74,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(back - 0.9, top, gum - back + 1.6, 2);
-  const isHot = heat > 0 && heat <= VISE.hotSeconds;
-  if (heat > 0) {
+  const x = back + HINGE.sticksOut - HINGE.radius;
+  // While the jaws open again, it is dark, because nothing drills it then.
+  const isOpen = heat !== null;
+  if (isOpen) {
+    const glow = ctx.createRadialGradient(back - 0.3, top + 1, 0.1, back - 0.3, top + 1, 2.4);
+    glow.addColorStop(0, 'rgba(255,176,74,0.7)');
+    glow.addColorStop(1, 'rgba(255,176,74,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(back - 0.9, top, gum - back + 1.6, 2);
+  }
+  const isHot = isOpen && heat > 0 && heat <= VISE.hotSeconds;
+  if (isOpen && heat > 0) {
     // It glows, and a red edge comes out of it as far as it will burn.
     const grown = isHot ? 1 : 1 - (heat - VISE.hotSeconds) / VISE.heatSign;
     const reach = VISE.heatReach + 0.2;
@@ -85,14 +91,14 @@ function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boole
     ctx.fillStyle = DANGER;
     ctx.fillRect(back + reach - 0.05, top, 0.1, 2);
   }
-  disc(ctx, back - 0.42, top + 1, 0.66);
-  ctx.fillStyle = flash ? '#ffffff' : isHot ? '#fff0c0' : heat > 0 ? DANGER : BRASS;
+  disc(ctx, x, top + 1, HINGE.radius);
+  ctx.fillStyle = flash ? '#ffffff' : !isOpen ? IRON : isHot ? '#fff0c0' : heat > 0 ? DANGER : BRASS;
   ctx.fill();
   ctx.lineWidth = 0.1;
   ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.save();
-  ctx.translate(back - 0.42, top + 1);
+  ctx.translate(x, top + 1);
   ctx.rotate(flash ? time * 9 : 0.4);
   ctx.fillStyle = INK;
   ctx.fillRect(-0.44, -0.09, 0.88, 0.18);
@@ -130,7 +136,7 @@ function drawJaw(ctx: Ctx, v: Vise, side: Side, time: number): void {
   for (let slot = -1; slot <= VISE.slots; slot++) {
     const y = top(slot);
     const look = isDead ? 'plain' : lookOf(bite, side, slot);
-    const back = look === 'gap' ? out - VISE.gapDepth : look === 'broken' ? out - VISE.roomDepth : gum;
+    const back = look === 'gap' ? out - VISE.gapDepth : look === 'broken' ? out - roomDepth(jaw) : gum;
     // A piece of the plate behind each tooth, so the gap goes right into it.
     ctx.fillStyle = isDead ? IRON_DARK : IRON;
     ctx.fillRect(gum - PLATE, y, back - gum + PLATE, VISE.slotRows + 0.02);
@@ -150,7 +156,7 @@ function drawJaw(ctx: Ctx, v: Vise, side: Side, time: number): void {
       glow.addColorStop(1, 'rgba(234,252,255,0.25)');
       ctx.fillStyle = glow;
       ctx.fillRect(back, y, out - back, VISE.slotRows);
-    } else if (look === 'broken') drawRoom(ctx, out, y, time, v.hurtFlash > 0, turn.kind === 'hinge' ? turn.heat : 0);
+    } else if (look === 'broken') drawRoom(ctx, out, back, y, time, v.hurtFlash > 0, turn.kind === 'hinge' ? turn.heat : null);
     else {
       ctx.save();
       if (isDead) { ctx.translate(gum, y + 1); ctx.rotate((hash2(slot, side) - 0.3) * 0.7); ctx.translate(-gum, -y - 1); }
@@ -197,26 +203,29 @@ function drawSlide(ctx: Ctx, left: number, right: number, y: number, by: -1 | 1,
   }
 }
 
-/** The light of the crack is bright as far as a charge gets to the tooth. */
-function drawReach(ctx: Ctx, v: Vise, top: number, strength: number, time: number): void {
-  if (v.turn.kind !== 'close') return;
-  for (const side of wholeSides(v)) {
-    const tip = tipsOf(v, side);
-    const away = side === 0 ? 1 : -1;
+/** Arrowheads in the light of the crack run to the jaw that has it. The light is bright as far as a charge gets to that tooth. */
+function drawWay(ctx: Ctx, v: Vise, { cracked }: Bite, length: number, top: number, strength: number, time: number): void {
+  const tip = tipsOf(v, cracked);
+  const away = cracked === 0 ? 1 : -1;
+  ctx.globalAlpha = strength;
+  if (v.turn.kind === 'close') {
+    const reach = Math.min(length, CHARGE_REACH);
     const glow = ctx.createLinearGradient(tip, 0, tip + away * CHARGE_REACH, 0);
     glow.addColorStop(0, 'rgba(255,176,74,0.55)');
     glow.addColorStop(1, 'rgba(255,176,74,0.22)');
-    ctx.globalAlpha = strength;
     ctx.fillStyle = glow;
-    ctx.fillRect(Math.min(tip, tip + away * CHARGE_REACH), top + 0.3, CHARGE_REACH, VISE.slotRows - 0.6);
-    // Arrowheads run toward the tooth.
-    ctx.fillStyle = AMBER_LIGHT;
-    const run = (time * 5) % 1.2;
-    for (let far = CHARGE_REACH - run; far > 0.2; far -= 1.2) {
-      const x = tip + away * far;
-      poly(ctx, [[x, top + 0.6], [x - away * 0.36, top + 1], [x, top + 1.4], [x - away * 0.12, top + 1]]);
-      ctx.fill();
-    }
+    ctx.fillRect(Math.min(tip, tip + away * reach), top + 0.3, reach, VISE.slotRows - 0.6);
+  }
+  ctx.fillStyle = AMBER_LIGHT;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.05;
+  // From the wall, so they do not jump when the jaw moves.
+  const run = (time * 5) % ARROW_EVERY;
+  for (let far = Math.ceil(across(cracked, tip) / ARROW_EVERY) * ARROW_EVERY + ARROW_EVERY - run; far < across(cracked, tip) + length - 0.3; far += ARROW_EVERY) {
+    const x = across(cracked, far);
+    poly(ctx, [[x + away * 0.2, top + 0.5], [x - away * 0.3, top + 1], [x + away * 0.2, top + 1.5], [x + away * 0.02, top + 1]]);
+    ctx.fill();
+    ctx.stroke();
   }
 }
 
@@ -242,8 +251,8 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
 
   if (grind && grind.left < VISE.grindSeconds) drawSlide(ctx, left, right, gap + VISE.slotRows / 2, grind.by, time);
 
+  if (!isCrackLit(bite)) { ctx.restore(); return; }
   const crack = slotTop(bite, bite.crack);
-  drawReach(ctx, v, crack, flicker, time);
   for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
     const pulse = 0.55 + 0.3 * Math.sin(time * 7 + at * 5);
     ctx.globalAlpha = flicker * pulse;
@@ -253,6 +262,7 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
     ctx.fillStyle = AMBER_LIGHT;
     ctx.fillRect(left, crack + at - width * 0.3, right - left, width * 0.6);
   }
+  drawWay(ctx, v, bite, right - left, crack, flicker, time);
   ctx.restore();
 }
 

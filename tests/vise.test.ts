@@ -8,7 +8,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
-  across, biteOf, hingeOf, isHot, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
+  across, biteOf, isHot, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
 } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { bossAt, DT, plainGame, run, until, viseOf } from './helpers';
@@ -28,7 +28,8 @@ function meet(seed = 1, x = 20.5, y = CEILING + 7): { readonly g: Game; readonly
 }
 
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
-  first: 1, meet: 20, gap: 1, crack: 4, lag: 4, way: 0, crank: 5, stop: 0, grind: null, caught: false, opened: null, ...over,
+  // The jaw that comes first has the cracked tooth, unless a test says otherwise.
+  first: 1, meet: 20, gap: 1, cracked: over.opened ?? over.first ?? 1, crack: 4, shows: 0, guard: null, lag: 4, way: 0, crank: 5, stop: 0, grind: null, caught: false, opened: null, ...over,
 });
 /** The jaws are on their way, as far as the bite says. */
 function close(v: Vise, bite: Bite): void {
@@ -352,7 +353,7 @@ describe('at the hinge', () => {
     hold(g, middleOf(bite, crack), 0.8, { right: true });
     expect(g.rig.x).toBeGreaterThan(13);
     hold(g, middleOf(bite, crack), 2, { left: true });
-    expect(hingeOf(v)!.right).toBeCloseTo(g.rig.x - RIG.halfWidth, 1);
+    expect(drillsBoss(g)).toBe('left');
   });
 
   it('answers the drill in more than one way, each with its own sign', () => {
