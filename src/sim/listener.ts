@@ -7,9 +7,9 @@ import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
 
 /**
- * A blind thing in the ground under the chamber, which is packed with loose ground. It goes for the last loud
- * thing and bursts out there. In a hollow it cannot pull back at once, and hangs there with its throat open. Only
- * then the drill gets to it.
+ * A blind thing in the ground around the chamber, which is packed with loose ground. It goes for the last loud
+ * thing and bursts out there, from any side. In a hollow it cannot pull back at once, and hangs there with its
+ * throat open. Only then the drill gets to it.
  */
 export const LISTENER = {
   hp: 1_300,
@@ -17,21 +17,32 @@ export const LISTENER = {
   wakeSeconds: 10,
   againSeconds: 3,
   drillDamagePerSecond: 12.5,
-  /** It breaks out over this many columns to each side of the middle one, and this many rows up from the floor there. */
+  /** From below and from above, it breaks out over this many columns to each side of the middle one, and this many rows up from the floor there. */
   side: 1,
   rows: 4,
+  /** From the left and from the right, it takes this many rows, and goes this many columns past the middle one. */
+  tall: 3,
+  past: 1,
+  /** It only comes from a side with this many rows or columns of ground behind the place, and that ground may have one gap. So a tunnel is a way out, and not a way in. */
+  behind: 2,
+  /** It never comes from the same side more often than this in a row. */
+  sameSide: 2,
   /** Half the width of its open throat. */
   throat: 1.3,
   /** A charge that goes off in its throat does this many times its damage. With more, a few of them would beat it without the drill. */
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,
-  comeSeconds: 0.4,
+  comeSeconds: [0.4, 1.2],
+  /** It answers the first, the second, or the third tile that the drill cuts. These are the odds each time. Anything louder brings it at once. */
+  answers: [1 / 3, 1 / 2, 1],
+  /** When it lets a noise pass, it stays awake for at least so long. So a driver can try again before it listens. */
+  stirSeconds: 1.6,
   /** How fast it wanders while it has nothing to go for. */
   wander: 4,
   /** The rumble lasts about this long before it stops to listen. */
   roamSeconds: [2.4, 4.6],
-  listenSeconds: 2,
+  listenSeconds: [1.5, 3],
   /** It hears nothing in the first moment, because a driver needs time to notice that the rumble is gone. A dig from then is forgiven to its end. */
   settleSeconds: 0.5,
   /** After so many times in a row in which it heard nothing, it goes for the hum of the engine. */
@@ -41,6 +52,9 @@ export const LISTENER = {
   quickSeconds: 0.85,
   /** No sign is ever shorter than this. */
   minSign: 0.75,
+  /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
+  feintShare: 0.5,
+  feintSeconds: 0.8,
   burstSeconds: 0.3,
   gapeSeconds: 4,
   /** For so long before its throat snaps shut, it trembles. */
@@ -57,24 +71,32 @@ export type Noise = 'drill' | 'slam' | 'charge' | 'blast';
 /** Where something was loud: the column, and the row of the ground below it. */
 interface Heard { readonly x: number; readonly floor: number; readonly what: Noise }
 
+/** Where it comes from. */
+export const SIDES = ['below', 'left', 'right', 'above'] as const;
+export type Side = (typeof SIDES)[number];
+
 /** Where it bursts out. It opens the ground from the row `top` to the one above `floor`. */
-export interface Spot { readonly column: number; readonly floor: number; readonly top: number }
+export interface Spot { readonly side: Side; readonly column: number; readonly floor: number; readonly top: number }
+
+export interface Area { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number }
 
 export type Act =
   /** It wakes up, and is still deaf. */
   | { kind: 'wake'; left: number }
   /** It rumbles, and wanders under the ground. */
   | { kind: 'roam'; left: number }
-  /** It lies still and listens. */
-  | { kind: 'listen'; left: number }
+  /** It lies still and listens, for `of` seconds in all. */
+  | { kind: 'listen'; left: number; readonly of: number }
   /** It is on its way to the last noise. A new one draws it away. */
   | { kind: 'come'; left: number }
+  /** It shows a sign at `lie`, and will come out at `spot`. */
+  | { kind: 'feint'; left: number; readonly lie: Spot; readonly spot: Spot }
   /** The sign before it bursts out. `blind` is for when it goes for the engine. Then it keeps its throat shut. */
   | { kind: 'rise'; left: number; readonly spot: Spot; readonly blind: boolean }
   | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly again: boolean; readonly blind: boolean }
   /** It hangs in a hollow with its throat open. */
   | { kind: 'gape'; left: number; readonly spot: Spot }
-  /** Goes back into the ground, and comes up `again` under the rig if it is frantic and has missed. */
+  /** Goes back into the ground, and comes `again` for the rig, from another side, if it is frantic and has missed. */
   | { kind: 'sink'; left: number; readonly spot: Spot; readonly again: boolean };
 
 export interface Listener extends BossState {
@@ -88,6 +110,10 @@ export interface Listener extends BossState {
   quiet: number;
   /** The column that it wanders to. */
   goal: number;
+  /** How many noises it has let pass since it came the last time. */
+  passed: number;
+  /** The sides that it came from, with the last one at the end. It keeps only as many as it needs. */
+  sides: readonly Side[];
 }
 
 export const listenerHealth = (bossNumber: number, bossKinds?: number): number => LISTENER.hp * bossStrength(bossNumber, bossKinds).health;
@@ -95,7 +121,7 @@ export const listenerHealth = (bossNumber: number, bossKinds?: number): number =
 export function createListener(bossNumber: number, bossKinds?: number): Listener {
   return {
     kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
-    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2,
+    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2, passed: 0, sides: [],
   };
 }
 
@@ -121,25 +147,69 @@ const pace = (g: Game, l: Listener): number => bossStrength(g.bossNumber, g.boss
 const sign = (g: Game, l: Listener, seconds: number): number => Math.max(LISTENER.minSign, seconds * pace(g, l));
 
 /** Whether the ground shakes, because it moves in it. */
-export const isRumbling = ({ act }: Listener): boolean => act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'rise';
-
-/** The columns that it breaks through, from the left edge to the right one. */
-export const spotSides = ({ column }: Spot): { readonly left: number; readonly right: number } =>
-  ({ left: column - LISTENER.side, right: column + LISTENER.side + 1 });
+export const isRumbling = ({ act }: Listener): boolean => act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'feint' || act.kind === 'rise';
 
 const middleOf = ({ column }: Spot): number => column + 0.5;
+
+/** The ground that it breaks open. */
+export function boxOf({ side, column, floor, top }: Spot): Area {
+  const long = LISTENER.rows - LISTENER.past - 1;
+  const wide = LISTENER.side;
+  switch (side) {
+    case 'below':
+    case 'above': return { left: column - wide, right: column + wide + 1, top, bottom: floor };
+    case 'left': return { left: column - long, right: column + LISTENER.past + 1, top, bottom: floor };
+    case 'right': return { left: column - LISTENER.past, right: column + long + 1, top, bottom: floor };
+    default: {
+      const _exhaustive: never = side;
+      return _exhaustive;
+    }
+  }
+}
+
+/** All that it hits: the place where it breaks out, and everything behind that, because its neck is there. */
+export function pathOf(spot: Spot): Area {
+  const box = boxOf(spot);
+  switch (spot.side) {
+    case 'below': return { ...box, bottom: FLOOR };
+    case 'above': return { ...box, top: CEILING };
+    case 'left': return { ...box, left: 0 };
+    case 'right': return { ...box, right: WORLD.width };
+    default: {
+      const _exhaustive: never = spot.side;
+      return _exhaustive;
+    }
+  }
+}
 
 /** Its open throat is level with the floor of the hollow, and the rig can stand in it. */
 export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
   (act.kind === 'gape' ? [{ left: middleOf(act.spot) - LISTENER.throat, right: middleOf(act.spot) + LISTENER.throat, top: act.spot.floor }] : []);
 
-/** The next hit, from the moment that its sign shows. It comes from so far below the floor and the rig that an arrow to it points down. */
-const FROM_BELOW = 2.5;
+/** So far behind the place and the rig is what the arrow points to, so it always shows the side. */
+const BEHIND = 2.5;
+function sourceOf(spot: Spot, x: number, y: number): { readonly x: number; readonly y: number } {
+  const { left, right, top, bottom } = boxOf(spot);
+  switch (spot.side) {
+    case 'below': return { x: middleOf(spot), y: Math.max(bottom, y) + BEHIND };
+    case 'above': return { x: middleOf(spot), y: Math.min(top, y) - BEHIND };
+    case 'left': return { x: Math.min(left, x) - BEHIND, y: clamp(y, top, bottom) };
+    case 'right': return { x: Math.max(right, x) + BEHIND, y: clamp(y, top, bottom) };
+    default: {
+      const _exhaustive: never = spot.side;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The next hit, from the moment that a sign shows. A false sign does not fool the splinter. */
 export function listenerDangers({ rig }: Game, { act }: Listener): readonly Danger[] {
   switch (act.kind) {
+    case 'feint': return [{ ...sourceOf(act.spot, rig.x, rig.y), soon: act.left + LISTENER.minSign, what: act.spot }];
     case 'rise':
-    case 'burst':
-    case 'gape': return act.kind === 'gape' && act.left > LISTENER.closeSeconds ? [] : [{ x: middleOf(act.spot), y: Math.max(act.spot.floor, rig.y) + FROM_BELOW, soon: act.left, what: act }];
+    case 'burst': return [{ ...sourceOf(act.spot, rig.x, rig.y), soon: act.left, what: act.spot }];
+    // The throat is under the rig then, whatever side it came from.
+    case 'gape': return act.left > LISTENER.closeSeconds ? [] : [{ ...sourceOf({ ...act.spot, side: 'below' }, rig.x, rig.y), soon: act.left, what: act }];
     case 'wake':
     case 'roam':
     case 'listen':
@@ -152,8 +222,9 @@ export function listenerDangers({ rig }: Game, { act }: Listener): readonly Dang
   }
 }
 
-/** How many rows over its floor count for a hollow. */
+/** How many rows over its floor count for a hollow. The drill can make a hole in that floor, and the hollow is still one if the hole is this deep. */
 const HOLLOW_ROWS = 3;
+const HOLE_ROWS = 3;
 
 /** The first solid row at or under a point, for something as wide as the rig. */
 function floorUnder(world: World, x: number, feet: number): number {
@@ -165,47 +236,96 @@ function floorUnder(world: World, x: number, feet: number): number {
 }
 
 /**
- * The place around a noise. It never opens the ground above the chamber. After a noise in the first rows it comes
- * from deeper ground, so that its hole is a hollow there too.
+ * The place around a noise, for an attack from this side. It never opens the ground above the chamber. After a
+ * noise in the first rows it takes deeper ground, so that its hole is a hollow there too.
  */
-function spotAt(x: number, floor: number): Spot {
+function spotAt(side: Side, x: number, floor: number): Spot {
   const column = clamp(Math.floor(x), LISTENER.side, WORLD.width - 1 - LISTENER.side);
   const row = clamp(floor, CEILING + HOLLOW_ROWS, FLOOR);
-  return { column, floor: row, top: Math.max(CEILING, row - LISTENER.rows) };
+  const rows = side === 'left' || side === 'right' ? LISTENER.tall : LISTENER.rows;
+  return { side, column, floor: row, top: Math.max(CEILING, row - rows) };
 }
 
-/** Right under the rig, and up to it if it flies. */
-function spotUnder({ rig, world }: Game): Spot {
-  const spot = spotAt(rig.x, floorUnder(world, rig.x, rig.y + RIG.halfHeight));
+/** Where the rig is, also if it flies. */
+function spotOfRig({ rig, world }: Game, side: Side): Spot {
+  const floor = floorUnder(world, rig.x, rig.y + RIG.halfHeight);
+  if (side === 'left' || side === 'right') return spotAt(side, rig.x, Math.min(floor, Math.floor(rig.y) + 2));
+  const spot = spotAt(side, rig.x, floor);
   return { ...spot, top: clamp(Math.floor(rig.y) - 1, CEILING, spot.top) };
 }
 
-function isHollow(world: World, { column, floor }: Spot): boolean {
+function countOpen(world: World, { left, right, top, bottom }: Area): number {
   let open = 0;
-  for (let y = floor - HOLLOW_ROWS; y < floor; y++) {
-    for (let x = column - 1; x <= column + 1; x++) if (y >= CEILING && getCell(world, x, y) === CELL.empty) open++;
-  }
-  return open >= LISTENER.hollowCells;
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) if (getCell(world, x, y) === CELL.empty) open++;
+  return open;
 }
 
-/** Something is loud here. The ground above the chamber keeps it out, so nobody can call it from where it cannot hit back. */
-export function hear(g: Game, l: Listener, what: Noise, x: number, y: number): void {
+function isHollow(world: World, { column, floor }: Spot): boolean {
+  for (let hole = 0; hole <= HOLE_ROWS; hole++) {
+    const bottom = floor - hole;
+    if (countOpen(world, { left: column - 1, right: column + 2, top: Math.max(CEILING, bottom - HOLLOW_ROWS), bottom }) >= LISTENER.hollowCells) return true;
+  }
+  return false;
+}
+
+/** Whether there is ground for it to come out of. The bottom of the world always is. */
+function hasGround(world: World, spot: Spot): boolean {
+  const { left, right, top, bottom } = boxOf(spot);
+  const isPacked = (behind: Area): boolean => countOpen(world, behind) <= 1;
+  switch (spot.side) {
+    case 'below': return true;
+    case 'above': return top - LISTENER.behind >= CEILING && isPacked({ left, right, top: top - LISTENER.behind, bottom: top });
+    case 'left': return left - LISTENER.behind >= 0 && isPacked({ left: left - LISTENER.behind, right: left, top, bottom });
+    case 'right': return right + LISTENER.behind <= world.width && isPacked({ left: right, right: right + LISTENER.behind, top, bottom });
+    default: {
+      const _exhaustive: never = spot.side;
+      return _exhaustive;
+    }
+  }
+}
+
+/** The places from which it can come now. `last` is the side of an attack that it follows up. */
+function choices(g: Game, l: Listener, at: (side: Side) => Spot, last: Side | null): readonly Spot[] {
+  const isWorn = (side: Side): boolean => l.sides.length === LISTENER.sameSide && l.sides.every((it) => it === side);
+  const found = SIDES.filter((side) => side !== last && !isWorn(side)).map(at).filter((spot) => hasGround(g.world, spot));
+  // In a tunnel or at a wall, there may be nothing else.
+  return found.length > 0 ? found : [at('below')];
+}
+
+const oneOf = <T>(g: Game, list: readonly T[]): T => pick(list, Math.floor(g.rng() * list.length));
+
+/**
+ * Something is loud here. The ground above the chamber keeps it out, so nobody can call it from where it cannot hit back.
+ * A dig is loud in every step, and `isNew` marks its first one.
+ */
+export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, isNew = true): void {
   if (l.mode !== 'fighting' || y <= CEILING) return;
   const { act } = l;
   switch (act.kind) {
     case 'roam':
-      l.act = { kind: 'come', left: LISTENER.comeSeconds };
+      if (what === 'drill') {
+        if (!isNew) return;
+        if (g.rng() >= pick(LISTENER.answers, l.passed)) {
+          l.passed += 1;
+          l.quiet = 0;
+          l.goal = x;
+          act.left = Math.max(act.left, LISTENER.stirSeconds);
+          g.events.push({ kind: 'stirred', x, y, times: l.passed });
+          return;
+        }
+      }
+      l.act = comeTo(g);
       break;
     case 'come': break;
     case 'listen':
       // A blast, from a charge that a rig in the shaft had set before it left.
-      if (!isInArena(g)) { l.act = { kind: 'come', left: LISTENER.comeSeconds }; break; }
-      if (act.left > LISTENER.listenSeconds - LISTENER.settleSeconds) return;
-      l.quiet = 0;
-      l.act = rise(g, l, LISTENER.quickSeconds, spotUnder(g), false);
+      if (!isInArena(g)) { l.act = comeTo(g); break; }
+      if (act.of - act.left < LISTENER.settleSeconds) return;
+      l.act = attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: false });
       return;
     // It is deaf, it has made up its mind, or it is busy.
     case 'wake':
+    case 'feint':
     case 'rise':
     case 'burst':
     case 'gape':
@@ -219,15 +339,15 @@ export function hear(g: Game, l: Listener, what: Noise, x: number, y: number): v
   l.heard = { x, floor: floorUnder(g.world, x, y), what };
 }
 
-const isInSpot = (spot: Spot, x: number, y: number): boolean => {
-  const { left, right } = spotSides(spot);
-  return x > left && x < right && y > spot.top;
+const isInPath = (spot: Spot, x: number, y: number): boolean => {
+  const { left, right, top, bottom } = pathOf(spot);
+  return x > left && x < right && y > top && y < bottom + 1;
 };
 
 /** Whether it is on its way to this charge. The charge then waits for it, so it always gets there in time. */
 export const isBait = (l: Listener, charge: Charge): boolean =>
   l.mode === 'fighting' && ((l.act.kind === 'come' && l.heard?.what === 'charge' && Math.floor(l.heard.x) === Math.floor(charge.x))
-    || (l.act.kind === 'rise' && isInSpot(l.act.spot, charge.x, charge.y)));
+    || ((l.act.kind === 'feint' || l.act.kind === 'rise') && isInPath(l.act.spot, charge.x, charge.y)));
 
 export function hurtListener(g: Game, l: Listener, amount: number): void {
   // A rig that was lost in this same step has not won.
@@ -245,7 +365,7 @@ export function listenerBlast(g: Game, l: Listener, x: number, y: number, radius
   const { act } = l;
   if (act.kind !== 'gape' && act.kind !== 'burst') return null;
   const { floor } = act.spot;
-  const { left, right } = spotSides(act.spot);
+  const { left, right } = boxOf(act.spot);
   if (blastGap(x, y, { left, right, top: floor - 1, bottom: floor + 1 }) > radius + 1) return null;
   // A charge lies in the throat, and the weight of the rig only hits its edge.
   const isInside = act.kind === 'gape' && Math.abs(x - middleOf(act.spot)) < LISTENER.throat && y < floor && y > floor - 1;
@@ -261,7 +381,7 @@ export function listenerBlast(g: Game, l: Listener, x: number, y: number, radius
 
 /** Swallows the charges that lie where it bursts out. They go off inside it. */
 function swallow(g: Game, l: Listener, spot: Spot): void {
-  for (const charge of g.charges.filter(({ x, y }) => isInSpot(spot, x, y))) {
+  for (const charge of g.charges.filter(({ x, y }) => isInPath(spot, x, y))) {
     g.charges.splice(g.charges.indexOf(charge), 1);
     if (l.braced > 0) { g.events.push({ kind: 'hitWasted', why: 'The Listener is braced' }); continue; }
     // It hears a charge that falls from high up, and spits it out.
@@ -272,13 +392,26 @@ function swallow(g: Game, l: Listener, spot: Spot): void {
   }
 }
 
-/** Hits the rig if any of it is in these columns, between these rows. */
-function strike(g: Game, spot: Spot, top: number, bottom: number, blind: boolean): void {
+/** Which way it throws the rig: out of its way if it comes from a side, and otherwise off its middle. */
+function throwOf({ rig }: Game, spot: Spot): number {
+  switch (spot.side) {
+    case 'left': return 1;
+    case 'right': return -1;
+    case 'below':
+    case 'above': return rig.x < middleOf(spot) ? -1 : 1;
+    default: {
+      const _exhaustive: never = spot.side;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Hits the rig if any of it is in this area. */
+function strike(g: Game, spot: Spot, { left, right, top, bottom }: Area, blind: boolean): void {
   const { rig } = g;
-  const { left, right } = spotSides(spot);
   const grace = RIG.halfWidth * 0.6;
   if (rig.x + grace <= left || rig.x - grace >= right || rig.y + RIG.halfHeight <= top || rig.y - RIG.halfHeight >= bottom) return;
-  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, (rig.x < middleOf(spot) ? -1 : 1) * 7, -4)) return;
+  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, throwOf(g, spot) * 7, -4)) return;
   g.events.push({ kind: 'caught' });
   // A dig goes on to its end. The push would only throw the rig around after that.
   if (rig.action.kind === 'digging') Object.assign(rig, { vx: 0, vy: 0 });
@@ -287,8 +420,8 @@ function strike(g: Game, spot: Spot, top: number, bottom: number, blind: boolean
 function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const wasHollow = isHollow(g.world, spot);
   const stuck = !blind && wasHollow;
-  const { left, right } = spotSides(spot);
-  for (let y = spot.top; y < spot.floor; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
+  const { left, right, top, bottom } = boxOf(spot);
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
   l.x = middleOf(spot);
   g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow && isHollow(g.world, spot) });
   swallow(g, l, spot);
@@ -299,7 +432,8 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
 function caveIn(g: Game, { column, floor, top }: Spot): void {
   const { world, rig } = g;
   const keep = openWaysHome(world, Math.floor(rig.x), Math.floor(rig.y), (_, y) => y === CEILING - 1);
-  for (let y = top; y < floor; y++) {
+  // The noise may have been in a hole in the floor of it. All of the hollow goes then.
+  for (let y = Math.max(CEILING, Math.min(top, floor - HOLLOW_ROWS - HOLE_ROWS)); y < floor; y++) {
     for (let x = column - 3; x <= column + 3; x++) {
       const isNear = Math.abs(x + 0.5 - rig.x) < 1.6 && Math.abs(y + 0.5 - rig.y) < 1.6;
       if (x < 0 || x >= world.width || isNear || keep.has(y * world.width + x) || getCell(world, x, y) !== CELL.empty) continue;
@@ -311,51 +445,92 @@ function caveIn(g: Game, { column, floor, top }: Spot): void {
 
 /** A dig cannot stop halfway. So one that began before the driver could know better does not count, however slow the drill is. */
 const isForgiven = ({ act }: Listener, elapsed: number): boolean =>
-  act.kind === 'listen' && LISTENER.listenSeconds - act.left - elapsed < LISTENER.settleSeconds;
+  act.kind === 'listen' && act.of - act.left - elapsed < LISTENER.settleSeconds;
+
+const between = (g: Game, [least, most]: readonly [number, number]): number => least + g.rng() * (most - least);
 
 function roam(g: Game, l: Listener): Act {
-  const [least, most] = LISTENER.roamSeconds;
   // It has no idea where the rig is, so it wanders around where it was last.
   l.goal = clamp(l.x + (g.rng() - 0.5) * 16, 2, WORLD.width - 2);
-  return { kind: 'roam', left: (least + g.rng() * (most - least)) * pace(g, l) };
+  return { kind: 'roam', left: between(g, LISTENER.roamSeconds) * pace(g, l) };
 }
+
+function listen(g: Game): Act {
+  const of = between(g, LISTENER.listenSeconds);
+  return { kind: 'listen', left: of, of };
+}
+
+/** It does not always set out at once. */
+const comeTo = (g: Game): Act => ({ kind: 'come', left: between(g, LISTENER.comeSeconds) });
 
 function rise(g: Game, l: Listener, seconds: number, spot: Spot, blind: boolean): Act {
   g.events.push({ kind: 'bossWindup', attack: 'rise' });
   return { kind: 'rise', left: sign(g, l, seconds), spot, blind };
 }
 
+interface Plan {
+  readonly seconds: number;
+  readonly blind: boolean;
+  /** The side of the attack that this one follows. It then comes from another one. */
+  readonly after?: Side;
+  readonly canFeint?: boolean;
+}
+
+/** Picks a side, and shows the sign for it, or first a false one. */
+function attack(g: Game, l: Listener, at: (side: Side) => Spot, { seconds, blind, after, canFeint = false }: Plan): Act {
+  const spots = choices(g, l, at, after ?? null);
+  const spot = oneOf(g, spots);
+  l.quiet = 0;
+  l.passed = 0;
+  l.heard = null;
+  l.sides = [...l.sides, spot.side].slice(-LISTENER.sameSide);
+  const lies = spots.filter(({ side }) => side !== spot.side);
+  if (!canFeint || !isFrantic(g, l) || lies.length === 0 || g.rng() >= LISTENER.feintShare) return rise(g, l, seconds, spot, blind);
+  g.events.push({ kind: 'bossWindup', attack: 'feint' });
+  return { kind: 'feint', left: sign(g, l, LISTENER.feintSeconds), lie: oneOf(g, lies), spot };
+}
+
 /** What comes after this act. */
 function nextAct(g: Game, l: Listener, act: Act): Act {
   switch (act.kind) {
     case 'wake': return roam(g, l);
-    case 'roam': return { kind: 'listen', left: LISTENER.listenSeconds };
+    case 'roam': return listen(g);
     case 'listen':
       l.quiet += 1;
       if (l.quiet < LISTENER.patience || !isInArena(g)) return roam(g, l);
-      l.quiet = 0;
-      return rise(g, l, LISTENER.riseSeconds, spotUnder(g), true);
+      return attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.riseSeconds, blind: true });
     case 'come': {
       const { heard } = l;
       if (!heard) return roam(g, l);
       if (Math.abs(l.x - heard.x) > 0.5) return act;
-      l.heard = null;
-      return rise(g, l, LISTENER.riseSeconds, spotAt(heard.x, heard.floor), false);
+      return attack(g, l, (side) => spotAt(side, heard.x, heard.floor), { seconds: LISTENER.riseSeconds, blind: false, canFeint: true });
     }
+    // Everybody has seen by now that something comes, so this sign is a short one.
+    case 'feint': return rise(g, l, LISTENER.quickSeconds, act.spot, false);
     case 'rise': return burst(g, l, act.spot, act.blind);
     case 'burst':
       return act.stuck ? { kind: 'gape', left: LISTENER.gapeSeconds, spot: act.spot } : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: act.again };
     case 'gape':
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
-      strike(g, act.spot, act.spot.floor - 1.6, act.spot.floor + 1, false);
+      strike(g, act.spot, { left: middleOf(act.spot) - 1.5, right: middleOf(act.spot) + 1.5, top: act.spot.floor - 1.6, bottom: act.spot.floor + 1 }, false);
       caveIn(g, act.spot);
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: false };
-    case 'sink': return act.again && isInArena(g) ? rise(g, l, LISTENER.quickSeconds, spotUnder(g), true) : roam(g, l);
+    case 'sink':
+      if (!act.again || !isInArena(g)) return roam(g, l);
+      return attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: act.spot.side });
     default: {
       const _exhaustive: never = act;
       return _exhaustive;
     }
   }
+}
+
+function hearDrill(g: Game, l: Listener): void {
+  const { action } = g.rig;
+  if (action.kind !== 'digging' || isForgiven(l, action.elapsed)) return;
+  // The hole that the drill makes in the floor counts, or the rig would be safe in it.
+  const [x, y] = action.dir === 'down' ? [action.tx + 0.5, action.ty + 1] : [action.fromX, action.fromY + RIG.halfHeight];
+  hear(g, l, 'drill', x, y, action.elapsed === 0);
 }
 
 export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number): void {
@@ -372,12 +547,12 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
     return;
   }
 
-  if (rig.action.kind === 'digging' && !isForgiven(l, rig.action.elapsed)) hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight);
+  hearDrill(g, l);
   const { act } = l;
   act.left -= dt;
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
-  if (act.kind === 'burst') strike(g, act.spot, act.spot.top, FLOOR, act.blind);
+  if (act.kind === 'burst') strike(g, act.spot, pathOf(act.spot), act.blind);
   if (act.left <= 0) l.act = nextAct(g, l, act);
 
   if (!rig.onBoss || !drilling || l.act.kind !== 'gape') return;

@@ -65,6 +65,16 @@ class Gauge {
   }
 }
 
+/** What the Listener does, for those who play without sound. */
+function newsOf({ boss }: Game): string {
+  if (boss.kind !== 'listener' || boss.mode !== 'fighting') return '';
+  const { act, passed } = boss;
+  if (act.kind === 'wake') return ' is waking up';
+  if (act.kind === 'listen') return ' is listening';
+  if (act.kind === 'come' || (act.kind === 'roam' && passed > 0)) return ' heard something';
+  return act.kind === 'rise' && act.blind ? ' hears your engine' : '';
+}
+
 export class Hud {
   private readonly root = byId('hud');
   private readonly fuel = new Gauge('Fuel', 'fuel');
@@ -169,11 +179,8 @@ export class Hud {
     this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.boss.classList.toggle('won', isWon);
-    // Without sound, nobody could hear the rumble stop.
-    const act = g.boss.kind === 'listener' && g.boss.mode === 'fighting' ? g.boss.act : null;
-    const does = act?.kind === 'listen' ? ' is listening' : act?.kind === 'wake' ? ' is waking up' : act?.kind === 'rise' && act.blind ? ' hears your engine' : '';
-    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${does}`);
-    this.boss.classList.toggle('listening', act?.kind === 'listen');
+    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${newsOf(g)}`);
+    this.boss.classList.toggle('listening', g.boss.kind === 'listener' && g.boss.mode === 'fighting' && g.boss.act.kind === 'listen');
     this.bossTracks.hidden = isWon;
     setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');
     const health = bossHealth(g);

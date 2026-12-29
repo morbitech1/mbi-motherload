@@ -1,7 +1,7 @@
 import { RIG, SIGHT, WORLD } from '../config';
 import { LAMP_ROWS } from '../data/parts';
 import { clamp, lerp, pick, smoothstep } from '../util';
-import { spotSides, type Listener } from './listener';
+import { boxOf, type Listener } from './listener';
 import { partValue, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid } from './world';
@@ -72,9 +72,9 @@ export const isChamberLit = (g: Game): boolean => !darkener(g) && (inChamber(g) 
 function isInThroatGlow(g: Game, x: number, y: number): boolean {
   const act = darkener(g)?.act;
   if (act?.kind !== 'burst' && act?.kind !== 'gape') return false;
-  const { left, right } = spotSides(act.spot);
+  const { left, right, top, bottom } = boxOf(act.spot);
   const across = Math.max(left - (x + 0.5), x + 0.5 - right, 0);
-  const down = Math.max(act.spot.top - (y + 0.5), y + 0.5 - act.spot.floor, 0);
+  const down = Math.max(top - (y + 0.5), y + 0.5 - bottom, 0);
   return Math.hypot(across, down) <= SIGHT.throatGlow - 1.5;
 }
 
@@ -114,7 +114,7 @@ export function look(g: Game): void {
   const bottom = WORLD.soilRows + WORLD.chamberRows - 1;
   const act = darkener(g)?.act;
   if (act?.kind === 'burst' || act?.kind === 'gape') {
-    const { left, right } = spotSides(act.spot);
+    const { left, right } = boxOf(act.spot);
     const far = SIGHT.throatGlow;
     for (let y = Math.max(0, act.spot.top - far); y <= Math.min(bottom, act.spot.floor + far); y++) {
       for (let x = Math.max(0, left - far); x < Math.min(WORLD.width, right + far); x++) if (isInThroatGlow(g, x, y)) see(y, x, x);

@@ -142,6 +142,10 @@ export class Effects {
         this.addShake(0.35);
         return;
       case 'shock': this.addShake(0.3); return;
+      case 'stirred':
+        this.burst(event.x, event.y - 0.3, 10 * event.times, ['#b58aa0', '#d8c3b0'], 2 + event.times, { life: 0.5 });
+        this.addShake(0.08 * event.times);
+        return;
       case 'burst':
         this.burst(event.x, event.y - 1, 50, ['#b58aa0', '#8a5a90', '#efe6d2'], 7);
         // A driver who finds no hollow can call it to the same place again.

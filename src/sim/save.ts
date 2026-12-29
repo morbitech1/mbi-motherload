@@ -15,7 +15,7 @@ import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, keeperHealth, type Attack, type Keeper } from './keeper';
-import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
+import { LISTENER, listenerHealth, SIDES, type Act, type Listener, type Side, type Spot } from './listener';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
@@ -374,9 +374,12 @@ function parseChoir(c: Record<string, unknown>, health: number): Choir {
   };
 }
 
+/** Before it came from every side, it always came from below. */
+const parseSide = (value: unknown): Side => SIDES.find((side) => side === value) ?? 'below';
+
 function parseSpot(value: Record<string, unknown>): Spot {
   const floor = Math.floor(num(value, 'floor', CEILING + 1, FLOOR));
-  return { column: Math.floor(num(value, 'column', LISTENER.side, WORLD.width - 1 - LISTENER.side)), floor, top: Math.floor(num(value, 'top', CEILING, floor - 1)) };
+  return { side: parseSide(value['side']), column: Math.floor(num(value, 'column', LISTENER.side, WORLD.width - 1 - LISTENER.side)), floor, top: Math.floor(num(value, 'top', CEILING, floor - 1)) };
 }
 
 function parseAct(value: Record<string, unknown>): Act {
@@ -385,8 +388,10 @@ function parseAct(value: Record<string, unknown>): Act {
   switch (kind) {
     case 'wake':
     case 'roam':
-    case 'listen':
     case 'come': return { kind, left };
+    // It always listened for 2 seconds before that time changed.
+    case 'listen': return { kind, left, of: value['of'] === undefined ? Math.max(2, left) : num(value, 'of', left) };
+    case 'feint': return { kind, left, lie: parseSpot(record(value, 'lie')), spot: parseSpot(record(value, 'spot')) };
     case 'rise': return { kind, left, spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
     case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true, blind: value['blind'] === true };
     case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')) };
@@ -405,6 +410,7 @@ function parseHeard(value: unknown): Listener['heard'] {
 const parseListener = (l: Record<string, unknown>, health: number): Listener => ({
   ...parseBossState(l), kind: 'listener', x: num(l, 'x', 0, WORLD.width), hp: num(l, 'hp', 0, health), act: parseAct(record(l, 'act')),
   heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
+  passed: count(l['passed'], LISTENER.answers.length - 1), sides: Array.isArray(l['sides']) ? l['sides'].map(parseSide).slice(-LISTENER.sameSide) : [],
 });
 
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
