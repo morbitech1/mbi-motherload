@@ -78,9 +78,10 @@ describe('the radio in every run', () => {
   it('tells about the tooth of the Listener once the driver has it, with the numbers of the rules', () => {
     expect(bossStory(2).join('\n')).toMatch(/One of its teeth is now on the front of your rig\./);
     for (const number of NUMBERS.slice(3)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth still work.*E to shoot sideways/);
-    const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
+    const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*half the fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
     for (const number of NUMBERS) expect(say(number, 'tooth')).toMatch(rules);
-    expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*${CUT.wait} seconds`, 's'));
+    expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*half the fuel.*${CUT.wait} seconds`, 's'));
+    expect(CUT.fuel).toBe(0.5);
     // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
     for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
   });

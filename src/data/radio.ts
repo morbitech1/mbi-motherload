@@ -200,7 +200,7 @@ const SPLINTER: RadioMessage = {
 
 const TOOTH: RadioMessage = {
   id: 'tooth', trigger: { kind: 'move', move: 'cut' },
-  ...quill('There is a tooth on the front of your rig. You know whose. I would not pull at it. Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. It fills the cargo bay and takes fuel like the drill. Rock too hard for your drill stops you. After that, the tooth needs 8 seconds.'),
+  ...quill('There is a tooth on the front of your rig. You know whose. I would not pull at it. Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. It fills the cargo bay like the drill, for half the fuel. Rock too hard for your drill stops you. After that, the tooth needs 8 seconds.'),
 };
 
 const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH];

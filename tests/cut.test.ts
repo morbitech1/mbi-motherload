@@ -124,11 +124,11 @@ describe('a charge', () => {
     expect([g.cargo[2], getCell(g.world, COLUMN + 1, ROW)]).toEqual([0, CELL.empty]);
   });
 
-  it.each([['soil', CELL.soil], ['rock', rockCell(0)]])('burns as much fuel as drilling the same tiles of %s', (_, cell) => {
+  it.each([['soil', CELL.soil], ['rock', rockCell(0)]])('burns half as much fuel as drilling the same tiles of %s', (_, cell) => {
     const g = ready(2);
     for (let i = 1; i <= 4; i++) setCell(g.world, COLUMN + i, ROW, cell);
     const before = g.rig.fuel;
-    const liters = 4 * digFuel(g, ROW, tileOf(cell));
+    const liters = 4 * digFuel(g, ROW, tileOf(cell)) / 2;
     cut(g);
     // The engine idles for a third of a second.
     expect(before - g.rig.fuel).toBeGreaterThan(liters);
@@ -139,7 +139,7 @@ describe('a charge', () => {
     for (const row of [3, ROW]) {
       const g = ready();
       putInCell(g, COLUMN, row);
-      const liters = digFuel(g, row, tileOf(CELL.soil));
+      const liters = digFuel(g, row, tileOf(CELL.soil)) / 2;
       g.rig.fuel = 2.5 * liters;
       expect(reasons(cut(g))).toEqual(['Not enough fuel to cut it']);
       expect(openIn(g, row)).toEqual([COLUMN, COLUMN + 1, COLUMN + 2]);
@@ -333,6 +333,23 @@ describe('the press for a charge', () => {
     // Close to the end, it waits for that.
     askCut(g);
     expect(until(g, () => openIn(g).length > 5)).toBeCloseTo(0.4, 1);
+  });
+
+  it('tells when it is ready again, but only a driver who can use it there', () => {
+    const readyIn = (g: Game): number => {
+      const events: GameEvent[] = [];
+      for (let t = 0; t < CUT.wait + 0.1; t += DT) {
+        step(g, NO_INPUT, DT);
+        events.push(...g.events.splice(0));
+      }
+      return kinds(events).filter((kind) => kind === 'cutReady').length;
+    };
+    const g = ready();
+    cut(g);
+    expect([readyIn(g), readyIn(g)]).toEqual([1, 0]);
+    cut(g);
+    placeRig(g, WORLD.spawnX, -RIG.halfHeight);
+    expect([readyIn(g), g.cut.wait]).toEqual([0, 0]);
   });
 
   it('does nothing while the rig charges, and one press is one charge', () => {

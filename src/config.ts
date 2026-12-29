@@ -54,6 +54,8 @@ export const CUT = {
   speed: 12,
   /** Seconds from the end of one to the next. */
   wait: 8,
+  /** How much of the fuel of the drill it takes. With all of it, a trip with the move brings home less than one without. */
+  fuel: 0.5,
   /** A press counts for so many seconds, because a dig or the wait can be about to end. */
   remember: 0.5,
 } as const;
