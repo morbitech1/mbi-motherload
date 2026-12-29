@@ -12,6 +12,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
+import { dropKeeper, READ_HALF, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { stepPitch } from './pitch';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
@@ -155,6 +156,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     stepRig(g, input, dt);
     look(g);
     stepCharges(g, dt);
+    if (g.boss.kind === 'keeper') dropKeeper(g.boss, dt);
     return;
   }
   g.playTime += dt;
@@ -167,8 +169,14 @@ export function step(g: Game, input: Controls, dt: number): void {
   const before = g.boss.mode;
   stepBoss(g, input.down, dt);
   if (before === 'asleep' && g.boss.mode === 'fighting') sendRadio(g, (t) => t.kind === 'bossWakes');
-  if (g.boss.mode === 'fighting' && !g.boss.saidHalf && isHalfBeaten(g)) {
+  if (g.boss.kind === 'keeper' && g.boss.attack.kind === 'windup' && g.boss.isNew) {
+    const sign = signOf(g.boss.attack);
+    sendRadio(g, (t) => t.kind === 'bossSign' && t.sign === sign);
+  }
+  const isReading = g.boss.kind === 'keeper' && g.boss.reading > 0;
+  if (g.boss.mode === 'fighting' && !g.boss.saidHalf && isHalfBeaten(g) && !isReading) {
     g.boss.saidHalf = true;
+    if (g.boss.kind === 'keeper') g.boss.reading = READ_HALF;
     sendRadio(g, (t) => t.kind === 'bossHalf');
   }
   if (g.boss.mode === 'fighting' && isOnLastJaw(g)) sendRadio(g, (t) => t.kind === 'bossLast');

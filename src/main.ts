@@ -930,6 +930,8 @@ function drainEvents(): boolean {
     fx.onRigEvent(game, event);
     sound.onEvent(event, game);
     switch (event.kind) {
+      // The boss shows its next sign, so what was said about the last one is wrong by now.
+      case 'bossWindup': radio.drop('bossSign'); break;
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;
       case 'digRefused':

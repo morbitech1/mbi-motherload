@@ -484,6 +484,41 @@ describe('a charge at a boss', () => {
     expect(chargeBoss(g, k.x - 1, k.y, 1)).toBe('stop');
   });
 
+  it.each([['slam', { kind: 'slam', vy: -11 }], ['leap', { kind: 'leap', vy: -18, ridden: true }]] as const)('ends when the Keeper jumps under it, which carries the rig up in a %s', (_, attack) => {
+    const g = inChamber(bossAt('keeper'));
+    run(g, 2 * DT);
+    const k = keeperOf(g);
+    Object.assign(k, { x: 12, attack: { kind: 'stalk', left: 1e6 } });
+    placeRig(g, k.x - 1.8, k.y - KEEPER.halfHeight - RIG.halfHeight);
+    run(g, DT);
+    const { hp } = k;
+    askCut(g);
+    run(g, 0.12, { right: true });
+    expect(g.rig.action.kind).toBe('charging');
+    k.attack = { ...attack };
+    g.events.length = 0;
+    step(g, { ...NO_INPUT, right: true }, DT);
+    expect(reasons(g.events)).toEqual(['The Keeper jumped']);
+    for (let t = 0; t < 0.3; t += DT) {
+      expect(g.rig).toMatchObject({ onBoss: true, action: { kind: 'free' } });
+      expect(g.rig.y + RIG.halfHeight).toBeCloseTo(k.y - KEEPER.halfHeight, 5);
+      run(g, DT);
+    }
+    expect([k.hp, g.rig.hull]).toEqual([hp, maxHull(g)]);
+  });
+
+  it('leaves the back of the Keeper while that only crouches or comes down', () => {
+    for (const attack of [{ kind: 'windup', next: 'leap', left: 1 }, { kind: 'leap', vy: 4, ridden: true }] as const) {
+      const g = inChamber(bossAt('keeper'));
+      run(g, 2 * DT);
+      const k = keeperOf(g);
+      Object.assign(k, { x: 12, y: attack.kind === 'leap' ? k.y - 4 : k.y, attack: { ...attack } });
+      placeRig(g, k.x - 1, k.y - KEEPER.halfHeight - RIG.halfHeight);
+      expect(reasons(cut(g, { left: true }))).toEqual([]);
+      expect(g.rig.x).toBeLessThan(k.x - KEEPER.halfWidth - 1);
+    }
+  });
+
   it('goes on where a boss lies that has fallen', () => {
     const g = inChamber(bossAt('keeper'));
     run(g, 2 * DT);

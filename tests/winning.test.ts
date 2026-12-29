@@ -416,7 +416,8 @@ describe('the radio in a fight', () => {
     const older = text('#radio p');
     expect(older).not.toBe('');
     const keeper = keeperOf(game);
-    Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf });
+    // As if the driver had read what came before.
+    Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf, reading: 0 });
     if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
     play(0.5);
     const next = radioFor(0).find((m) => m.trigger.kind === kind);
@@ -523,6 +524,7 @@ describe('a run that is won', () => {
     const events = run(game, 1);
     expect(events.filter((e) => e.kind === 'radio')).toHaveLength(0);
     const again = wearDown(createGame(3));
+    keeperOf(again).reading = 0;
     again.items.breach = 1;
     Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
     again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, seenBelow: FLOOR });

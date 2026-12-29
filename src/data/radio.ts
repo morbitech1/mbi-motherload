@@ -3,6 +3,10 @@ import type { JobKind } from './jobs';
 import { hasMove, type MoveId } from './moves';
 import type { PartId } from './parts';
 
+/** The attacks of the Keeper that Quill has a word about. The whole spines are in the message when it wakes up. */
+const KEEPER_SIGN_IDS = ['half', 'leap', 'rubble', 'slam'] as const;
+export type KeeperSign = (typeof KEEPER_SIGN_IDS)[number];
+
 export type RadioTrigger =
   | { readonly kind: 'start' }
   /** A run goes on that is older than a move that its driver has. */
@@ -23,6 +27,8 @@ export type RadioTrigger =
   | { readonly kind: 'jobsDone'; readonly job: JobKind }
   | { readonly kind: 'gearDone'; readonly part: PartId }
   | { readonly kind: 'bossWakes' }
+  /** The Keeper is about to do this for the first time in a run. */
+  | { readonly kind: 'bossSign'; readonly sign: KeeperSign }
   | { readonly kind: 'bossHalf' }
   /** Only the Vise has this one: one of its jaws is broken. */
   | { readonly kind: 'bossLast' }
@@ -49,7 +55,7 @@ const FIRST = [
   { id: 'd255', from: 'Quill', trigger: { kind: 'depth', row: 255 }, text: 'Quill here. Gas pockets start at this depth. They look like plain ground until your drill lights them. Watch for thin bubbles in the rock.' },
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Put it into the shield. Whatever is down there hits hard, and behind a thin one that is a real fight.' },
-  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
+  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
   { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
@@ -62,7 +68,7 @@ const FIRST = [
   { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The shield tests are done. Keep the thermometer. Nobody wants it back.' },
   { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
   { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
-  { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. It braces after a blast, so set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.' },
+  { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. Land on its back and drill, and fly up when the spines glow.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'bossHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'bossFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
 ] as const satisfies readonly RadioMessage[];
@@ -212,8 +218,8 @@ const RETURNS = {
   keeper: {
     d80: unknown('...it is building itself again. It does not know how to stop.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
-    d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges. My ballast hurts its back as much as a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Keeper again. Set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. There is nobody in it. I looked, and I am here. Set charges one by one, from close up. My ballast hurts its back like a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    wake: quill('That is the Keeper again. Land on its back and drill, and fly up when the spines glow.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),
   },
@@ -260,6 +266,17 @@ const TOOTH: RadioMessage = {
 
 const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH];
 
+/** What to do about each attack of the Keeper, right when it comes for the first time. Nobody can read all of that at once and fight. */
+const KEEPER_SIGNS = {
+  half: 'Long spines on one side. Cross to the other.',
+  leap: 'It will jump. Hold on, or get aside.',
+  rubble: 'Dust means rocks. Stand where none falls.',
+  slam: 'Jump the shock when it slams.',
+} as const satisfies Readonly<Record<KeeperSign, string>>;
+/** The id of the message about a sign, by which the Keeper knows whether the driver has seen it in this run. */
+export const signId = (sign: KeeperSign): string => `sign.${sign}`;
+const SIGN_MESSAGES: readonly RadioMessage[] = KEEPER_SIGN_IDS.map((sign) => ({ id: signId(sign), trigger: { kind: 'bossSign', sign }, ...quill(KEEPER_SIGNS[sign]) }));
+
 export const SHIELD_NEWS: RadioMessage = {
   id: 'shield', trigger: { kind: 'shield' },
   ...bellwether('Memo from the Works. Your cooling is a shield now, and it blocks the hits of the boss at the bottom too. But that boss hits harder now. With a shield below tier 5, each hit costs you more than before. They sell better ones. I only read these out.'),
@@ -273,7 +290,7 @@ const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly Rad
     const told = { ...message, ...lines[message.id] };
     return message.id === 'd470' ? { ...told, text: `${told.text} ${THIN_SHIELD}` } : told;
   }),
-  ...MOVE_MESSAGES, SHIELD_NEWS,
+  ...MOVE_MESSAGES, ...SIGN_MESSAGES, SHIELD_NEWS,
 ];
 
 const withLastJaw = (messages: readonly RadioMessage[]): readonly RadioMessage[] => messages.flatMap((message) => (message.id === 'half' ? [message, LAST_JAW] : [message]));

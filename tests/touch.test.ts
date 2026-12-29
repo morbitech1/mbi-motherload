@@ -1190,7 +1190,8 @@ describe('the places of the controls', () => {
     const small = getComputedStyle(find('.echoes')).display === 'none';
     showMove();
     const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1; // The outpost kit and the tuning fork share a place.
-    for (const text of ['wake', 'half', 'last', 'fall'].flatMap((id) => MEETINGS.flatMap((number) => radioFor(number).filter((message) => message.id === id).map((message) => `Quill ${message.text}`)))) {
+    const messages = ['wake', 'half', 'last', 'fall', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam'];
+    for (const text of messages.flatMap((id) => MEETINGS.flatMap((number) => radioFor(number).filter((message) => message.id === id).map((message) => `Quill ${message.text}`)))) {
       find('#radio').textContent = text;
       const wide = (selector: string): number => { const { left, right } = box(selector, screen, 0); return right - left; };
       const boxes = new Map([
