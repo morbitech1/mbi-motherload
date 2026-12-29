@@ -306,12 +306,12 @@ function drawShot(ctx: Ctx, { side, row, x, warn }: Shot, time: number): void {
   ctx.restore();
 }
 
-/** The mark at the edge of the screen grows while a jaw comes closer by this many tiles. */
+/** The mark at the edge of the screen gets wider while a jaw comes closer by this many tiles. */
 export const MARK_TILES = 6;
-/** How long its teeth are at first and at the end, and how thick the plate is behind them. */
-const MARK_LENGTH = [0.35, 0.95] as const;
-const MARK_PLATE = 0.22;
-/** Its teeth make room for a panel, but they stay within this share of the screen. */
+const MARK_WIDTH = [0.32, 0.65] as const;
+/** It stands away from the edge and has the colors of a panel, so nobody takes it for the jaw itself. */
+const MARK = { edge: 0.12, fill: 'rgba(27,20,36,0.9)', line: '#a596c2' } as const;
+/** It makes room for a panel, but it stays within this share of the screen. */
 const MARK_SHARE = 0.3;
 
 /** What the screen shows of the world, and the panels over it, in tiles. */
@@ -322,7 +322,7 @@ export interface Shown {
   readonly panels: () => readonly Area[];
 }
 
-/** Where the plate of a tooth starts, so that no panel covers the middle of the tooth, or null if there is no room. */
+/** Where a part of the mark starts, so that no panel covers the middle of it, or null if there is no room. */
 function markPlace(panels: readonly Area[], edge: number, dir: -1 | 1, width: number, top: number, most: number): number | null {
   let x = edge;
   // Each step gets past one panel.
@@ -336,10 +336,11 @@ function markPlace(panels: readonly Area[], edge: number, dir: -1 | 1, width: nu
 }
 
 /**
- * A small jaw at the edge of the screen while the real one is outside of it. A narrow screen shows that one too late
- * to time a charge. The small one has the same gap, and its cracked tooth is orange once the light shows.
+ * A flat strip at the edge of the screen while a jaw is outside of it. A narrow screen shows the jaw too late to time
+ * a charge. The strip gets wider while the jaw comes closer. It is white at the gap, and orange at the cracked tooth
+ * once the light shows.
  */
-export function drawViseMarks(ctx: Ctx, v: Vise, { left, right, panels }: Shown, scale: number, time: number): void {
+export function drawViseMarks(ctx: Ctx, v: Vise, { left, right, panels }: Shown, scale: number): void {
   const { turn } = v;
   if (v.mode !== 'fighting' || (turn.kind !== 'sign' && turn.kind !== 'close')) return;
   const { bite } = turn;
@@ -347,32 +348,30 @@ export function drawViseMarks(ctx: Ctx, v: Vise, { left, right, panels }: Shown,
   if (hidden.length === 0) return;
   const covers = panels();
   ctx.save();
+  // The strip slides with the teeth, and would hang out of the chamber then.
   ctx.beginPath();
   ctx.rect(left, CEILING, right - left, WORLD.chamberRows);
   ctx.clip();
-  ctx.lineJoin = 'round';
+  ctx.lineWidth = 0.05 * scale;
   for (const side of hidden) {
     const [edge, dir] = side === 0 ? [left, 1] as const : [right, -1] as const;
     const near = clamp(1 - Math.abs(tipsOf(v, side) - edge) / MARK_TILES, 0, 1);
-    const plate = MARK_PLATE * scale;
-    const length = lerp(...MARK_LENGTH, near) * scale;
-    // The jaw that goes first trembles here too.
-    const shake = turn.kind === 'sign' && bite.first === side ? Math.sin(time * 75) * 0.06 : 0;
+    const width = lerp(...MARK_WIDTH, near) * scale;
     for (let slot = 0; slot < VISE.slots; slot++) {
       const top = slotTop(bite, slot);
-      const place = markPlace(covers, edge, dir, plate + length, top, (right - left) * MARK_SHARE);
+      const place = markPlace(covers, edge, dir, width + MARK.edge * scale, top, (right - left) * MARK_SHARE);
       if (place === null) continue;
       const look = lookOf(bite, side, slot);
-      const gum = place + dir * plate + shake;
-      ctx.fillStyle = look === 'gap' ? LIGHT : IRON;
-      ctx.fillRect(Math.min(place, gum), top + 0.04, Math.abs(gum - place), VISE.slotRows - 0.08);
-      if (look === 'gap') continue;
-      const tip = gum + dir * length;
-      poly(ctx, [[gum, top + 0.2], [tip, top + 0.8], [tip, top + 1.2], [gum, top + 1.8]]);
-      ctx.fillStyle = look === 'crack' ? AMBER : TOOTH;
-      ctx.fill();
-      ctx.lineWidth = 0.08;
-      ctx.strokeStyle = INK;
+      const x = place + dir * MARK.edge * scale - (dir < 0 ? width : 0);
+      ctx.fillStyle = look === 'gap' ? LIGHT : look === 'crack' ? AMBER : MARK.fill;
+      ctx.fillRect(x, top + 0.05, width, VISE.slotRows - 0.1);
+      ctx.strokeStyle = look === 'plain' ? MARK.line : INK;
+      ctx.strokeRect(x, top + 0.05, width, VISE.slotRows - 0.1);
+      if (look !== 'crack') continue;
+      // Orange and white are close to each other in gray, so this one has a crack.
+      ctx.beginPath();
+      ctx.moveTo(x + width * 0.5, top + 0.05);
+      for (const [at, down] of [[0.2, 0.6], [0.8, 0.95], [0.3, 1.35], [0.5, 1.95]] as const) ctx.lineTo(x + width * at, top + down);
       ctx.stroke();
     }
   }

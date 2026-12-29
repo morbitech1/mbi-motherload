@@ -290,7 +290,7 @@ export class Scene {
     if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
     if (chamberVisible && g.boss.kind === 'vise') {
       drawViseSigns(ctx, g, g.boss, time);
-      drawViseMarks(ctx, g.boss, { left: left / tile, right: (left + canvas.width) / tile, panels: () => this.panelsInWorld(corner) }, text, time);
+      drawViseMarks(ctx, g.boss, { left: left / tile, right: (left + canvas.width) / tile, panels: () => this.panelsInWorld(corner) }, text);
     }
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);

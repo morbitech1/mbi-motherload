@@ -14,6 +14,9 @@ import { enterVise, simulate, STYLES } from './visePilot';
 
 recordDrawing();
 
+/** How long the teeth of a jaw are. */
+const TOOTH_LENGTH = 1.2;
+
 /** What the game draws in one frame. */
 function drawn(g: Game, time = 1): readonly Call[] {
   const canvas = document.createElement('canvas');
@@ -158,21 +161,13 @@ describe('the mark at the edge of the screen', () => {
     document.body.innerHTML = '';
   });
 
-  interface Mark { readonly side: Side; readonly top: number; readonly wall: number; readonly tip: number | null; readonly style: unknown }
-  const PLATE = VISE.slotRows - 0.08;
-  /** Each slot of a small jaw on an upright phone: its plate, and where its tooth ends if it has one. The rig is in the middle. */
+  interface Mark { readonly side: Side; readonly top: number; readonly left: number; readonly right: number; readonly style: unknown; readonly at: number }
+  /** Each part of the strip on an upright phone. The rig is in the middle. */
+  const marksIn = (g: Game, calls: readonly Call[]): readonly Mark[] => boxes(calls).flatMap(({ left, top, width, height, at }) =>
+    (near(height, VISE.slotRows - 0.1) ? [{ side: left < g.rig.x ? 0 : 1, top: top - 0.05, left, right: left + width, style: calls[at]?.style, at }] : []));
   function marks(g: Game): readonly Mark[] {
     Object.assign(window, { innerWidth: 390, innerHeight: 844, devicePixelRatio: 1 });
-    const calls = drawn(g);
-    return calls.flatMap(({ name, args }, at) => {
-      const [left = NaN, y = NaN, width = NaN, height = NaN] = args.map(Number);
-      if (name !== 'fillRect' || !near(height, PLATE)) return [];
-      const side: Side = left < g.rig.x ? 0 : 1;
-      const next = calls.slice(at + 1).findIndex((call) => call.name === 'fillRect' || call.name === 'fill') + at + 1;
-      const isTooth = calls[next]?.name === 'fill';
-      const tip = Number(calls.slice(at, next).filter((call) => call.name === 'lineTo')[0]?.args[0]);
-      return [{ side, top: y - 0.04, wall: side === 0 ? left : left + width, tip: isTooth ? tip : null, style: isTooth ? calls[next]?.style : calls[at]?.style }];
-    });
+    return marksIn(g, drawn(g));
   }
   /** A bite with each jaw so far beyond the edge of an upright phone, which shows 4.75 tiles to each side. */
   function away(tiles: number, over: Partial<Bite> = {}, kind: 'sign' | 'close' = 'close'): { readonly g: Game; readonly v: Vise } {
@@ -199,18 +194,45 @@ describe('the mark at the edge of the screen', () => {
     for (const cracked of SIDES) {
       const { g, v } = away(3, { cracked, shows: 5 });
       const all = marks(g);
-      expect(all.filter(({ tip }) => tip === null).map(({ top }) => top)).toEqual([slotTop(biteFor(), 1), slotTop(biteFor(), 1)]);
-      const [plain] = all.filter(({ tip }) => tip !== null);
-      expect(all.filter(({ tip, style }) => tip !== null && style !== plain?.style)).toMatchObject([{ side: cracked, top: slotTop(biteFor(), 4) }]);
+      const styleOf = (side: Side, slot: number): unknown => all.find((mark) => mark.side === side && mark.top === slotTop(biteFor(), slot))?.style;
+      const plain = styleOf(cracked, 0);
+      const special = all.filter(({ style }) => style !== plain).map(({ side, top }) => [side, top]);
+      expect(special.sort()).toEqual([[0, slotTop(biteFor(), 1)], [1, slotTop(biteFor(), 1)], [cracked, slotTop(biteFor(), 4)]].sort());
+      expect(styleOf(0, 1)).toBe(styleOf(1, 1));
+      expect(styleOf(cracked, 4)).not.toBe(styleOf(cracked, 1));
       Object.assign(v.turn, { bite: biteFor({ cracked, shows: 99 }) });
-      expect(new Set(marks(g).filter(({ tip }) => tip !== null).map(({ style }) => style)).size).toBe(1);
+      expect(new Set(marks(g).map(({ style }) => style)).size).toBe(2);
     }
   });
 
-  it('grows while the jaw comes closer', () => {
-    const lengths = [9, 5, 3, 1].map((tiles) => { const [mark] = marks(away(tiles).g); return (mark?.tip ?? 0) - (mark?.wall ?? 0); });
-    expect(lengths).toEqual([...lengths].sort((a, b) => a - b));
-    expect(new Set(lengths).size).toBe(lengths.length);
+  it('is a flat strip and not a jaw: it has no teeth, stands away from the edge, and only its orange part has a crack', () => {
+    const { g } = away(3, { cracked: 0, shows: 5 });
+    const edge = g.rig.x - 4.75;
+    Object.assign(window, { innerWidth: 390, innerHeight: 844, devicePixelRatio: 1 });
+    const calls = drawn(g);
+    const all = marksIn(g, calls);
+    for (const { left, right } of all) {
+      expect(Math.min(left - edge, edge + 9.5 - right)).toBeGreaterThan(0.05);
+      expect(right - left).toBeLessThan(TOOTH_LENGTH);
+    }
+    // Between the first part and the end of the strip, nothing is filled but its parts. The one line with corners is the crack.
+    const strip = calls.slice(all[0]?.at, calls.findIndex(({ name }, at) => at > (all.at(-1)?.at ?? 0) && name === 'restore'));
+    expect(strip.filter(({ name }) => name === 'fill')).toEqual([]);
+    const lines = strip.flatMap(({ name, args }) => (name === 'lineTo' || name === 'moveTo' ? [args.map(Number)] : []));
+    const orange = all.find(({ side, top }) => side === 0 && top === slotTop(biteFor(), 4))!;
+    expect(lines.length).toBeGreaterThan(3);
+    for (const [x = NaN, y = NaN] of lines) {
+      expect(x).toBeGreaterThanOrEqual(orange.left);
+      expect(x).toBeLessThanOrEqual(orange.right);
+      expect(y - orange.top).toBeGreaterThan(0);
+      expect(y - orange.top).toBeLessThan(VISE.slotRows);
+    }
+  });
+
+  it('gets wider while the jaw comes closer', () => {
+    const widths = [9, 5, 3, 1].map((tiles) => { const [mark] = marks(away(tiles).g); return (mark?.right ?? 0) - (mark?.left ?? 0); });
+    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+    expect(new Set(widths).size).toBe(widths.length);
   });
 
   it('makes room for the panels over the game, also for one of the buttons at the side', () => {
@@ -225,13 +247,13 @@ describe('the mark at the edge of the screen', () => {
     const { x: rigX, y: rigY, tile } = scene.rigOnScreen(g);
     const row = (y: number): number => rigY + (y - g.rig.y) * tile;
     let moved = 0;
-    for (const { side, top, wall, tip } of all) {
-      const [from, to] = [wall, tip ?? wall].map((x) => rigX + (x - g.rig.x) * tile).sort((a, b) => a - b);
+    for (const { side, top, left: start, right: end } of all) {
+      const [from = 0, to = 0] = [start, end].map((x) => rigX + (x - g.rig.x) * tile);
       for (const { left, right, top: above, bottom } of places) {
-        const isBeside = row(top + 1.5) <= above + 1 || row(top + 0.5) >= bottom - 1 || (to ?? 0) <= left + 1 || (from ?? 0) >= right - 1;
+        const isBeside = row(top + 1.5) <= above + 1 || row(top + 0.5) >= bottom - 1 || to <= left + 1 || from >= right - 1;
         expect(isBeside, `side ${side}, row ${top - CEILING}`).toBe(true);
       }
-      if (side === 0 && (from ?? 0) > 50) moved += 1;
+      if (side === 0 && from > 50) moved += 1;
     }
     expect(moved).toBeGreaterThan(0);
     expect(all.length).toBeLessThan(VISE.slots * 2);
