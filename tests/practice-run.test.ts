@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
 import { CEILING } from '../src/sim/arena';
-import { metBosses } from '../src/sim/met';
+import { hurtKeeper } from '../src/sim/keeper';
+import { metBosses, noteMeeting } from '../src/sim/met';
 import { loadProfile, saveProfile } from '../src/sim/profile';
-import { loadGame } from '../src/sim/save';
-import { createGame, maxFuel, maxHull, wreck, type Game } from '../src/sim/state';
-import { putInCell } from './helpers';
-import { begin, button, currentGame, menuTitle, play, playUntil, reload, tap } from './page';
+import { loadGame, saveGame } from '../src/sim/save';
+import { createGame, maxFuel, maxHull, wreck, type Game, type WreckCause } from '../src/sim/state';
+import { collectSave, sealSave } from '../src/sim/transfer';
+import { openPage } from '../src/ui/slot';
+import { makeStore, putInCell } from './helpers';
+
+vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
+const { begin, button, currentGame, menuTitle, play, playUntil, reload, tap } = await import('./page');
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
 const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
@@ -23,13 +28,35 @@ function meet(bossNumber = 0): Game {
   play(0.1);
   return g;
 }
-function lose(cause: 'keeper' | 'choir' | 'listener' | 'fuel' = 'keeper'): void {
+function lose(cause: WreckCause = 'keeper'): void {
   wreck(currentGame(), cause);
   play(3.2);
 }
+/** Beats the Keeper that the rig fights. */
+function win(): void {
+  const { boss } = currentGame();
+  if (boss.kind !== 'keeper') throw new Error(`the boss is the ${boss.kind}`);
+  hurtKeeper(currentGame(), boss, 1e6);
+}
+/** Clicks through all values of a choice in the menu, and lists them. */
+function valuesOf(key: string): string[] {
+  const values: string[] = [];
+  for (let value = button(key).textContent ?? ''; !values.includes(value); value = button(key).textContent ?? '') {
+    values.push(value);
+    button(key).click();
+  }
+  return values;
+}
+/** From wherever a test has ended. */
+function leavePractice(): void {
+  if (menuTitle() === null) tap('Escape');
+  if (text().includes('This is practice.')) button('title').click();
+  if (menuTitle()?.startsWith('Practice')) button('leave').click();
+}
+const hasBanner = (): boolean => !document.querySelector<HTMLElement>('#banner')!.hidden;
 
 beforeEach(() => {
-  while (has('leave') && menuTitle()?.startsWith('Practice')) button('leave').click();
+  leavePractice();
   localStorage.clear();
   reload('kill');
 });
@@ -104,5 +131,207 @@ describe('a boss that the driver has met', () => {
     expect(text()).toBe(lost);
     expect(stored()).toEqual(before);
     expect(loadGame(localStorage).kind).toBe('none');
+  });
+});
+
+describe('where practice is', () => {
+  it('is nowhere before the first fight, also not after a loss close to the chamber', () => {
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(has('practice')).toBe(false);
+    const g = begin(createGame(7));
+    Object.assign(g.rig, { x: 20.5, y: CEILING - 6, fuel: 5 });
+    play(0.5);
+    lose('fuel');
+    expect(menuTitle()).toBe('Rig lost');
+    expect(has('practice')).toBe(false);
+    button('title').click();
+    expect(has('practice')).toBe(false);
+  });
+
+  it('is on the title, and names no other boss than the one that the driver has met', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 1 });
+    reload('kill');
+    expect(text()).not.toMatch(/Keeper|Choir|Listener/);
+    button('practice').click();
+    expect(menuTitle()).toBe('Practice: the Keeper');
+    expect(['boss', 'round', 'rig'].filter(has)).toEqual([]);
+    expect(text()).toContain('You get a rig with tier 5 of every part.');
+    expect(text()).not.toMatch(/Choir|Listener/);
+    tap('Escape');
+    expect(menuTitle()).toBe('Gravelheart');
+  });
+
+  it('lets the driver choose among the bosses and strengths met, and begins with the boss of the next run', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 4 });
+    noteMeeting(localStorage, createGame(3, undefined, 4));
+    reload('kill');
+    button('practice').click();
+    expect(menuTitle()).toBe('Practice: the Choir');
+    expect(valuesOf('round')).toEqual(['StrengthAs at the second meeting', 'StrengthAs at the first meeting']);
+    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Keeper']);
+    button('boss').click();
+    // The driver has met the Listener only once.
+    expect([menuTitle(), has('round'), has('rig')]).toEqual(['Practice: the Listener', false, false]);
+    button('start').click();
+    expect(currentGame().bossNumber).toBe(2);
+  });
+
+  it('begins with the boss met last if the next one is still unknown', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bossesBeaten: 2 });
+    reload('kill');
+    button('practice').click();
+    expect(menuTitle()).toBe('Practice: the Choir');
+    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Keeper']);
+  });
+
+  it.each([['fuel', 'after a fight that the rig has left'], ['hum', 'because of the Choir']] as const)('is there after a loss to %s %s', (cause, _) => {
+    const g = meet(cause === 'hum' ? 1 : 0);
+    g.rig.y = CEILING - 5;
+    lose(cause);
+    expect(menuTitle()).toBe('Rig lost');
+    button('practice').click();
+    expect(menuTitle()).toBe(`Practice: the ${cause === 'hum' ? 'Choir' : 'Keeper'}`);
+  });
+
+  it('is there after a win, with the new move, and leads back to the summary', () => {
+    meet();
+    win();
+    play(6.5);
+    while (!menuTitle()?.startsWith('You beat')) document.querySelector<HTMLButtonElement>('#screen button.primary')!.click();
+    const [won, before] = [text(), stored()];
+    button('practice').click();
+    expect(menuTitle()).toBe('Practice: the Keeper');
+    button('start').click();
+    play(0.1);
+    expect(currentGame().bossesBeaten).toBe(1);
+    lose();
+    button('leave').click();
+    expect(text()).toBe(won);
+    expect(stored()).toEqual(before);
+  });
+});
+
+describe('the rig of practice', () => {
+  it('is the one from the last fight, or one with tier 5 parts and the permanent upgrades of today', () => {
+    meet();
+    lose();
+    const profile = loadProfile(localStorage);
+    saveProfile(localStorage, { ...profile, perks: { ...profile.perks, fuel: 1, kit: 1 } });
+    button('practice').click();
+    button('rig').click();
+    expect(button('rig').textContent).toBe('RigTier 5 parts');
+    expect(text()).toContain('You get a rig with tier 5 of every part.');
+    button('start').click();
+    expect(new Set(Object.values(currentGame().upgrades))).toEqual(new Set([4]));
+    expect(currentGame().perks).toMatchObject({ fuel: 1, armor: 0 });
+    expect(currentGame().items.outpost).toBe(0);
+    // Another try is with the same rig.
+    lose();
+    expect(button('rig').textContent).toBe('RigTier 5 parts');
+    button('rig').click();
+    button('start').click();
+    expect(currentGame().upgrades).toEqual(TIERS);
+    tap('Escape');
+    button('again').click();
+    expect(currentGame().upgrades).toEqual(TIERS);
+  });
+
+  it('is the better one after a trip to the shops and back into the fight', () => {
+    const g = meet();
+    g.upgrades.drill = 5;
+    play(0.5);
+    expect(metBosses(localStorage)[0]?.build?.upgrades.drill).toBe(TIERS.drill);
+    g.rig.y = CEILING - 3;
+    play(0.1);
+    g.rig.y = CEILING + 3;
+    play(0.1);
+    expect(metBosses(localStorage)[0]?.build?.upgrades.drill).toBe(5);
+  });
+
+  it('comes from a fight that was only left, and practice itself is no meeting', () => {
+    meet();
+    tap('Escape');
+    button('title').click();
+    const before = stored();
+    button('practice').click();
+    button('rig').click();
+    button('start').click();
+    Object.assign(currentGame().rig, { y: CEILING + 3, mercy: 1e9 });
+    playUntil(() => currentGame().boss.mode === 'fighting', 15);
+    play(0.5);
+    expect(stored()).toEqual(before);
+    expect(hasBanner()).toBe(false);
+  });
+});
+
+describe('practice on the page of the real game', () => {
+  it('shows an achievement of the run afterward, if it had no time before', () => {
+    const g = begin(createGame(7));
+    noteMeeting(localStorage, g);
+    putInCell(g, 12, 70);
+    play(0.2);
+    expect(Object.keys(loadProfile(localStorage).achievements).length).toBeGreaterThan(0);
+    tap('Escape');
+    button('title').click();
+    button('practice').click();
+    button('start').click();
+    play(1);
+    expect(hasBanner()).toBe(false);
+    lose();
+    button('leave').click();
+    button('continue').click();
+    button('resume').click();
+    play(0.2);
+    expect(hasBanner()).toBe(true);
+  });
+
+  it('shows the achievements of a lost run again when the driver comes back', () => {
+    meet();
+    lose();
+    expect(document.querySelector('#screen .notices')?.textContent).toContain('Sorry to wake you');
+    button('practice').click();
+    expect(document.querySelector('#screen .notices')).toBeNull();
+    button('leave').click();
+    expect(document.querySelector('#screen .notices')?.textContent).toContain('Sorry to wake you');
+  });
+
+  it('keeps how you like to see the game', () => {
+    noteMeeting(localStorage, createGame(3));
+    reload('kill');
+    button('practice').click();
+    button('start').click();
+    tap('Escape');
+    button('zoom-in').click();
+    const zoom = localStorage.getItem('gravelheart.zoom');
+    expect(zoom).not.toBeNull();
+    button('title').click();
+    button('leave').click();
+    expect(localStorage.getItem('gravelheart.zoom')).toBe(zoom);
+  });
+
+  it.each([
+    ['in a fight', () => { button('start').click(); play(0.5); }],
+    ['right after a loss', () => { button('start').click(); wreck(currentGame(), 'keeper'); play(0.1); }],
+    ['on its menu', () => {}],
+  ])('opens a link with a save that comes %s, and takes it into the real game', async (_, go) => {
+    noteMeeting(localStorage, createGame(3));
+    saveGame(localStorage, Object.assign(createGame(5), { echoes: 12 }));
+    reload('kill');
+    button('practice').click();
+    go();
+    const there = makeStore();
+    saveGame(there, createGame(8));
+    window.history.replaceState(null, '', `/#save=${await sealSave(collectSave(there, false))}`);
+    window.dispatchEvent(new Event('hashchange'));
+    await vi.waitFor(() => { expect(menuTitle()).toBe('Open this save?'); });
+    play(4);
+    expect(menuTitle()).toBe('Open this save?');
+    expect(text()).toContain('12 echoes in it');
+    button('place').click();
+    // The page opens anew, so nothing of practice is left.
+    expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 8 } });
+    vi.mocked(openPage).mockClear();
+    reload('kill');
   });
 });

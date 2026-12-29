@@ -214,7 +214,6 @@ function begin(next: Game): void {
 const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
 
 function storeRun(): boolean {
-  if (practice !== null) return true;
   if (replaces) replaces = !leaveRun(store);
   return saveGame(store, game);
 }
@@ -263,14 +262,14 @@ function toPractice(): readonly Met[] {
  * no achievement can unlock. `back` opens the menu again that the player came from.
  */
 function enterPractice(number: number, back: () => void): void {
-  const before = { game, watch };
+  const before = game;
   const notices = banner.empty();
   const entered: Practice = {
     number, isOwnRig: true, wins: wins(),
     leave: () => {
       practice = null;
       store = realStore;
-      ({ game, watch } = before);
+      game = before;
       banner.putBack(notices);
       fx.clear();
       scene.snapTo(game);
