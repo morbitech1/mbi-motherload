@@ -58,10 +58,10 @@ export const VISE = {
   lateChance: 0.85,
   lateTiles: [6, 9],
   lateSlots: 2,
-  guardChance: 0.9,
+  guardChance: 0.95,
   guardTiles: [12, 16],
   /** Often a second one follows after so many tiles, through the half where the rig is by then. */
-  guardAgain: 0.8,
+  guardAgain: 0.9,
   guardGap: [1, 3],
   /** None comes when the teeth slide within so many tiles. */
   guardFree: 5,
@@ -74,7 +74,7 @@ export const VISE = {
   /** How often the two trade places if the right one is closer to the gap. */
   decoyNear: 0.6,
   /** How often the cracked tooth is in the jaw that comes second. */
-  secondChance: 0.6,
+  secondChance: 0.68,
   /** How often it bites again at once after a rig was at the hinge. */
   replyChance: 0.8,
   /** A half broken jaw grinds. It stops on the way, and the teeth slide one slot up or down in the middle of this time. */
@@ -89,10 +89,12 @@ export const VISE = {
   spitSeconds: 0.95,
   minSpit: 0.8,
   /** So many at least, and fewer than this. */
-  spitCount: [5, 7],
+  spitCount: [6, 8],
   spitEvery: 0.45,
   /** How often a tooth flies in the row where the rig is. */
-  spitAimed: 0.75,
+  spitAimed: 0.9,
+  /** How often it flies to where the rig will be, if it goes on like that. */
+  spitLeads: 0.6,
   spitSpeed: 17,
   spitDamage: 16,
   toothRadius: 0.27,
@@ -555,7 +557,10 @@ function aimTooth(g: Game, v: Vise): void {
   const free = Array.from({ length: WORLD.chamberRows }, (_, i) => CEILING + i)
     .filter((row) => row >= top && row < bottom && Math.abs(row - here) <= 4 && isFree(row));
   if (free.length === 0) return;
-  const row = free.includes(here) && (hole !== null || g.rng() < VISE.spitAimed) ? here : pick(free, Math.floor(g.rng() * free.length));
+  // Whoever sinks or climbs all the time would never be where a tooth flies.
+  const ahead = Math.floor(g.rig.y + g.rig.vy * spitWarning(g));
+  const goal = hole === null && g.rng() < VISE.spitLeads ? ahead : here;
+  const row = free.includes(goal) && (hole !== null || g.rng() < VISE.spitAimed) ? goal : pick(free, Math.floor(g.rng() * free.length));
   const whole = wholeSides(v);
   const side = whole.length > 1 && turn.kind === 'hinge' ? otherOf(turn.side) : pick(whole, Math.floor(g.rng() * whole.length));
   const from = turn.kind === 'hinge' && turn.side === side ? across(side, backOf(v.jaws[side])) : tipsOf(v, side);
@@ -577,7 +582,7 @@ function guardLight(g: Game, v: Vise, bite: Bite): void {
 const spit = (g: Game, v: Vise): void => { v.volley = { left: Math.floor(between(g, VISE.spitCount)), next: 0 }; };
 
 const PLANS: readonly (readonly [chance: number, plan: readonly Move[]])[] = [
-  [0.26, ['spit', 'bite']], [0.1, ['bite']], [0.26, ['spit', 'spit', 'bite']], [0.2, ['spit', 'bite', 'again']], [0.18, ['bite', 'burst']],
+  [0.26, ['spit', 'bite']], [0.06, ['bite']], [0.32, ['spit', 'spit', 'bite']], [0.2, ['spit', 'bite', 'again']], [0.16, ['bite', 'burst']],
 ];
 function makePlan(g: Game): Move[] {
   let roll = g.rng();
@@ -645,8 +650,6 @@ function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
   if (rig.y > lowest || rig.y < highest) {
     Object.assign(rig, { y: clamp(rig.y, highest, lowest), vy: 0 });
     endFall(rig);
-    // The teeth slide, and a charge cannot keep its row in there.
-    if (rig.action.kind === 'charging' && bite.opened !== side) rig.action = { kind: 'free' };
   }
   const back = out - room.depth + RIG.halfWidth;
   if (to < back) Object.assign(rig, { x: across(side, back), vx: 0 });

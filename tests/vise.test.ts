@@ -276,8 +276,8 @@ describe('a driver who waits in the orange row', () => {
   it('cannot count on the jaw, the light, the row, or the clock after that', () => {
     const all = bites(false);
     const isSecond = share(all, ({ first, cracked }) => first !== cracked);
-    expect(isSecond).toBeGreaterThan(0.4);
-    expect(isSecond).toBeLessThan(0.6);
+    expect(isSecond).toBeGreaterThan(0.5);
+    expect(isSecond).toBeLessThan(0.8);
     // The orange light is late in most bites, there from the start in some, and never comes in others.
     expect(share(all, isLate)).toBeGreaterThan(0.5);
     expect(share(all, ({ shows }) => shows === 0)).toBeGreaterThan(0.03);
@@ -370,6 +370,16 @@ describe('a driver who waits in the orange row', () => {
     expect(twice.length).toBeGreaterThan(5);
     expect(twice.length).toBeLessThan(20);
     for (const [, second] of twice) expect(second).toBe(1);
+  });
+
+  it('has the jaws come on without a stop once the teeth have slid', () => {
+    const { g, v } = meet();
+    const bite = biteFor({ first: 0, way: 5, crank: 1.5, grind: { at: 6, by: 1, left: VISE.grindSeconds } });
+    close(v, bite);
+    hold(g, middleOf(bite, bite.gap), 3, {}, () => bite.grind === null);
+    const from = bite.way;
+    hold(g, g.rig.y, 1, {}, () => bite.stop > 0 || v.turn.kind !== 'close');
+    expect(bite.way - from).toBeGreaterThan(4.5);
   });
 
   it('gets no such tooth right before the teeth slide, and the teeth wait for one that flies', () => {
@@ -731,7 +741,7 @@ describe('a broken jaw', () => {
       }
       return found;
     };
-    const worn = jawHealth(3) * (1 - VISE.wornShare);
+    const worn = jawHealth(3) * 0.8;
     expect(grinds(worn)).toBe(0);
     expect(grinds(worn - 1)).toBeGreaterThan(20);
   });
@@ -770,7 +780,7 @@ describe('the second orange light', () => {
     // Sometimes it is the only one. And neither the closer nor the further one is always right.
     expect(alone).toBeGreaterThan(15);
     expect(further).toBeGreaterThan(5);
-    expect(nearer).toBeGreaterThan(further);
+    expect(nearer).toBeGreaterThan(2 * further);
   });
 
   it('never comes while both jaws are whole', () => {
@@ -906,6 +916,21 @@ describe('the teeth that it spits', () => {
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(2);
     expect(Math.max(...counts)).toBeLessThanOrEqual(VISE.spitCount[1]);
     expect(counts.size).toBeGreaterThan(1);
+  });
+
+  it('come where the rig is or where it will be, so a rig that sinks all the time is no harder to hit', () => {
+    const rows = Array.from({ length: 60 }, (_, i) => {
+      const { g, v } = meet(i + 1);
+      Object.assign(v, { turn: { kind: 'spit' }, volley: { left: 1, next: 0 } });
+      Object.assign(g.rig, { y: CEILING + 4.5, vy: 2 });
+      step(g, NO_INPUT, DT);
+      const [shot] = v.shots;
+      if (!shot) throw new Error('no tooth');
+      return shot.row - Math.floor(CEILING + 4.5 + 2 * shot.warn);
+    });
+    const share = (at: (row: number) => boolean): number => rows.filter(at).length / rows.length;
+    expect(share((row) => row === 0)).toBeGreaterThan(0.35);
+    expect(share((row) => row < 0)).toBeGreaterThan(0.2);
   });
 });
 

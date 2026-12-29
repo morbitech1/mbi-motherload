@@ -55,8 +55,12 @@ describe('no cheap way wins', () => {
     expect(winsOf({ misses: [sign] })).toBeLessThanOrEqual(1);
   });
 
-  it('from one place near a wall', () => {
-    for (const column of [0.5, 5]) expect(winsOf({ column }), `column ${column}`).toBeLessThanOrEqual(1);
+  it.each([0.5, 5])('from one place near a wall: column %d', (column) => {
+    expect(winsOf({ column })).toBeLessThanOrEqual(1);
+  });
+
+  it('with the smallest move that gets out of the light, and none between the bites', () => {
+    expect(winsOf({ isLazy: true, waits: 'here', misses: ['rows'] })).toBeLessThanOrEqual(1);
   });
 
   it('with a guess which jaw it is', () => {
