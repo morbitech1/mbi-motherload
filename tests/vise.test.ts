@@ -378,8 +378,9 @@ describe('at the hinge', () => {
   });
 
   it('gives nothing to a drill that holds on while it burns', () => {
-    const { g, v } = atHinge(0, { heat: VISE.hotSeconds });
+    const { g, v } = atHinge(0);
     g.rig.mercy = 9;
+    Object.assign(v.turn, { heat: VISE.hotSeconds });
     const { hp } = v.jaws[0];
     run(g, VISE.hotSeconds - 0.05, { left: true });
     expect([v.jaws[0].hp, drillsBoss(g)]).toEqual([hp, null]);
