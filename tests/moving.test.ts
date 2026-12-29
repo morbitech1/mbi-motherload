@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERK_IDS, PERKS } from '../src/data/perks';
-import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile, type BossRecord } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
 import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
@@ -315,13 +315,14 @@ describe('the menu that opens a save', () => {
     readonly perks?: Partial<Record<(typeof PERK_IDS)[number], number>>;
     readonly achievements?: readonly string[];
     readonly bosses?: number;
+    readonly keeper?: BossRecord;
     readonly ended?: readonly number[];
     readonly run?: Partial<Game> & { readonly seed: number };
     readonly isBossDown?: boolean;
   }
 
-  function fill(store: SaveStore, { echoes = 0, perks = {}, achievements = [], bosses = 0, ended = [], run, isBossDown = false }: Side): SaveStore {
-    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, bossesBeaten: bosses, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
+  function fill(store: SaveStore, { echoes = 0, perks = {}, achievements = [], bosses = 0, keeper, ended = [], run, isBossDown = false }: Side): SaveStore {
+    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, bossesBeaten: bosses, bosses: { keeper }, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
     store.removeItem('gravelheart.save');
     if (!run) return store;
     const g = Object.assign(createGame(run.seed), run);
@@ -346,6 +347,8 @@ describe('the menu that opens a save', () => {
     ['a boss that has fallen', { run: { ...RUN, echoes: 3 }, isBossDown: true }, {}, `You lose ${YOURS} and 503 echoes in it. ${TO_KEEP}`],
     ['as many upgrades and achievements, but others', { perks: { dig: 1 }, achievements: ['depth100', 'depth500'], bosses: 1 }, { perks: { jobs: 1 }, achievements: ['depth100', 'wake'], bosses: 1 }, `You lose 1 upgrade level and 1 achievement. ${TO_KEEP}`],
     ['the win over one boss less', { bosses: 2 }, { bosses: 1 }, `You lose 1 boss win. ${TO_KEEP}`],
+    ['fewer wins over one boss', { keeper: { wins: 3, strengths: 1 } }, { keeper: { wins: 1, strengths: 1 } }, `You lose 2 boss wins. ${TO_KEEP}`],
+    ['as many wins, but over a weaker boss', { keeper: { wins: 3, strengths: 2 } }, { keeper: { wins: 3, strengths: 1 } }, `You lose 1 boss win. ${TO_KEEP}`],
     ['echoes that bought upgrades there', { echoes: 100, perks: { dig: 1 } }, { echoes: 100 - 16 - 5, perks: { dig: 2, jobs: 1 } }, null],
     ['more echoes gone than the upgrades there cost', { echoes: 100, perks: { dig: 1 } }, { echoes: 70, perks: { dig: 2, jobs: 1 } }, `You lose 9 echoes to spend. ${TO_KEEP}`],
     ['the same run, further on', { run: { seed: 1, echoes: 5, playTime: 500 } }, { run: { seed: 1, echoes: 9, playTime: 900 } }, FURTHER],

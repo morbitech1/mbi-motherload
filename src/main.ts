@@ -645,7 +645,7 @@ function whatOpened(win: Win): (Node | null)[] {
   const next = strength + 1;
   return [
     map ? h('h3', {}, `You opened ${MAPS[map].place}`) : null,
-    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap(confirmNew, { map, strength: 0 }))) : null,
+    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap())) : null,
     next < ROUNDS && profile.bosses[kind].strengths === next
       ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${next + 1}. A win over it pays ${formatEchoes(bossPay(kind, next))}.`) : null,
   ];
