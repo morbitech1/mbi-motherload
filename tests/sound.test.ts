@@ -20,6 +20,12 @@ function soundOf(event: GameEvent): string {
   return played.join();
 }
 
+it('gives a charge, its end, and its return a sound', () => {
+  const sounds = ([{ kind: 'cut', x: 10, y: 60, dir: 1 }, { kind: 'cutStopped', why: '' }, { kind: 'cutReady' }] as const).map(soundOf);
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(3);
+});
+
 it('gives everything that a slam does a sound of its own', () => {
   const at = { x: 10, y: 60 };
   const events: readonly GameEvent[] = [

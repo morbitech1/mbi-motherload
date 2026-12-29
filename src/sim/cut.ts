@@ -56,7 +56,6 @@ function begin(g: Game, dir: -1 | 1): void {
 /** Lets the wait run out, and begins the charge that the driver has asked for. */
 export function readyCut(g: Game, { left, right }: Controls, dt: number): void {
   const { cut, rig } = g;
-  if (rig.action.kind === 'charging') return;
   if (cut.wait > 0) {
     cut.wait = Math.max(0, cut.wait - dt);
     if (cut.wait === 0 && canCut(g)) g.events.push({ kind: 'cutReady' });
@@ -70,7 +69,7 @@ export function readyCut(g: Game, { left, right }: Controls, dt: number): void {
 
 type Charging = Extract<RigAction, { kind: 'charging' }>;
 
-/** From now on this charge costs the wait. That only runs once the rig stops, so nothing that ends a charge early makes the next one come sooner. */
+/** From now on this charge costs the wait. Each step makes it full again, so nothing that ends a charge early makes the next one come sooner. */
 function count(g: Game, action: Charging): void {
   action.counts = true;
   g.cut.wait = CUT.wait;
