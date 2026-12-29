@@ -109,8 +109,8 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    // The one about the shield only comes to a run from before it, and those about a sign only come with the Keeper.
-    const length = (number: number): number => radioFor(number).filter(({ id, trigger }) => id !== 'shield' && (trigger.kind !== 'bossSign' || bossKind(number) === 'keeper')).reduce((sum, { text }) => sum + text.length, 0);
+    // The one about the shield only comes to a run from before it, those about a sign only come with the Keeper, and the one about a roof only after a hit there.
+    const length = (number: number): number => radioFor(number).filter(({ id, trigger }) => id !== 'shield' && id !== 'roof' && (trigger.kind !== 'bossSign' || bossKind(number) === 'keeper')).reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 

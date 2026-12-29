@@ -179,6 +179,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     if (g.boss.kind === 'keeper') g.boss.reading = READ_HALF;
     sendRadio(g, (t) => t.kind === 'bossHalf');
   }
+  if (g.events.some((event) => event.kind === 'caught' && event.isUnderRoof)) sendRadio(g, (t) => t.kind === 'bossRoof');
   if (hasWon(g)) {
     sendRadio(g, (t) => t.kind === 'bossFalls');
     return;

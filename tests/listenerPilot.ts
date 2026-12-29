@@ -64,6 +64,8 @@ export const STYLES = {
   ordinaryArrow: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, arrow: true },
   /** The same driver with what practice puts into the bay. The charges go into the open throat. */
   ordinaryItems: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, items: PRACTICE, charges: 'throat' },
+  /** Needs a bit more time to react than the careful one. */
+  steady: { reaction: 0.3, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03 },
   /** Reads the signs, and has the charges do the calling. */
   baiter: { reaction: 0.3, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, items: PRACTICE },
   hider: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, hides: true, items: PRACTICE },
@@ -278,6 +280,23 @@ export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits'
     const isOpenNow = seen.startsWith('gape') && seen !== 'gape closing';
     const input = seen === 'wake' ? {} : isOpenNow || (seen === 'roam' && stays <= 0) ? { ...up, up: false, down: true } : up;
     step(g, { ...NO_INPUT, ...input }, DT);
+    hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
+  }
+  return { won: l.mode === 'fallen', hits, left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
+}
+
+/** A driver who digs a tunnel along the bottom from wall to wall, drives to and fro there without a stop, and drops charges. They never look at a sign. */
+export function simulateRunning(g: Game, limit = 300): Pick<Fight, 'won' | 'hits' | 'left'> {
+  const l = listenerOf(g);
+  const { rig } = g;
+  Object.assign(g.items, { breach: 10, foam: 3 });
+  let way = rig.x < WORLD.width / 2 ? -1 : 1;
+  let [hits, walls] = [0, 0];
+  for (let t = 0; t < limit && g.status.kind === 'active' && l.mode !== 'fallen'; t += DT) {
+    if (rig.x * way > (way > 0 ? WORLD.width - 0.7 : -0.7)) { way = -way; walls++; }
+    if (g.items.foam > 0 && maxHull(g) - rig.hull >= FOAM) useItem(g, 'foam');
+    if (walls >= 2 && l.act.kind === 'roam' && l.more === 0 && g.charges.length === 0 && g.items.breach > 0) useItem(g, 'breach');
+    step(g, { ...NO_INPUT, ...(rig.y < FLOOR - 1 && rig.grounded && walls === 0 ? { down: true } : { left: way < 0, right: way > 0 }) }, DT);
     hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
   }
   return { won: l.mode === 'fallen', hits, left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };

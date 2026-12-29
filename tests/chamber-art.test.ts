@@ -7,6 +7,7 @@ import { Scene } from '../src/render/scene';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { LISTENER, listenerPlatforms, mouthAt, neckOf, pathOf, type Act, type Side, type Spot } from '../src/sim/listener';
 import type { Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
 import { choirOf, listenerOf, plainGame } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call } from './recorder';
 
@@ -71,9 +72,9 @@ describe.each([
   const floor = FLOOR - 4;
   const spotOn = (from: Side): Spot => ({ side: from, column: 20, floor, top: floor - (from === 'left' || from === 'right' ? LISTENER.tall : LISTENER.rows) });
   /** What the sign draws. The rig is far away, because no arrowhead covers it. */
-  function signs(act: Act): readonly Call[] {
+  function signs(act: Act, cell: number = CELL.loose): readonly Call[] {
     const g = inFight(2);
-    g.world.cells.fill(1, CEILING * WORLD.width);
+    g.world.cells.fill(cell, CEILING * WORLD.width);
     Object.assign(g.rig, { x: 2, y: CEILING + 1 });
     listenerOf(g).act = act;
     const ctx = makeContext(100, 100);
@@ -107,6 +108,16 @@ describe.each([
     expect(heads(calls).filter(([x, y]) => x !== dx || y !== dy)).toEqual([]);
     const { left, right, top, bottom } = pathOf(spotOn(side));
     expect(edges(calls).toSorted((a, b) => a - b)).toEqual(dx === 0 ? [left, right] : [top, bottom]);
+  });
+
+  it('has cracks in the ground, but none in open air', () => {
+    /** How many lines have more points than an arrowhead. */
+    const cracks = (cell: number): number => {
+      const calls = signs({ kind: 'rise', left: 0.5, spot: spotOn(side), blind: false }, cell);
+      return calls.filter(({ name }, i) => name === 'moveTo' && [1, 2, 3].every((next) => calls[i + next]?.name === 'lineTo')).length;
+    };
+    expect(cracks(CELL.loose)).toBeGreaterThan(3);
+    expect(cracks(CELL.empty)).toBe(0);
   });
 
   it('stays red ahead of its head while it bursts out, because it hits all of that too', () => {

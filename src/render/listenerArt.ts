@@ -265,7 +265,7 @@ function drawCracks(ctx: Ctx, world: World, spot: Spot, way: Way, to: number, co
       for (let along = from + 0.5; along < to - hash2(i, spot.column) * 0.8; along += 0.5) {
         const [x, y] = at(way, along, aside);
         // Not through the air, where they would cover the rig.
-        if (along > 0 && !isSolid(world, Math.floor(x), Math.floor(y))) break;
+        if (!isSolid(world, Math.floor(x), Math.floor(y))) break;
         aside = clamp(aside + (hash2(i, Math.round(along * 2), spot.column) - 0.5) * 0.7, -1.4, 1.4);
         ctx.lineTo(...at(way, along, aside));
       }

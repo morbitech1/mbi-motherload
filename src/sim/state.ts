@@ -167,8 +167,8 @@ export type GameEvent =
   | { readonly kind: 'thrash'; readonly x: number; readonly y: number }
   /** Its throat snaps shut. */
   | { readonly kind: 'snap'; readonly x: number; readonly y: number }
-  /** It hit the rig. */
-  | { readonly kind: 'caught' }
+  /** It hit the rig. `isUnderRoof` says that it came from a side, and that a low roof kept the rig from flying up. */
+  | { readonly kind: 'caught'; readonly isUnderRoof: boolean }
   /** A charge went off inside it. */
   | { readonly kind: 'swallowed'; readonly x: number; readonly y: number; readonly isBait: boolean }
   /** The hollow in which it hung falls in. */

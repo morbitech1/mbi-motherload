@@ -30,6 +30,8 @@ export type RadioTrigger =
   /** The Keeper is about to do this for the first time in a run. */
   | { readonly kind: 'bossSign'; readonly sign: KeeperSign }
   | { readonly kind: 'bossHalf' }
+  /** The Listener hit the rig under a low roof for the first time in a run. */
+  | { readonly kind: 'bossRoof' }
   | { readonly kind: 'bossFalls' };
 
 export interface RadioMessage {
@@ -219,6 +221,8 @@ const KEEPER_SIGNS = {
 export const signId = (sign: KeeperSign): string => `sign.${sign}`;
 const SIGN_MESSAGES: readonly RadioMessage[] = KEEPER_SIGN_IDS.map((sign) => ({ id: signId(sign), trigger: { kind: 'bossSign', sign }, ...quill(KEEPER_SIGNS[sign]) }));
 
+const LOW_ROOF: RadioMessage = { id: 'roof', trigger: { kind: 'bossRoof' }, ...quill('Drive out from under the roof first, then fly up.') };
+
 export const SHIELD_NEWS: RadioMessage = {
   id: 'shield', trigger: { kind: 'shield' },
   ...bellwether('Memo from the Works. Your cooling is a shield now, and it blocks the hits of the boss at the bottom too. But that boss hits harder now. With a shield below tier 5, each hit costs you more than before. They sell better ones. I only read these out.'),
@@ -232,7 +236,7 @@ const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly Rad
     const told = { ...message, ...lines[message.id] };
     return message.id === 'd470' ? { ...told, text: `${told.text} ${THIN_SHIELD}` } : told;
   }),
-  ...MOVE_MESSAGES, ...SIGN_MESSAGES, SHIELD_NEWS,
+  ...MOVE_MESSAGES, ...SIGN_MESSAGES, LOW_ROOF, SHIELD_NEWS,
 ];
 
 /** For the first meeting with each boss, and for every one after that. */

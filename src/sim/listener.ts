@@ -26,7 +26,7 @@ export const LISTENER = {
   past: 1,
   /** It only comes from a side with this many rows or columns of ground in one piece, with one gap at most. */
   behind: 2,
-  /** From the left and from the right, it can cross this many open columns first. So it comes through a hollow too, but not through a long tunnel. */
+  /** From the left and from the right, it can cross this many open columns first. So it comes through a hollow too. It only crosses more than that if there is no ground this near on either side. */
   crosses: 7,
   /** It never comes from the same side more often than this in a row. */
   sameSide: 2,
@@ -59,6 +59,8 @@ export const LISTENER = {
   /** It always lasts at least this much longer than the rig needs to get out, so a driver has the time to see it. For the first part of that, the rig goes on as before. */
   seeSeconds: 0.45,
   lateSeconds: 0.3,
+  /** Under a low roof, the driver has to find the way out as well. So the sign lasts so much longer there. */
+  outSeconds: 0.3,
   /** What the rig needs at least to climb out of a narrow hole and then get to the side. */
   climbSeconds: 0.64,
   /** After it came for a noise, it comes for the rig itself this many times more, at least and at most. The second pair is for below half of its health. */
@@ -71,7 +73,7 @@ export const LISTENER = {
   /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
   feintShare: 0.75,
   burstSeconds: 0.3,
-  gapeSeconds: 3.5,
+  gapeSeconds: 4,
   /** For so long before its throat snaps shut, it trembles. */
   closeSeconds: 0.95,
   /** In this share of the times that it hangs there, it shakes its head once. That hits everything beside its throat, up to `shakeReach` columns away. */
@@ -389,10 +391,18 @@ function hasGround(world: World, spot: Spot): boolean {
   }
 }
 
+function isInMap(world: World, spot: Spot): boolean {
+  const { left, right } = boxOf(spot);
+  return left >= 0 && right <= world.width;
+}
+
 /** The places from which it can come now. `last` is the side of an attack that it follows up. */
 function choices(g: Game, l: Listener, at: (side: Side) => Spot, last: Side | null): readonly Spot[] {
   const isWorn = (side: Side): boolean => l.sides.length === LISTENER.sameSide && l.sides.every((it) => it === side);
-  const found = SIDES.filter((side) => side !== last && !isWorn(side)).map(at).filter((spot) => hasGround(g.world, spot) && leastSign(g, spot) !== null);
+  const all = SIDES.map(at);
+  // With no ground near on the left or the right, as in a long tunnel, it comes through all of the open air. Otherwise a driver who never stops there would get away from everything.
+  const isOpen = !all.some((spot) => isAcross(spot.side) && hasGround(g.world, spot));
+  const found = all.filter((spot) => spot.side !== last && !isWorn(spot.side) && (hasGround(g.world, spot) || (isOpen && isAcross(spot.side) && isInMap(g.world, spot))) && leastSign(g, spot) !== null);
   // In a tunnel or at a wall, there may be nothing else.
   return found.length > 0 ? found : [at('below')];
 }
@@ -520,7 +530,9 @@ function strike(g: Game, spot: Spot, area: Area, blind: boolean): boolean {
   const { rig } = g;
   if (!isHit(area, rig)) return false;
   if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, throwOf(g, spot) * 7, -4)) return false;
-  g.events.push({ kind: 'caught' });
+  const column = Math.floor(rig.x);
+  const isUnderRoof = isAcross(spot.side) && spot.floor >= FLOOR && !isAllOpen(g.world, { left: column, right: column + 1, top: spot.top - 1, bottom: Math.floor(rig.y) });
+  g.events.push({ kind: 'caught', isUnderRoof });
   // A dig goes on to its end. The push would only throw the rig around after that.
   if (rig.action.kind === 'digging') Object.assign(rig, { vx: 0, vy: 0 });
   return true;
@@ -611,7 +623,7 @@ function whenSeen(g: Game): Start {
     const left = action.duration - action.elapsed;
     const down = action.dir === 'down';
     const goesOn = left < late && getCell(world, action.tx + (down ? 0 : facing), action.ty + (down ? 1 : 0)) === CELL.loose;
-    return { x: action.tx + 0.5, y: action.ty + (down && goesOn ? 2 : 1) - RIG.halfHeight, vx: 0, vy: 0, rest: Math.max(0, left + (goesOn ? tile : 0) - late) };
+    return { x: action.tx + (goesOn && !down ? facing : 0) + 0.5, y: action.ty + (goesOn && down ? 2 : 1) - RIG.halfHeight, vx: 0, vy: 0, rest: Math.max(0, left + (goesOn ? tile : 0) - late) };
   }
   // With its wheels in a narrow hole, it cannot go to the side either. The ground that it stands on is no wall.
   const wall = rig.driving ? wallTo(world, rig.x, rig.x + facing * (RIG.halfWidth + driveSpeed(g) * late), rig.y, RIG.halfHeight - 0.01) : null;
@@ -684,7 +696,7 @@ function secondsOverOrUnder(g: Game, { top, floor }: Spot, start: Start): number
   const air = { left: Math.floor(Math.min(end, x, rig.x) - RIG.halfWidth), right: Math.floor(Math.max(end, x, rig.x) + RIG.halfWidth) + 1, top: top - 1, bottom: Math.floor(y) };
   const over = isAllOpen(world, air) ? secondsFor(feet - top, -vy, RIG.climbAccel) : Infinity;
   // At the bottom, a roof leaves only one way: out from under it first.
-  const least = under === Infinity && over === Infinity ? secondsOut(g, top - 1, start) + secondsFor(feet - top, 0, RIG.climbAccel) : Math.min(under, over);
+  const least = under === Infinity && over === Infinity ? LISTENER.outSeconds + secondsOut(g, top - 1, start) + secondsFor(feet - top, 0, RIG.climbAccel) : Math.min(under, over);
   return least === Infinity ? null : rest + least;
 }
 
