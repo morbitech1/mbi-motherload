@@ -115,6 +115,21 @@ describe('on its side of the chamber', () => {
     expect(hurts(events)).toEqual([`understudy ${U.bumpDamage}`]);
   });
 
+  it('it hurts nobody for a moment after a turn right beside it, so the rig can get away', () => {
+    for (const [returns, cost] of [[false, []], [true, [`understudy ${U.bumpDamage}`]]] as const) {
+      // It is about to go home from the floor, and there it hurts nobody. The turn makes the floor its own side again.
+      const { g, u } = meet({ way: 1, y: standsAt(1), act: { kind: 'whirl', left: 1, isFalse: false } });
+      Object.assign(g.rig, { y: FLOOR - 2.2, grounded: false });
+      askFlip(g);
+      run(g, DT);
+      expect([g.flip.pull, u.act.kind]).toEqual([-1, 'mirror']);
+      let t = 0;
+      const events = play(g, () => ({ up: t < 0.3 || (returns && t > 0.6) }), () => (t += DT) > 2 || g.rig.mercy > 0);
+      expect(hurts(events)).toEqual(cost);
+      expect(t).toBeGreaterThan(U.harmless);
+    }
+  });
+
   it('it keeps away from the shaft while the rig is up there', () => {
     const { g, u } = meet({}, 20);
     Object.assign(g.rig, { y: CEILING - 1 });
@@ -246,6 +261,17 @@ describe('when they meet in the air', () => {
       expect([g.flip.pull, u.act.kind], `after ${wait} s`).toEqual([1, 'whirl']);
       expect(hurts(play(g, () => ({ left: g.rig.x > u.x, right: g.rig.x < u.x }), () => u.act.kind === 'mirror'))).toEqual([]);
       expect(u.way).toBe(-1);
+    }
+  });
+
+  it('goes home and hurts nobody if the rig turns over so close to its side that they cannot meet in the air', () => {
+    for (const [up, isClose] of [[1.2, true], [3, true], [4.4, true], [6, false]] as const) {
+      const { g, u } = meet({ act: { kind: 'mirror', left: 1e9 } });
+      Object.assign(g.rig, { y: UP + up, vy: 0, grounded: false });
+      askFlip(g);
+      run(g, DT);
+      expect([g.flip.pull, u.act.kind], `${up} tiles from its side`).toEqual([-1, isClose ? 'whirl' : 'cross']);
+      if (isClose) expect(hurts(play(g, () => ({}), () => u.act.kind === 'mirror')), `${up} tiles from its side`).toEqual([]);
     }
   });
 
@@ -658,6 +684,19 @@ describe('half beaten', () => {
     }
   });
 
+  it('and the red arrow points to it until it has landed, but not on its way home', () => {
+    for (const turns of [false, true]) {
+      const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: false } });
+      run(g, 2 * DT);
+      if (turns) askFlip(g);
+      run(g, 0.2);
+      expect([u.act.kind, g.flip.pull]).toEqual(['leap', turns ? -1 : 1]);
+      expect(dangerAt(g), `turned: ${turns}`).toMatchObject({ x: u.x });
+      if (u.act.kind === 'leap') u.act.isDone = true;
+      expect(dangerAt(g), `turned: ${turns}`).toBeNull();
+    }
+  });
+
   it('a turn and a turn back at once do not send it home either', () => {
     const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: false } });
     run(g, 2 * DT);
@@ -821,7 +860,7 @@ describe('a save in the fight with the Understudy', () => {
           ...(act.kind === 'leap' && act.isDone ? ['done'] : []),
           ...(act.kind === 'mirror' && act.left < 0 ? ['waits'] : []),
           ...u.rocks.map(({ dust, isTorn }) => (isTorn ? 'torn' : dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
-          ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
+          ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(u.calm > 0 ? ['calm'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
         ];
         const fresh = names.filter((name) => !seen.has(name));
         if (fresh.length === 0) return;
@@ -842,7 +881,7 @@ describe('a save in the fight with the Understudy', () => {
     }
     for (const name of [
       'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'done', 'rev', 'charge', 'spent', 'flung', 'down',
-      'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'turned',
+      'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'calm', 'turned',
     ]) expect(seen, name).toContain(name);
   });
 

@@ -38,8 +38,8 @@ export const UNDERSTUDY = {
   showSeconds: [0.06, 0.16],
   /** Nothing of it touches the rig before this. */
   harmless: 0.75,
-  /** After a turn back from less than this many tiles over the ground, there is no way to meet in the air. */
-  liftTiles: 2,
+  /** After a turn from less than this many tiles over the side to which the rig falls then, there is no room to meet in the air. */
+  liftTiles: 5,
   slideTiles: [3, 4],
   /** With a rig this close to a wall, it can only slide to one side. So it slides farther, or a corner would be the best place to wait. */
   cornerTiles: 4,
@@ -184,6 +184,8 @@ export interface Understudy extends BossState {
   since: number;
   /** How often it fell for a charge in this fight. */
   fooled: number;
+  /** So long after a turn, its body does not hurt on its own side. A rig that turns over next to it has to get away first. */
+  calm: number;
   trick: Habit<Trick>;
   guard: Habit<Guard>;
   whirl: Habit<'real' | 'false'>;
@@ -201,7 +203,7 @@ export function createUnderstudy(bossNumber: number, bossKinds?: number): Unders
   return {
     kind: 'understudy', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasted: 0,
     hp: understudyHealth(bossNumber, bossKinds), x: WORLD.spawnX + 7, y: standsAt(-1), vx: 0, vy: 0, facing: -1, way: -1, rigWay: 1,
-    act: { kind: 'wake', left: U.wakeSeconds }, rocks: [], bombs: [], since: 0, fooled: 0, trick: never, guard: never, whirl: never,
+    act: { kind: 'wake', left: U.wakeSeconds }, rocks: [], bombs: [], since: 0, fooled: 0, calm: 0, trick: never, guard: never, whirl: never,
   };
 }
 
@@ -371,7 +373,7 @@ function meet(g: Game, u: Understudy, damage: number): void {
   const isHomeward = (u.act.kind === 'whirl' && u.way === pull) || (u.act.kind === 'leap' && u.act.isDone);
   // A rig that falls away from the other side was just there with it.
   const isLeaving = isAtHome(u) && u.way !== pull && rig.vy * pull >= 0;
-  const isCalm = isHomeward || isLeaving || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
+  const isCalm = isHomeward || isLeaving || (isAtHome(u) && u.calm > 0) || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
   if (isCalm) return;
   const isOnPlate = rig.slamming && isAhead && u.act.kind === 'cross' && u.act.guard === 'plate';
   const isHit = hitRig(g, 'understudy', isOnPlate ? U.weightDamage : damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
@@ -648,6 +650,7 @@ function noticeTurn(g: Game, u: Understudy): void {
   const { pull } = g.flip;
   if (pull === u.rigWay) return;
   u.rigWay = pull;
+  u.calm = U.harmless;
   // What has not come loose yet lies on the ground now.
   u.rocks = u.rocks.filter(({ dust }) => dust <= 0);
   switch (u.act.kind) {
@@ -655,7 +658,7 @@ function noticeTurn(g: Game, u: Understudy): void {
       // Outside of the chamber, it does not matter to it.
       if (u.way === pull) {
         if (!isInArena(g)) return;
-        // The driver turned back before the rig got away from this side. It would only run through the rig here.
+        // The rig is still close to this side, for example after a turn back at once. It would only run through the rig here.
         if (tilesUp(g) < U.liftTiles) goHome(g, u); else startCross(g, u);
       }
       // It wanted to go home, and it is there now.
@@ -728,6 +731,7 @@ export function stepUnderstudy(g: Game, u: Understudy, drilling: boolean, dt: nu
     if (u.act.kind === 'wake') u.act.left = U.againSeconds;
     return;
   }
+  u.calm = Math.max(0, u.calm - dt);
   noticeTurn(g, u);
   stepAct(g, u, dt);
   stepRocks(g, u, dt);
@@ -768,7 +772,11 @@ export function understudyDangers(g: Game, u: Understudy): readonly Danger[] {
     case 'cross': if (guardOf(u) === 'plate') add(Math.max(0, act.meets - act.age), aside, u); break;
     // The arrow never falls for a false one.
     case 'whirl': if (!act.isFalse && u.way !== pull) add(act.left + 1, aside, u); break;
-    case 'leap': if (u.way === pull) add(fallSeconds((rig.y - u.y) * pull, Math.abs(u.vy), RIG.gravity), aside, u); break;
+    case 'leap': {
+      const rows = (rig.y - u.y) * u.way;
+      if (!act.isDone && rows > -1) add(fallSeconds(rows, Math.abs(u.vy), RIG.gravity), aside, u);
+      break;
+    }
     case 'rev': add(act.left + Math.max(0, aside) / U.chargeSpeed, 0, u); break;
     case 'charge': if ((rig.x - u.x) * act.dir > -1) add(Math.max(0, aside) / U.chargeSpeed, 0, u); break;
     case 'down': if (rig.onBoss && act.left < U.rattleSeconds) add(act.left, 0, u); break;
