@@ -145,7 +145,7 @@ it('the throat turns red before it snaps shut, and both sides of it before the h
 
 it('the place where the Listener comes up turns red before it does', () => {
   const g = inFight(2);
-  const red = { name: 'fillRect', args: [23, CEILING, 3, WORLD.chamberRows] };
+  const red = expect.objectContaining({ name: 'fillRect', args: [23, CEILING, 3, WORLD.chamberRows] });
   listenerOf(g).act = { kind: 'roam', left: 3 };
   expect(drawn(g)).not.toContainEqual(red);
   listenerOf(g).act = { kind: 'rise', left: 0.5, spot: { side: 'below', column: 24, floor: FLOOR - 1, top: FLOOR - 5 }, blind: false };

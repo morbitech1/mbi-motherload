@@ -144,6 +144,14 @@ export function button(key: string): HTMLButtonElement {
   return found;
 }
 
+/** Begins a new game on the map that is already selected, as Enter does. */
+export function newGame(key = 'new'): void {
+  button(key).click();
+  const map = document.querySelector('#screen .map-card.primary');
+  if (!(map instanceof HTMLButtonElement)) throw new Error(`no map is selected in ${menuTitle() ?? 'any menu'}`);
+  map.click();
+}
+
 /** Clicks a button with the mouse. Unlike `button(key).click()`, this counts as a real click. */
 export function mouseClick(key: string): void {
   button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));

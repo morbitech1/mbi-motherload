@@ -1,14 +1,14 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
-import { bossName } from '../data/bosses';
+import { bossName, bossTitle } from '../data/bosses';
 import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
-import { STRATA, stratumIndexAt } from '../data/strata';
+import { layerAt, MAPS } from '../data/maps';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { bossHealth, wouldWasteCharge } from '../sim/boss';
 import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
-import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
+import { clamp, formatCash, formatEchoes, formatInt } from '../util';
 import { byId, h, onPress } from './dom';
 import { controlIcon, itemIcon } from './icons';
 import type { Entry, Stick } from './stick';
@@ -151,7 +151,7 @@ export class Hud {
     setText(this.cash, this.isPractice ? 'Practice' : formatCash(this.shownCash));
     const altitude = -rig.y - 0.4;
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
-    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? 'Surface' : pick(STRATA, stratumIndexAt(rig.y)).name);
+    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? MAPS[g.boss.kind].name : layerAt(g.boss.kind, rig.y).name);
 
     // A boss that has fallen counts at once, but not in practice.
     const echoes = this.isPractice ? g.echoes : keptEchoes(g);
@@ -180,7 +180,8 @@ export class Hud {
     this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.boss.classList.toggle('won', isWon);
-    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${newsOf(g)}`);
+    const news = isWon ? '' : newsOf(g);
+    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${news ? bossName(g.bossNumber, g.bossKinds) + news : bossTitle(g.bossNumber, g.bossKinds)}`);
     this.boss.classList.toggle('listening', g.boss.kind === 'listener' && g.boss.mode === 'fighting' && g.boss.act.kind === 'listen');
     this.bossTracks.hidden = isWon;
     setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');
@@ -252,6 +253,14 @@ export class RadioPanel {
   }
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
+
+  /** Takes back what a fight has no room for. */
+  drop(kind: RadioMessage['trigger']['kind']): void {
+    this.queue = this.queue.filter(({ trigger }) => trigger.kind !== kind);
+    if (this.current?.message.trigger.kind !== kind) return;
+    this.current = null;
+    this.root.hidden = true;
+  }
 
   update(dt: number): void {
     if (!this.current) {

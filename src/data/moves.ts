@@ -16,9 +16,9 @@ export const MOVES = {
   pitch: { name: 'Perfect pitch', from: 'choir', does: 'Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. It says nothing about gas or magma. In a fight, it turns red and points to where the next hit comes from.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
-/** `wins` is by today's count, see `winsToday`. */
-export const hasMove = (wins: number, id: MoveId): boolean => wins > BOSS_KINDS.indexOf(MOVES[id].from);
+/** The bosses fall in the order of the maps, so their number says which moves the driver has. */
+export const hasMove = (bossesBeaten: number, id: MoveId): boolean => bossesBeaten > BOSS_KINDS.indexOf(MOVES[id].from);
 
-/** The moves that a win over this boss brings. A boss that comes back brings none. */
-export const movesFrom = (bossNumber: number, bossKinds?: number): readonly Move[] =>
-  (isReturn(bossNumber, bossKinds) ? [] : MOVE_IDS.map((id) => MOVES[id]).filter(({ from }) => from === bossKind(bossNumber, bossKinds)));
+/** The moves that a win over this boss brings. A boss that had fallen before brings none. */
+export const movesFrom = (bossNumber: number, bossKinds?: number, beatenBefore?: number): readonly Move[] =>
+  (isReturn(bossNumber, bossKinds, beatenBefore) ? [] : MOVE_IDS.map((id) => MOVES[id]).filter(({ from }) => from === bossKind(bossNumber, bossKinds)));

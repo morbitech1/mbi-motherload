@@ -34,17 +34,17 @@ function parseParts(v: unknown): Parts | null {
 
 /** In the order of the bosses. Wins and achievements prove a fight too, because they can be older than this list. */
 export function metBosses(store: SaveStore): readonly Met[] {
-  const { achievements, bossesBeaten } = loadProfile(store);
+  const { achievements, bosses } = loadProfile(store);
   const stored = storedIn(store);
   const proves = (kind: BossKind): boolean => ACHIEVEMENT_IDS.some((id) => {
     const { goal } = ACHIEVEMENTS[id];
     return 'boss' in goal && goal.boss === kind && achievements[id] !== undefined;
   });
-  return BOSS_KINDS.flatMap((kind, place) => {
+  return BOSS_KINDS.flatMap((kind) => {
     const own = stored[kind];
     const strengths = Math.max(
       isRecord(own) ? count(own['strength']) + 1 : 0,
-      Math.ceil((bossesBeaten - place) / BOSS_KINDS.length),
+      bosses[kind].strengths,
       proves(kind) ? 1 : 0,
     );
     return strengths > 0 ? [{ kind, strengths: Math.min(strengths, ROUNDS), parts: parseParts(own) }] : [];

@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { BOSS_KINDS, strengthOf } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
 import { JOB_DEPTH } from '../src/data/jobs';
 import { PART_IDS } from '../src/data/parts';
-import { tremor } from '../src/sim/game';
+import { resumeRadio, tremor } from '../src/sim/game';
 import { fuelHome } from '../src/sim/home';
 import { loadProfile } from '../src/sim/profile';
 import { isInGround } from '../src/sim/rig';
@@ -58,7 +59,13 @@ describe('the script for test saves', () => {
     const code = readFileSync(file, 'utf8');
     expect(said).toContain(code);
     expect(said).toContain(`https://example.com/game/#save=${code}`);
-    expect(said[1]).toBe('Seed 77, with the Choir at the bottom. The rig is 1,505\u00a0m down, at column 8.');
+    expect(said[1]).toBe('Seed 77 in Bell Frost, with the Choir at the bottom. The rig is 1,505\u00a0m down, at column 8.');
+  });
+
+  it('knows the seventh tier, which only the shield has', async () => {
+    expect((await made('--tier', '6', '--cooling', '7')).g.upgrades).toEqual({ drill: 5, hull: 5, engine: 5, tank: 5, cooling: 6, bay: 5, lamp: 5 });
+    await make('--help');
+    expect(said.join('\n')).toContain('cooling is the shield, which has 7 tiers');
   });
 
   it('makes a new rig in town without any option', async () => {
@@ -73,6 +80,35 @@ describe('the script for test saves', () => {
   it('takes the number of the boss from the bosses beaten, and the other way around', async () => {
     const [byBoss, byBeaten] = [await made('--boss', '3'), await made('--beaten', '3')];
     for (const { save, g } of [byBoss, byBeaten]) expect([g.bossNumber, loadProfile(storeOf(save)).bossesBeaten]).toEqual([3, 3]);
+  });
+
+  it('takes a map and a strength, for a driver who has just opened both', async () => {
+    for (const [i, map] of BOSS_KINDS.entries()) {
+      const { save, g } = await made('--map', map);
+      expect([g.boss.kind, g.bossPay, g.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([map, [500, 750, 1_000][i], i, i]);
+    }
+    const { save, g } = await made('--map', 'choir', '--strength', '3');
+    expect([g.boss.kind, strengthOf(g.bossNumber), g.bossPay]).toEqual(['choir', 2, 1_125]);
+    expect(loadProfile(storeOf(save)).bosses.choir).toEqual({ wins: 2, strengths: 2 });
+    expect((await made('--map', 'keeper', '--beaten', '9')).g).toMatchObject({ bossNumber: 0, beatenBefore: 3 });
+    expect((await made('--strength', '2')).g).toMatchObject({ boss: { kind: 'keeper' }, bossPay: 625 });
+  });
+
+  it('makes a run that knows of more wins than the profile', async () => {
+    for (const [args, fallen] of [[['--map', 'listener'], 2], [['--map', 'choir', '--strength', '3'], 2], [['--boss', '3'], 1]] as const) {
+      const { save, g } = await made(...args, '--beaten', '0');
+      const opened = loadGame(storeOf(save));
+      expect([g.beatenBefore, opened.kind === 'loaded' && opened.game.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([fallen, fallen, 0]);
+    }
+  });
+
+  it.each([
+    [['--map', 'moon'], /--map takes keeper, choir, listener, not "moon"/],
+    [['--strength', '5'], /--strength takes a whole number from 1 to 4/],
+    [['--map', 'choir', '--boss', '1'], /--boss already says/],
+  ])('refuses a map or strength that is not there: %s', async (args, says) => {
+    expect(await make(...args)).toBe(1);
+    expect(said.join('\n')).toMatch(says);
   });
 
   it('runs from the command line', async () => {
@@ -98,6 +134,8 @@ describe('a wrong option', () => {
     ['--column 40', '--column takes a whole number from 0 to 39'],
     ['--tier 0', '--tier takes a whole number from 1 to 6'],
     ['--drill 7', '--drill takes a whole number from 1 to 6'],
+    ['--tier 7', '--tier takes a whole number from 1 to 6'],
+    ['--cooling 8', '--cooling takes a whole number from 1 to 7'],
     ['--cash lots', 'not "lots"'],
     ['--cash=-5', 'not "-5"'],
     ['--fuel 13', '--fuel takes a whole number from 1 to 12'],
@@ -126,7 +164,7 @@ describe('a wrong option', () => {
 
   it('is easy to find in the help, which names every option', async () => {
     expect(await make('--help')).toBe(0);
-    for (const name of ['seed', 'boss', 'row', 'column', 'tier', 'fuel', 'health', 'cash', 'echoes', 'items', 'beaten', 'kept', 'perks', 'note', 'out', 'url', ...PART_IDS]) expect(said[0], name).toMatch(new RegExp(`--${name}|\\b${name}\\b`));
+    for (const name of ['seed', 'map', 'strength', 'boss', 'row', 'column', 'tier', 'fuel', 'health', 'cash', 'echoes', 'items', 'beaten', 'kept', 'perks', 'note', 'out', 'url', ...PART_IDS]) expect(said[0], name).toMatch(new RegExp(`--${name}|\\b${name}\\b`));
   });
 });
 
@@ -203,6 +241,15 @@ describe('a rig that starts underground', () => {
     };
     expect(await heard('5')).toBe(true);
     expect(await heard('0')).toBe(false);
+  });
+
+  it('is a new run, so nobody tells it that the cooling became a shield', async () => {
+    for (const args of [[], ['--row', '300'], ['--tier', '3', '--row', '517']]) {
+      const { g } = await made(...args);
+      expect(g.upgrades.cooling).toBeLessThan(4);
+      resumeRadio(g);
+      expect(g.events, args.join(' ')).toEqual([]);
+    }
   });
 
   it('digs on into the chamber from the last row', async () => {

@@ -5,7 +5,9 @@ import { BOSS_KINDS, ROUNDS } from '../src/data/bosses';
 import { PART_IDS } from '../src/data/parts';
 import { hurtBell } from '../src/sim/choir';
 import { practiceGame } from '../src/sim/practice';
-import { collectSave, sealSave } from '../src/sim/transfer';
+import { parseReport } from '../src/sim/report';
+import { unseal } from '../src/sim/seal';
+import { collectSave, readSave, sealSave, storeOf } from '../src/sim/transfer';
 import { loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
@@ -57,10 +59,10 @@ describe('the page with ?practice=choir', () => {
     expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Listener', true, true]);
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
-    // The Keeper only comes back after the others.
-    button('round').click();
-    expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', true]);
-    for (let i = 1; i < ROUNDS; i++) button('round').click();
+    // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
+    button('strength-2').click();
+    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Keeper', true, false]);
+    button('strength-1').click();
     expect(tells()).toBe(false);
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
@@ -108,9 +110,11 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
-      for (const meeting of ['Second', 'Third', 'Fourth']) {
-        button('round').click();
-        expect(button('round').textContent).toBe(`Strength${meeting} meeting`);
+      const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];
+      for (const [i, line] of says.entries()) {
+        button(`strength-${i + 1}`).click();
+        expect(document.querySelector('.strengths p')?.textContent).toBe(`Strength ${i + 1}: ${line}.`);
+        expect(document.querySelector('.strength-row .chosen')?.textContent).toBe(String(i + 1));
       }
       button('start').click();
       play(0.1);
@@ -118,10 +122,12 @@ describe('the page with ?practice=choir', () => {
       tap('Escape');
       expect(screen()).toContain('This is practice. Nothing counts, and nothing is saved.');
       button('title').click();
-      button('round').click();
-      expect(screen()).toContain('First meeting');
+      button('strength-1').click();
+      expect(screen()).toContain('Strength 1: ');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Choir');
+      // Its map is behind the menu already.
+      expect(currentGame()).toMatchObject({ bossNumber: 1, boss: { kind: 'choir' } });
     });
 
     it('has nothing to export, and a link with a save shows what is in the real game', async () => {
@@ -177,6 +183,39 @@ describe('the page with ?practice=choir', () => {
       button('again').click();
       play(0.1);
       expect(menuTitle()).toBeNull();
+    });
+
+    it.each([
+      ['the pause menu', () => { tap('Escape'); }, 'Pause menu. Practice against the Choir, strength 1 of 4.'],
+      ['the menu after a loss', () => { wreck(currentGame(), 'choir'); play(3); while (menuTitle() !== 'Practice: the Listener') button('boss').click(); button('strength-2').click(); }, 'Practice menu. Practice against the Listener, strength 2 of 4.'],
+    ])('sends feedback from %s with the save of the real game, and says which boss it was', async (_, go, place) => {
+      const server = vi.fn(async (_url: string, init: RequestInit) => new Response(null, { status: init.method === 'POST' ? 201 : 204 }));
+      vi.stubGlobal('fetch', server);
+      // A run that has ended elsewhere stays where it is, because practice changes nothing that is stored.
+      const ended = { ...loadProfile(localStorage), endedSeeds: [real.seed] };
+      if (place.startsWith('Practice menu')) saveProfile(localStorage, ended);
+      const before = stored();
+      go();
+      button('feedback').click();
+      await vi.waitFor(() => { expect(menuTitle()).toBe('Send feedback'); });
+      expect(screen()).toContain('the save of your real game');
+      button('bug').click();
+      Object.assign(document.querySelector<HTMLTextAreaElement>('#screen textarea')!, { value: 'It hums.' }).dispatchEvent(new Event('input'));
+      button('send').click();
+      await vi.waitFor(() => { expect(menuTitle()).toBe('Thank you'); });
+      const sealed = await unseal(String(server.mock.calls.at(-1)?.[1].body));
+      const report = sealed.kind === 'open' ? parseReport(sealed.content) : null;
+      expect(report?.place).toBe(place);
+      const result = await readSave(report?.save ?? '');
+      if (result.kind !== 'read') throw new Error(result.reason);
+      expect(loadGame(storeOf(result.save))).toMatchObject(place.startsWith('Practice menu') ? { kind: 'none' } : { kind: 'loaded', game: { seed: 5, cash: 777 } });
+      expect(loadProfile(storeOf(result.save)).echoes).toBe(34);
+      expect(stored()).toEqual(before);
+      button('back').click();
+      expect(menuTitle()).toBe(place.startsWith('Practice menu') ? 'Practice: the Listener' : 'Paused');
+      localStorage.clear();
+      for (const [key, value] of STORED) localStorage.setItem(key, value);
+      vi.unstubAllGlobals();
     });
   });
 });

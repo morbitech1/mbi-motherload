@@ -13,7 +13,7 @@ import { hasSave, loadGame, saveGame } from '../src/sim/save';
 import { createGame, damageRig, wreck, type Game } from '../src/sim/state';
 import { formatCash } from '../src/util';
 import { oldWin, putInCell } from './helpers';
-import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
+import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -114,7 +114,7 @@ describe('losing the rig', () => {
     lose();
     expect(has('perks')).toBe(false);
     expect(document.activeElement).toBe(button('new'));
-    click('new');
+    newGame();
     expect(menuTitle()).toBeNull();
     expect(currentGame().seed).not.toBe(game.seed);
   });
@@ -276,7 +276,8 @@ describe('the run after one that has ended', () => {
   beforeEach(() => {
     game.echoes = 1;
     lose();
-    click('perks', 'start');
+    click('perks');
+    newGame('start');
     game = currentGame();
   });
 
@@ -358,7 +359,7 @@ describe('permanent upgrades', () => {
     expect(loadProfile(localStorage)).toMatchObject({ echoes: 15 - (first?.price ?? 0), perks: { price: 1 } });
     expect(game.perks.price).toBe(0);
     expect(button('perk-price').disabled).toBe(true);
-    click('start');
+    newGame('start');
     expect(menuTitle()).toBeNull();
     expect(currentGame().perks.price).toBe(1);
     expect(currentGame().echoes).toBe(0);
@@ -367,7 +368,8 @@ describe('permanent upgrades', () => {
   it('ask before a new run overwrites a save', () => {
     localStorage.setItem('gravelheart.profile', JSON.stringify({ echoes: 0, perks: {}, runsEnded: 1, endedSeeds: [] }));
     quitWith(5);
-    click('perks', 'start');
+    click('perks');
+    newGame('start');
     expect(menuTitle()).toBe('Replace your save?');
     click('keep');
     expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: game.seed, echoes: 5 } });
@@ -452,7 +454,7 @@ describe('echoes on the screen', () => {
 
   it('come with a warning before a new game overwrites them', () => {
     quitWith(5);
-    click('new');
+    newGame();
     expect(text('.menu-body')).toContain('You also lose its 5 echoes');
     click('keep');
     expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { echoes: 5 } });

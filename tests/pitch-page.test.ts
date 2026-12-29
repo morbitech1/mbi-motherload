@@ -51,7 +51,7 @@ describe('the words about Perfect pitch', () => {
     const TOLD = /splinter of the last bell/;
     const length = radioFor(0).find(({ id }) => id === 'splinter')?.text.length ?? 0;
     const game = begin(plainGame(1, 0));
-    game.radioLog.push('start', 'ballast');
+    game.radioLog.push('start', 'ballast', 'shield');
     placeRig(game, 20, -RIG.halfHeight);
     setProfile({ bossesBeaten: 2 });
     reload();

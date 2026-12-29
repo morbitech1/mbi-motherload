@@ -12,7 +12,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { pick } from '../src/util';
 import { choirOf, plainGame } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, newGame, play, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 const COLUMN = 20;
 const GROUND = 60;
@@ -28,6 +28,7 @@ function find(selector: string): HTMLElement {
 function start(tiles = 14, bossNumber = 1): void {
   localStorage.clear();
   game = begin(plainGame(1, bossNumber));
+  game.radioLog.push('shield'); // Or the message about it comes before the one about the ballast.
   Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 1 });
   Object.assign(game.rig, { hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
@@ -401,7 +402,8 @@ describe('the words about Dead weight', () => {
 
   /** Plays for some seconds after a click on this button, and says what comes over the radio. */
   function heard(key: string, seconds: number): readonly string[] {
-    button(key).click();
+    if (key === 'new') newGame();
+    else button(key).click();
     const seen = new Set<string>();
     for (let t = 0; t < seconds; t += 0.5) {
       shown('resume')?.click();
@@ -468,7 +470,7 @@ describe('the words about Dead weight', () => {
       reload('kill');
       // A second message would come once the first one is gone.
       expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*[Pp]ress down while you fall in a deep shaft/)]);
-      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter'] : ['start', 'ballast']);
+      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter', 'shield'] : ['start', 'ballast', 'shield']);
       reload();
       expect(heard('continue', 2)).toEqual([]);
     }

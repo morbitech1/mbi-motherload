@@ -13,10 +13,12 @@ export interface MenuView {
 
 /** Keys that press the focused button again and again while they stay down. */
 const PRESS: ReadonlySet<string> = new Set(['Enter', 'NumpadEnter']);
+/** Room for the frame around a button with the focus, in pixels. */
+const FRAME = 6;
 
 /** Keys that a menu still answers while the player types in it. */
 const LEAVES_TEXT: ReadonlySet<string> = new Set(['Escape', 'ArrowUp', 'ArrowDown']);
-type Control = HTMLButtonElement | HTMLInputElement;
+type Control = HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement;
 
 /** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
 const DOUBLE_CLICK = 500;
@@ -116,16 +118,18 @@ export class MenuHost {
     return main ?? buttons[0];
   }
 
-  /** With the lines to type in. */
+  /** With the fields to type in. */
   private buttons(): Control[] {
-    return [...this.root.querySelectorAll<Control>('button, input:not([hidden])')].filter((b) => !b.disabled);
+    return [...this.root.querySelectorAll<Control>('button, input:not([hidden]), textarea')].filter((b) => !b.disabled);
   }
 
   private onKey(e: KeyboardEvent): void {
     if (!this.view || e.defaultPrevented) return;
     if (e.target instanceof HTMLInputElement && !LEAVES_TEXT.has(e.code)) return;
     const { onClose } = this.view;
-    if ((e.code === 'Escape' || e.code === 'KeyE' || e.code === 'KeyP') && onClose) {
+    // Where there is a text to write, a player may start before the field has the focus.
+    const closes = e.code === 'Escape' || ((e.code === 'KeyE' || e.code === 'KeyP') && !this.root.querySelector('textarea'));
+    if (closes && onClose) {
       e.preventDefault();
       if (!e.repeat) onClose();
       return;
@@ -134,9 +138,28 @@ export class MenuHost {
     if (e.repeat && (PRESS.has(e.code) || !this.fresh.has(e.code))) { e.preventDefault(); return; }
     this.fresh.add(e.code);
     const direction = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[e.code];
+    const isPress = PRESS.has(e.code) || e.code === 'Space';
+    if (!direction && !isPress) return;
+    // In a menu that starts at the top, the main button can be out of view. Then the first key only shows it.
+    const away = this.view.startsAtTop ? this.focusAway() : 0;
+    if (away !== 0 && (isPress || direction?.[1] === Math.sign(away))) {
+      e.preventDefault();
+      const body = this.root.querySelector('.menu-body');
+      if (body) body.scrollTop += away;
+      return;
+    }
     if (!direction) return;
     e.preventDefault();
     this.moveFocus(direction[0] ?? 0, direction[1] ?? 0);
+  }
+
+  /** How far the button with the focus is out of view, in pixels. It is below that if this is positive. */
+  private focusAway(): number {
+    const [active, body] = [document.activeElement, this.root.querySelector('.menu-body')];
+    if (!active || !body?.contains(active)) return 0;
+    const [button, view] = [active.getBoundingClientRect(), body.getBoundingClientRect()];
+    if (button.bottom > view.bottom) return button.bottom - view.bottom + FRAME;
+    return button.top < view.top ? button.top - view.top - FRAME : 0;
   }
 
   /** Goes to the nearest button in the pressed direction. If there is none, it scrolls, so long text stays readable. */
@@ -162,6 +185,7 @@ function nearest(start: Element, buttons: readonly Control[], dx: number, dy: nu
   let bestScore = Infinity;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();
+    if (r.width === 0) continue; // A hidden one seems to be in the corner.
     // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
     const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
     if (ahead < -4) continue;

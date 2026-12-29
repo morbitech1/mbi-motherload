@@ -1,5 +1,5 @@
 import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
-import { isKnownBoss, OLD_BOSS_KINDS } from '../data/bosses';
+import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
@@ -7,7 +7,7 @@ import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
-import { radioFor } from '../data/radio';
+import { radioOf } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
@@ -84,8 +84,7 @@ export function serialize(g: Game): string {
     stats: g.stats,
     feats: g.feats,
     playTime: g.playTime,
-    bossNumber: g.bossNumber,
-    bossKinds: g.bossKinds,
+    ...storeBoss(g),
     pitch: g.pitch,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
@@ -123,8 +122,36 @@ function list(source: Record<string, unknown>, key: string): readonly unknown[] 
 export const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
 
+/** Which boss a run has, how strong it is, and what a win pays. A win that nobody has seen yet stores the same. */
+export type BossOfRun = Pick<Game, 'bossNumber' | 'bossKinds' | 'beatenBefore' | 'bossPay'>;
+
+/** No version from before the maps has this boss, so none of them opens the run. It would count a win for every boss up to there. */
+const NOT_FOR_OLDER = { bossNumber: KINDS_BEFORE_MAPS, bossKinds: KINDS_BEFORE_MAPS + 1 } as const;
+
+export function storeBoss({ bossNumber, bossKinds, beatenBefore, bossPay }: BossOfRun): object {
+  const boss = { kind: bossKind(bossNumber, bossKinds), strength: strengthOf(bossNumber, bossKinds) };
+  return { ...(boss.strength === 0 ? { bossNumber, bossKinds } : NOT_FOR_OLDER), boss, beatenBefore, bossPay };
+}
+
+/** Null for a boss or a strength that only a newer version has. A run from before the maps has nothing but its number. */
+export function parseBoss(data: Record<string, unknown>): BossOfRun | null {
+  const { boss } = data;
+  if (!isRecord(boss)) {
+    const [bossNumber, bossKinds] = [count(data['bossNumber']), parseBossKinds(data['bossKinds'])];
+    return isKnownBoss(bossNumber, bossKinds) ? { bossNumber, bossKinds, ...termsInTurn(bossNumber, bossKinds) } : null;
+  }
+  const kind = BOSS_KINDS.find((known) => known === boss['kind']);
+  const strength = count(boss['strength']);
+  if (!kind || strength >= ROUNDS) return null;
+  return {
+    bossNumber: numberOf(kind, strength), bossKinds: BOSS_KINDS.length,
+    beatenBefore: Math.max(fallenBefore(kind, strength), count(data['beatenBefore'], BOSS_KINDS.length)),
+    bossPay: Math.max(bossPay(kind, strength), count(data['bossPay'])),
+  };
+}
+
 /** A run and a win from before the third boss do not say how many there were. */
-export const parseBossKinds = (v: unknown): number => (Number.isSafeInteger(v) ? Math.max(OLD_BOSS_KINDS, Number(v)) : OLD_BOSS_KINDS);
+const parseBossKinds = (v: unknown): number => (Number.isSafeInteger(v) ? Math.max(OLD_BOSS_KINDS, Number(v)) : OLD_BOSS_KINDS);
 
 /** Copies counts by position. Ores or relics added after the save was made start at 0. */
 function fillCounts(target: number[], source: readonly unknown[]): void {
@@ -492,10 +519,9 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
 
-  // A save from before the second boss has the Keeper.
-  const [bossNumber, bossKinds] = [count(data['bossNumber']), parseBossKinds(data['bossKinds'])];
-  if (!isKnownBoss(bossNumber, bossKinds)) throw new SaveError('it is from a newer version of the game');
-  const g = createGame(num(data, 'seed'), parsePerks(data['perks']), bossNumber, bossKinds);
+  const boss = parseBoss(data);
+  if (!boss) throw new SaveError('it is from a newer version of the game');
+  const g = createGame(num(data, 'seed'), parsePerks(data['perks']), boss.bossNumber, boss.bossKinds, boss);
   const world = data['world'];
   if (typeof world !== 'string') throw new SaveError('world is not text');
   const cells = base64ToBytes(world);
@@ -539,7 +565,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   g.seen.set(parseSeen(data['seen'], g));
   g.tremorIn = num(data, 'tremorIn');
   g.playTime = num(data, 'playTime');
-  const known = new Set(radioFor(g.bossNumber, g.bossKinds).map((m) => m.id));
+  const known = new Set(radioOf(g).map((m) => m.id));
   for (const id of list(data, 'radioLog')) if (typeof id === 'string' && known.has(id)) g.radioLog.push(id);
   const stats = record(data, 'stats');
   g.stats.tilesDug = num(stats, 'tilesDug');
