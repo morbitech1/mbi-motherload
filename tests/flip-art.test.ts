@@ -99,6 +99,26 @@ describe('a charge on the ceiling', () => {
 });
 
 describe('dust', () => {
+  it('comes out of the ceiling under the drill, and the thrusters blow toward it', () => {
+    const g = hanging();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const burst = vi.spyOn(Effects.prototype, 'burst');
+    const trail = (): Parameters<Effects['burst']> => {
+      burst.mockClear();
+      new Effects().emitRigTrail(g, 1 / 60);
+      expect(burst).toHaveBeenCalledTimes(1);
+      return burst.mock.lastCall!;
+    };
+    run(g, 0.05, { down: true });
+    expect(g.rig.action.kind).toBe('digging');
+    expect(trail()[1]).toBeLessThan(g.rig.y - 0.3);
+    Object.assign(g.rig, { action: { kind: 'free' }, thrusting: true });
+    const [, y, , , , options] = trail();
+    expect(y).toBeLessThan(g.rig.y - 0.3);
+    expect(options?.vy).toBeLessThan(0);
+    vi.restoreAllMocks();
+  });
+
   it('falls the way the rig falls', () => {
     const middle = (pull: 1 | -1): number => {
       const fx = new Effects();
