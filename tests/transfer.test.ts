@@ -200,6 +200,31 @@ describe('a run that goes from one device to another', () => {
     }
   });
 
+  it('comes on top of everything that is stored, also of a run that it could not replace', async () => {
+    const save = await pack(device(game(6)));
+    const old = await Promise.all(([[5, 99, 'older'], [9, 3, 'older'], [7, 1, 'ended']] as const).map(async ([seed, playTime, reason]) => [await pack(device(game(seed, playTime))), reason] as const));
+    const win = JSON.stringify({ seed: 3, bossNumber: 0 });
+    const [playing, over] = [game(8, 1), game(8, 1)];
+    over.status = { kind: 'wrecked', cause: 'gas' };
+    for (const g of [playing, over]) {
+      const there = device(game(5, 100));
+      saveProfile(there, { ...loadProfile(there), endedSeeds: [7] });
+      there.setItem('gravelheart.left', '{"9":4}');
+      there.setItem('gravelheart.win', win);
+      const before = contents(there);
+      const view = withRun(there, g);
+      for (const [copy, reason] of old) expect(refusalFor(view, copy)).toBe(reason);
+      expect(collectSave(view, false).win).toBe(win);
+      expect(contents(there)).toEqual(before);
+      expect(placeSave(there, save, 'page', view)).toBeNull();
+      for (const [copy, reason] of old) expect(refusalFor(there, copy)).toBe(reason);
+      expect(refusalFor(there, await pack(device(game(5, 100))))).toBeNull();
+    }
+    const there = makeStore();
+    there.setItem('gravelheart.save', 'broken');
+    expect(opened(withRun(there, playing)).seed).toBe(8);
+  });
+
   it('stops another tab that has the old one open', async () => {
     const there = device(game(6));
     takeSave(there, 'another tab');

@@ -66,7 +66,10 @@ export function storeOf({ run, profile, win }: Save): SaveStore {
   return { getItem: (key) => texts.get(key) ?? null, setItem: () => {}, removeItem: () => {} };
 }
 
-/** A store as it would be if the browser had stored this run, or its end. What anybody writes to it stays in memory. */
+/**
+ * A store as it would be if the browser had stored this run, or its end. It knows everything that is stored and the
+ * run on top, also how far another run was that this one replaces. What anybody writes to it stays in memory.
+ */
 export function withRun(store: SaveStore, g: Game): SaveStore {
   const texts = new Map<string, string | null>();
   const copy: SaveStore = {
@@ -74,6 +77,7 @@ export function withRun(store: SaveStore, g: Game): SaveStore {
     setItem: (key, text) => { texts.set(key, text); },
     removeItem: (key) => { texts.set(key, null); },
   };
+  leaveRun(copy);
   if (!saveGame(copy, g)) cashIn(copy, g);
   return copy;
 }

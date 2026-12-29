@@ -873,6 +873,40 @@ describe('a link with a save', () => {
     expect(loadProfile(localStorage)).toMatchObject({ echoes: 34 + 40, endedSeeds: [11] });
   });
 
+  describe('after a new game that the browser did not store in the place of the run', () => {
+    const older = (): Promise<string> => sealSave(elsewhere(11, { playTime: 299 }));
+    const isRefused = async (): Promise<void> => {
+      await until('Save not opened');
+      expect(text()).toContain('going on later, not for going back');
+    };
+
+    beforeEach(() => {
+      refuse();
+      button('new').click();
+      button('replace').click();
+      play(0.1);
+      expect(currentGame().seed).not.toBe(11);
+      expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
+    });
+
+    it('does not go back in the stored run', async () => {
+      follow(await older());
+      button('look').click();
+      await isRefused();
+    });
+
+    it('does not go back in it later either, once a save has taken its place', async () => {
+      follow(await sealSave(elsewhere(21)));
+      button('look').click();
+      await until('Open this save?');
+      vi.restoreAllMocks();
+      button('place').click();
+      expect(menuTitle()).toBe('Gravelheart');
+      follow(await older());
+      await isRefused();
+    });
+  });
+
   it('asks again if another tab takes the run on the screen before the answer', async () => {
     await askUnstored(elsewhere(21));
     vi.restoreAllMocks();
