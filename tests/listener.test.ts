@@ -5,7 +5,7 @@ import { CAP_DAMAGE, ITEMS, type ItemId } from '../src/data/items';
 import { PARTS } from '../src/data/parts';
 import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
-import { bossHealth, dangerAt } from '../src/sim/boss';
+import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
 import { hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, spotSides, type Act, type Listener, type Noise, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
@@ -597,6 +597,18 @@ describe('when the rumble stops', () => {
     }
   });
 
+  it('goes to a blast that it hears then, and not under a rig in the shaft', () => {
+    for (const [isInShaft, kind, column] of [[true, 'come', 10], [false, 'rise', 15]] as const) {
+      const g = inFight();
+      if (isInShaft) putInCell(g, 30, CEILING - 2);
+      act(g, { kind: 'listen', left: 1 });
+      makeNoise(g, 'blast', 10.5, FLOOR_ROW);
+      expect(kindOf(g)).toBe(kind);
+      until(g, () => kindOf(g) === 'rise');
+      expect(spotOf(g).column).toBe(column);
+    }
+  });
+
   it('does not come for a rig in the shaft, however long that is quiet', () => {
     const g = inFight();
     putInCell(g, 30, CEILING - 2);
@@ -794,6 +806,15 @@ describe('below half of its health', () => {
     expect(kindOf(g)).toBe('roam');
   });
 
+  it('does not come a second time for a rig in the shaft', () => {
+    const g = missed(0.4);
+    expect(kindOf(g)).toBe('rise');
+    act(g, { kind: 'sink', left: 0.1, spot: spot(32), again: true });
+    putInCell(g, 30, CEILING - 2);
+    until(g, () => kindOf(g) !== 'sink');
+    expect(kindOf(g)).toBe('roam');
+  });
+
   it('does not do that after it hung in a hollow, so there is time to get away', () => {
     const g = missed(0.4, 20);
     expect(kindOf(g)).toBe('gape');
@@ -948,17 +969,22 @@ describe('a simulated driver', () => {
     expect(clean).toBeGreaterThan(0);
   }, 30_000);
 
-  it('who listens and moves has a chance with middling parts, and it is easier with the best ones', () => {
-    const middling = fights('careful', 3);
-    expect(middling.won).toBeGreaterThanOrEqual(SEEDS * 0.25);
-    expect(middling.won).toBeLessThan(SEEDS);
+  it('who listens and moves has a chance with middling parts', () => {
+    const { won } = fights('careful', 3);
+    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.25);
+    expect(won).toBeLessThan(SEEDS * 0.9);
+  }, 30_000);
+
+  it('who listens and moves nearly always wins with the best parts', () => {
     expect(fights('careful', 5).won).toBeGreaterThanOrEqual(SEEDS * 0.9);
   }, 30_000);
 
-  it('who is slow and misses signs needs better parts', () => {
-    const [middling, best] = [fights('clumsy', 3), fights('clumsy', 5)];
-    expect(middling.won).toBeLessThan(SEEDS * 0.5);
-    expect(best.won).toBeGreaterThan(middling.won);
+  it('who is slow and misses signs mostly loses with middling parts', () => {
+    expect(fights('clumsy', 3).won).toBeLessThan(SEEDS * 0.5);
+  }, 30_000);
+
+  it('who is slow and misses signs mostly wins with the best parts', () => {
+    expect(fights('clumsy', 5).won).toBeGreaterThan(SEEDS * 0.5);
   }, 30_000);
 
   it('who brings four breaching charges as bait wins sooner', () => {
