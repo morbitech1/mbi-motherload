@@ -396,7 +396,7 @@ const boardButton = (back: () => void): HTMLElement =>
 
 const TEST_TEXT = 'This is a test. Your own game is untouched.';
 
-const moveButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Move a save');
+const transferButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Transfer progress');
 
 /** `place` tells the people who read the report where the player was. */
 const feedbackButton = (place: string, back: () => void): HTMLElement =>
@@ -423,7 +423,7 @@ function showTitle(): void {
         : null,
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
-      moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
+      transferButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
       feedbackButton('Title.', showTitle),
     ],
   }));
@@ -437,7 +437,7 @@ function confirmLink(linked: string): void {
   openMenu(() => ({
     title: 'Your run is not stored', onClose: keep,
     body: [
-      h('p', { class: 'bad' }, `The browser refused to store your run. If you open the save from this link, you lose everything since your run was last stored.${isGoingOn ? ' The pause menu can still export it.' : ''}`),
+      h('p', { class: 'bad' }, `The browser refused to store your run. If you open the save from this link, you lose everything since your run was last stored.${isGoingOn ? ' You can still copy it with Transfer progress in the pause menu.' : ''}`),
       h('button', { class: 'wide primary', key: 'keep', onClick: keep }, 'Keep my run'),
       h('button', { class: 'wide', key: 'look', onClick: () => void openSave(transfer, linked, keep) }, 'See what is in the save'),
     ],
@@ -530,7 +530,7 @@ function showPause(): void {
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       boardButton(showPause),
       ...settings(),
-      moveButton(() => {
+      transferButton(() => {
         if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
         else void showExport(transfer, { isTest, back: showPause });
       }),

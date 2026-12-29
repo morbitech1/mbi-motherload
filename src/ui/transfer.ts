@@ -80,7 +80,7 @@ function textLine(label: string, value = ''): { readonly row: HTMLElement; reado
 }
 
 export interface Leaving {
-  /** Which game to export. */
+  /** Which game to copy. */
   readonly isTest: boolean;
   readonly back: () => void;
 }
@@ -112,13 +112,13 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
   let byHand = false;
   const download = (): void => {
     saveFile(name, code);
-    said = `Look for ${name} in your downloads.`;
+    said = `Look for ${name} in your downloads. To load it, select Transfer progress on the title of the other device.`;
     k.refresh();
   };
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(code);
-      said = 'Copied. On the other device, paste it at Move a save, Open a save.';
+      said = 'Copied. On the title of the other device, select Transfer progress, then Load from another device, and paste it.';
     } catch {
       byHand = true;
       said = 'The browser did not copy it. Select the code and copy it yourself.';
@@ -127,15 +127,15 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
     if (byHand) input.select();
   };
   k.openMenu(() => ({
-    title: 'Move a save', onClose: back,
+    title: 'Transfer progress', onClose: back,
     body: [
-      h('p', { class: 'dim' }, `This makes a copy of your ${list(parts)}. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`),
+      h('p', { class: 'dim' }, `Make a copy of your ${list(parts)} for another device or browser. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`),
       aboutUnreadable(unreadable, 'That stays behind.'),
       said ? h('p', { class: byHand ? 'bad' : 'good' }, said) : null,
       byHand ? row : null,
       h('button', { class: 'wide primary', key: 'file', onClick: download }, 'Download a file'),
       h('button', { class: 'wide', key: 'copy', onClick: () => void copy() }, h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} characters`)),
-      canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Open a save') : null,
+      canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Load from another device') : null,
       h('button', { class: 'wide', key: 'back', onClick: back }, 'Back'),
     ],
   }));
@@ -158,9 +158,9 @@ function showImport(k: TransferHooks, back: () => void): void {
     void openSave(k, input.value, again);
   });
   k.openMenu(() => ({
-    title: 'Open a save', onClose: back,
+    title: 'Load from another device', onClose: back,
     body: [
-      h('p', { class: 'dim' }, 'Nothing changes before you have seen what is in it.'),
+      h('p', { class: 'dim' }, 'On the other device or browser, select Transfer progress to get a file or a code. Nothing changes here before you have seen what is in it.'),
       picker,
       h('button', { class: 'wide primary', key: 'pick', onClick: () => picker.click() }, 'Choose a file'),
       form,
@@ -214,7 +214,7 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
   // A redraw shows the same again. So this is what the player has seen, whatever another tab does.
   const shown = storedIn(here);
   const hasNothing = shown === null;
-  /** Why an export of what is here would not open here again. */
+  /** Why a copy of what is here would not open here again. */
   const fault = refusalFor(storeOf(save), mine);
   const replace = (): void => {
     if (storedIn(deviceOf(k, false)) === shown) place();
@@ -228,7 +228,7 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
     contents([['In this save', storeOf(save)], ...(hasNothing ? [] : [['On this device', here] as const])]),
     hasNothing ? null : h('button', { class: 'wide primary', key: 'back', onClick: back }, 'Keep what is here'),
     isEmpty(mine) ? null : h('button', { class: 'wide', key: 'export', onClick: () => void showExport(k, { isTest: false, back: () => ask(k, save, back) }) },
-      fault ? 'Export it for another device' : 'Export what is here first'),
+      fault ? 'Copy it for another device' : 'Copy what is here first'),
     h('button', { class: hasNothing ? 'wide primary' : 'wide', key: 'place', onClick: replace }, hasNothing ? 'Open the save' : 'Replace it'),
     hasNothing ? h('button', { class: 'wide', key: 'back', onClick: back }, 'Not now') : null,
   ];
@@ -237,7 +237,7 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
 
 const depthOf = (g: Game): string => formatMeters(g.deepestRow * WORLD.metersPerRow);
 
-/** What the player loses, and whether an export can bring it back. Null if there is nothing to say. */
+/** What the player loses, and whether a copy can bring it back. Null if there is nothing to say. */
 function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss, fault: Refusal | null): HTMLElement | null {
   const some = (count: number, one: string): string => (count === 0 ? '' : `${count} ${one}${count === 1 ? '' : 's'}`);
   const lost = [
@@ -248,8 +248,8 @@ function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss,
   ].filter(Boolean);
   const said = [
     lost.length > 0 ? `You lose ${list(lost)}.` : '',
-    fault ? `Your run ${fault === 'ended' ? 'has ended' : 'is further on'} in this save, so an export cannot bring back what is here now.`
-      : lost.length > 0 ? 'To keep that, export what is here first.' : '',
+    fault ? `Your run ${fault === 'ended' ? 'has ended' : 'is further on'} in this save, so a copy cannot bring back what is here now.`
+      : lost.length > 0 ? 'To keep that, copy what is here first.' : '',
   ].filter(Boolean);
   return said.length === 0 ? null : h('p', { class: lost.length > 0 ? 'bad' : '' }, said.join(' '));
 }

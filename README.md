@@ -29,7 +29,7 @@ Until the secrets exist, the publishing job shows a warning and does nothing els
 
 GitHub publishes both the game and the previews, so you do not need **Workers Builds**, Cloudflare's own connection to the repository. Turn it off, because it would publish every merge a second time, without waiting for the tests. In the dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings** and **Builds**, and select **Disconnect**.
 
-You can also use a domain of your own that Cloudflare manages. Open the Worker `gravelheart` in the dashboard, then **Domains**, and select **Add Domain**. For **Enable for**, choose **Production and Preview**. If the domain is already in the list, give it the same setting. Both addresses then lead to the game. A save belongs to one address, so the game on your domain starts empty. To take a save from the `workers.dev` address along, see [Move a save](#move-a-save). Do not add the domain to `wrangler.jsonc`, because the token may not have the right to change domains. Publishing leaves a domain from the dashboard alone.
+You can also use a domain of your own that Cloudflare manages. Open the Worker `gravelheart` in the dashboard, then **Domains**, and select **Add Domain**. For **Enable for**, choose **Production and Preview**. If the domain is already in the list, give it the same setting. Both addresses then lead to the game. A save belongs to one address, so the game on your domain starts empty. To take a save from the `workers.dev` address along, see [Transfer progress](#transfer-progress). Do not add the domain to `wrangler.jsonc`, because the token may not have the right to change domains. Publishing leaves a domain from the dashboard alone.
 
 ## Preview a pull request
 
@@ -37,7 +37,7 @@ Every pull request, drafts included, gets a preview that you can play. A comment
 
 - The preview shows the game as it would be after the merge. It changes with every new commit once all checks pass. If a commit fails them, the last good preview stays. The comment names the commit you see.
 - Anyone with the address can open it. The repository stays private. Cloudflare asks search engines to skip previews on `workers.dev`, but not on your own domain.
-- It has its own address, so it has its own save. It cannot reach the save of the published game, but you can [move a save](#move-a-save) there. If it has two addresses, each has its own save.
+- It has its own address, so it has its own save. It cannot reach the save of the published game, but you can [transfer your progress](#transfer-progress) there. If it has two addresses, each has its own save.
 - When you merge or close the pull request, GitHub deletes the preview.
 
 GitHub starts no jobs for a pull request with a merge conflict. Its preview changes again once you solve the conflict. If you close such a pull request without merging it, its preview stays. To delete it yourself, run `npx wrangler preview delete --worker-name gravelheart --name pr-<number>`. Wrangler asks you to log in to Cloudflare first. The free plan holds 100 previews. After that, Cloudflare deletes the one that was updated longest ago.
@@ -131,22 +131,22 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
-## Move a save
+## Transfer progress
 
-You can take your run, echoes, upgrades, and achievements to another device or another address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
+You can take your run, echoes, upgrades, and achievements to another device, browser, or address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
 
-1. On the first device, select **Move a save** on the title or in the pause menu.
+1. On the first device, select **Transfer progress** on the title or in the pause menu.
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 to 15,000 characters with a run in it, and more after a long run.
-3. On the other device, select **Move a save** on the title, then **Open a save** if the menu shows it.
+3. On the other device, select **Transfer progress** on the title, then **Load from another device** if the menu shows it.
 4. Choose the file or paste the code. The game shows what is in the save and what is on the device, and says what you would lose.
-5. Select **Replace it**. Until then, nothing changes. To keep what is on the device, select **Export what is here first**.
+5. Select **Replace it**, or **Open the save** if the device has nothing on it yet. Until then, nothing changes. To keep what is on the device, select **Copy what is here first**.
 
 - The game opens only text that it has signed. If one character differs, it refuses the save and changes nothing. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
-- A run that ended on a device never opens there again. If you lose a run and move the save, the other device drops its copy of the run too.
-- A device refuses a copy of a run that is older than one it has already had. So if the save has the run on the device at a later point or after its end, an export cannot bring back what was there before. The game says so before you replace anything.
+- A run that ended on a device never opens there again. If you lose a run and then transfer your progress, the other device drops its copy of the run too.
+- A device refuses a copy of a run that is older than one it has already had. So if the save has the run on the device at a later point or after its end, a copy cannot bring back what was there before. The game says so before you replace anything.
 - Both rules only work on a device that knows better. There is no server, so a device that has not heard how a run went on or ended still opens an old copy of it.
 - They are about runs. Echoes, upgrades, and achievements become the ones in the save, also if those are older.
-- If this version of the game cannot read the run or the echoes on the device, an export leaves them out, and a copy stays in the browser's storage when you replace them.
+- If this version of the game cannot read the run or the echoes on the device, the copy for another device leaves them out, and a copy stays in the browser's storage when you replace them.
 - Signing needs an `https` address or `localhost`. On plain `http`, the menu says so.
 
 ## Make a test save
