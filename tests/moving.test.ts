@@ -99,7 +99,7 @@ beforeEach(() => {
 
 describe('the menu that exports', () => {
   it('is one button on the title and one in the pause menu, and a new player goes right to the menu that opens a save', async () => {
-    expect(keys()).toEqual(['continue', 'new', 'perks', 'achievements', 'controls', 'move']);
+    expect(keys()).toEqual(['continue', 'new', 'perks', 'achievements', 'controls', 'move', 'feedback']);
     expect(text()).toMatch(/^The moon hums/);
     button('continue').click();
     play(0.1);

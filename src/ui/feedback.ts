@@ -1,4 +1,4 @@
-import { bossName, ROUNDS, BOSS_KINDS } from '../data/bosses';
+import { BOSS_KINDS, bossName, ROUNDS } from '../data/bosses';
 import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
 import { collectSave, copyOf, isEmpty, sealSave, unreadableIn } from '../sim/transfer';
@@ -172,7 +172,7 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
     const text = draft.text.trim();
     if (about && text !== '' && text.length <= MOST_TEXT) return { ...collected, about, text };
     say(!about ? `Choose ${KIND_NAMES.bug} or ${KIND_NAMES.improvement} first.` : text === '' ? 'Write something first.'
-      : `Your text is ${formatInt(text.length - MOST_TEXT)} characters too long. Make it shorter first.`);
+      : `A report takes ${formatInt(MOST_TEXT)} characters. Make your text shorter first.`);
     return null;
   };
 
