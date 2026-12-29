@@ -85,8 +85,9 @@ describe('a driver who sees each sign after 0.3 seconds', () => {
   /** When the sign of an act showed. The feet in the air show later than the turn. */
   const signOf = (u: Understudy): string => `${u.act.kind}${guardOf(u) ?? ''}${u.act.kind === 'down' && u.act.left < UNDERSTUDY.rattleSeconds ? ' rattles' : ''}`;
 
-  /** It stands on its own side. A driver knows where it is there, whatever it does. */
-  const isHome = (g: Game, { act, way }: Understudy): boolean => way !== g.flip.pull && ['mirror', 'sign', 'bombs', 'dash', 'whirl'].includes(act.kind);
+  /** It stands on its own side, or falls home. A driver sees where it is there, whatever it does. */
+  const isHome = (g: Game, { act, way }: Understudy): boolean =>
+    way !== g.flip.pull && (['mirror', 'sign', 'bombs', 'dash', 'whirl'].includes(act.kind) || (act.kind === 'leap' && act.isDone));
 
   /** Every hit in so many seconds that no key avoids from 0.3 s after its first sign. A wave that was on its way before counts too. */
   function unfairHits(g: Game, style: Style, seconds: number): { readonly hits: number; readonly unfair: readonly string[] } {
@@ -131,10 +132,11 @@ describe('a driver who sees each sign after 0.3 seconds', () => {
           seen = Math.min(...earlier);
           signs.push(seen);
         }
-        const isFair = signs.some((sign) => {
-          const from = past.find((state) => state.t >= sign + 0.3);
-          return from !== undefined && canEscape(from.g, t - from.t + 0.25);
-        });
+        const froms = signs.map((sign) => past.find((state) => state.t >= sign + 0.3));
+        // A driver can also begin later, from where the rig was then.
+        const first = froms.at(-1)?.t ?? t;
+        const later = past.filter((state) => state.t > first && state.t < t - 0.15);
+        const isFair = [...froms, ...later].some((from) => from !== undefined && canEscape(from.g, t - from.t + 0.25));
         if (!isFair) unfair.push(`${e.cause} in ${u.act.kind} at ${t.toFixed(2)} s, seed ${g.seed}`);
       }
       flying = now;

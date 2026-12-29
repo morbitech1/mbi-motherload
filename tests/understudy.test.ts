@@ -222,12 +222,40 @@ describe('when they meet in the air', () => {
     expect([g.flip.pull, u.way, u.act.kind]).toEqual([1, -1, 'mirror']);
   });
 
+  it('goes home without a charge if the driver turns back while it falls, so its roof stays closed', () => {
+    for (const guard of ['claws', 'plate'] as const) {
+      const { g, u } = cross(guard, {}, 8);
+      const keys = (): Partial<Controls> => toward(g, 30);
+      const acts = new Set<string>();
+      play(g, keys, () => u.act.kind === 'cross' && u.act.age > 1);
+      askFlip(g);
+      const events = play(g, keys, () => { acts.add(u.act.kind); return u.act.kind === 'mirror'; });
+      expect([hurts(events), [...acts], u.way, g.flip.pull]).toEqual([[], ['cross', 'whirl', 'leap', 'mirror'], -1, 1]);
+    }
+  });
+
+  it('goes home and hurts nobody if the driver turns to its side and back at once', () => {
+    for (const wait of [DT, 0.1, 0.25]) {
+      const { g, u } = meet({ way: 1, y: standsAt(1), act: { kind: 'whirl', left: 1, isFalse: false } }, 20);
+      u.x = 24;
+      askFlip(g);
+      run(g, DT + wait);
+      expect([g.flip.pull, u.act.kind]).toEqual([-1, 'mirror']);
+      askFlip(g);
+      run(g, DT);
+      expect([g.flip.pull, u.act.kind], `after ${wait} s`).toEqual([1, 'whirl']);
+      expect(hurts(play(g, () => ({ left: g.rig.x > u.x, right: g.rig.x < u.x }), () => u.act.kind === 'mirror'))).toEqual([]);
+      expect(u.way).toBe(-1);
+    }
+  });
+
   it('never shows the same feet three times in a row', () => {
     const { g, u } = meet();
     const shown: string[] = [];
     for (let i = 0; i < 40; i++) {
       Object.assign(u, { act: { kind: 'mirror', left: 1e9 }, way: g.flip.pull > 0 ? -1 : 1, rocks: [], bombs: [] });
       Object.assign(g.flip, { wait: 0 });
+      Object.assign(g.rig, { y: FLOOR - 7, vy: 0 });
       askFlip(g);
       run(g, DT);
       if (u.act.kind === 'cross') shown.push(u.act.guard === 'claws' ? 'c' : 'p');
@@ -685,6 +713,21 @@ describe('half beaten', () => {
     expect(slow.u.act.kind === 'rev' && slow.u.act.left).toBeGreaterThan(U.revSeconds + 0.2);
     const events = play(slow.g, () => ({ up: slow.g.rig.y > FLOOR - 4 }), () => slow.u.act.kind === 'spent');
     expect(hurts(events)).toEqual([]);
+  });
+
+  it('revs up for longer if the rig falls too fast to stop in the air', () => {
+    for (const [y, vy, isLonger] of [[FLOOR - 6, 6, true], [FLOOR - 9, 12, true], [DOWN, 0, false], [FLOOR - 6, -6, false]] as const) {
+      const { g, u } = meet({ hp: HALF - 1, x: 36.9, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap', isDone: false } }, 39.6);
+      Object.assign(g.rig, { y, vy, grounded: y === DOWN });
+      until(g, () => u.act.kind === 'rev');
+      const sign = u.act.kind === 'rev' ? u.act.left : 0;
+      if (isLonger) expect(sign, `from ${FLOOR - y} tiles up`).toBeGreaterThan(U.revSeconds + 0.4);
+      else expect(sign, `from ${FLOOR - y} tiles up`).toBeLessThan(U.revSeconds + 0.2);
+      // Nothing for the first 0.3 s, and then only up.
+      let t = 0;
+      const events = play(g, () => ({ up: (t += DT) > 0.3 && g.rig.y > FLOOR - 5 }), () => u.act.kind === 'spent');
+      expect(hurts(events), `from ${FLOOR - y} tiles up`).toEqual([]);
+    }
   });
 
   it('is out of breath after that, and a slam onto its roof knocks it over. Without one, it goes home', () => {

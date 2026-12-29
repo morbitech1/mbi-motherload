@@ -38,6 +38,8 @@ export const UNDERSTUDY = {
   showSeconds: [0.06, 0.16],
   /** Nothing of it touches the rig before this. */
   harmless: 0.75,
+  /** After a turn back from less than this many tiles over the ground, there is no way to meet in the air. */
+  liftTiles: 2,
   slideTiles: [3, 4],
   /** With a rig this close to a wall, it can only slide to one side. So it slides farther, or a corner would be the best place to wait. */
   cornerTiles: 4,
@@ -414,8 +416,9 @@ function touchDown(g: Game, u: Understudy): void {
     return;
   }
   if (u.way !== g.flip.pull) { rest(g, u); return; }
-  // It got what it came for. Its roof is only there for a driver who got out of its way.
-  if (u.act.kind === 'leap' && u.act.isDone) { goHome(g, u); return; }
+  // It got what it came for, or it never wanted to come here and the driver turned back under it. Its roof is only there
+  // for a driver who got out of the way of its own leap. Otherwise, to turn over and back would be the best way to win.
+  if (u.act.kind !== 'leap' || u.act.isDone) { goHome(g, u); return; }
   // It is on the side of the rig now.
   const dir = g.rig.x < u.x ? -1 : 1;
   Object.assign(u, { facing: dir, vx: 0, act: { kind: 'rev', left: revSeconds(g), dir } });
@@ -433,7 +436,16 @@ function hopSeconds(g: Game): number {
   return inStart >= rows ? Math.sqrt((2 * rows) / accel) : start + (rows - inStart) / speed;
 }
 
-const revSeconds = (g: Game): number => Math.max(U.revSeconds, 0.45 + hopSeconds(g));
+/** How many tiles the rig is over the side to which it falls. */
+const tilesUp = ({ rig: { y }, flip: { pull } }: Game): number => ((pull > 0 ? FLOOR : CEILING) - y) * pull - RIG.halfHeight;
+
+/** A rig that falls fast cannot stop in the air, so it has to land before it can fly up. */
+const landSeconds = (g: Game): number => {
+  const fall = g.rig.vy * g.flip.pull;
+  return fall > 0 ? fallSeconds(tilesUp(g), fall, RIG.gravity) : 0;
+};
+
+const revSeconds = (g: Game): number => Math.max(U.revSeconds, 0.45 + landSeconds(g) + hopSeconds(g));
 
 // ---- What it does from its own side ------------------------------------------
 
@@ -641,7 +653,11 @@ function noticeTurn(g: Game, u: Understudy): void {
   switch (u.act.kind) {
     case 'wake': case 'mirror': case 'sign': case 'bombs': case 'dash': case 'whirl':
       // Outside of the chamber, it does not matter to it.
-      if (u.way === pull) { if (isInArena(g)) startCross(g, u); }
+      if (u.way === pull) {
+        if (!isInArena(g)) return;
+        // The driver turned back before the rig got away from this side. It would only run through the rig here.
+        if (tilesUp(g) < U.liftTiles) goHome(g, u); else startCross(g, u);
+      }
       // It wanted to go home, and it is there now.
       else if (u.act.kind === 'whirl') rest(g, u);
       return;
