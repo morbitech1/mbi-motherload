@@ -423,6 +423,37 @@ describe('the scene', () => {
       expect(y).toBeCloseTo(g.rig.y - 0.7, 6);
     });
 
+    /** The middle of the only label. */
+    const placeOfLabel = (calls: readonly Call[]): number => {
+      const shown = calls.findIndex((c) => c.name === 'fillText' && c.args[0] === 'Swallowed');
+      return Number(calls.slice(0, shown).findLast((c) => c.name === 'translate')?.args[0]);
+    };
+
+    it.each([[15, 15], [19.5, 17.9], [30, 17.9], [10.5, 12.1], [2, 12.1]])('keeps a label whole at the edge of the screen: from column %d to %d', (x, shown) => {
+      const ctx = Object.assign(makeContext(100, 100), { measureText: () => ({ width: 400 }) });
+      const fx = new Effects();
+      fx.label(x, 60, 'Swallowed', '#fff');
+      fx.drawLabels(ctx, 1, 10, 20);
+      expect(placeOfLabel(ctx.calls)).toBeCloseTo(shown, 6);
+    });
+
+    it('and the scene says where that edge is on a phone', () => {
+      Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+      const canvas = document.createElement('canvas');
+      const scene = new Scene(canvas);
+      const g = gameAt(20, 60);
+      const fx = new Effects();
+      fx.label(30, 60, 'Swallowed', '#fff');
+      for (let i = 0; i < 20; i++) frame(scene, g, fx);
+      const { calls } = contextOf(canvas);
+      calls.length = 0;
+      frame(scene, g, fx);
+      const { left, tile } = scene.corner();
+      const edge = (left + canvas.width) / tile;
+      expect(edge).toBeLessThan(28);
+      expect(placeOfLabel(calls)).toBeCloseTo(edge - 0.1, 6);
+    });
+
     const texts = (fx: Effects): readonly unknown[] => {
       const ctx = makeContext(100, 100);
       fx.drawLabels(ctx, 1);

@@ -279,7 +279,7 @@ export class Scene {
     // These go over the darkness, or nobody could tell what comes.
     if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
-    fx.drawLabels(ctx, text);
+    fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
 
     if (fx.flash > 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);

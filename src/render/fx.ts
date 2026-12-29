@@ -278,14 +278,15 @@ export class Effects {
   }
 
   /** `scale` is 1 at the usual size. */
-  drawLabels(ctx: Ctx, scale: number): void {
+  /** `from` and `to` are the first and the last column on the screen. */
+  drawLabels(ctx: Ctx, scale: number, from = 0, to: number = WORLD.width): void {
     for (const l of this.labels) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
       ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
-      // The camera stops at the edges of the map, so a label there moves inward to stay whole.
+      // A label at the edge of the map or of the screen moves inward to stay whole.
       const half = (ctx.measureText(l.text).width / 200) * scale + 0.1;
-      ctx.translate(clamp(l.x, half, WORLD.width - half), l.y - l.line * 0.34 * scale);
+      ctx.translate(clamp(l.x, Math.max(0, from) + half, Math.min(WORLD.width, to) - half), l.y - l.line * 0.34 * scale);
       ctx.scale(0.01 * scale, 0.01 * scale);
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';
