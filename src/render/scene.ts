@@ -1,6 +1,6 @@
 import { RIG, WORLD } from '../config';
 import type { BuildingId } from '../data/buildings';
-import { bossHealth, canDrillBoss } from '../sim/boss';
+import { bossHealth, drillsBoss } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
@@ -22,6 +22,7 @@ import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
 import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
+import { drawVise, drawViseSigns } from './viseArt';
 import { drawSky } from './sky';
 import { Terrain } from './terrain';
 import { drawLichen, drawTown } from './town';
@@ -43,6 +44,7 @@ function drawBoss(ctx: Ctx, g: Game, time: number): void {
     case 'keeper': drawKeeper(ctx, boss, time); return;
     case 'choir': drawChoir(ctx, boss, bossHealth(g), time); return;
     case 'listener': drawListener(ctx, boss, time); return;
+    case 'vise': drawVise(ctx, g, boss, time); return;
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -56,6 +58,7 @@ function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
     case 'keeper': drawKeeperAttacks(ctx, boss, time); return;
     case 'choir': drawChoirAttacks(ctx, boss, time); return;
     case 'listener': drawListenerLip(ctx, boss); return;
+    case 'vise': return;
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -263,6 +266,7 @@ export class Scene {
     toWorld();
     // These go over the darkness, or nobody could tell what comes.
     if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
+    if (chamberVisible && g.boss.kind === 'vise') drawViseSigns(ctx, g, g.boss, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
@@ -318,8 +322,7 @@ export class Scene {
   private drawRigAt(g: Game, time: number, dt: number): void {
     const { ctx } = this;
     const { rig } = g;
-    const digging = rig.action.kind === 'digging' ? rig.action.dir : null;
-    const drillingBoss = canDrillBoss(g);
+    const digging = rig.action.kind === 'digging' ? rig.action.dir : drillsBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
     ctx.save();
@@ -328,7 +331,7 @@ export class Scene {
     if (rig.slamming) drawBallast(ctx, slamRows(fallen(rig)), canSmash(fallen(rig)), time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
-      dig: digging ?? (drillingBoss ? 'down' : null),
+      dig: digging,
       thrusting: rig.thrusting,
       driving: rig.driving,
       time,

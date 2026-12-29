@@ -38,7 +38,7 @@ interface News {
 const NO_NEWS: News = { backFrom: 0, softLanding: false, bossFell: false, bestEcho: 0 };
 
 /** What the run remembers about something that must not happen in a fight. */
-const SPOILED_BY = { charge: 'blasted', shock: 'shocked', hit: 'caught' } as const satisfies Record<string, keyof Feats>;
+const SPOILED_BY = { charge: 'blasted', shock: 'shocked', hit: 'caught', bite: 'bitten' } as const satisfies Record<string, keyof Feats>;
 
 function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
   switch (goal.kind) {
@@ -122,10 +122,11 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
     if (event.kind === 'explosion') feats.blasted = true;
     if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'caught') feats.caught = true;
+    if (event.kind === 'bitten') feats.bitten = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
     if (event.kind === 'bossFell') bossFell = true;
   }
-  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false, caught: false });
+  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false, caught: false, bitten: false });
 
   const row = rigRow(g);
   const column = Math.floor(rig.x);

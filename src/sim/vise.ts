@@ -1,0 +1,601 @@
+import { RIG, WORLD } from '../config';
+import { bossStrength } from '../data/bosses';
+import { approach, clamp, pick, smoothstep } from '../util';
+import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { climbSpeed } from './rig';
+import { endFall, hitRig, loadRatio, partValue, win, type Game } from './state';
+
+/**
+ * The left and the right wall of the chamber are its jaws. They close over all rows at once. One tooth is missing in
+ * each, and light falls through there. One is cracked, and behind that one is the hinge, the only thing it feels.
+ */
+export const VISE = {
+  /** The health of each jaw. */
+  hp: 800,
+  /** The teeth stand in slots of so many rows, and each jaw has so many of them. */
+  slotRows: 2,
+  slots: WORLD.chamberRows / 2,
+  /** How far the teeth reach into the chamber while the jaws rest. There they do nothing. */
+  rest: 1.2,
+  /** How deep the gap is behind the tips of the teeth, and the room at the hinge. */
+  gapDepth: 3,
+  roomDepth: 2.4,
+  /** It lies still while a driver reads what comes over the radio. Later in the run it only takes a moment. */
+  wakeSeconds: 9,
+  againSeconds: 3,
+  restSeconds: [1, 2.4],
+  /** How long the sign of a bite shows, and the least of that. */
+  signSeconds: 1.35,
+  minSign: 1.2,
+  /** Tiles a second at which the jaws close, and how much faster the last one is. */
+  speed: 8.5,
+  lastSpeed: 1.25,
+  /** The second jaw arrives at least this long after the first. */
+  apart: 0.6,
+  /** They meet at least this far from each wall. */
+  leastWay: 13,
+  shutSeconds: 0.6,
+  /** Tiles a second at which they open again. */
+  openSpeed: 15,
+  biteDamage: 40,
+  /** How fast the teeth throw a rig into the gap, in rows a second. */
+  throwSpeed: 26,
+  /** The hinge is open for so long, and trembles for the last part of that. */
+  hingeSeconds: 4.4,
+  trembleSeconds: 0.8,
+  drillDamagePerSecond: 21,
+  /** A blast at the hinge does this many times its damage. With more, a few charges would beat it without the drill. */
+  blastShare: 1.2,
+  /** A half broken jaw grinds. It stops on the way, and the teeth slide one slot up or down in the middle of this time. */
+  grindSeconds: 1.15,
+  grindChance: 0.6,
+  /** The teeth that it spits fly along one row. The sign shows that row for so long before. */
+  spitSeconds: 0.95,
+  minSpit: 0.8,
+  spitEvery: 0.42,
+  spitSpeed: 17,
+  spitDamage: 16,
+  toothRadius: 0.27,
+  /** A rig needs this long to notice the light. Gaps are never further than it can fly after that. */
+  reaction: 0.35,
+  /** And never further than this many rows, which is what the smallest screen shows. */
+  farthest: 5.2,
+  /** This close if the driver cannot use Short cut yet. */
+  near: 2.6,
+} as const;
+
+/** 0 is the left jaw and 1 the right one. */
+export type Side = 0 | 1;
+export const SIDES = [0, 1] as const satisfies readonly Side[];
+const otherOf = (side: Side): Side => (side === 0 ? 1 : 0);
+
+export interface Jaw {
+  hp: number;
+  /** How far the tips of its teeth are from its own wall. */
+  out: number;
+}
+
+export interface Bite {
+  /** The jaw that moves first. */
+  readonly first: Side;
+  /** The column where the jaws meet. */
+  readonly meet: number;
+  /** The slot of the missing tooth and of the cracked one, from the top. They are the same in both jaws. */
+  gap: number;
+  crack: number;
+  /** Seconds until the second jaw moves. */
+  delay: number;
+  /** The jaws stop when the first one is so far out, and all teeth slide by one slot. */
+  grind: { readonly at: number; readonly by: -1 | 1; left: number } | null;
+  /** The teeth have the rig, or had it. One bite hurts once. */
+  caught: boolean;
+  /** The jaw whose cracked tooth is broken. */
+  opened: Side | null;
+}
+
+export type Turn =
+  /** It wakes up. */
+  | { kind: 'wake'; left: number }
+  | { kind: 'rest'; left: number }
+  /** Teeth are about to fly, or fly. */
+  | { kind: 'spit' }
+  /** The first jaw trembles, and light falls through the gap and the crack. */
+  | { kind: 'sign'; left: number; readonly bite: Bite }
+  | { kind: 'close'; readonly bite: Bite }
+  | { kind: 'shut'; left: number; readonly bite: Bite }
+  /** The rig broke through the cracked tooth of this jaw. Both stop. */
+  | { kind: 'hinge'; left: number; readonly side: Side; readonly bite: Bite }
+  /** The jaws go back to their walls. */
+  | { kind: 'part'; readonly bite: Bite };
+
+/** What it does next. `again` is a bite without a rest, and `burst` is a volley while the jaws open. */
+export type Move = 'spit' | 'bite' | 'again' | 'burst';
+
+/** A tooth that flies along a row, or the sign of it while `warn` is not over. */
+export interface Shot {
+  readonly side: Side;
+  readonly row: number;
+  x: number;
+  warn: number;
+}
+
+export interface Vise extends BossState {
+  readonly kind: 'vise';
+  readonly jaws: readonly [Jaw, Jaw];
+  turn: Turn;
+  /** What comes before the next long rest. */
+  plan: Move[];
+  shots: Shot[];
+  /** Which jaw went first in the last bite, and how often in a row. */
+  led: { readonly side: Side; readonly times: number };
+}
+
+export const jawHealth = (bossNumber: number, bossKinds?: number): number => VISE.hp * bossStrength(bossNumber, bossKinds).health;
+
+export function createVise(bossNumber: number, bossKinds?: number): Vise {
+  const hp = jawHealth(bossNumber, bossKinds);
+  return {
+    kind: 'vise', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
+    jaws: [{ hp, out: VISE.rest }, { hp, out: VISE.rest }],
+    // The first round is always the same, so a driver sees one thing after the other.
+    turn: { kind: 'wake', left: VISE.wakeSeconds }, plan: ['spit', 'bite'], shots: [], led: { side: 0, times: 0 },
+  };
+}
+
+export const isWhole = (jaw: Jaw): boolean => jaw.hp > 0;
+export const wholeSides = (v: Vise): readonly Side[] => SIDES.filter((side) => isWhole(v.jaws[side]));
+/** From then on it grinds. */
+export const isWorn = (g: Game, v: Vise): boolean => v.jaws.some((jaw) => jaw.hp < jawHealth(g.bossNumber, g.bossKinds) / 2);
+
+const pace = (g: Game): number => bossStrength(g.bossNumber, g.bossKinds).pace;
+export const closeSpeed = (g: Game, v: Vise): number => VISE.speed / pace(g) * (wholeSides(v).length === 1 ? VISE.lastSpeed : 1);
+
+/** How far something is from the wall of a jaw. The same function turns that back into a column. */
+export const across = (side: Side, x: number): number => (side === 0 ? x : WORLD.width - x);
+export const tipsOf = (v: Vise, side: Side): number => across(side, v.jaws[side].out);
+
+/** The bite that shows now, or null while the jaws rest at their walls. */
+export const biteOf = ({ turn }: Vise): Bite | null => ('bite' in turn ? turn.bite : null);
+/** Whether the jaws are away from their walls, so nothing gets through them. */
+const isOut = ({ turn }: Vise): boolean => turn.kind === 'close' || turn.kind === 'shut' || turn.kind === 'hinge' || turn.kind === 'part';
+
+/** How many rows the teeth have slid so far in a grind. */
+export const slideOf = ({ grind }: Bite): number =>
+  (grind ? grind.by * VISE.slotRows * smoothstep(0.25, 0.7, 1 - grind.left / VISE.grindSeconds) : 0);
+/** The row where a slot begins. */
+export const slotTop = (bite: Bite, slot: number): number => CEILING + slot * VISE.slotRows + slideOf(bite);
+
+const isInSlot = (bite: Bite, slot: number, y: number): boolean => {
+  const top = slotTop(bite, slot);
+  return y >= top && y <= top + VISE.slotRows;
+};
+export const isInGap = (bite: Bite, y: number): boolean => isInSlot(bite, bite.gap, y);
+export const isAtCrack = (bite: Bite, y: number): boolean => isInSlot(bite, bite.crack, y);
+
+/** The room in a jaw that this row leads to: its top, and how far it goes in from the tips of the teeth. */
+function roomAt(v: Vise, side: Side, y: number): { readonly top: number; readonly depth: number } | null {
+  const bite = biteOf(v);
+  if (!bite) return null;
+  if (isInGap(bite, y)) return { top: slotTop(bite, bite.gap), depth: VISE.gapDepth };
+  if (bite.opened === side && isAtCrack(bite, y)) return { top: slotTop(bite, bite.crack), depth: VISE.roomDepth };
+  return null;
+}
+
+/** A jaw is as solid as ground. The rig can stand on it in its shaft, in the gap, and beside the hinge. */
+export function visePlatforms(v: Vise): readonly Platform[] {
+  const bite = biteOf(v);
+  if (!bite || !isOut(v)) return [];
+  return wholeSides(v).flatMap((side) => {
+    const { out } = v.jaws[side];
+    const from = (depth: number, top: number): Platform => {
+      const [a, b] = [across(side, out - depth), across(side, out)];
+      return { left: Math.min(a, b), right: Math.max(a, b), top };
+    };
+    const below = (slot: number): number => slotTop(bite, slot) + VISE.slotRows;
+    return [
+      from(out, CEILING), from(VISE.gapDepth, below(bite.gap)),
+      ...(bite.opened === side ? [from(VISE.roomDepth, below(bite.crack))] : []),
+    ];
+  });
+}
+
+/** The box around an open hinge. */
+export function hingeOf(v: Vise): (Platform & { readonly bottom: number }) | null {
+  const { turn } = v;
+  if (turn.kind !== 'hinge') return null;
+  const back = v.jaws[turn.side].out - VISE.roomDepth;
+  const [a, b] = [across(turn.side, back - 0.8), across(turn.side, back)];
+  const top = slotTop(turn.bite, turn.bite.crack);
+  return { left: Math.min(a, b), right: Math.max(a, b), top, bottom: top + VISE.slotRows };
+}
+
+export function hurtJaw(g: Game, v: Vise, side: Side, amount: number): void {
+  const jaw = v.jaws[side];
+  // A rig that was lost in this same step has not won.
+  if (v.mode !== 'fighting' || g.status.kind !== 'active' || !isWhole(jaw)) return;
+  jaw.hp = Math.max(0, jaw.hp - amount);
+  v.hurtFlash = 0.12;
+  if (isWhole(jaw)) return;
+  const bite = biteOf(v);
+  const at = { x: tipsOf(v, side), y: bite ? slotTop(bite, bite.crack) + 1 : CEILING + WORLD.chamberRows / 2 };
+  g.events.push({ kind: 'jawBroke', ...at });
+  if (bite) v.turn = { kind: 'part', bite };
+  // The last jaw does not bite again at once.
+  v.plan = [];
+  if (wholeSides(v).length > 0) return;
+  v.mode = 'fallen';
+  v.shots = [];
+  win(g, at.x, at.y);
+}
+
+/** What a blast here does to the Vise, or null. Only a hinge feels it. */
+export function viseBlast(g: Game, v: Vise, x: number, y: number, radius: number, damage: number): BlastHit | null {
+  const hinge = hingeOf(v);
+  const { turn } = v;
+  if (hinge && turn.kind === 'hinge' && blastGap(x, y, hinge) <= radius + 1) {
+    return {
+      top: hinge.top,
+      strike: () => {
+        g.events.push({ kind: 'bossHurt', x: clamp(x, hinge.left, hinge.right), y: clamp(y, hinge.top, hinge.bottom) });
+        hurtJaw(g, v, turn.side, damage * VISE.blastShare);
+      },
+    };
+  }
+  const isAtTeeth = y > CEILING - radius && wholeSides(v).some((side) => across(side, x) - v.jaws[side].out <= radius + 1);
+  if (isAtTeeth) g.events.push({ kind: 'hitWasted', why: 'Its teeth hold. Only the hinge feels a blast' });
+  return null;
+}
+
+/** Whether the drill is on the hinge: beside it, with the key toward it down. */
+export function isAtHinge({ rig }: Game, v: Vise): boolean {
+  const { turn } = v;
+  if (turn.kind !== 'hinge' || !rig.driving || rig.facing !== (turn.side === 0 ? -1 : 1) || !isAtCrack(turn.bite, rig.y)) return false;
+  return across(turn.side, rig.x) - RIG.halfWidth < v.jaws[turn.side].out - VISE.roomDepth + 0.15;
+}
+
+function breakIn(g: Game, v: Vise, side: Side, bite: Bite): void {
+  bite.opened = side;
+  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite };
+  g.events.push({ kind: 'toothBroke', x: tipsOf(v, side), y: slotTop(bite, bite.crack) + 1 });
+}
+
+/**
+ * What a rig meets that charges with its middle at this place. It breaks `through` the cracked tooth of a jaw that
+ * closes. While the jaws rest, their teeth stand back in the wall, and it goes past them.
+ */
+export function chargeVise(g: Game, v: Vise, x: number, y: number, dir: -1 | 1): 'stop' | 'through' | null {
+  const side: Side = dir < 0 ? 0 : 1;
+  const bite = biteOf(v);
+  const { out } = v.jaws[side];
+  const ahead = across(side, x) - RIG.halfWidth;
+  if (v.mode !== 'fighting' || !bite || !isOut(v) || !isWhole(v.jaws[side]) || ahead >= out || y < CEILING) return null;
+  const room = roomAt(v, side, y);
+  if (room) return ahead > out - room.depth ? null : 'stop';
+  if (v.turn.kind !== 'close' || !isAtCrack(bite, y)) return 'stop';
+  breakIn(g, v, side, bite);
+  return 'through';
+}
+
+// ---- What it does next -------------------------------------------------------
+
+/** How many rows the rig gets up or down in so many seconds, from the speed that it has. */
+function reach(g: Game, seconds: number, isUp: boolean): number {
+  if (seconds <= 0) return 0;
+  const [force, top] = isUp ? [RIG.climbAccel * (1 - 0.7 * loadRatio(g)), climbSpeed(g)] : [RIG.gravity, RIG.terminalFall];
+  const now = Math.min(top, isUp ? -g.rig.vy : g.rig.vy);
+  const until = Math.min(seconds, (top - now) / force);
+  return now * until + (force * until ** 2) / 2 + top * (seconds - until);
+}
+
+/** How long Short cut still needs. It is ready for a rig without the move, because then nothing changes. */
+const cutWait = (_g: Game): number => 0;
+
+/** Seconds from now until the teeth of a jaw are at the rig, or null if they do not come so far. */
+function arrival(g: Game, v: Vise, side: Side, bite: Bite, signLeft: number): number | null {
+  const jaw = v.jaws[side];
+  const to = across(side, g.rig.x) - RIG.halfWidth;
+  if (!isWhole(jaw) || to >= goalOf(v, side, bite)) return null;
+  const { grind } = bite;
+  const speed = closeSpeed(g, v);
+  const way = Math.max(0, to - jaw.out) / speed;
+  // The other jaw is the first one, so it tells when the grind comes.
+  const first = v.jaws[bite.first];
+  const waits = grind && (side === bite.first ? to > grind.at : way + bite.delay > (grind.at - first.out) / speed) ? grind.left : 0;
+  return signLeft + (side === bite.first ? 0 : bite.delay) + way + waits;
+}
+
+const goalOf = (v: Vise, side: Side, { meet }: Bite): number =>
+  (wholeSides(v).length === 1 ? WORLD.width - VISE.rest : across(side, meet));
+
+/** Picks the jaw that goes first. It is never the same one more than twice in a row. */
+function leader(g: Game, v: Vise): Side {
+  const whole = wholeSides(v);
+  const [only] = whole;
+  if (whole.length === 1 && only !== undefined) return only;
+  const side: Side = v.led.times >= 2 ? otherOf(v.led.side) : g.rng() < 0.5 ? 0 : 1;
+  v.led = { side, times: side === v.led.side ? v.led.times + 1 : 1 };
+  return side;
+}
+
+/** Slots whose middle the rig can reach in time. The one that it is in is always among them. */
+function slotsNear(g: Game, seconds: number, farthest: number): readonly number[] {
+  const { rig } = g;
+  return Array.from({ length: VISE.slots }, (_, slot) => slot).filter((slot) => {
+    const rows = CEILING + (slot + 0.5) * VISE.slotRows - rig.y;
+    // Half a slot less is enough, because the teeth pull the rig in from there.
+    return Math.abs(rows) <= farthest && Math.abs(rows) - VISE.slotRows / 2 <= reach(g, seconds, rows < 0);
+  });
+}
+
+function startBite(g: Game, v: Vise, isQuick: boolean): void {
+  const { rig } = g;
+  const first = leader(g, v);
+  const isLast = wholeSides(v).length === 1;
+  const meet = clamp(rig.x, VISE.leastWay, WORLD.width - VISE.leastWay);
+  const speed = closeSpeed(g, v);
+  const seconds = (side: Side): number => (across(side, meet) - VISE.rest) / speed;
+  const delay = isLast ? 0 : Math.max(0, seconds(first) + VISE.apart - seconds(otherOf(first)));
+  const left = Math.max(VISE.minSign, VISE.signSeconds * pace(g));
+  const bite: Bite = { first, meet, gap: 0, crack: 0, delay, grind: null, caught: false, opened: null };
+
+  const comes = Math.min(...wholeSides(v).map((side) => arrival(g, v, side, bite, left) ?? Infinity));
+  const isReady = cutWait(g) <= comes - VISE.reaction;
+  const here = clamp(Math.floor((rig.y - CEILING) / VISE.slotRows), 0, VISE.slots - 1);
+  const near = slotsNear(g, comes - VISE.reaction, isQuick || !isReady ? VISE.near : VISE.farthest);
+  const others = near.filter((slot) => slot !== here);
+  const roll = (slots: readonly number[]): number => pick(slots, Math.floor(g.rng() * slots.length));
+  // A driver who only has to stay where they are would not have to look.
+  bite.gap = others.length > 0 ? roll(others) : here;
+  const cracks = slotsNear(g, comes - VISE.reaction, VISE.farthest).filter((slot) => slot !== bite.gap);
+  bite.crack = cracks.length > 0 ? roll(cracks) : bite.gap === 0 ? 1 : bite.gap - 1;
+  if (isWorn(g, v) && g.rng() < VISE.grindChance) {
+    const ways = ([-1, 1] as const).filter((by) => [bite.gap, bite.crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
+    const by = ways[Math.floor(g.rng() * ways.length)];
+    const goal = goalOf(v, first, bite);
+    if (by) bite.grind = { at: VISE.rest + (goal - VISE.rest) * (0.3 + g.rng() * 0.35), by, left: VISE.grindSeconds };
+  }
+  v.turn = { kind: 'sign', left, bite };
+  g.events.push({ kind: 'bossWindup', attack: 'bite' });
+}
+
+/** Marks rows, each for a tooth. The first one is the row of the rig, and between two rows there is always room for it. */
+function spit(g: Game, v: Vise, count: number): void {
+  const { rig } = g;
+  const here = clamp(Math.floor(rig.y), CEILING, FLOOR - 1);
+  const rows = [here];
+  while (rows.length < count) {
+    const free = Array.from({ length: WORLD.chamberRows }, (_, i) => CEILING + i)
+      .filter((row) => Math.abs(row - here) <= 6 && rows.every((taken) => Math.abs(taken - row) >= 2));
+    if (free.length === 0) break;
+    rows.push(pick(free, Math.floor(g.rng() * free.length)));
+  }
+  const whole = wholeSides(v);
+  const warn = Math.max(VISE.minSpit, VISE.spitSeconds * pace(g));
+  for (const [i, row] of rows.entries()) {
+    const side = pick(whole, Math.floor(g.rng() * whole.length));
+    v.shots.push({ side, row, x: across(side, VISE.rest), warn: warn + i * VISE.spitEvery * pace(g) });
+  }
+  g.events.push({ kind: 'bossWindup', attack: 'spit' });
+}
+
+const PLANS: readonly (readonly [chance: number, plan: readonly Move[]])[] = [
+  [0.3, ['spit', 'bite']], [0.16, ['bite']], [0.16, ['spit', 'spit', 'bite']], [0.2, ['spit', 'bite', 'again']], [0.18, ['bite', 'burst']],
+];
+function makePlan(g: Game): Move[] {
+  let roll = g.rng();
+  for (const [chance, plan] of PLANS) {
+    roll -= chance;
+    if (roll < 0) return [...plan];
+  }
+  return ['spit', 'bite'];
+}
+
+const restFor = (g: Game, share: number): number => {
+  const [least, most] = VISE.restSeconds;
+  return (least + g.rng() * (most - least)) * pace(g) * share;
+};
+const volley = (g: Game): number => 2 + Math.floor(g.rng() * 3);
+
+function nextTurn(g: Game, v: Vise): void {
+  // A rig in the shaft above is out of reach.
+  if (!isInArena(g)) { v.turn = { kind: 'rest', left: 0.3 }; return; }
+  if (v.plan.length === 0) v.plan = makePlan(g);
+  const move = v.plan.shift();
+  switch (move) {
+    case 'spit':
+    case 'burst':
+      spit(g, v, volley(g));
+      v.turn = { kind: 'spit' };
+      return;
+    case 'bite':
+    case 'again':
+      startBite(g, v, move === 'again');
+      return;
+    case undefined: return;
+    default: {
+      const _exhaustive: never = move;
+      return _exhaustive;
+    }
+  }
+}
+
+// ---- Each step ---------------------------------------------------------------
+
+/** Keeps the rig out of a jaw. One that closes hurts it, unless the rig is in the gap. */
+function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
+  const { rig } = g;
+  const { out } = v.jaws[side];
+  const to = across(side, rig.x);
+  if (to - RIG.halfWidth >= out || rig.y + RIG.halfHeight <= CEILING + 0.01) return;
+  // The rig hangs in its shaft with its wheels in the chamber. The jaw goes by under it.
+  if (rig.y - RIG.halfHeight < CEILING - 0.01) {
+    Object.assign(rig, { y: CEILING - RIG.halfHeight, vy: Math.min(0, rig.vy) });
+    return;
+  }
+  const room = roomAt(v, side, rig.y);
+  if (!room) {
+    if (v.turn.kind === 'close' && !bite.caught) {
+      bite.caught = true;
+      if (hitRig(g, 'vise', VISE.biteDamage, 0, 0)) g.events.push({ kind: 'bitten' });
+    }
+    // A dig is not possible in here, so only a charge can go on.
+    if (rig.action.kind !== 'free') rig.action = { kind: 'free' };
+    Object.assign(rig, { x: across(side, out + RIG.halfWidth), vx: 0 });
+    return;
+  }
+  const lowest = room.top + VISE.slotRows - RIG.halfHeight;
+  const highest = room.top + RIG.halfHeight;
+  if (rig.y > lowest || rig.y < highest) {
+    Object.assign(rig, { y: clamp(rig.y, highest, lowest), vy: 0 });
+    endFall(rig);
+  }
+  const back = out - room.depth + RIG.halfWidth;
+  if (to < back) Object.assign(rig, { x: across(side, back), vx: 0 });
+}
+
+/** The teeth throw a rig that they caught into the gap. */
+function throwRig(g: Game, bite: Bite, dt: number): void {
+  const { rig } = g;
+  if (!bite.caught || isInGap(bite, rig.y)) return;
+  Object.assign(rig, { y: approach(rig.y, slotTop(bite, bite.gap) + VISE.slotRows / 2, VISE.throwSpeed * dt), vy: 0 });
+  endFall(rig);
+}
+
+function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
+  const { grind } = bite;
+  const lead = v.jaws[bite.first];
+  if (grind && lead.out >= grind.at) {
+    if (grind.left === VISE.grindSeconds) g.events.push({ kind: 'bossWindup', attack: 'grind' });
+    grind.left -= dt;
+    if (grind.left <= 0) {
+      bite.gap += grind.by;
+      bite.crack += grind.by;
+      bite.grind = null;
+    }
+    return;
+  }
+  const speed = closeSpeed(g, v);
+  let isShut = true;
+  for (const side of wholeSides(v)) {
+    const jaw = v.jaws[side];
+    const goal = goalOf(v, side, bite);
+    if (side === bite.first || bite.delay <= 0) jaw.out = Math.min(goal, jaw.out + speed * dt);
+    if (jaw.out < goal) isShut = false;
+  }
+  bite.delay = Math.max(0, bite.delay - dt);
+  if (!isShut) return;
+  v.turn = { kind: 'shut', left: VISE.shutSeconds, bite };
+  g.events.push({ kind: 'jawsShut', x: across(bite.first, lead.out), y: slotTop(bite, bite.gap) + 1 });
+}
+
+function openUp(g: Game, v: Vise, bite: Bite): void {
+  v.turn = { kind: 'part', bite };
+  if (v.plan[0] !== 'burst') return;
+  v.plan.shift();
+  spit(g, v, 2);
+}
+
+function stepTurn(g: Game, v: Vise, dt: number): void {
+  const { turn } = v;
+  switch (turn.kind) {
+    case 'wake':
+    case 'rest':
+      turn.left -= dt;
+      if (turn.left <= 0) nextTurn(g, v);
+      return;
+    case 'spit':
+      if (v.shots.length === 0) v.turn = { kind: 'rest', left: restFor(g, 0.4) };
+      return;
+    case 'sign':
+      turn.left -= dt;
+      if (turn.left <= 0) v.turn = { kind: 'close', bite: turn.bite };
+      return;
+    case 'close': stepClose(g, v, turn.bite, dt); return;
+    case 'shut':
+      turn.left -= dt;
+      if (turn.left <= 0) openUp(g, v, turn.bite);
+      return;
+    case 'hinge':
+      turn.left -= dt;
+      if (turn.left > 0) return;
+      // A driver who was at the hinge gets a rest.
+      if (v.plan[0] === 'again') v.plan.shift();
+      openUp(g, v, turn.bite);
+      return;
+    case 'part':
+      for (const jaw of v.jaws) jaw.out = Math.max(VISE.rest, jaw.out - VISE.openSpeed * dt);
+      if (v.jaws.some(({ out }) => out > VISE.rest)) return;
+      // The teeth of a volley have to be gone before the next light.
+      if (v.shots.length > 0) { v.turn = { kind: 'spit' }; return; }
+      if (v.plan[0] === 'again') nextTurn(g, v);
+      else v.turn = { kind: 'rest', left: restFor(g, 1) };
+      return;
+    default: {
+      const _exhaustive: never = turn;
+      return _exhaustive;
+    }
+  }
+}
+
+function stepShots(g: Game, v: Vise, dt: number): void {
+  v.shots = v.shots.filter((shot) => {
+    if (shot.warn > 0) {
+      shot.warn -= dt;
+      if (shot.warn <= 0) g.events.push({ kind: 'toothSpat', x: shot.x, y: shot.row + 0.5 });
+      return true;
+    }
+    const dir = shot.side === 0 ? 1 : -1;
+    shot.x += dir * VISE.spitSpeed * dt;
+    if (touches(g, shot.x, shot.row + 0.5, VISE.toothRadius)) {
+      hitRig(g, 'tooth', VISE.spitDamage, dir * 5, -3);
+      return false;
+    }
+    return shot.x > 0 && shot.x < WORLD.width;
+  });
+}
+
+export function stepVise(g: Game, v: Vise, dt: number): void {
+  if (v.mode === 'asleep') {
+    if (isInArena(g)) v.mode = 'fighting';
+    return;
+  }
+  if (hasLeft(g)) {
+    Object.assign(v, { ...createVise(g.bossNumber, g.bossKinds), saidHalf: v.saidHalf });
+    if (v.turn.kind === 'wake') v.turn.left = VISE.againSeconds;
+    return;
+  }
+  stepTurn(g, v, dt);
+  stepShots(g, v, dt);
+  const bite = biteOf(v);
+  if (!bite || !isOut(v)) return;
+  throwRig(g, bite, dt);
+  for (const side of wholeSides(v)) meetJaw(g, v, side, bite);
+
+  const { turn } = v;
+  if (turn.kind !== 'hinge' || !isAtHinge(g, v)) return;
+  const hinge = hingeOf(v);
+  hurtJaw(g, v, turn.side, VISE.drillDamagePerSecond * partValue(g, 'drill') * dt);
+  if (hinge && g.rng() < dt * 14) g.events.push({ kind: 'bossHurt', x: turn.side === 0 ? hinge.right : hinge.left, y: g.rig.y });
+}
+
+/** What of it can still hit the rig. */
+export function viseDangers(g: Game, v: Vise): readonly Danger[] {
+  const { rig } = g;
+  const { turn } = v;
+  const dangers: Danger[] = [];
+  for (const shot of v.shots) {
+    const ahead = (rig.x - shot.x) * (shot.side === 0 ? 1 : -1);
+    if (ahead < -0.7) continue;
+    const soon = Math.max(0, shot.warn) + Math.max(0, ahead) / VISE.spitSpeed;
+    const past = Math.max(0, Math.abs(shot.row + 0.5 - rig.y) - RIG.halfHeight - VISE.toothRadius);
+    // What it cannot reach in time cannot hit it.
+    if (past <= 6 * soon) dangers.push({ x: shot.x, y: shot.row + 0.5, soon: soon + past / 2, what: shot });
+  }
+  if ((turn.kind !== 'sign' && turn.kind !== 'close') || turn.bite.caught) return dangers;
+  for (const side of wholeSides(v)) {
+    const soon = arrival(g, v, side, turn.bite, turn.kind === 'sign' ? turn.left : 0);
+    const isPast = across(side, rig.x) + RIG.halfWidth < v.jaws[side].out;
+    if (soon !== null && !isPast) dangers.push({ x: tipsOf(v, side), y: rig.y, soon, what: v.jaws[side] });
+  }
+  return dangers;
+}

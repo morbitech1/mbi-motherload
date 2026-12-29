@@ -61,6 +61,8 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   choir: 'The Choir shook the rig to pieces.',
   listener: 'The Listener heard you, and you were still there when it came.',
   hum: 'The Listener came for the hum of your engine. It does that after two silent pauses, and after a miss once it is half beaten. Get away when the ground turns red.',
+  vise: 'The jaws of the Vise closed on the rig. When light falls into the chamber, fly to the rows of the white light.',
+  tooth: 'A tooth that the Vise spat out went through the hull. A red line shows the row before it flies.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };
 

@@ -1,0 +1,260 @@
+import { WORLD } from '../config';
+import { CEILING, FLOOR } from '../sim/arena';
+import type { Game } from '../sim/state';
+import { biteOf, isWhole, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { clamp, hash2 } from '../util';
+import { disc, poly, type Ctx } from './canvas';
+
+const INK = '#14131c';
+const IRON = '#5c6672';
+const IRON_LIGHT = '#8b97a4';
+const IRON_DARK = '#39414d';
+const RUST = '#9a5a3c';
+const TOOTH = '#f1ead6';
+const TOOTH_DARK = '#b9ae93';
+const LIGHT = '#eafcff';
+const AMBER = '#ffb04a';
+const AMBER_LIGHT = '#fff0c0';
+const BRASS = '#d9a441';
+const DANGER = '#ef4a4a';
+
+/** How long the teeth are, and how thick the plate is that they stand in. */
+const TOOTH_LENGTH = 1.2;
+const PLATE = 3;
+
+type Look = 'plain' | 'gap' | 'crack' | 'broken';
+
+const lookOf = (bite: Bite | null, side: Side, slot: number): Look =>
+  (!bite ? 'plain' : slot === bite.gap ? 'gap' : slot !== bite.crack ? 'plain' : bite.opened === side ? 'broken' : 'crack');
+
+/** One tooth between its gum and its tip, with the row `top` at its upper edge. */
+function drawTooth(ctx: Ctx, gum: number, top: number, slot: number, isDead: boolean): void {
+  const tip = gum + TOOTH_LENGTH;
+  const lean = (hash2(slot, 3) - 0.5) * 0.3;
+  poly(ctx, [[gum - 0.1, top + 0.08], [gum + 0.55, top + 0.2], [tip, top + 0.72 + lean], [tip, top + 1.28 + lean], [gum + 0.55, top + 1.8], [gum - 0.1, top + 1.92]]);
+  ctx.fillStyle = isDead ? '#857f74' : TOOTH;
+  ctx.fill();
+  ctx.lineWidth = 0.09;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  poly(ctx, [[gum, top + 1.25], [gum + 0.6, top + 1.2], [tip - 0.06, top + 1.1 + lean], [tip - 0.06, top + 1.24 + lean], [gum + 0.52, top + 1.7], [gum, top + 1.8]]);
+  ctx.fillStyle = isDead ? '#5f5a52' : TOOTH_DARK;
+  ctx.fill();
+}
+
+function drawCracks(ctx: Ctx, gum: number, top: number, glow: number): void {
+  for (const [width, color] of [[0.2, `rgba(255,138,40,${0.45 + glow * 0.4})`], [0.08, AMBER_LIGHT]] as const) {
+    ctx.beginPath();
+    ctx.moveTo(gum + 0.02, top + 0.5);
+    ctx.lineTo(gum + 0.4, top + 0.85);
+    ctx.lineTo(gum + 0.62, top + 0.6);
+    ctx.lineTo(gum + TOOTH_LENGTH, top + 1);
+    ctx.moveTo(gum + 0.4, top + 0.85);
+    ctx.lineTo(gum + 0.3, top + 1.3);
+    ctx.lineTo(gum + 0.8, top + 1.45);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+}
+
+/** The room behind the cracked tooth, with the hinge at its back. */
+function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boolean): void {
+  const back = out - VISE.roomDepth;
+  const gum = out - TOOTH_LENGTH;
+  ctx.fillStyle = '#2a1c18';
+  ctx.fillRect(back - 0.9, top, gum - back + 0.95, 2);
+  // What is left of the tooth.
+  ctx.fillStyle = TOOTH;
+  poly(ctx, [[gum - 0.05, top + 0.05], [gum + 0.5, top + 0.12], [gum + 0.2, top + 0.42], [gum - 0.05, top + 0.36]]);
+  ctx.fill();
+  poly(ctx, [[gum - 0.05, top + 1.95], [gum + 0.42, top + 1.9], [gum + 0.18, top + 1.62], [gum - 0.05, top + 1.68]]);
+  ctx.fill();
+  const glow = ctx.createRadialGradient(back - 0.3, top + 1, 0.1, back - 0.3, top + 1, 2.4);
+  glow.addColorStop(0, 'rgba(255,176,74,0.7)');
+  glow.addColorStop(1, 'rgba(255,176,74,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(back - 0.9, top, gum - back + 1.6, 2);
+  disc(ctx, back - 0.42, top + 1, 0.66);
+  ctx.fillStyle = flash ? '#ffffff' : BRASS;
+  ctx.fill();
+  ctx.lineWidth = 0.1;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(back - 0.42, top + 1);
+  ctx.rotate(flash ? time * 9 : 0.4);
+  ctx.fillStyle = INK;
+  ctx.fillRect(-0.44, -0.09, 0.88, 0.18);
+  ctx.restore();
+}
+
+/** One jaw from its wall to the tips of its teeth. The middle of the chamber is to the right of it. */
+function drawJaw(ctx: Ctx, v: Vise, side: Side, time: number): void {
+  const jaw = v.jaws[side];
+  const bite = biteOf(v);
+  const isDead = !isWhole(jaw);
+  const { turn } = v;
+  const isTense = (turn.kind === 'sign' && turn.bite.first === side) || (turn.kind === 'hinge' && turn.left < VISE.trembleSeconds) || (bite?.grind && bite.grind.left < VISE.grindSeconds);
+  const out = jaw.out + (isTense && !isDead ? Math.sin(time * 75) * 0.06 : 0);
+  const gum = out - TOOTH_LENGTH;
+  const slide = bite ? slideOf(bite) : 0;
+  const top = (slot: number): number => CEILING + slot * VISE.slotRows + slide;
+
+  // The dark behind the plate, with the screws that push it.
+  ctx.fillStyle = '#17161f';
+  ctx.fillRect(-4, CEILING, Math.max(0, gum - PLATE + 4.2), WORLD.chamberRows);
+  for (const y of [CEILING + 2.6, CEILING + 7, CEILING + 11.4]) {
+    const end = gum - PLATE + 0.2;
+    ctx.fillStyle = IRON_DARK;
+    ctx.fillRect(-4, y - 0.55, end + 4, 1.1);
+    ctx.fillStyle = IRON;
+    ctx.fillRect(-4, y - 0.55, end + 4, 0.35);
+    ctx.lineWidth = 0.12;
+    ctx.strokeStyle = INK;
+    ctx.beginPath();
+    for (let x = end - 0.3; x > -4; x -= 0.6) { ctx.moveTo(x, y - 0.55); ctx.lineTo(x - 0.35, y + 0.55); }
+    ctx.stroke();
+  }
+
+  for (let slot = -1; slot <= VISE.slots; slot++) {
+    const y = top(slot);
+    const look = isDead ? 'plain' : lookOf(bite, side, slot);
+    const back = look === 'gap' ? out - VISE.gapDepth : look === 'broken' ? out - VISE.roomDepth : gum;
+    // A piece of the plate behind each tooth, so the gap goes right into it.
+    ctx.fillStyle = isDead ? IRON_DARK : IRON;
+    ctx.fillRect(gum - PLATE, y, back - gum + PLATE, VISE.slotRows + 0.02);
+    ctx.fillStyle = isDead ? IRON : IRON_LIGHT;
+    ctx.fillRect(gum - PLATE, y, back - gum + PLATE, 0.16);
+    ctx.fillStyle = IRON_DARK;
+    ctx.fillRect(gum - PLATE, y + VISE.slotRows - 0.16, back - gum + PLATE, 0.18);
+    for (const [dx, dy] of [[0.5, 0.55], [1.6, 1.3]] as const) {
+      if (gum - PLATE + dx > back) continue;
+      disc(ctx, gum - PLATE + dx, y + dy, 0.13);
+      ctx.fillStyle = hash2(slot, side) > 0.5 ? RUST : IRON_LIGHT;
+      ctx.fill();
+    }
+    if (look === 'gap') {
+      const glow = ctx.createLinearGradient(back, 0, out, 0);
+      glow.addColorStop(0, 'rgba(234,252,255,0.95)');
+      glow.addColorStop(1, 'rgba(234,252,255,0.25)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(back, y, out - back, VISE.slotRows);
+    } else if (look === 'broken') drawRoom(ctx, out, y, time, v.hurtFlash > 0);
+    else {
+      ctx.save();
+      if (isDead) { ctx.translate(gum, y + 1); ctx.rotate((hash2(slot, side) - 0.3) * 0.7); ctx.translate(-gum, -y - 1); }
+      if (!isDead || hash2(slot, side + 7) > 0.3) drawTooth(ctx, gum, y, slot, isDead);
+      ctx.restore();
+      if (look === 'crack') drawCracks(ctx, gum, y, 0.5 + 0.5 * Math.sin(time * 9));
+    }
+  }
+  ctx.fillStyle = INK;
+  ctx.fillRect(gum - PLATE - 0.08, CEILING, 0.16, WORLD.chamberRows);
+}
+
+/** The two walls. They are behind the rig, and it stands in their gap and at their hinge. */
+export function drawVise(ctx: Ctx, _g: Game, v: Vise, time: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-5, CEILING, WORLD.width + 10, WORLD.chamberRows);
+  ctx.clip();
+  ctx.lineJoin = 'round';
+  // A broken jaw is behind the one that still closes.
+  for (const side of [...SIDES].sort((a, b) => Number(isWhole(v.jaws[a])) - Number(isWhole(v.jaws[b])))) {
+    ctx.save();
+    if (side === 1) { ctx.translate(WORLD.width, 0); ctx.scale(-1, 1); }
+    drawJaw(ctx, v, side, time);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** The columns between the tips of the teeth. */
+function openColumns(v: Vise): readonly [left: number, right: number] {
+  const whole = wholeSides(v);
+  return [whole.includes(0) ? tipsOf(v, 0) : 0, whole.includes(1) ? tipsOf(v, 1) : WORLD.width];
+}
+
+/** Light through the gap and through the crack. It goes across the whole chamber, so a driver finds the rows on any screen. */
+function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
+  const [left, right] = openColumns(v);
+  if (right <= left) return;
+  const { grind } = bite;
+  const flicker = grind && grind.left < VISE.grindSeconds && Math.sin(time * 45) > 0.2 ? 0.45 : 1;
+  const gap = slotTop(bite, bite.gap);
+  ctx.save();
+  ctx.globalAlpha = flicker;
+  const beam = ctx.createLinearGradient(0, gap, 0, gap + VISE.slotRows);
+  beam.addColorStop(0, 'rgba(234,252,255,0.34)');
+  beam.addColorStop(0.5, 'rgba(234,252,255,0.2)');
+  beam.addColorStop(1, 'rgba(234,252,255,0.34)');
+  ctx.fillStyle = beam;
+  ctx.fillRect(left, gap, right - left, VISE.slotRows);
+  ctx.fillStyle = LIGHT;
+  ctx.globalAlpha = flicker * 0.75;
+  ctx.fillRect(left, gap, right - left, 0.06);
+  ctx.fillRect(left, gap + VISE.slotRows - 0.06, right - left, 0.06);
+
+  const crack = slotTop(bite, bite.crack);
+  for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
+    const pulse = 0.55 + 0.3 * Math.sin(time * 7 + at * 5);
+    ctx.globalAlpha = flicker * pulse;
+    ctx.fillStyle = AMBER;
+    ctx.fillRect(left, crack + at - width, right - left, width * 2);
+    ctx.globalAlpha = flicker * Math.min(1, pulse + 0.2);
+    ctx.fillStyle = AMBER_LIGHT;
+    ctx.fillRect(left, crack + at - width * 0.3, right - left, width * 0.6);
+  }
+  ctx.restore();
+}
+
+/** The row that a tooth will take, and the tooth on its way. */
+function drawShot(ctx: Ctx, { side, row, x, warn }: Shot, time: number): void {
+  const dir = side === 0 ? 1 : -1;
+  const y = row + 0.5;
+  const end = side === 0 ? WORLD.width : 0;
+  ctx.save();
+  ctx.globalAlpha = 0.16 + 0.1 * Math.sin(time * 16);
+  ctx.fillStyle = DANGER;
+  ctx.fillRect(Math.min(x, end), row + 0.12, Math.abs(end - x), 0.76);
+  ctx.globalAlpha = 0.95;
+  ctx.strokeStyle = DANGER;
+  ctx.lineWidth = 0.09;
+  ctx.setLineDash([0.45, 0.35]);
+  ctx.lineDashOffset = -dir * time * 6;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(end, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  if (warn > 0) { ctx.restore(); return; }
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  ctx.fillStyle = 'rgba(241,234,214,0.35)';
+  poly(ctx, [[-0.2, -0.24], [-2.2, 0], [-0.2, 0.24]]);
+  ctx.fill();
+  poly(ctx, [[-0.42, -0.3], [0.1, -0.24], [0.5, 0], [0.1, 0.24], [-0.42, 0.3]]);
+  ctx.fillStyle = TOOTH;
+  ctx.fill();
+  ctx.lineWidth = 0.08;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The signs of what comes. They go over the darkness and over the rig. */
+export function drawViseSigns(ctx: Ctx, _g: Game, v: Vise, time: number): void {
+  if (v.mode !== 'fighting') return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, CEILING, WORLD.width, FLOOR - CEILING);
+  ctx.clip();
+  const bite = biteOf(v);
+  if (bite && v.turn.kind !== 'part') drawLight(ctx, v, bite, time);
+  for (const shot of v.shots) drawShot(ctx, shot, time);
+  ctx.restore();
+}
+
+export const lightStrength = (v: Vise): number => (v.turn.kind === 'sign' ? clamp(1 - v.turn.left / VISE.signSeconds, 0.2, 1) : 1);

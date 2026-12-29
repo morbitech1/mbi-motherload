@@ -32,9 +32,19 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'It sinks back into the loose ground, and the rumble stops for good. You switch off the drill and hear nothing at all.',
     '"It learned nothing," Quill says. "It still comes when you knock." Bellwether has your next claim ready, and it is already humming.',
   ]],
+  vise: [[
+    'The last hinge snaps, and both jaws hang still. The dust sinks. The surveyors were right both times. The chamber is forty tiles wide, whenever it is open.',
+    'Behind the broken teeth lies what it bit off over the years. There are drill bits, lamp posts, and the back half of a tow truck. The door has the name of your company on it.',
+    '"So it did go underground once," Quill says. Bellwether says nothing for a while. "It never came back," they say. "After that, we made the rule."',
+    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money.',
+    'Bellwether has the next claim ready. "The surveyors dropped a stone into this one," they say. "They are still waiting for the sound."',
+  ], [
+    'The last hinge snaps, and the walls are only walls again. You measure the chamber yourself. It is forty tiles wide.',
+    '"Write it down quickly," Quill says. Bellwether has your next claim ready, and it is already humming.',
+  ]],
 };
 
 /** Stands over every page but the last. */
-export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept' };
+export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept', vise: 'What it bit off' };
 
 export const bossStory = (number: number, kinds?: number): readonly string[] => pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds)));

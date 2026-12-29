@@ -158,6 +158,19 @@ export class Effects {
         this.label(event.x, event.y - 1.2, 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
         this.addShake(0.3);
         return;
+      case 'jawsShut':
+        this.burst(event.x, event.y, 40, ['#f1ead6', '#9aa3ad', '#5c6672'], 7, { gravity: 5 });
+        this.addShake(0.4);
+        return;
+      case 'toothSpat': this.burst(event.x, event.y, 6, ['#f1ead6', '#9aa3ad'], 3); return;
+      case 'toothBroke':
+        this.burst(event.x, event.y, 60, ['#ffb04a', '#fff0c0', '#f1ead6'], 8, { gravity: 5, size: 0.11 });
+        this.addShake(0.3);
+        return;
+      case 'jawBroke':
+        this.burst(event.x, event.y, 110, ['#ffb04a', '#9aa3ad', '#5c6672', '#f1ead6'], 9, { gravity: 6, life: 1.4, size: 0.13 });
+        this.addShake(0.5);
+        return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
@@ -181,6 +194,7 @@ export class Effects {
       case 'bossWindup':
       case 'shocked':
       case 'caught':
+      case 'bitten':
       case 'pitch':
         return;
       default: {

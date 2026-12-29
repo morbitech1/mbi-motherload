@@ -3,7 +3,7 @@ import type { BossKind } from './bosses';
 
 /** The order is the order on the board. Profiles store these names, so do not change one. */
 export const ACHIEVEMENT_IDS = [
-  'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'hum', 'choir', 'offbeat', 'rumble', 'listener', 'untouched', 'edges',
+  'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'hum', 'choir', 'offbeat', 'rumble', 'listener', 'untouched', 'jaws', 'vise', 'unbitten', 'edges',
   'sale', 'tiles', 'ores', 'relics', 'job', 'tenJobs', 'payday', 'outpost', 'allOutposts',
   'echo', 'bigEcho', 'runEnded', 'topPart', 'allParts', 'fumes', 'scraps', 'landing', 'lost',
 ] as const;
@@ -13,8 +13,8 @@ export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
 export type Goal =
   | { readonly kind: 'depth'; readonly row: number }
   | { readonly kind: 'bossAwake'; readonly boss: BossKind }
-  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, or any hit of the Listener. */
-  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' }
+  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, any hit of the Listener, or a bite of the Vise. */
+  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' | 'bite' }
   /** Both edges of the map in one trip, at this row or deeper. */
   | { readonly kind: 'edges'; readonly row: number }
   | { readonly kind: 'sale' }
@@ -62,6 +62,9 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   rumble: { name: 'Something turned over', how: 'You broke into the packed chamber at 2,600 m and woke the Listener.', goal: { kind: 'bossAwake', boss: 'listener' } },
   listener: { name: 'Louder than you', how: 'You beat the Listener.', goal: { kind: 'bossBeaten', boss: 'listener' } },
   untouched: { name: 'It never found you', how: 'You beat the Listener, and it never hit the rig.', goal: { kind: 'bossBeaten', boss: 'listener', without: 'hit' } },
+  jaws: { name: 'Measured twice', how: 'You broke into the chamber at 2,600 m, and its walls were the Vise.', goal: { kind: 'bossAwake', boss: 'vise' } },
+  vise: { name: 'Wide open', how: 'You beat the Vise and broke both of its jaws.', goal: { kind: 'bossBeaten', boss: 'vise' } },
+  unbitten: { name: 'Hard to chew', how: 'You beat the Vise, and its jaws never closed on the rig.', goal: { kind: 'bossBeaten', boss: 'vise', without: 'bite' } },
   edges: { name: 'Wall to wall', how: 'You touched the left and the right edge of the map in one trip, both at 100 m or deeper.', goal: { kind: 'edges', row: 20 } },
   sale: { name: 'Open for business', how: 'You sold your first ore at the assay office.', goal: { kind: 'sale' } },
   tiles: { name: 'Moving the moon', how: 'You dug 1,000 tiles in one run.', goal: { kind: 'tiles', count: 1_000 } },

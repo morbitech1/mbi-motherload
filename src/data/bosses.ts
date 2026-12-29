@@ -1,11 +1,11 @@
 import { pick } from '../util';
 
 /** The bosses come in this order, and then again from the start. A new one goes at the end. */
-export const BOSS_KINDS = ['keeper', 'choir', 'listener'] as const;
+export const BOSS_KINDS = ['keeper', 'choir', 'listener', 'vise'] as const;
 export type BossKind = (typeof BOSS_KINDS)[number];
 
 /** Comes after "the" in every text. */
-export const BOSS_NAMES: Readonly<Record<BossKind, string>> = { keeper: 'Keeper', choir: 'Choir', listener: 'Listener' };
+export const BOSS_NAMES: Readonly<Record<BossKind, string>> = { keeper: 'Keeper', choir: 'Choir', listener: 'Listener', vise: 'Vise' };
 
 /** Echoes for the first boss a driver beats, for the second, and for every one after that. */
 const REWARDS = [500, 750, 1_000] as const;

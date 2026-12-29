@@ -16,6 +16,7 @@ import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } f
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, keeperHealth, type Attack, type Keeper } from './keeper';
 import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
+import { isWhole, jawHealth, SIDES, VISE, type Bite, type Jaw, type Move, type Side, type Turn as ViseTurn, type Vise } from './vise';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
@@ -407,11 +408,63 @@ const parseListener = (l: Record<string, unknown>, health: number): Listener => 
   heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
 });
 
+function parseSide(value: unknown): Side {
+  const side = SIDES.find((known) => known === value);
+  if (side === undefined) throw new SaveError('unknown jaw');
+  return side;
+}
+
+const parseSlot = (value: Record<string, unknown>, key: string): number => Math.floor(num(value, key, 0, VISE.slots - 1));
+
+function parseBite(value: Record<string, unknown>): Bite {
+  const { grind, opened } = value;
+  const [gap, crack] = [parseSlot(value, 'gap'), parseSlot(value, 'crack')];
+  const slides = isRecord(grind) ? { at: num(grind, 'at', 0, WORLD.width), by: grind['by'] === 1 ? 1 : -1, left: num(grind, 'left', 0, VISE.grindSeconds) } as const : null;
+  const isOff = (slot: number): boolean => slot < 0 || slot >= VISE.slots;
+  if (gap === crack || (slides && [gap, crack].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
+  return {
+    first: parseSide(value['first']), meet: num(value, 'meet', VISE.leastWay, WORLD.width - VISE.leastWay), gap, crack, delay: num(value, 'delay'),
+    grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseSide(opened),
+  };
+}
+
+function parseViseTurn(value: Record<string, unknown>): ViseTurn {
+  const { kind } = value;
+  switch (kind) {
+    case 'spit': return { kind };
+    case 'wake':
+    case 'rest': return { kind, left: num(value, 'left') };
+    case 'sign':
+    case 'shut': return { kind, left: num(value, 'left'), bite: parseBite(record(value, 'bite')) };
+    case 'close':
+    case 'part': return { kind, bite: parseBite(record(value, 'bite')) };
+    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')) };
+    default: throw new SaveError('unknown turn of the Vise');
+  }
+}
+
+function parseMove(value: unknown): Move {
+  if (value === 'spit' || value === 'bite' || value === 'again' || value === 'burst') return value;
+  throw new SaveError('unknown move of the Vise');
+}
+
+function parseVise(v: Record<string, unknown>, health: number): Vise {
+  const [left, right, ...more] = records(v, 'jaws').map((jaw): Jaw => ({ hp: num(jaw, 'hp', 0, health), out: num(jaw, 'out', VISE.rest, WORLD.width - VISE.rest) }));
+  if (!left || !right || more.length > 0 || ![left, right].some(isWhole)) throw new SaveError('the jaws do not fit this version');
+  const led = record(v, 'led');
+  return {
+    ...parseBossState(v), kind: 'vise', jaws: [left, right], turn: parseViseTurn(record(v, 'turn')), plan: list(v, 'plan').map(parseMove),
+    shots: records(v, 'shots').map((s) => ({ side: parseSide(s['side']), row: Math.floor(num(s, 'row', CEILING, FLOOR - 1)), x: num(s, 'x', 0, WORLD.width), warn: signed(s, 'warn') })),
+    led: { side: parseSide(led['side']), times: count(led['times']) },
+  };
+}
+
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
   switch (boss.kind) {
     case 'keeper': return parseKeeper(fight, keeperHealth(bossNumber, bossKinds));
     case 'choir': return parseChoir(fight, bellHealth(bossNumber, bossKinds));
     case 'listener': return parseListener(fight, listenerHealth(bossNumber, bossKinds));
+    case 'vise': return parseVise(fight, jawHealth(bossNumber, bossKinds));
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -433,7 +486,7 @@ function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
-    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false,
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false, bitten: feats['bitten'] !== false,
   };
 }
 

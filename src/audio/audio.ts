@@ -1,6 +1,6 @@
 import type { Game, GameEvent } from '../sim/state';
 import { CEILING } from '../sim/arena';
-import { canDrillBoss } from '../sim/boss';
+import { drillsBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
 import { isRumbling } from '../sim/listener';
 import { stratumIndexAt } from '../data/strata';
@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Windup, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, bite: 150, spit: 520, grind: 60 } as const satisfies Record<Windup, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -226,6 +226,11 @@ export class Sound {
       case 'caveIn': this.hiss(260, 0.9, 0.6); return;
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
       case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
+      case 'jawsShut': this.hiss(700, 0.6, 0.9); this.tone(80, 28, 0.6, 0.7, 'sine'); return;
+      case 'toothSpat': this.tone(900, 240, 0.12, 0.16, 'triangle'); this.hiss(1_800, 0.12, 0.2); return;
+      case 'toothBroke': this.hiss(3_200, 0.5, 0.6); this.tone(1_400, 200, 0.3, 0.3, 'square'); return;
+      case 'jawBroke': this.hiss(1_200, 1.2, 0.9); this.tone(160, 24, 1.2, 0.6, 'sawtooth'); return;
+      case 'bitten':
       case 'caught': // The damage has a sound.
       case 'shocked': return;
       case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
@@ -246,7 +251,7 @@ export class Sound {
     const { ctx } = this;
     if (!ctx) return;
     const now = ctx.currentTime;
-    const digging = g !== null && (g.rig.action.kind === 'digging' || canDrillBoss(g));
+    const digging = g !== null && (g.rig.action.kind === 'digging' || drillsBoss(g) !== null);
     this.drill?.gain.gain.setTargetAtTime(digging ? 0.2 : 0, now, 0.03);
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);
