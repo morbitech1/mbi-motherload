@@ -1,7 +1,7 @@
 import { RIG, SLAM, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, lerp, pick } from '../util';
-import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 /**
@@ -116,7 +116,7 @@ export function createChoir(bossNumber: number, bossKinds?: number): Choir {
   };
 }
 
-export const bellBody = (bell: Bell): Platform & { readonly bottom: number } =>
+export const bellBody = (bell: Bell): Body =>
   ({ left: bell.x - CHOIR.halfWidth, right: bell.x + CHOIR.halfWidth, top: bell.y - CHOIR.height, bottom: bell.y });
 
 /** The outline of a bell, from the middle of the crown to the lip. The mouth is at y 0. */

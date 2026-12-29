@@ -1,4 +1,4 @@
-import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { CUT, DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
 import { isKnownBoss, OLD_BOSS_KINDS } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -20,7 +20,7 @@ import { isWhole, jawHealth, SIDES, VISE, type Bite, type Jaw, type Move, type S
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Cut, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
@@ -88,6 +88,7 @@ export function serialize(g: Game): string {
     bossNumber: g.bossNumber,
     bossKinds: g.bossKinds,
     pitch: g.pitch,
+    cut: g.cut,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
@@ -284,6 +285,9 @@ const records = (source: Record<string, unknown>, key: string): readonly Record<
 function parseAction(g: Game, value: Record<string, unknown>): RigAction {
   const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
   if (kind === 'free') return { kind };
+  if (kind === 'charging' && (dir === 1 || dir === -1)) {
+    return { kind, dir, left: num(value, 'left', 0, CUT.tiles + 0.5), elapsed: num(value, 'elapsed', 0, CUT.tiles / CUT.speed), counts: value['counts'] !== false };
+  }
   if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down')) throw new SaveError('unknown rig action');
   const fromX = num(value, 'fromX');
   const fromY = signed(value, 'fromY');
@@ -419,11 +423,11 @@ const parseSlot = (value: Record<string, unknown>, key: string): number => Math.
 function parseBite(value: Record<string, unknown>): Bite {
   const { grind, opened } = value;
   const [gap, crack] = [parseSlot(value, 'gap'), parseSlot(value, 'crack')];
-  const slides = isRecord(grind) ? { at: num(grind, 'at', 0, WORLD.width), by: grind['by'] === 1 ? 1 : -1, left: num(grind, 'left', 0, VISE.grindSeconds) } as const : null;
+  const slides = isRecord(grind) ? { at: num(grind, 'at', 0, WORLD.width * 2), by: grind['by'] === 1 ? 1 : -1, left: num(grind, 'left', 0, VISE.grindSeconds) } as const : null;
   const isOff = (slot: number): boolean => slot < 0 || slot >= VISE.slots;
   if (gap === crack || (slides && [gap, crack].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
   return {
-    first: parseSide(value['first']), meet: num(value, 'meet', VISE.leastWay, WORLD.width - VISE.leastWay), gap, crack, delay: num(value, 'delay'),
+    first: parseSide(value['first']), meet: num(value, 'meet', VISE.leastWay, WORLD.width - VISE.leastWay), gap, crack, lag: num(value, 'lag', 0, WORLD.width), way: num(value, 'way', 0, WORLD.width * 2), crank: num(value, 'crank', 0, VISE.crankTiles[1]), stop: num(value, 'stop'),
     grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseSide(opened),
   };
 }
@@ -451,11 +455,11 @@ function parseMove(value: unknown): Move {
 function parseVise(v: Record<string, unknown>, health: number): Vise {
   const [left, right, ...more] = records(v, 'jaws').map((jaw): Jaw => ({ hp: num(jaw, 'hp', 0, health), out: num(jaw, 'out', VISE.rest, WORLD.width - VISE.rest) }));
   if (!left || !right || more.length > 0 || ![left, right].some(isWhole)) throw new SaveError('the jaws do not fit this version');
-  const led = record(v, 'led');
+  const [led, volley] = [record(v, 'led'), record(v, 'volley')];
   return {
     ...parseBossState(v), kind: 'vise', jaws: [left, right], turn: parseViseTurn(record(v, 'turn')), plan: list(v, 'plan').map(parseMove),
     shots: records(v, 'shots').map((s) => ({ side: parseSide(s['side']), row: Math.floor(num(s, 'row', CEILING, FLOOR - 1)), x: num(s, 'x', 0, WORLD.width), warn: signed(s, 'warn') })),
-    led: { side: parseSide(led['side']), times: count(led['times']) },
+    volley: { left: count(volley['left'], VISE.spitCount[1]), next: num(volley, 'next') }, led: { side: parseSide(led['side']), times: count(led['times']) },
   };
 }
 
@@ -480,6 +484,13 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   if (what !== 'relic' && what !== 'echo' && what !== 'ore') throw new SaveError('unknown find');
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
+
+/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
+const parseCut = (data: Record<string, unknown>): Cut =>
+  (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
+    const cut = record(data, 'cut');
+    return { wait: num(cut, 'wait', 0, CUT.wait), asked: num(cut, 'asked', 0, CUT.remember) };
+  }) ?? { wait: CUT.wait, asked: 0 });
 
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
@@ -603,6 +614,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   parseGear(g, data);
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
+  Object.assign(g.cut, parseCut(data));
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

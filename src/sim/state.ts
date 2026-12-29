@@ -34,7 +34,25 @@ export type RigAction =
       readonly fromY: number;
       readonly duration: number;
       elapsed: number;
+    }
+  /** Shoots sideways, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
+  | {
+      kind: 'charging';
+      readonly dir: -1 | 1;
+      /** Tiles still to go. */
+      left: number;
+      elapsed: number;
+      /** It has cut a tile or gone about a whole one. A charge that something stops before that costs no wait. */
+      counts: boolean;
     };
+
+/** The move that charges sideways. */
+export interface Cut {
+  /** Seconds until it is ready. They only run while the rig does not charge. */
+  wait: number;
+  /** Seconds in which the last press of its key still counts. */
+  asked: number;
+}
 
 export interface Rig {
   /** Center of the rig, in tiles. */
@@ -171,6 +189,10 @@ export type GameEvent =
   | { readonly kind: 'swallowed'; readonly x: number; readonly y: number }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
+  /** The rig shoots off sideways, from here. */
+  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 1 }
+  /** Something stops it, or it does not even begin, and this is why. */
+  | { readonly kind: 'cutStopped'; readonly why: string }
   /** The jaws of the Vise meet, at this place. */
   | { readonly kind: 'jawsShut'; readonly x: number; readonly y: number }
   /** Its teeth hit the rig. */
@@ -224,6 +246,7 @@ export interface Game {
   bossesBeaten: number;
   readonly boss: Boss;
   readonly pitch: Pitch;
+  readonly cut: Cut;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -303,6 +326,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     bossesBeaten: winsToday(bossNumber, bossKinds),
     boss,
     pitch: newPitch(),
+    cut: { wait: 0, asked: 0 },
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
@@ -372,7 +396,8 @@ export function win(g: Game, x: number, y: number): void {
   rig.mercy = 0;
   rig.slamming = false;
   // A dig has no end anymore, so the rig goes back to where it started.
-  if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY, action: { kind: 'free' } });
+  if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY });
+  rig.action = { kind: 'free' };
   g.events.push({ kind: 'bossFell', x, y });
 }
 

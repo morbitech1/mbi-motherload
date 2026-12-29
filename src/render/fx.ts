@@ -196,6 +196,8 @@ export class Effects {
       case 'caught':
       case 'bitten':
       case 'pitch':
+      case 'cut':
+      case 'cutStopped':
         return;
       default: {
         const _exhaustive: never = event;
@@ -218,6 +220,9 @@ export class Effects {
       // The charge itself can be far below, off the screen.
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
+      this.hintWait = 1.6;
+    } else if (event.kind === 'cutStopped') {
+      this.label(x, y - 0.7, event.why, '#ffd27a', 1.6);
       this.hintWait = 1.6;
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
