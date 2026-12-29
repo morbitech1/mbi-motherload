@@ -17,7 +17,7 @@ import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, panelsOnScreen, usesTouch } from '../src/ui/touch';
-import { finishGear, finishJob, plainGame, putInCell } from './helpers';
+import { finishGear, finishJob, listenerOf, plainGame, putInCell } from './helpers';
 import { begin, button, css, down, fitWindow, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
@@ -265,6 +265,28 @@ describe('the joypad', () => {
     expect(game.rig.thrusting).toBe(true);
     expect(game.rig.x).toBeGreaterThan(x);
     up('ArrowUp');
+  });
+});
+
+describe('the joypad on the Listener', () => {
+  it.each([['below', -2], ['left', 2], ['right', -2], ['above', 2.3]] as const)('takes the rig into its throat with one push down from beside it, when that came from %s', (side, dx) => {
+    start();
+    game = plainGame(2, 2);
+    Object.assign(game.rig, { fuel: 1e6, hull: 1e6, mercy: 1e9 });
+    game.radioLog.push('d470', 'wake', 'half');
+    const floor = WORLD.soilRows + WORLD.chamberRows - 4;
+    for (let y = floor - 5; y < floor + 4; y++) for (let x = 0; x < WORLD.width; x++) setCell(game.world, x, y, y < floor ? CELL.empty : CELL.loose);
+    const l = listenerOf(game);
+    Object.assign(l, { mode: 'fighting', act: { kind: 'gape', left: 4, spot: { side, column: 19, floor, top: floor - 3 }, shakeAt: 0 } });
+    Object.assign(game.rig, { x: 19.5 + dx, y: floor - RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+    begin(game);
+    const { hp } = l;
+    thumb('pointerdown', 0, 0.8);
+    play(1);
+    thumb('pointerup', 0, 0.8);
+    expect(l.hp).toBeLessThan(hp);
+    expect(game.rig).toMatchObject({ onBoss: true, action: { kind: 'free' } });
+    expect(game.stats.tilesDug).toBe(0);
   });
 });
 

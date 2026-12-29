@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
 import { CHOIR, hurtBell } from '../src/sim/choir';
@@ -11,7 +11,7 @@ import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
-import { choirOf, keeperOf, plainGame, putInCell } from './helpers';
+import { choirOf, keeperOf, listenerOf, plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, mouseClick, play, playHalfStep, reload, rigOnScreen, tap, up } from './page';
 
 let game: Game;
@@ -922,6 +922,38 @@ describe('pressing on a boss', () => {
       for (let t = 0; t < 1; t += 0.05) { pass(0.05); slide(x, y); }
       expect(game.rig.onBoss, `${x}, ${y}`).toBe(false);
       lift(x, y);
+    }
+  });
+
+  it.each([['below', -2], ['left', 2], ['right', -2], ['above', 2.3]] as const)('goes into the throat of the Listener from beside it, also far from the wall of the map, when that came from %s', (side, dx) => {
+    // In the middle of the map the camera goes along with the rig, and next to a wall the finger stays behind.
+    for (const column of [19, 3]) {
+      start();
+      game = plainGame(2, 2);
+      Object.assign(game.rig, { fuel: 1e6, hull: 1e6, mercy: 1e9 });
+      game.radioLog.push('d470', 'wake', 'half');
+      const floor = FLOOR - 4;
+      for (let y = floor - 5; y < FLOOR; y++) for (let x = 0; x < WORLD.width; x++) setCell(game.world, x, y, y < floor ? CELL.empty : CELL.loose);
+      const l = listenerOf(game);
+      Object.assign(l, { mode: 'fighting', act: { kind: 'gape', left: 4, spot: { side, column, floor, top: floor - 3 }, shakeAt: 0 } });
+      Object.assign(game.rig, { x: column + 0.5 + dx, y: floor - RIG.halfHeight, vx: 0, vy: 0, grounded: true });
+      begin(game);
+      pass(1 / 60);
+      const { hp } = l;
+      press(0, 1.5);
+      pass(1);
+      expect(game.rig).toMatchObject({ onBoss: true, action: { kind: 'free' } });
+      expect(game.stats.tilesDug).toBe(0);
+      const before = l.hp;
+      expect(before).toBeLessThan(hp);
+      pass(0.5);
+      expect(l.hp).toBeLessThan(before);
+      expect(game.rig.onBoss).toBe(true);
+      lift(0, 1.5);
+      pass(0.2);
+      const after = l.hp;
+      pass(0.2);
+      expect(l.hp).toBe(after);
     }
   });
 

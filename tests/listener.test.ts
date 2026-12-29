@@ -506,6 +506,127 @@ describe('its throat', () => {
   });
 });
 
+describe('Down next to its open throat', () => {
+  const SIDES: readonly Side[] = ['below', 'left', 'right', 'above'];
+  /** From the middle of its throat to 3 tiles away, on both sides. */
+  const PLACES = Array.from({ length: 25 }, (_, i) => i / 4 - 3);
+  const isNear = (dx: number): boolean => Math.abs(dx) <= LISTENER.beside;
+  /** Its neck lies in the hollow there, on the way to its side of the map. */
+  const isOnNeck = (side: Side, dx: number): boolean => (side === 'left' && dx < 0) || (side === 'right' && dx > 0);
+  const dugIn = (g: Game): number => Array.from({ length: 21 }, (_, i) => getCell(g.world, 5 + i, FLOOR_ROW)).filter((cell) => cell === CELL.empty).length;
+
+  /** It hangs in the hollow with its throat open, and the rig stands so many tiles from the middle of that. */
+  function beside(side: Side, dx: number, left = 3.9, shakeAt = 0): Game {
+    const g = inFight(15.5 + dx);
+    act(g, { kind: 'gape', left, spot: spot(15, FLOOR_ROW, side), shakeAt });
+    return g;
+  }
+
+  describe.each(SIDES)('from %s', (side) => {
+    it.each(PLACES)('drills the throat, and no ground, from %d tiles beside its middle', (dx) => {
+      const g = beside(side, dx);
+      const { hp } = listenerOf(g);
+      const events = run(g, 1, { down: true });
+      if (isNear(dx) || isOnNeck(side, dx)) {
+        expect(listenerOf(g).hp).toBeLessThan(hp);
+        expect(g.rig).toMatchObject({ onBoss: true, y: ON_FLOOR, action: { kind: 'free' } });
+        expect(kinds(events)).not.toContain('digStart');
+        expect(dugIn(g)).toBe(0);
+      } else {
+        expect(listenerOf(g).hp).toBe(hp);
+        expect(kinds(events)).toContain('digStart');
+      }
+    });
+
+    it('draws the rig away from the edge of the throat, but only as fast as the back of the Keeper does', () => {
+      for (const dx of [-1.25, 1.25]) {
+        const g = beside(side, dx);
+        run(g, 0.1);
+        expect(Math.abs(g.rig.x - 15.5)).toBeGreaterThan(0.9);
+        run(g, 0.4);
+        expect(Math.abs(g.rig.x - 15.5)).toBeCloseTo(0.9);
+      }
+    });
+
+    it.each([1.75, 2, 2.4, -1.75, -2.4])('ends a dig straight down that is under way when it opens, %d tiles beside its middle', (dx) => {
+      for (const [input, isHeld] of [[{ down: true }, true], [{}, false]] as const) {
+        const g = inFight(15.5 + dx);
+        g.upgrades.drill = 1;
+        act(g, { kind: 'burst', left: 0.2, spot: spot(15, FLOOR_ROW, side), stuck: true, again: false, blind: false });
+        g.rig.mercy = 1;
+        run(g, 0.1, { down: true });
+        expect(g.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
+        const { hp } = listenerOf(g);
+        run(g, 0.9, input);
+        expect(kindOf(g)).toBe('gape');
+        expect(g.rig).toMatchObject({ y: ON_FLOOR, action: { kind: 'free' }, onBoss: isHeld });
+        expect(listenerOf(g).hp < hp).toBe(isHeld);
+        expect(dugIn(g)).toBe(0);
+      }
+    });
+
+    it('lifts the rig out of a hole of one row next to it, and into the throat', () => {
+      for (const dx of [-2, 2]) {
+        const g = beside(side, dx);
+        setCell(g.world, 15 + dx, FLOOR_ROW, CELL.empty);
+        g.rig.y = ON_FLOOR + 1;
+        const { hp } = listenerOf(g);
+        run(g, 1, { down: true });
+        expect(g.rig).toMatchObject({ onBoss: true, y: ON_FLOOR });
+        expect(listenerOf(g).hp).toBeLessThan(hp);
+      }
+    });
+
+    it('does nothing at all beside it once that snaps shut, so the drill does not hold the rig there', () => {
+      for (const dx of [-2.25, -1.5, 1.5, 2.25]) {
+        const g = beside(side, dx, LISTENER.closeSeconds - 0.05);
+        const events = run(g, LISTENER.closeSeconds - 0.1, { down: true });
+        expect(g.rig.x).toBe(15.5 + dx);
+        expect(kinds(events)).not.toContain('digStart');
+        expect(dugIn(g)).toBe(0);
+      }
+    });
+
+    it('takes the rig in while it is about to shake its head, because that is where it is safe', () => {
+      for (const dx of [-2, 2]) {
+        const g = beside(side, dx, 3, 3 - LISTENER.shakeSign);
+        const { hull } = g.rig;
+        run(g, LISTENER.shakeSign + LISTENER.shakeSeconds + 0.1, { down: true });
+        expect(g.rig).toMatchObject({ onBoss: true, hull });
+      }
+    });
+
+    it('lets a driver who also steers away get away, and does not dig then', () => {
+      for (const dx of [-2, 2]) {
+        const g = beside(side, dx);
+        expect(until(g, () => Math.abs(g.rig.x - 15.5) > 2.4, { down: true, [dx < 0 ? 'left' : 'right']: true }, 1)).toBeLessThan(0.5);
+        expect(g.rig.action.kind).toBe('free');
+      }
+    });
+  });
+
+  it('digs first if there is ground between the rig and the throat', () => {
+    const g = beside('below', 2.4);
+    for (let y = TOP; y < FLOOR_ROW; y++) setCell(g.world, 16, y, CELL.loose);
+    expect(kinds(run(g, 0.3, { down: true }))).toContain('digStart');
+  });
+
+  it('takes the rig down from a ledge beside it', () => {
+    const g = beside('below', 2);
+    setCell(g.world, 17, FLOOR_ROW - 1, CELL.loose);
+    g.rig.y = ON_FLOOR - 1;
+    run(g, 1, { down: true });
+    expect(g.rig).toMatchObject({ onBoss: true, y: ON_FLOOR });
+    expect(getCell(g.world, 17, FLOOR_ROW - 1)).toBe(CELL.loose);
+  });
+
+  it('digs as always once it is gone', () => {
+    const g = beside('below', 2);
+    act(g, { kind: 'sink', left: 1e6, spot: spot(15), again: false });
+    expect(kinds(run(g, 0.3, { down: true }))).toContain('digStart');
+  });
+});
+
 describe('when the rumble stops', () => {
   const listening = (): Game => {
     const g = inFight();
@@ -779,7 +900,7 @@ describe('a charge as bait', () => {
 
   it('lies on the open throat, and on nothing while the Listener moves', () => {
     const g = inFight();
-    const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next)).map((platform) => platform.top);
+    const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next), false).map((platform) => platform.top);
     expect(top({ kind: 'gape', left: 1, spot: spot(15), shakeAt: 0 })).toEqual([FLOOR_ROW]);
     expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
     expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false, blind: false })).toEqual([]);
@@ -988,13 +1109,15 @@ describe('a simulated driver', () => {
     };
   };
 
-  it('who listens and moves mostly wins with good parts, in one or two minutes, and sometimes without a hit', () => {
-    const { won, seconds, clean } = fights('careful', 4);
+  it('who listens and moves mostly wins with good parts, in one or two minutes', () => {
+    const { won, seconds } = fights('careful', 4);
     expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
     expect(seconds).toBeGreaterThan(50);
     expect(seconds).toBeLessThan(130);
-    // One of the achievements asks for that.
-    expect(clean).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('who trusts the red arrow sometimes wins without a hit, as one of the achievements asks', () => {
+    expect(fights('sharp', 4).clean).toBeGreaterThan(0);
   }, 30_000);
 
   it('who listens and moves has a chance with middling parts', () => {

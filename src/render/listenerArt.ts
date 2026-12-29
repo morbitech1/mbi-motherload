@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
-import { biteOf, boxOf, isRumbling, LISTENER, pathOf, shakeOf, throatOf, type Act, type Area, type Listener, type Spot } from '../sim/listener';
+import { biteOf, boxOf, isRumbling, LISTENER, middleOf, pathOf, shakeOf, throatOf, type Act, type Area, type Listener, type Spot } from '../sim/listener';
 import type { Game, Rig } from '../sim/state';
 import { isSolid, type World } from '../sim/world';
 import { clamp, hash2, pick } from '../util';
@@ -142,7 +142,7 @@ function drawNeck(ctx: Ctx, long: number, open: number, time: number, flash: boo
   ctx.lineWidth = 0.1;
   ctx.strokeStyle = INK;
   ctx.strokeRect(-NECK, 0, NECK * 2, long);
-  if (open > 0) drawThroat(ctx, 0, 0.1, (NECK - 0.22) * open, time);
+  if (open > 0) drawThroat(ctx, 0, 0.1, LISTENER.throat * open, time);
 }
 
 /** Its tongue hangs out on the floor if it did not come from below. So what the drill can hurt is in the same place each time, and looks the same. */
@@ -187,7 +187,7 @@ export function drawListener(ctx: Ctx, l: Listener, time: number): void {
 export function drawListenerLip(ctx: Ctx, l: Listener): void {
   if (l.act.kind !== 'gape' || l.mode !== 'fighting') return;
   ctx.beginPath();
-  ctx.ellipse(l.act.spot.column + 0.5, l.act.spot.floor + 0.02, NECK - 0.1, 0.24, 0, 0, Math.PI);
+  ctx.ellipse(l.act.spot.column + 0.5, l.act.spot.floor + 0.02, LISTENER.throat, 0.24, 0, 0, Math.PI);
   ctx.lineWidth = 0.16;
   ctx.strokeStyle = INK;
   ctx.stroke();
@@ -357,13 +357,35 @@ function drawThroatSign(ctx: Ctx, act: Extract<Act, { kind: 'gape' }>, time: num
   }
 }
 
+/** Two arrowheads that point down into its open throat, until the rig is in it. That is the place to drill, and while it shakes its head, the place to be. */
+function drawWayIn(ctx: Ctx, spot: Spot, time: number): void {
+  const x = middleOf(spot);
+  const y = spot.floor - 0.75 + 0.14 * Math.sin(time * 9);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [width, ink] of [[0.34, INK], [0.17, '#ffe9a8']] as const) {
+    for (const over of [0.5, 0]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 0.42, y - over - 0.36);
+      ctx.lineTo(x, y - over);
+      ctx.lineTo(x + 0.42, y - over - 0.36);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = ink;
+      ctx.stroke();
+    }
+  }
+}
+
 /** The signs of it. These go over the darkness, because the lamp does not reach most of them. */
 export function drawListenerSigns(ctx: Ctx, g: Game, l: Listener, time: number): void {
   if (l.mode !== 'fighting') return;
   const { act } = l;
   if (act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'listen') drawGroundLines(ctx, l, g.rig, time);
   drawHeard(ctx, l, time);
-  if (act.kind === 'gape') drawThroatSign(ctx, act, time);
+  if (act.kind === 'gape') {
+    drawThroatSign(ctx, act, time);
+    if (!g.rig.onBoss && throatOf(act) !== 'closing') drawWayIn(ctx, act.spot, time);
+  }
   if (act.kind === 'feint') drawLie(ctx, g.world, act.lie, clamp(1 - act.left / LISTENER.feintSeconds, 0, 1), time);
   if (act.kind === 'rise') drawSign(ctx, g, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time, act.blind);
 }

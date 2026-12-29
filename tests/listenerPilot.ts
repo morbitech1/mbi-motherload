@@ -3,7 +3,7 @@ import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { listenerHealth, LISTENER, pathOf, throatOf, type Listener, type Side, type Spot } from '../src/sim/listener';
+import { listenerHealth, LISTENER, mouthAt, pathOf, throatOf, type Listener, type Side, type Spot } from '../src/sim/listener';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
@@ -152,7 +152,7 @@ const looksOf = ({ act }: Listener): string => (act.kind === 'gape' ? `gape ${th
 /** On which side the wall was at the last noise, and where the rig was when the last sign came. */
 interface Step { x: number; y: number; wall: number }
 
-export function simulate(g: Game, style: Style, limit = 400): Fight {
+export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number) => void = () => {}): Fight {
   const l = listenerOf(g);
   const { rig } = g;
   // The driver has dice of their own, so the boss does the same against each.
@@ -183,6 +183,7 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
       input = plan(g, style, seen, slip, from, () => { if (charges <= 0) return false; charges -= 1; g.items.breach = 1; return useItem(g, 'breach'); });
     }
     step(g, { ...NO_INPUT, ...input }, DT);
+    onStep(DT);
     hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
   }
   return { won: l.mode === 'fallen', lost: g.status.kind !== 'active' && l.mode !== 'fallen', seconds, hits, gapes, hull: rig.hull / maxHull(g), left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
@@ -219,6 +220,8 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
     const isTime = style.throat === 'reads' ? seen === 'gape closing' : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : LISTENER.gapeSeconds - act.left > style.throat;
     if (!isTime) {
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
+      // Next to the throat, the drill takes the rig in.
+      if (rig.grounded && mouthAt(g.world, listenerOf(g), rig.x, rig.y + RIG.halfHeight)) return { down: true };
       return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) <= 1 && y === act.spot.floor - 1, 2));
     }
     return follow(g, wayTo(g, (x, y) => Math.abs(x - middle) > 1 || y <= act.spot.floor - 3, 2));

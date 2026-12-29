@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
-import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Mouth, type Platform } from './arena';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
@@ -29,8 +29,10 @@ export const LISTENER = {
   crosses: 7,
   /** It never comes from the same side more often than this in a row. */
   sameSide: 2,
-  /** Half the width of its open throat. */
+  /** Half the width of its open throat. The drawing has the same width. */
   throat: 1.3,
+  /** So many columns beside the middle of its throat, and all along its neck, Down takes the rig into the throat. Its jaws reach nearly this far. */
+  beside: 2.5,
   /** A charge that goes off in its throat does this many times its damage. With more, a few of them would beat it without the drill. */
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
@@ -156,7 +158,7 @@ const sign = (g: Game, l: Listener, seconds: number): number => Math.max(LISTENE
 /** Whether the ground shakes, because it moves in it. */
 export const isRumbling = ({ act }: Listener): boolean => act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'feint' || act.kind === 'rise';
 
-const middleOf = ({ column }: Spot): number => column + 0.5;
+export const middleOf = ({ column }: Spot): number => column + 0.5;
 
 /** The ground that it breaks open. */
 export function boxOf({ side, column, floor, top }: Spot): Area {
@@ -189,9 +191,37 @@ export function pathOf(spot: Spot): Area {
   }
 }
 
-/** Its open throat is level with the floor of the hollow, and the rig can stand in it. */
-export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
-  (act.kind === 'gape' ? [{ left: middleOf(act.spot) - LISTENER.throat, right: middleOf(act.spot) + LISTENER.throat, top: act.spot.floor }] : []);
+/** Its open throat is level with the floor of the hollow, and the rig can stand in it. A slam hits it from the jaws on. */
+export function listenerPlatforms({ act }: Listener, isSlamming: boolean): readonly Platform[] {
+  if (act.kind !== 'gape') return [];
+  const half = isSlamming ? LISTENER.beside : LISTENER.throat;
+  return [{ left: middleOf(act.spot) - half, right: middleOf(act.spot) + half, top: act.spot.floor }];
+}
+
+/**
+ * Its open throat, for a rig that stands on its jaws, in front of its neck, or in a hole of one row next to it. A driver
+ * who holds Down there means the throat. A hole beside it would only put the rig too low for the drill.
+ */
+export function mouthAt(world: World, { act, mode }: Listener, x: number, feet: number): Mouth | null {
+  if (act.kind !== 'gape' || mode !== 'fighting') return null;
+  const { spot } = act;
+  const middle = middleOf(spot);
+  const from = spot.side === 'left' ? 0 : middle - LISTENER.beside;
+  const to = spot.side === 'right' ? world.width : middle + LISTENER.beside;
+  if (x < from || x > to || feet > spot.floor + 1.05 || feet < spot.floor - LISTENER.tall) return null;
+  // Ground between the rig and the throat has to be dug first.
+  const row = Math.min(spot.floor, Math.ceil(feet - 0.01)) - 1;
+  const [first, last] = [Math.floor(Math.min(x, middle)), Math.floor(Math.max(x, middle))];
+  for (let column = first; column <= last; column++) if (isSolid(world, column, row)) return null;
+  return { x: middle, half: LISTENER.throat, top: spot.floor, isClosing: throatOf(act) === 'closing' };
+}
+
+/** A dig straight down next to the throat ends when it opens. The tile stays, so the rig is not too low for the drill. */
+function endDig({ rig, world }: Game, l: Listener): void {
+  const { action } = rig;
+  if (action.kind !== 'digging' || action.dir !== 'down' || !mouthAt(world, l, rig.x, action.fromY + RIG.halfHeight)) return;
+  Object.assign(rig, { y: action.fromY, vx: 0, vy: 0, action: { kind: 'free' } });
+}
 
 /** What it does while it hangs there. Its own signs show in `shaking` and in `closing`, and they ask for opposite things. */
 export type Throat = 'open' | 'shaking' | 'shakes' | 'closing';
@@ -621,8 +651,16 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
   if (act.kind === 'burst') strike(g, act.spot, pathOf(act.spot), act.blind);
-  if (act.left <= 0) l.act = nextAct(g, l, act);
+  if (act.left <= 0) {
+    l.act = nextAct(g, l, act);
+    if (act.kind === 'burst') endDig(g, l);
+  }
 
+  // The rig does not slip off the edge. Once the throat closes, nothing holds it.
+  if (rig.onBoss && l.act.kind === 'gape' && throatOf(l.act) !== 'closing') {
+    const inner = LISTENER.throat - 0.4;
+    rig.x = approach(rig.x, clamp(rig.x, middleOf(l.act.spot) - inner, middleOf(l.act.spot) + inner), 3 * dt);
+  }
   if (!rig.onBoss || !drilling || l.act.kind !== 'gape') return;
   hurtListener(g, l, LISTENER.drillDamagePerSecond * partValue(g, 'drill') * dt);
   if (g.rng() < dt * 14) g.events.push({ kind: 'bossHurt', x: rig.x, y: rig.y + RIG.halfHeight });

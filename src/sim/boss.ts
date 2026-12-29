@@ -2,9 +2,9 @@ import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
 import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
+import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Mouth, type Platform } from './arena';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, mouthAt, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, Game } from './state';
 
 export type Boss = Keeper | Choir | Listener;
@@ -27,7 +27,7 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
   switch (boss.kind) {
     case 'keeper': return keeperPlatforms(boss);
     case 'choir': return choirPlatforms(boss, isSlamming);
-    case 'listener': return listenerPlatforms(boss);
+    case 'listener': return listenerPlatforms(boss, isSlamming);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -35,12 +35,15 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
   }
 }
 
+/** The open throat of the boss that is next to the rig, or null. Only the Listener has one. */
+export const bossMouth = ({ boss, rig, world }: Game): Mouth | null => (boss.kind === 'listener' ? mouthAt(world, boss, rig.x, rig.y + RIG.halfHeight) : null);
+
 /** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
 export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
   switch (boss.kind) {
     case 'keeper': return shellAt(boss, x);
     case 'choir': return outlinesAt(boss, x);
-    case 'listener': return listenerPlatforms(boss);
+    case 'listener': return listenerPlatforms(boss, false);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
