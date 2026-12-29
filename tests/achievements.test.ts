@@ -10,6 +10,7 @@ import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { hurtBell } from '../src/sim/choir';
 import { hurtListener, LISTENER } from '../src/sim/listener';
+import { hurtJaw } from '../src/sim/vise';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
@@ -20,7 +21,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, hurtKeeper } from './helpers';
+import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, viseOf, hurtKeeper } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -110,6 +111,16 @@ function wearListenerDown(d: Driver): void {
   hurtListener(d.g, listenerOf(d.g), listenerOf(d.g).hp - 1);
   d.look();
 }
+
+/** Leaves the Vise with one jaw, and that with one point. */
+function wearViseDown(d: Driver): void {
+  for (let y = WORLD.soilRows; y < WORLD.soilRows + 5; y++) setCell(d.g.world, 5, y, CELL.empty);
+  wakeBoss(d);
+  hurtJaw(d.g, viseOf(d.g), 0, 1e6);
+  hurtJaw(d.g, viseOf(d.g), 1, viseOf(d.g).jaws[1].hp - 1);
+  d.look();
+}
+const breakLastJaw = (d: Driver): void => { hurtJaw(d.g, viseOf(d.g), 1, 1); d.look(); };
 
 /** Takes every job on the board and finishes some of them. None is collected yet. */
 function finishJobs(g: Game, kinds: readonly JobKind[] = JOB_KINDS): void {
@@ -220,6 +231,21 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     boss: 2,
     almost: wearListenerDown,
     now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
+  },
+  jaws: {
+    boss: 3,
+    almost: (d) => d.visit(10, WORLD.soilRows - 1),
+    now: wakeBoss,
+  },
+  vise: {
+    boss: 3,
+    almost: wearViseDown,
+    now: breakLastJaw,
+  },
+  unbitten: {
+    boss: 3,
+    almost: wearViseDown,
+    now: breakLastJaw,
   },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
@@ -674,7 +700,7 @@ describe('a page that closes in the middle', () => {
     wakeBoss(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
     expect(d.g.boss.mode).toBe('fighting');
-    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true });
     finish(d);
     expect(d.has('quiet')).toBe(false);
   });
@@ -977,7 +1003,7 @@ describe('the job board', () => {
     const d = reopen(start, (data) => { data['feats'] = note(start); });
     expect(d.g.jobs).toEqual(start.g.jobs);
     expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
-    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true });
     expect(d.has('payday')).toBe(false);
     finishJobs(d.g);
     d.visit(WORLD.width - 1, 40);

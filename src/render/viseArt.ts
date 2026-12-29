@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { biteOf, isWhole, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { biteOf, CHARGE_REACH, isWhole, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -197,6 +197,29 @@ function drawSlide(ctx: Ctx, left: number, right: number, y: number, by: -1 | 1,
   }
 }
 
+/** The light of the crack is bright as far as a charge gets to the tooth. */
+function drawReach(ctx: Ctx, v: Vise, top: number, strength: number, time: number): void {
+  if (v.turn.kind !== 'close') return;
+  for (const side of wholeSides(v)) {
+    const tip = tipsOf(v, side);
+    const away = side === 0 ? 1 : -1;
+    const glow = ctx.createLinearGradient(tip, 0, tip + away * CHARGE_REACH, 0);
+    glow.addColorStop(0, 'rgba(255,176,74,0.55)');
+    glow.addColorStop(1, 'rgba(255,176,74,0.22)');
+    ctx.globalAlpha = strength;
+    ctx.fillStyle = glow;
+    ctx.fillRect(Math.min(tip, tip + away * CHARGE_REACH), top + 0.3, CHARGE_REACH, VISE.slotRows - 0.6);
+    // Arrowheads run toward the tooth.
+    ctx.fillStyle = AMBER_LIGHT;
+    const run = (time * 5) % 1.2;
+    for (let far = CHARGE_REACH - run; far > 0.2; far -= 1.2) {
+      const x = tip + away * far;
+      poly(ctx, [[x, top + 0.6], [x - away * 0.36, top + 1], [x, top + 1.4], [x - away * 0.12, top + 1]]);
+      ctx.fill();
+    }
+  }
+}
+
 /** Light through the gap and through the crack. It goes across the whole chamber, so a driver finds the rows on any screen. */
 function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
   const [left, right] = openColumns(v);
@@ -220,6 +243,7 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
   if (grind && grind.left < VISE.grindSeconds) drawSlide(ctx, left, right, gap + VISE.slotRows / 2, grind.by, time);
 
   const crack = slotTop(bite, bite.crack);
+  drawReach(ctx, v, crack, flicker, time);
   for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
     const pulse = 0.55 + 0.3 * Math.sin(time * 7 + at * 5);
     ctx.globalAlpha = flicker * pulse;
@@ -242,14 +266,17 @@ function drawShot(ctx: Ctx, { side, row, x, warn }: Shot, time: number): void {
   ctx.fillStyle = DANGER;
   ctx.fillRect(Math.min(x, end), row + 0.12, Math.abs(end - x), 0.76);
   ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = DANGER;
-  ctx.lineWidth = 0.09;
   ctx.setLineDash([0.45, 0.35]);
   ctx.lineDashOffset = -dir * time * 6;
   ctx.beginPath();
   ctx.moveTo(x, y);
   ctx.lineTo(end, y);
-  ctx.stroke();
+  // With a dark edge and a light core it stands out on ground of any color, also on red.
+  for (const [width, color] of [[0.2, INK], [0.12, DANGER], [0.035, '#ffe3dc']] as const) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
   if (warn > 0) { ctx.restore(); return; }

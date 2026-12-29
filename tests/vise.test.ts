@@ -370,9 +370,21 @@ describe('at the hinge', () => {
       expect(count(run(g, VISE.heatSign - 0.05, { left: true }), 'hurt')).toBe(0);
       if (!stays) { v.turn = { ...v.turn, heat: VISE.hotSeconds + 0.3 } as Turn; run(g, 0.22, { right: true }); }
       const events = run(g, VISE.hotSeconds + 0.2);
-      expect(events.filter((e) => e.kind === 'hurt')).toEqual(stays ? [{ kind: 'hurt', amount: VISE.heatDamage, cause: 'hinge' }] : []);
+      expect(events.filter((e) => e.kind === 'hurt' && e.cause !== 'fall')).toEqual(stays ? [{ kind: 'hurt', amount: VISE.heatDamage, cause: 'hinge' }] : []);
+      // It throws a rig that held on out of the jaw.
+      if (stays) expect(g.rig.x).toBeGreaterThan(13);
       expect(v.turn.kind === 'hinge' && isHot(v.turn)).toBe(false);
     }
+  });
+
+  it('gives nothing to a drill that holds on while it burns', () => {
+    const { g, v } = atHinge(0, { heat: VISE.hotSeconds });
+    g.rig.mercy = 9;
+    const { hp } = v.jaws[0];
+    run(g, VISE.hotSeconds - 0.05, { left: true });
+    expect([v.jaws[0].hp, drillsBoss(g)]).toEqual([hp, null]);
+    run(g, 0.3, { left: true });
+    expect(v.jaws[0].hp).toBeLessThan(hp);
   });
 
   it('spits through one half of the hole, and the other half is safe', () => {

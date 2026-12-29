@@ -1,9 +1,9 @@
-import { CUT, RIG, WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
-import { across, biteOf, SIDES, slotTop, tipsOf, VISE, wholeSides, type Vise } from '../src/sim/vise';
+import { across, biteOf, CHARGE_REACH, SIDES, slotTop, tipsOf, VISE, wholeSides, type Vise } from '../src/sim/vise';
 import { makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
@@ -53,11 +53,20 @@ export const STYLES = {
   still: { ...careful, attacks: false, dodges: false, avoids: false, waits: 'floor' },
   /** One answer to every sign: to the crack, charge as soon as a jaw is near, hold on to the hinge. */
   loop: { ...careful, trust: 0, answers: false, avoids: false, always: true },
+  /** Knows the bites and the teeth, but holds on to the hinge whatever it does. */
+  holds: { ...careful, answers: false },
+  /** Stays where it is until a jaw comes close, and never drives toward one. */
+  patient: { ...careful, closesIn: false },
+  /** The same with one answer to every sign. */
+  patientLoop: { ...careful, trust: 0, answers: false, avoids: false, always: true, closesIn: false },
   grounded: { ...careful, waits: 'floor' },
 } as const satisfies Record<string, Style>;
 
+/** What they press. `cut` is the key for Short cut. */
+export type Keys = Partial<Controls> & { readonly cut?: boolean };
+
 /** What the screen shows at one moment. */
-interface View {
+export interface View {
   readonly light: { readonly gap: number | null; readonly crack: number | null; readonly key: object } | null;
   /** The column of the tips of each jaw, if they are on the screen. */
   readonly tips: readonly (number | null)[];
@@ -67,7 +76,7 @@ interface View {
   readonly rows: readonly number[];
 }
 
-function look(g: Game, v: Vise, { screen }: Style): View {
+export function look(g: Game, v: Vise, { screen }: Style): View {
   const { rig } = g;
   const bite = biteOf(v);
   const isLit = bite && v.turn.kind !== 'part' && v.turn.kind !== 'hinge';
@@ -90,7 +99,7 @@ function look(g: Game, v: Vise, { screen }: Style): View {
 
 export interface Fight {
   readonly won: boolean; readonly lost: boolean; readonly seconds: number; readonly hull: number; readonly left: number;
-  readonly bites: number; readonly bitten: number; readonly teeth: number; readonly opened: number;
+  readonly bites: number; readonly bitten: number; readonly teeth: number; readonly burned: number; readonly opened: number;
 }
 
 export const enterVise = (seed: number, tier: number, round = 0): Game => {
@@ -107,7 +116,7 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
   const rng = makeRng(g.seed ^ 0x51f15e);
   const views: View[] = [];
   const late = Math.round(style.reaction / DT);
-  const count = { bites: 0, bitten: 0, tooth: 0, opened: 0 };
+  const count = { bites: 0, bitten: 0, tooth: 0, burned: 0, opened: 0 };
   let [seconds, planIn, charges, slip] = [0, 0, style.charges, false];
   let last: object | null = null;
   let input: Partial<Controls> = {};
@@ -118,7 +127,9 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
     planIn -= DT;
     if (planIn <= 0 && view) {
       planIn = 0.04;
-      input = plan(g, v, style, view, slip);
+      const { cut, ...keys } = plan(g, v, style, view, slip);
+      input = keys;
+      if (cut) askCut(g);
       if (view.isInside && charges > 0 && v.braced <= 0 && g.charges.length === 0) { charges -= 1; g.items.breach = 1; useItem(g, 'breach'); }
     }
     step(g, { ...NO_INPUT, ...input }, DT);
@@ -126,12 +137,13 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
       if (e.kind === 'bossWindup' && e.attack === 'bite') count.bites++;
       if (e.kind === 'bitten') count.bitten++;
       if (e.kind === 'hurt' && e.cause === 'tooth') count.tooth++;
+      if (e.kind === 'hurt' && e.cause === 'hinge') count.burned++;
       if (e.kind === 'toothBroke') count.opened++;
     }
   }
   return {
     won: v.mode === 'fallen', lost: g.status.kind !== 'active' && v.mode !== 'fallen', seconds, hull: rig.hull / maxHull(g),
-    left: v.jaws.reduce((sum, { hp }) => sum + hp, 0), bites: count.bites, bitten: count.bitten, teeth: count.tooth, opened: count.opened,
+    left: v.jaws.reduce((sum, { hp }) => sum + hp, 0), bites: count.bites, bitten: count.bitten, teeth: count.tooth, burned: count.burned, opened: count.opened,
   };
 }
 
@@ -141,9 +153,6 @@ function flyTo(g: Game, y: number): Partial<Controls> {
   // It drops for a moment after the key is up, and rises for one after it is down.
   return { up: rig.y + rig.vy * (rig.vy > 0 ? 0.2 : 0.08) > y + 0.08 };
 }
-
-/** A charge gets this far for sure. */
-const REACH = CUT.tiles - 0.15;
 
 /** The nearest height that no tooth flies at. */
 function clearHeight(rows: readonly number[], y: number): number {
@@ -160,7 +169,7 @@ function inward({ rig }: Game, { screen }: Style): Partial<Controls> {
   return { right: rig.x < near, left: rig.x > WORLD.width - near };
 }
 
-function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean): Partial<Controls> {
+export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean): Keys {
   const { rig } = g;
   const { turn } = v;
   if (rig.y < CEILING + 0.4) return {};
@@ -194,9 +203,9 @@ function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean): Partia
         // What they see is a moment old. A jaw that moved then has come closer, or has stopped by now.
         const far = Math.abs(tip - rig.x) - (view.isStopped ? 0 : VISE.speed * style.reaction * style.trust);
         const toward = { left: side === 0, right: side === 1 };
-        if (isInRow && far < REACH) { askCut(g); return { ...flyTo(g, goal), ...toward }; }
+        if (isInRow && far < CHARGE_REACH) return { ...flyTo(g, goal), ...toward, cut: true };
         // It stopped a bit too far away, so they go closer.
-        if (style.closesIn && view.isStopped && far < REACH + 3) return { ...flyTo(g, goal), ...toward };
+        if (style.closesIn && view.isStopped && far < CHARGE_REACH + 3) return { ...flyTo(g, goal), ...toward };
       }
     }
     return { ...flyTo(g, goal), ...inward(g, style) };

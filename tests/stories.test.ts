@@ -16,6 +16,7 @@ const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*spines.*slams/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
+  vise: /jaws close.*white light.*safe.*orange tooth.*Short cut.*close.*drill the hinge/is,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');

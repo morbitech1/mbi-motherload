@@ -70,7 +70,8 @@ export const VISE = {
   heatSign: 0.8,
   hotSeconds: 0.8,
   heatReach: 0.5,
-  heatDamage: 18,
+  heatDamage: 20,
+  heatPush: 13,
   /** A driver needs this long to notice the light. Gaps are never further than the rig can fly after that. */
   reaction: 0.4,
   /** And never further than this many rows, which is what the smallest screen shows. */
@@ -199,6 +200,9 @@ const isInSlot = (bite: Bite, slot: number, y: number): boolean => {
   return y >= top && y <= top + VISE.slotRows;
 };
 export const isInGap = (bite: Bite, y: number): boolean => isInSlot(bite, bite.gap, y);
+/** A charge from this far away gets to the teeth, also if they stop. From the middle of the rig to the tips. */
+export const CHARGE_REACH = CUT.tiles - 0.15;
+
 export const isAtCrack = (bite: Bite, y: number): boolean => isInSlot(bite, bite.crack, y);
 
 /** The room in a jaw that this row leads to: its top, and how far it goes in from the tips of the teeth. */
@@ -280,13 +284,7 @@ export function viseBlast(g: Game, v: Vise, x: number, y: number, radius: number
 export function isAtHinge({ rig }: Game, v: Vise): boolean {
   const { turn } = v;
   if (turn.kind !== 'hinge' || !rig.driving || rig.facing !== (turn.side === 0 ? -1 : 1) || !isAtCrack(turn.bite, rig.y)) return false;
-  return across(turn.side, rig.x) - RIG.halfWidth < v.jaws[turn.side].out - VISE.roomDepth + 0.15;
-}
-
-/** Whether a charge that begins now gets to the teeth of this jaw, even if they stop. The crack shines bright then. */
-export function isInReach({ rig }: Game, v: Vise, side: Side): boolean {
-  const tiles = across(side, rig.x) - v.jaws[side].out;
-  return v.turn.kind === 'close' && isWhole(v.jaws[side]) && tiles > 0 && tiles < CUT.tiles - 0.15;
+  return !isHot(turn) && across(turn.side, rig.x) - RIG.halfWidth < v.jaws[turn.side].out - VISE.roomDepth + 0.15;
 }
 
 type Hinge = Extract<Turn, { kind: 'hinge' }>;
@@ -650,7 +648,8 @@ export function stepVise(g: Game, v: Vise, dt: number): void {
 
   const { turn } = v;
   if (turn.kind !== 'hinge') return;
-  if (isHot(turn) && isNearHinge(g, v)) hitRig(g, 'hinge', VISE.heatDamage, turn.side === 0 ? 6 : -6, -2);
+  // It throws the rig out, so a driver who holds on gets less out of it than one who backs away.
+  if (isHot(turn) && isNearHinge(g, v)) hitRig(g, 'hinge', VISE.heatDamage, (turn.side === 0 ? 1 : -1) * VISE.heatPush, -2);
   if (!isAtHinge(g, v)) return;
   const hinge = hingeOf(v);
   hurtJaw(g, v, turn.side, VISE.drillDamagePerSecond * partValue(g, 'drill') * dt);
