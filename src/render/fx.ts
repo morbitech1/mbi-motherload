@@ -2,7 +2,7 @@ import { WORLD } from '../config';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
-import { STRATA, stratumIndexAt } from '../data/strata';
+import { STRATA, stratumIndexAt, type Stratum } from '../data/strata';
 import { isRumbling } from '../sim/listener';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
@@ -31,6 +31,8 @@ export class Effects {
   /** Seconds until another "too hard" label may appear. */
   private hintWait = 0;
   flash = 0;
+  /** The ground of the map, for the color of its dust. */
+  layers: readonly Stratum[] = STRATA;
 
   clear(): void {
     this.particles = [];
@@ -69,7 +71,7 @@ export class Effects {
   onEvent(event: GameEvent): void {
     switch (event.kind) {
       case 'dug': {
-        const s = pick(STRATA, stratumIndexAt(event.y));
+        const s = pick(this.layers, stratumIndexAt(event.y));
         this.burst(event.x, event.y + 0.2, 9, [s.light, s.pebble, s.dark], 3);
         return;
       }
@@ -115,7 +117,7 @@ export class Effects {
         return;
       case 'slam': {
         for (let y = event.y; y < event.y + event.rows; y++) {
-          const s = pick(STRATA, stratumIndexAt(y));
+          const s = pick(this.layers, stratumIndexAt(y));
           this.burst(event.x, y + 0.5, 12, [s.light, s.pebble, s.dark], 5);
         }
         this.burst(event.x, event.y, event.smashed ? 26 : 12, ['#ffffff', '#ffe9a8', '#c9b9cf'], 6, { gravity: 4, life: 0.5 });
@@ -224,7 +226,7 @@ export class Effects {
       this.burst(rig.x + side * rig.facing, rig.y + 0.36, 1, ['rgba(200,190,215,0.4)'], 0.5, { gravity: -0.5, drag: 1, size: 0.06, grow: 0.22, life: 0.6, vy: 2.4 });
     }
     if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
-      const s = pick(STRATA, stratumIndexAt(rig.action.ty));
+      const s = pick(this.layers, stratumIndexAt(rig.action.ty));
       const dx = rig.action.dir === 'left' ? -0.42 : rig.action.dir === 'right' ? 0.42 : 0;
       const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
       this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });

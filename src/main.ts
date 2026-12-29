@@ -1,9 +1,10 @@
 import { LOW_FRACTION } from './config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS, winsToday } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
+import { MAPS } from './data/maps';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
-import { STRATA, stratumIndexAt } from './data/strata';
+import { stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
 import { Input, type Command } from './input';
@@ -193,6 +194,7 @@ function begin(next: Game): void {
   afterEnd = () => showStory(game);
   phase = 'playing';
   fx.clear();
+  fx.layers = MAPS[game.boss.kind].layers;
   radio.clear();
   hud.start(game, practice !== null);
   hud.show(true);
@@ -690,7 +692,7 @@ function gateView(): MenuView {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
       h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
-        h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
+        h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${pick(MAPS[game.boss.kind].layers, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
   };
 }
 

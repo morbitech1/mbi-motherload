@@ -1,3 +1,4 @@
+import { WORLD } from '../config';
 import { lightOf, sightAt, type Light } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
@@ -5,7 +6,8 @@ import { getCell, isSolid, type World } from '../sim/world';
 import { hash2, pick } from '../util';
 import { disc, makeCanvas, type Ctx } from './canvas';
 import { DARK } from './fog';
-import { CORNER, PATCH, blendAt, type GroundSprites } from './ground';
+import { CHAMBER, CORNER, PATCH, blendAt, type GroundSprites } from './ground';
+import { LOOKS } from './looks';
 
 /** Where the top left corner of the picture is in the world, and the size of a tile, all in canvas pixels. */
 export interface Corner {
@@ -83,7 +85,7 @@ export class Terrain {
         const key = `${sx},${sy}`;
         const kept = this.slabs.get(key);
         if (kept) { this.slabs.delete(key); this.slabs.set(key, kept); }
-        let slab = kept && isCurrent(kept, g.world) ? kept : null;
+        let slab = kept && kept.sprites?.map === sprites.map && isCurrent(kept, g.world) ? kept : null;
         const isSharp = slab?.sprites === sprites && slab.tile === tile;
         // The sprites get the size of the tile when the zoom rests. Until then a stretched slab is good enough.
         if (budget > 0 && (!slab || (!isSharp && sprites.tile === tile))) {
@@ -132,12 +134,14 @@ function paintSlab(slab: Slab, world: World, sprites: GroundSprites, tile: numbe
   return slab;
 }
 
-function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, skip: (x: number, y: number) => boolean): void {
+/** Paints ground that stands still, with its tunnels. */
+export function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, skip: (x: number, y: number) => boolean): void {
   const edge = Math.max(1, Math.round(tile * 0.05));
-  const patch = (sheets: readonly HTMLCanvasElement[], index: number, x: number, y: number, sx: number, sy: number): void => {
+  const { floorLight } = LOOKS[sprites.map];
+  const patch = (sheets: GroundSprites['soil'], index: number, x: number, y: number, sx: number, sy: number): void => {
     const u = (((x % PATCH) + PATCH) % PATCH) * sprites.tile;
     const v = (y % PATCH) * sprites.tile;
-    ctx.drawImage(pick(sheets, index), u, v, sprites.tile, sprites.tile, sx, sy, tile, tile);
+    ctx.drawImage(sheets.at(index), u, v, sprites.tile, sprites.tile, sx, sy, tile, tile);
   };
 
   for (let y = y0; y <= y1; y++) {
@@ -148,7 +152,7 @@ function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y
       const sy = y * tile - top;
       const code = getCell(world, x, y);
       const sheets = code === CELL.empty ? sprites.wall : sprites.soil;
-      patch(sheets, index, x, y, sx, sy);
+      patch(sheets, code === CELL.empty && y >= WORLD.soilRows ? CHAMBER : index, x, y, sx, sy);
       if (amount > 0) {
         ctx.globalAlpha = amount;
         patch(sheets, next, x, y, sx, sy);
@@ -162,7 +166,12 @@ function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y
   const size = Math.round(tile * CORNER);
   for (let y = y0; y <= y1; y++) {
     const { index, next, amount } = blendAt(y);
-    const corners = pick(sprites.corners, amount > 0.5 ? next : index);
+    const layer = amount > 0.5 ? next : index;
+    const corners = sprites.corners.at(layer);
+    const trim = (sheets: GroundSprites['floor'], x: number, salt: number): void => {
+      const pictures = sheets.at(layer);
+      if (pictures.length > 0) ctx.drawImage(pick(pictures, Math.floor(hash2(x, y, salt) * pictures.length)), x * tile - left, y * tile - top, tile, tile);
+    };
     for (let x = x0; x <= x1; x++) {
       if (isSolid(world, x, y) || skip(x, y)) continue;
       const sx = x * tile - left;
@@ -179,7 +188,7 @@ function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y
         if (east) ctx.fillRect(sx + tile - depth, sy, depth, tile);
       }
       if (down) {
-        ctx.fillStyle = 'rgba(255,235,215,0.3)';
+        ctx.fillStyle = floorLight;
         ctx.fillRect(sx, sy + tile - edge, tile, edge);
       }
       const spots = [
@@ -188,6 +197,8 @@ function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y
       for (const [turn, [show, cx, cy]] of spots.entries()) {
         if (show) ctx.drawImage(pick(corners, turn), sx + cx * (tile - size), sy + cy * (tile - size), size, size);
       }
+      if (up && y < WORLD.soilRows) trim(sprites.ceiling, x, 8);
+      if (down) trim(sprites.floor, x, 9);
     }
   }
 }
