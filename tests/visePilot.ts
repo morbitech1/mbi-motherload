@@ -226,7 +226,7 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
 }
 
 /** The keys that bring the rig to a height, and hold it there. */
-function flyTo(g: Game, y: number, stopsWell = false): Partial<Controls> {
+export function flyTo(g: Game, y: number, stopsWell = false): Partial<Controls> {
   const { rig } = g;
   const brake = rig.vy > 0 ? RIG.climbAccel * (1 - 0.7 * loadRatio(g)) + RIG.gravity * 0.6 : RIG.gravity;
   // It drops for a moment after the key is up, and rises for one after it is down.

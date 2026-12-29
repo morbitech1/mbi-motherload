@@ -13,7 +13,7 @@ import {
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { bossAt, DT, plainGame, run, until, viseOf } from './helpers';
-import { enterVise, simulate, STYLES } from './visePilot';
+import { enterVise, flyTo, simulate, STYLES } from './visePilot';
 
 const kinds = (events: readonly GameEvent[]): readonly GameEvent['kind'][] => events.map(({ kind }) => kind);
 const count = (events: readonly GameEvent[], kind: GameEvent['kind']): number => events.filter((e) => e.kind === kind).length;
@@ -1056,6 +1056,71 @@ describe('a rig with a full bay and a slow engine', () => {
   });
 });
 
+describe('a rig that falls, climbs, or hangs in the air when a sign comes', () => {
+  /** The rig goes on like this until its driver reacts. */
+  const ways = [{ vy: 16, keys: 'none' }, { vy: 9, keys: 'none' }, { vy: -5, keys: 'up' }, { vy: 1.4, keys: 'hover' }] as const;
+  const bays = [{ stone: 0, engine: 4 }, { stone: 1_000, engine: 2 }] as const;
+  /** Every way with every bay, from many heights, right after the sign began. */
+  function failed(turn: Turn, prepare: (v: Vise) => void, isFine: (start: () => { readonly g: Game; readonly v: Vise }) => boolean): readonly string[] {
+    const bad: string[] = [];
+    for (const { vy, keys } of ways) {
+      for (const { stone, engine } of bays) {
+        for (let seed = 1; seed <= 60; seed++) {
+          const y = CEILING + 0.5 + ((seed * 37) % 130) / 10;
+          const isOut = isFine(() => {
+            const { g, v } = meet(seed, seed % 2 === 0 ? 1.8 : WORLD.width - 1.8, y);
+            g.cargo[0] = stone;
+            g.upgrades.engine = engine;
+            Object.assign(g.rig, { vy });
+            v.turn = structuredClone(turn);
+            prepare(v);
+            // The driver sees the sign, and it takes them a moment.
+            for (let t = 0; t < VISE.reaction; t += DT) step(g, { ...NO_INPUT, ...(keys === 'hover' ? flyTo(g, y) : { up: keys === 'up' }) }, DT);
+            return { g, v };
+          });
+          if (!isOut) bad.push(`speed ${vy}, stone ${stone}, seed ${seed}`);
+        }
+      }
+    }
+    return bad;
+  }
+
+  it('gets to the gap, even if the jaws come without a stop', () => {
+    expect(failed({ kind: 'rest', left: 0 }, (v) => { v.plan = ['bite']; }, (start) => {
+      const { g, v } = start();
+      const bite = biteOf(v);
+      if (!bite) throw new Error('no bite');
+      Object.assign(bite, { crank: 99, grind: null, guard: null });
+      const top = slotTop(bite, bite.gap);
+      const y = Math.min(top + 1.5, Math.max(top + 0.5, g.rig.y));
+      let bites = 0;
+      for (let t = 0; t < 5 && v.turn.kind !== 'part'; t += DT) {
+        step(g, { ...NO_INPUT, ...flyTo(g, y, true) }, DT);
+        bites += count(g.events.splice(0), 'bitten');
+      }
+      return bites === 0;
+    })).toEqual([]);
+  });
+
+  it('gets out of the way of a tooth, over it or under it', () => {
+    expect(failed({ kind: 'spit' }, (v) => { v.volley = { left: 1, next: 0 }; }, (start) => {
+      const isHit = (by: number): boolean => {
+        const { g, v } = start();
+        const [shot] = v.shots;
+        if (!shot) return false;
+        const events: GameEvent[] = [];
+        for (let t = 0; t < 4 && v.shots.length > 0; t += DT) {
+          step(g, { ...NO_INPUT, ...flyTo(g, shot.row + 0.5 + by, true) }, DT);
+          events.push(...g.events.splice(0));
+        }
+        return events.some((e) => e.kind === 'hurt' && e.cause === 'tooth');
+      };
+      const room = RIG.halfHeight + VISE.toothRadius + 0.12;
+      return !isHit(-room) || !isHit(room);
+    })).toEqual([]);
+  });
+});
+
 describe('what it does next', () => {
   /** What happens in a long fight, in short: a jaw that starts a bite, or a volley. */
   function story(seed: number, seconds: number): { readonly turns: readonly string[]; readonly firsts: readonly Side[] } {
@@ -1118,7 +1183,7 @@ describe('a save in the fight with the Vise', () => {
           ...(turn.kind === 'close' && bite && bite.stop > 0 ? ['stops'] : []),
           ...(bite?.grind && bite.grind.left < VISE.grindSeconds ? ['slides'] : []),
           ...(turn.kind === 'hinge' && turn.last ? [`after ${turn.last}`] : []),
-          ...(bite?.caught ? ['caught'] : []), ...(v.jaws.some(({ hp }) => hp <= 0) ? ['one jaw'] : []),
+          ...(bite?.caught ? ['caught'] : []), ...(v.wasDark ? ['dark'] : []), ...(v.jaws.some(({ hp }) => hp <= 0) ? ['one jaw'] : []),
           ...v.shots.map(({ warn }) => (warn > 0 ? 'row' : 'tooth')), ...v.plan.map((move) => `then ${move}`),
         ];
         const fresh = names.filter((name) => !seen.has(name));
@@ -1136,7 +1201,7 @@ describe('a save in the fight with the Vise', () => {
         expect(three.rig, fresh.join()).toEqual(one.rig);
       });
     }
-    for (const name of ['wake', 'rest', 'spit', 'sign', 'close', 'shut', 'hinge', 'part', 'charging', 'hot', 'glows', 'stops', 'slides', 'caught', 'one jaw', 'after heat', 'after tooth', 'row', 'tooth', 'then bite', 'then again', 'then burst']) {
+    for (const name of ['wake', 'rest', 'spit', 'sign', 'close', 'shut', 'hinge', 'part', 'charging', 'hot', 'glows', 'stops', 'slides', 'caught', 'dark', 'one jaw', 'after heat', 'after tooth', 'row', 'tooth', 'then bite', 'then again', 'then burst']) {
       expect(seen, name).toContain(name);
     }
   });

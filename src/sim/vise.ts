@@ -468,8 +468,8 @@ function leader(g: Game, v: Vise): Side {
 
 const SLOTS: readonly number[] = Array.from({ length: VISE.slots }, (_, slot) => slot);
 
-/** Nobody flies as exactly as `reach` says, so there are always some rows to spare. A loaded rig sinks further before its driver reacts. */
-const spare = (g: Game): number => 0.15 + 0.6 * loadRatio(g);
+/** Nobody flies as exactly as `reach` says, so there are always some rows to spare. */
+const SPARE = 0.15;
 
 /** Slots that the rig can reach before the teeth are there, and no further away than this. */
 function slotsNear(g: Game, comes: number, farthest: number): readonly number[] {
@@ -478,7 +478,7 @@ function slotsNear(g: Game, comes: number, farthest: number): readonly number[] 
     const middle = CEILING + (slot + 0.5) * VISE.slotRows;
     const rows = middle - from.y;
     // The teeth pull the rig in from the edge of a slot, so it only has to get a bit further than that.
-    return Math.abs(middle - g.rig.y) <= farthest && Math.abs(rows) - VISE.slotRows / 2 + 0.25 + spare(g) <= reach(g, comes - from.seconds, rows < 0);
+    return Math.abs(middle - g.rig.y) <= farthest && Math.abs(rows) - VISE.slotRows / 2 + 0.25 + SPARE <= reach(g, comes - from.seconds, rows < 0);
   });
 }
 
@@ -492,7 +492,7 @@ function canLeave(g: Game, row: number, top: number, bottom: number): boolean {
   const [up, down] = [y - (row + 0.5 - clear), row + 0.5 + clear - y];
   if (up <= 0 || down <= 0) return true;
   const left = spitWarning(g) - seconds;
-  return (y - up - RIG.halfHeight >= top && up + spare(g) <= reach(g, left, true)) || (y + down + RIG.halfHeight <= bottom && down + spare(g) <= reach(g, left, false));
+  return (y - up - RIG.halfHeight >= top && up + SPARE <= reach(g, left, true)) || (y + down + RIG.halfHeight <= bottom && down + SPARE <= reach(g, left, false));
 }
 /** How long the row of a tooth shows before it flies. */
 const spitWarning = (g: Game): number => Math.max(VISE.minSpit, VISE.spitSeconds * pace(g));
