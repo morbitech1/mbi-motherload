@@ -4,7 +4,7 @@ import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Mouth, type Platform } from './arena';
 import { countBlast, fadedDamage } from './blasts';
 import { driveSpeed, soilSeconds } from './rig';
-import { hitRig, partValue, win, type Charge, type Game, type Pull } from './state';
+import { hitRig, isWaiting, partValue, win, type Charge, type Game, type Pull } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
 
@@ -795,9 +795,9 @@ function leastSignWith(g: Game, spot: Spot, pull: Pull, left: number): number | 
 
 /** The same, also if the driver has just asked for a turn that comes when the dig ends. */
 function leastSign(g: Game, spot: Spot): number | null {
-  const { flip: { pull, left, asked } } = g;
+  const { flip: { pull, left } } = g;
   const now = leastSignWith(g, spot, pull, left);
-  if (now === null || asked <= 0) return now;
+  if (now === null || !isWaiting(g, 'flip')) return now;
   const then = leastSignWith(g, spot, pull > 0 ? -1 : 1, FLIP.seconds);
   return then === null ? null : Math.max(now, then);
 }

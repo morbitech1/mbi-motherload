@@ -1,7 +1,7 @@
 import { FLIP, TOWN_RESERVE } from '../config';
 import { hasMove } from '../data/moves';
 import { CEILING } from './arena';
-import { endFall, type Charge, type Game, type Pull, type TurnedBy } from './state';
+import { endFall, waitForDig, type Charge, type Game, type Pull, type TurnedBy } from './state';
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
 export const canFlip = (g: Game): boolean => hasMove(g.bossesBeaten, 'flip') && g.status.kind === 'active' && g.rig.y > 0;
@@ -24,12 +24,12 @@ function problem(g: Game): string | null {
   return rig.fuel <= TOWN_RESERVE.liters ? 'Not enough fuel to turn over' : null;
 }
 
-/** The driver presses the key. Gravity turns over with the next step, or after a dig, a charge, or a wait that is about to end. */
+/** The driver presses the key. Gravity turns over with the next step, after a dig or a charge, or after a wait that is about to end. */
 export function askFlip(g: Game): void {
   if (!hasMove(g.bossesBeaten, 'flip') || g.status.kind !== 'active') return;
   const why = problem(g);
   if (why) g.events.push({ kind: 'flipStopped', why });
-  else g.flip.asked = FLIP.remember;
+  else if (!waitForDig(g, 'flip')) g.flip.asked = FLIP.remember;
 }
 
 function turn(g: Game, pull: Pull, by: TurnedBy, seconds = 0): void {
@@ -37,6 +37,8 @@ function turn(g: Game, pull: Pull, by: TurnedBy, seconds = 0): void {
   Object.assign(flip, { left: pull < 0 ? seconds : 0, ...(by !== 'clock' && { by }) });
   if (flip.pull === pull) return;
   flip.pull = pull;
+  // A press from before this asked for the opposite of what it would do now.
+  flip.asked = 0;
   // What it stood on is over its head now, and a new fall begins. A thumb that pushed up the joypad pushes toward the feet
   // of the rig now, and that is no new press for a slam.
   Object.assign(rig, { grounded: false, onBoss: false, press: 'old' });
@@ -98,7 +100,6 @@ export function stepFlip(g: Game, dt: number): void {
     if (rig.y <= 0) rig.vy = Math.max(rig.vy, -FLIP.outSpeed);
     turnBack(g);
   } else if (isAsked && canFlip(g) && (isOwnTurn(g) || flip.wait === 0)) {
-    flip.asked = 0;
     // Against a turn of a boss, this counts like any other use.
     flip.wait = flipWait(g);
     turn(g, flip.pull > 0 ? -1 : 1, 'driver', FLIP.seconds);

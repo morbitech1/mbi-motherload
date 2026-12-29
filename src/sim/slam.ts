@@ -4,7 +4,7 @@ import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp } from '../util';
 import { makeNoise, slamBoss } from './boss';
 import { cellAt, digFuel, fallDamage, land, openHeat, type Landing } from './rig';
-import { damageRig, endFall, type Controls, type Game, type Rig } from './state';
+import { damageRig, endFall, type Controls, type Game } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
 import { getCell, isSolid, setCell } from './world';
 
@@ -21,12 +21,21 @@ export const canSmash = (tiles: number): boolean => tiles >= SLAM.smashFall;
 /**
  * Follows the key before each step. A press counts until the rig stands or flies up, so a short tap in the air is
  * enough. Many players hold Down while they drop into their shaft. That press ended on the ground, so it is no slam.
+ * While the rig falls up, a thumb that pushes the joypad up mostly wants to go up faster, and a slam would destroy the ore
+ * above. So it takes two pushes there, the second one soon after the first.
  */
-export function watchPress(rig: Rig, { down, up }: Controls): void {
-  if (down && rig.press === 'none') rig.press = 'new';
-  else if (!down && rig.press === 'old') rig.press = 'none';
+export function watchPress({ rig, flip: { pull } }: Game, { down, up }: Controls, dt: number): void {
+  rig.again = Math.max(0, rig.again - dt);
+  if (down && rig.press === 'none') {
+    const counts = pull > 0 || rig.again > 0;
+    Object.assign(rig, { press: counts ? 'new' : 'old', again: counts ? 0 : SLAM.twice });
+  } else if (!down && rig.press === 'old') rig.press = 'none';
   if (up) endFall(rig);
 }
+
+/** Whether one more push toward the ceiling lets the weight down now. */
+export const needsAgain = (g: Pick<Game, 'rig' | 'flip' | 'bossesBeaten'>): boolean =>
+  g.flip.pull < 0 && g.rig.again > 0 && fallen(g) >= SLAM.minFall && hasMove(g.bossesBeaten, 'slam');
 
 /** Lets the weight down once the rig has fallen far enough. Then only the thrusters or a hit call the slam off. */
 export function armSlam(g: Game): void {

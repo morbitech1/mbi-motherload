@@ -1,4 +1,4 @@
-import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, SLAM, WORLD } from '../config';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -600,6 +600,7 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
     // In older saves, no fall counts yet.
     fallFrom: rig['fallFrom'] === undefined ? y : signed(rig, 'fallFrom'),
     press: rig['press'] === 'old' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
+    again: rig['again'] === undefined ? 0 : num(rig, 'again', 0, SLAM.twice),
   });
   Object.assign(g.flip, flip);
   g.charges.push(...charges);

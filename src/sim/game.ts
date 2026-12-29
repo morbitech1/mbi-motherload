@@ -109,6 +109,8 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
   if (end) Object.assign(charge, { y: end.row - pull * RIG.halfHeight, vy: 0 });
   else if (y !== null) Object.assign(charge, { y, vy: 0 });
   else charge.y += way;
+  // The sky ends here for the rig too.
+  if (charge.y < -WORLD.skyCeiling) Object.assign(charge, { y: -WORLD.skyCeiling, vy: 0 });
   return end !== null;
 }
 
