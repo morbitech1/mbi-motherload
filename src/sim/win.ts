@@ -45,3 +45,5 @@ function readWin(store: SaveStore): unknown {
 export function forgetWin(store: SaveStore, win: Win): void {
   if (loadWin(store)?.seed === win.seed) store.removeItem(KEY);
 }
+
+export { KEY as WIN_KEY };

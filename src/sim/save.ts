@@ -549,3 +549,5 @@ export function takeSave(store: SaveStore, page: string): void {
 
 /** Whether no other page has opened a run since this one did. */
 export const holdsSave = (store: SaveStore, page: string): boolean => (store.getItem(PAGE_KEY) ?? page) === page;
+
+export { KEY as SAVE_KEY };

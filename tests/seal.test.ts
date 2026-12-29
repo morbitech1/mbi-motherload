@@ -1,0 +1,111 @@
+import { createHmac } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canSeal, seal, sign, unseal } from '../src/sim/seal';
+import { makeRng } from '../src/util';
+
+const CONTENT = { cash: 4_321, note: 'Dig down.', list: [1, 2, 3] };
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** Made once with the first version of the game that could do this. Every later version has to open it. */
+const FROM_THE_START = 'GH1.q1ZKTizOULIyMTYy1FHKyy9JVbJScslMV0jJL8_TU9JRysksLlGyijbUMdIxjq0FAA.EZ3EDysoVBGHUqin5h6YBv46vnfnO961GhlCrwEAWM4';
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('a sealed text', () => {
+  it('opens as what went in, also as a link and with line breaks from a message', async () => {
+    const text = await seal(CONTENT);
+    for (const way of [text, `  ${text}\n`, text.replace(/(.{20})/g, '$1\r\n'), `https://example.com/game/?a=1#save=${text}`, `#save=${text}`]) {
+      expect(await unseal(way), way).toEqual({ kind: 'open', content: CONTENT });
+    }
+  });
+
+  it('is one line that an address can hold, and tells nobody what is in it', async () => {
+    const text = await seal(CONTENT);
+    expect(text).toMatch(/^GH1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
+    // A link that ends in one of these loses it in some messages.
+    expect(text).toMatch(/[A-Za-z0-9]$/);
+    const bytes = Buffer.from(text.split('.')[1] ?? '', 'base64url').toString('latin1');
+    for (const word of ['cash', '4321', 'Dig down']) for (const shown of [text, bytes]) expect(shown).not.toContain(word);
+  });
+
+  it('from the first version still opens, so the key and the format are the same everywhere', async () => {
+    expect(await unseal(FROM_THE_START)).toEqual({ kind: 'open', content: CONTENT });
+  });
+});
+
+describe('a text that is refused', () => {
+  const refused = (fault: string): object => ({ kind: 'refused', fault });
+
+  it('has one changed letter, wherever it is', async () => {
+    const text = await seal(CONTENT);
+    // The last letter of each part has bits that its bytes do not show, so several letters mean the same there.
+    const ends = [text.lastIndexOf('.') - 1, text.length - 1];
+    for (let i = 0; i < text.length; i++) {
+      for (const letter of ends.includes(i) ? LETTERS : text[i] === 'A' ? 'B' : 'A') {
+        if (letter === text[i]) continue;
+        const changed = text.slice(0, i) + letter + text.slice(i + 1);
+        expect((await unseal(changed)).kind, `${letter} at ${i}`).toBe('refused');
+      }
+    }
+    expect(await unseal(text.replace('GH1.', 'GH2.'))).toEqual(refused('damaged'));
+  });
+
+  it('is cut off, wherever', async () => {
+    const text = await seal(CONTENT);
+    for (let length = 0; length < text.length; length++) expect((await unseal(text.slice(0, length))).kind, `${length} letters`).toBe('refused');
+    expect(await unseal(text.slice(0, -1))).toEqual(refused('damaged'));
+    expect(await unseal(text.slice(0, 20))).toEqual(refused('damaged'));
+  });
+
+  it('has something added', async () => {
+    const text = await seal(CONTENT);
+    for (const more of ['A', '=', '.', '.AAAA', '\u200b']) for (const changed of [text + more, more + text]) expect((await unseal(changed)).kind).toBe('refused');
+  });
+
+  it('is signed with another key', async () => {
+    const [head, packed, signature] = (await seal(CONTENT)).split('.');
+    const by = (key: string): string => createHmac('sha256', key).update(`${head}.${packed}`).digest('base64url');
+    expect(by('another key')).toHaveLength(signature?.length ?? 0);
+    for (const key of ['another key', '', 'Tallow & Finch']) expect(await unseal(`${head}.${packed}.${by(key)}`)).toEqual(refused('damaged'));
+  });
+
+  it('has no signature, or is no save at all', async () => {
+    const text = await seal(CONTENT);
+    expect(await unseal(text.slice(0, text.lastIndexOf('.')))).toEqual(refused('damaged'));
+    const dice = makeRng(5);
+    const noise = Array.from({ length: 200 }, () => String.fromCharCode(...Array.from({ length: 1 + dice() * 300 }, () => 32 + dice() * 200)));
+    for (const foreign of ['', ' ', 'hello', '{}', 'null', JSON.stringify(CONTENT), btoa(JSON.stringify(CONTENT)), 'a.b.c', '#save=', ...noise]) {
+      expect(await unseal(foreign), foreign).toEqual(refused('foreign'));
+    }
+  });
+
+  it('is signed, but holds nothing to read', async () => {
+    for (const packed of ['AAAA', 'A', (await seal(CONTENT)).split('.')[1]?.slice(0, -4)]) {
+      const signed = `GH1.${packed}`;
+      expect(await unseal(`${signed}.${await sign(signed)}`), signed).toEqual(refused('damaged'));
+    }
+  });
+
+  it('comes from a newer version', async () => {
+    const signed = (await seal(CONTENT)).replace('GH1.', 'GH2.').replace(/\.[^.]*$/, '');
+    expect(await unseal(`${signed}.${await sign(signed)}`)).toEqual(refused('newer'));
+  });
+
+  it('is anything on a page that cannot check a signature', async () => {
+    const text = await seal(CONTENT);
+    vi.stubGlobal('crypto', { getRandomValues: () => {} });
+    expect(canSeal()).toBe(false);
+    expect(await unseal(text)).toEqual(refused('insecure'));
+  });
+
+  it('is never parsed before its signature is checked', async () => {
+    const changed = `${(await seal(CONTENT)).slice(0, -1)}_`;
+    const parse = vi.spyOn(JSON, 'parse');
+    const open = vi.fn(DecompressionStream);
+    vi.stubGlobal('DecompressionStream', open);
+    await unseal(changed);
+    expect(parse).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
+});

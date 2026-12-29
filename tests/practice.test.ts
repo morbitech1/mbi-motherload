@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
 import { BOSS_KINDS, ROUNDS } from '../src/data/bosses';
 import { PART_IDS } from '../src/data/parts';
 import { hurtBell } from '../src/sim/choir';
 import { practiceGame } from '../src/sim/practice';
+import { collectSave, sealSave } from '../src/sim/transfer';
 import { loadProfile, saveProfile } from '../src/sim/profile';
-import { saveGame } from '../src/sim/save';
+import { loadGame, saveGame } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
 import { createGame, maxFuel, maxHull, wreck } from '../src/sim/state';
 import { practiceBoss, practiceStore } from '../src/ui/practice';
+import { openPage } from '../src/ui/slot';
 import { choirOf, DT, makeStore, run } from './helpers';
 
 /** What a player has in the browser: a run, echoes, achievements, and settings. */
@@ -27,6 +29,7 @@ localStorage.setItem('gravelheart.win', JSON.stringify({ seed: 3, bossNumber: 0,
 for (const [key, value] of stored()) STORED.set(key, value);
 window.history.replaceState(null, '', '/?practice=choir');
 // The page reads the address while it loads.
+vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
 const { begin, button, currentGame, down, menuTitle, play, tap } = await import('./page');
 
 const screen = (): string => document.querySelector('#screen')?.textContent ?? '';
@@ -114,6 +117,51 @@ describe('the page with ?practice=choir', () => {
       button('round').click();
       expect(screen()).toContain('As at the first meeting');
       button('boss').click();
+      expect(menuTitle()).toBe('Practice: the Choir');
+    });
+
+    it('has nothing to export, and a link with a save shows what is in the real game', async () => {
+      tap('Escape');
+      expect(document.querySelector('#screen [data-key="move"]')).toBeNull();
+      button('title').click();
+      expect(document.querySelector('#screen [data-key="move"]')).toBeNull();
+      const there = makeStore();
+      saveGame(there, createGame(8));
+      window.history.replaceState(null, '', `/?practice=choir#save=${await sealSave(collectSave(there, false))}`);
+      window.dispatchEvent(new Event('hashchange'));
+      await vi.waitFor(() => { expect(menuTitle()).toBe('Open this save?'); });
+      expect(screen()).toContain('12 echoes in it, and 34 echoes to spend.');
+      button('back').click();
+      expect(menuTitle()).toBe('Practice: the Choir');
+    });
+
+    it('goes to the real game after a link with a save has taken its place', async () => {
+      const there = makeStore();
+      saveGame(there, createGame(8));
+      window.history.replaceState(null, '', `/?practice=choir#save=${await sealSave(collectSave(there, false))}`);
+      window.dispatchEvent(new Event('hashchange'));
+      await vi.waitFor(() => { expect(menuTitle()).toBe('Open this save?'); });
+      expect(openPage).not.toHaveBeenCalled();
+      button('place').click();
+      expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
+      expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 8 } });
+      localStorage.clear();
+      for (const [key, value] of STORED) localStorage.setItem(key, value);
+      begin(createGame(1));
+    });
+
+    it.each([
+      ['in a fight', () => { play(0.5); }],
+      ['right after a loss', () => { wreck(currentGame(), 'choir'); play(0.1); }],
+      ['on its menu', () => { tap('Escape'); button('title').click(); }],
+    ])('does not ask about the practice run when a link comes %s, also if the browser stores nothing', async (_, go) => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+      go();
+      window.history.replaceState(null, '', '/?practice=choir#save=GH1.broken');
+      window.dispatchEvent(new Event('hashchange'));
+      await vi.waitFor(() => { expect(menuTitle()).toBe('Save not opened'); });
+      vi.restoreAllMocks();
+      button('back').click();
       expect(menuTitle()).toBe('Practice: the Choir');
     });
 
