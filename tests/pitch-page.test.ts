@@ -113,6 +113,8 @@ describe('the sign of the Listener', () => {
     const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
     expect(says({ kind: 'roam', left: 3 })).toBe('The Listener');
     expect(says({ kind: 'roam', left: 3 }, 1)).toBe('The Listener heard something');
+    listenerOf(game).more = 2;
+    expect(says({ kind: 'roam', left: 3 })).toBe('The Listener waits for you');
     expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: false })).toBe('The Listener');
     expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: true })).toBe('The Listener comes for your engine');
   });

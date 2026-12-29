@@ -132,7 +132,7 @@ export interface Listener extends BossState {
   goal: number;
   /** How many noises it has let pass since it came the last time. */
   passed: number;
-  /** How many times more it comes for the rig, each time from another side, before it goes back to roaming. */
+  /** How many times more it comes for the rig, each time from another side, before it hears anything again. Only those count that the rig does not sit out in the shaft. */
   more: number;
   /** How much health it lost since it last came for a noise. */
   lost: number;
@@ -396,6 +396,8 @@ const oneOf = <T>(g: Game, list: readonly T[]): T => pick(list, Math.floor(g.rng
 export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, isNew = true): void {
   if (l.mode !== 'fighting' || y <= CEILING) return;
   const { act } = l;
+  // It still comes for the rig, and nothing draws it away from that.
+  if (l.more > 0) return;
   switch (act.kind) {
     case 'roam':
       if (what === 'drill') {
@@ -515,7 +517,11 @@ function strike(g: Game, spot: Spot, { left, right, top, bottom }: Area, blind: 
 
 function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const wasHollow = isHollow(g.world, spot);
-  const stuck = !blind && wasHollow;
+  // The shaft is a safe place, but not one to win from. Otherwise a driver could go up at each sign, and down again to each open throat.
+  const isGone = !isInArena(g);
+  const stuck = !blind && wasHollow && !isGone;
+  if (!blind && wasHollow && isGone) g.events.push({ kind: 'hitWasted', why: 'You left, so its throat stays shut' });
+  if (blind && isGone) l.more += 1;
   const { left, right, top, bottom } = boxOf(spot);
   for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
   l.x = middleOf(spot);
@@ -637,11 +643,18 @@ function attack(g: Game, l: Listener, at: (side: Side) => Spot, { seconds, blind
   return { kind: 'feint', left: sign(g, l, LISTENER.feintSeconds), lie: oneOf(g, lies), spot, blind };
 }
 
+/** It comes for the rig itself, from another side than the last time. */
+const follow = (g: Game, l: Listener): Act =>
+  attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: l.sides.at(-1) ?? 'below', canFeint: true });
+
 /** What comes after this act. */
 function nextAct(g: Game, l: Listener, act: Act): Act {
   switch (act.kind) {
     case 'wake': return roam(g, l);
-    case 'roam': return listen(g);
+    case 'roam':
+      if (l.more <= 0) return listen(g);
+      // It waits for a rig that went up into the shaft.
+      return isInArena(g) ? follow(g, l) : roam(g, l);
     case 'listen':
       l.quiet += 1;
       if (l.quiet < LISTENER.patience || !isInArena(g)) return roam(g, l);
@@ -665,7 +678,7 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'sink':
       if (l.more <= 0 || !isInArena(g)) return roam(g, l);
-      return attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: act.spot.side, canFeint: true });
+      return follow(g, l);
     default: {
       const _exhaustive: never = act;
       return _exhaustive;

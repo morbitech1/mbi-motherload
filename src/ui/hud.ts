@@ -68,8 +68,9 @@ class Gauge {
 /** What the Listener does, for those who play without sound. */
 function newsOf({ boss }: Game): string {
   if (boss.kind !== 'listener' || boss.mode !== 'fighting') return '';
-  const { act, passed } = boss;
+  const { act, passed, more } = boss;
   if (act.kind === 'wake') return ' is waking up';
+  if (act.kind === 'roam' && more > 0) return ' waits for you';
   if (act.kind === 'listen') return ' is listening';
   if (act.kind === 'come' || (act.kind === 'roam' && passed > 0)) return ' heard something';
   return (act.kind === 'rise' || act.kind === 'feint') && act.blind ? ' comes for your engine' : '';

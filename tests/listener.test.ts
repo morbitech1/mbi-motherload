@@ -14,7 +14,7 @@ import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } 
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bossAt, DT, listenerOf, plainGame, putInCell, run, until } from './helpers';
-import { enterChamber, simulate, STYLES } from './listenerPilot';
+import { enterChamber, simulate, simulateHiding, STYLES } from './listenerPilot';
 
 /** The rows of the hollow in most of these tests, and the floor under it. */
 const [TOP, FLOOR_ROW] = [CEILING + 4, CEILING + 9];
@@ -409,6 +409,23 @@ describe('its throat', () => {
     startDig(g, { right: true });
     until(g, () => kindOf(g) === 'burst');
     expect(listenerOf(g).act).toMatchObject({ stuck: true });
+  });
+
+  it('stays shut for a rig that went up into the shaft, and the game says why', () => {
+    const bursts = (isAway: boolean, isHollow = true): readonly [string, readonly GameEvent[]] => {
+      const g = inFight();
+      if (!isHollow) pack(g);
+      act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false });
+      Object.assign(g.rig, { mercy: 1e9 });
+      if (isAway) putInCell(g, 30, CEILING - 2);
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'gape' || kindOf(g) === 'sink'; });
+      return [kindOf(g), events.filter(({ kind }) => kind === 'hitWasted')];
+    };
+    expect(bursts(false)).toEqual(['gape', []]);
+    expect(bursts(true)).toEqual(['sink', [{ kind: 'hitWasted', why: 'You left, so its throat stays shut' }]]);
+    // In packed ground, it stays shut anyway.
+    expect(bursts(true, false)).toEqual(['sink', []]);
   });
 
   it('is the only place where the drill hurts it, and only while it is open', () => {
@@ -987,21 +1004,47 @@ describe('after it came for a noise', () => {
     }
   });
 
-  it('goes to where the rig is then, and leaves one in the shaft alone', () => {
+  it('goes to where the rig is then, and waits for one in the shaft', () => {
     const g = called(1, 3, 17.5);
     until(g, () => kindOf(g) === 'rise');
     expect(spotOf(g).column).toBe(17);
     const away = called(1, 3);
     putInCell(away, 30, CEILING - 2);
     until(away, () => kindOf(away) !== 'sink');
-    expect(kindOf(away)).toBe('roam');
+    // It hears nothing and does not listen, but it has not forgotten the rig.
+    use(away, 'cap');
+    for (let t = 0; t < 12; t += DT) {
+      Object.assign(away.rig, { y: CEILING - 1.5, vy: 0 });
+      step(away, NO_INPUT, DT);
+      expect(kindOf(away)).toBe('roam');
+    }
+    small(away);
+    putInCell(away, 15, FLOOR_ROW - 1);
+    use(away, 'cap');
+    until(away, () => kindOf(away) !== 'roam');
+    expect(listenerOf(away)).toMatchObject({ more: 2, act: { kind: 'rise', blind: true, spot: { column: 15 } } });
+  });
+
+  it('does not count a time that the rig sat out in the shaft', () => {
+    const after = (isAway: boolean, more: number): number => {
+      const g = small(inFight());
+      g.rig.mercy = 1e9;
+      const l = act(g, { kind: 'rise', left: DT, spot: spot(15), blind: true });
+      l.more = more;
+      if (isAway) putInCell(g, 30, CEILING - 2);
+      until(g, () => kindOf(g) === 'burst');
+      return l.more;
+    };
+    expect([after(false, 2), after(true, 2)]).toEqual([2, 3]);
+    // Also when it came because nothing was loud.
+    expect([after(false, 0), after(true, 0)]).toEqual([0, 1]);
   });
 
   it('plans none or one of these while it has more than half of its health, and one or two below that', () => {
     const plans = (share: number): ReadonlySet<number> => new Set(Array.from({ length: 40 }, (_, seed) => {
       const g = inFight(15.5, 2, seed + 1);
       const l = listenerOf(g);
-      Object.assign(l, { hp: listenerHealth(g.bossNumber) * share, more: 5, lost: 400 });
+      Object.assign(l, { hp: listenerHealth(g.bossNumber) * share, lost: 400 });
       use(g, 'cap');
       until(g, () => kindOf(g) === 'rise' || kindOf(g) === 'feint');
       expect(l.lost).toBe(0);
@@ -1040,7 +1083,7 @@ describe('after it came for a noise', () => {
 describe('the side that it comes from', () => {
   /** Calls it with a charge at the rig, and gives the place that it picks. */
   function comes(g: Game): Spot {
-    act(g, { kind: 'roam', left: 1e6 });
+    act(g, { kind: 'roam', left: 1e6 }).more = 0;
     g.charges.length = 0;
     use(g, 'cap');
     until(g, () => 'spot' in listenerOf(g).act);
@@ -1237,7 +1280,7 @@ describe('a sign for a rig that has to drill its way out', () => {
     for (let seed = 0; seed < 200; seed++) {
       const copy = load(serialize(g));
       Object.assign(copy.rng, { state: seed * 7919 + 1 });
-      Object.assign(listenerOf(copy), { more: 1 });
+      Object.assign(listenerOf(copy), { more: 1, sides: [side === 'below' ? 'above' : 'below'] });
       run(copy, 2 * DT);
       const { act: now } = listenerOf(copy);
       if (now.kind === 'rise' && now.spot.side === side) return now.left;
@@ -1261,7 +1304,7 @@ describe('a sign for a rig that has to drill its way out', () => {
         const { action } = g.rig;
         if (action.kind !== 'digging') throw new Error('it does not dig');
         Object.assign(action, { duration: 0.8, elapsed: 0.8 * elapsed });
-        l.act = { kind: 'listen', left: 0.5, of: 3 };
+        Object.assign(l, { act: { kind: 'listen', left: 0.5, of: 3 }, more: 0 });
         g.events.length = 0;
       }
       run(g, DT);
@@ -1558,6 +1601,13 @@ describe('a simulated driver', () => {
 
   it.each(['loopOut', 'loopIn', 'loopDown', 'loopClock', 'loopReads'] as const)('who always does the same thing never wins: %s', (style) => {
     expect(fights(style, 4, 300, 10)).toMatchObject({ won: 0, lost: 10 });
+  }, 30_000);
+
+  it('who sits out each attack in the shaft never wins, also with the best parts', () => {
+    for (const tier of [3, 4, 5]) {
+      const all = Array.from({ length: 8 }, (_, i) => simulateHiding(enterChamber(i + 1, tier)));
+      expect(all.filter(({ won }) => won), `tier ${tier}`).toEqual([]);
+    }
   }, 30_000);
 
   it('who is slow and misses signs mostly loses with middling parts, and has a chance with the best', () => {

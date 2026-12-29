@@ -191,6 +191,27 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number
   return { won: l.mode === 'fallen', lost: g.status.kind !== 'active' && l.mode !== 'fallen', seconds, hits, gapes, hull: rig.hull / maxHull(g), left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
 }
 
+/** A driver with only one trick: a noise right under their shaft, up into it at each sign, and down again when the throat is open. */
+export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits' | 'left'> {
+  const l = listenerOf(g);
+  const { rig } = g;
+  const middle = Math.floor(rig.x) + 0.5;
+  let [hits, wait, was, seen, stays] = [0, 0, '', '', 0];
+  for (let t = 0; t < limit && g.status.kind === 'active' && l.mode !== 'fallen'; t += DT) {
+    if (looksOf(l) !== was) [was, wait] = [looksOf(l), 0.25];
+    wait -= DT;
+    if (wait <= 0) seen = was;
+    const up = { left: rig.x > middle + 0.06, right: rig.x < middle - 0.06, up: rig.y > CEILING - 1.3 || rig.vy > 0.5 };
+    // After each noise, it waits up there for a moment to see what comes.
+    stays = rig.action.kind === 'digging' ? 0.5 : stays - DT;
+    const isOpenNow = seen.startsWith('gape') && seen !== 'gape closing';
+    const input = seen === 'wake' ? {} : isOpenNow || (seen === 'roam' && stays <= 0) ? { ...up, up: false, down: true } : up;
+    step(g, { ...NO_INPUT, ...input }, DT);
+    hits += g.events.splice(0).filter((e) => e.kind === 'caught').length;
+  }
+  return { won: l.mode === 'fallen', hits, left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
+}
+
 /** While it wakes up, the driver looks for a hollow, and waits there. */
 function scout(g: Game): Partial<Controls> {
   const [cx, cy] = [Math.floor(g.rig.x), Math.floor(g.rig.y)];
