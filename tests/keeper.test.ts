@@ -236,6 +236,23 @@ describe('what the Keeper does to a rig on its back', () => {
     }
   });
 
+  it('lets no rocks fall before the last ones are down, or no lane would be free', () => {
+    let times = 0;
+    for (const seed of [1, 2, 3]) {
+      const g = onBack(seed, SAID);
+      const k = keeperOf(g);
+      for (let t = 0; t < 120; t += DT) {
+        const before = k.attack;
+        step(g, { ...NO_INPUT, ...stay(g) }, DT);
+        g.events.length = 0;
+        if (k.attack === before || k.attack.kind !== 'windup' || k.attack.next !== 'rubble') continue;
+        times += 1;
+        expect(k.rocks).toEqual([]);
+      }
+    }
+    expect(times).toBeGreaterThan(20);
+  });
+
   it('falls to the floor when it is beaten in the air', () => {
     const g = facing(LEAP, 0);
     const k = keeperOf(g);
@@ -358,6 +375,17 @@ describe('a save in the middle of the fight', () => {
     for (const it of [g, copy]) run(it, 6, { down: true });
     expect(keeperOf(copy)).toEqual(keeperOf(g));
     expect(copy.rig.hull).toBe(g.rig.hull);
+  });
+
+  it('goes on in the same way while rocks fall on its back, and in the middle of a pair', () => {
+    const g = facing(rubble(-1), -LANE);
+    const k = keeperOf(g);
+    until(g, () => k.rocks.length > 0);
+    Object.assign(k, { paired: true, repeats: 2, lastMove: 'rubble' });
+    const copy = load(g);
+    expect(keeperOf(copy)).toEqual(k);
+    for (const it of [g, copy]) run(it, 6, { down: true });
+    expect(keeperOf(copy)).toEqual(k);
   });
 
   it('from before it had more than spines keeps the whole spines, and has them first', () => {
