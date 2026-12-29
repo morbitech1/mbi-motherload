@@ -164,14 +164,14 @@ const toColumn = ({ rig }: Game, x: number, slack = 0.15): Partial<Controls> => 
   return { left: at > x + slack, right: at < x - slack };
 };
 
-/** The nearest column where nothing falls that they see. A bomb in the air can wait while rocks come down. */
-function clearColumn(from: number, view: View, sees: (sign: Sign) => boolean): number {
+/** The nearest column where nothing falls that they see, and that is good for something else too. A bomb in the air can wait while rocks come down. */
+function clearColumn(from: number, view: View, sees: (sign: Sign) => boolean, isGood: (x: number) => boolean = () => true): number | null {
   const bombs = view.bombs.filter(({ lies }) => lies || view.rocks.length === 0 || !sees('rocks'));
   const isClear = (x: number): boolean =>
     (!sees('rocks') || view.rocks.every((rock) => Math.abs(rock.x - x) > RIG.halfWidth + UNDERSTUDY.rockRadius + 0.12))
     && (!sees('bombs') || bombs.every((bomb) => Math.abs(bomb.x - x) > RIG.halfWidth + UNDERSTUDY.bombReach + 0.25));
-  for (let far = 0; far < WORLD.width; far += 0.15) for (const x of [from - far, from + far]) if (x > FIRST && x < LAST && isClear(x)) return x;
-  return from;
+  for (let far = 0; far < WORLD.width; far += 0.15) for (const x of [from - far, from + far]) if (x > FIRST && x < LAST && isGood(x) && isClear(x)) return x;
+  return null;
 }
 
 /** Holds the rig so many rows over the ground under its feet. */
@@ -189,15 +189,26 @@ export function plan(g: Game, style: Style, view: View | null, seen: View, miss:
   const sees = (sign: Sign): boolean => view !== null && !style.misses.includes(sign);
   if (rig.y < CEILING + 0.3 && pull > 0) return {};
   const home = style.column ?? rig.x;
-  const idle = (): Keys => ({ ...toColumn(g, clearColumn(home, seen, sees) + (seen.rocks.length + seen.bombs.length > 0 ? 0 : miss)), ...(style.height > 0 ? hold(g, style.height) : {}) });
+  const idle = (): Keys => {
+    const clear = clearColumn(home, seen, sees) ?? home;
+    // Who has no place of their own stays where they are.
+    const isThere = style.column === null && clear === home;
+    return { ...(isThere ? {} : toColumn(g, clear + (seen.rocks.length + seen.bombs.length > 0 ? 0 : miss))), ...(style.height > 0 ? hold(g, style.height) : {}) };
+  };
   const high = ((pull > 0 ? FLOOR : CEILING) - rig.y) * pull;
-  /** To the side of it, by so many tiles. */
+  /** To the side of it, by so many tiles, and to where no rock comes down if there is such a place. */
   const aside = (tiles: number): Partial<Controls> => {
     const off = rig.x - seen.x;
-    if (Math.abs(off) > tiles) return toColumn(g, rig.x);
     const side = seen.x < 4 ? 1 : seen.x > WORLD.width - 4 ? -1 : Math.sign(off) || 1;
-    return toColumn(g, seen.x + side * (tiles + 0.4));
+    const near = Math.abs(off) > tiles ? rig.x : seen.x + side * (tiles + 0.4);
+    return toColumn(g, clearColumn(near, seen, sees, (x) => (x - seen.x) * side > tiles) ?? near);
   };
+  /** Behind it, or first away from the rocks that still fall. */
+  const behind = (): Partial<Controls> => (seen.rocks.length > 0 && seen.does === 'sign' ? idle() : toColumn(g, clamp(seen.x - seen.dir * 1.9, FIRST, LAST)));
+
+  // Turning over stops whatever it is about to do. But what falls already falls back.
+  const canTurn = style.turns && pull > 0 && flip.wait === 0 && rig.grounded && seen.way !== pull && Math.abs(seen.x - rig.x) < 2.5
+    && seen.does !== 'dash' && seen.rocks.every(({ lies }) => lies) && seen.bombs.every(({ x }) => Math.abs(x - rig.x) > 3);
 
   switch (seen.does) {
     case 'flung':
@@ -229,7 +240,11 @@ export function plan(g: Game, style: Style, view: View | null, seen: View, miss:
       return { ...toColumn(g, seen.x, 0.5), ...(isOver && high > 5.6 ? { down: true } : rig.slamming || rig.press === 'new' ? { down: true } : hold(g, 6.4)) };
     }
     case 'sign':
-      if (seen.trick === 'dash' && sees('dash')) return toColumn(g, clamp(seen.x - seen.dir * 1.9, FIRST, LAST));
+      if (seen.trick === 'dash' && sees('dash') && !canTurn) return behind();
+      break;
+    case 'dash':
+      // While it still comes toward them, they go on.
+      if (sees('dash')) return toColumn(g, clamp((rig.x - seen.x) * seen.dir > -1 ? rig.x - seen.dir * 2 : clearColumn(rig.x, seen, sees) ?? rig.x, FIRST, LAST));
       break;
     default: break;
   }
@@ -240,9 +255,7 @@ export function plan(g: Game, style: Style, view: View | null, seen: View, miss:
     if (own && Math.abs(own.x - rig.x) < 4) return toColumn(g, own.x, 1);
     if (seen.does === 'bombs' || (seen.does === 'sign' && seen.trick === 'bombs') || seen.bombs.length > 0) return {};
   }
-  // Turning over stops whatever it is about to do. But what falls already falls back.
-  const isGood = seen.way !== pull && Math.abs(seen.x - rig.x) < 2.5 && seen.does !== 'dash' && seen.rocks.every(({ lies }) => lies) && seen.bombs.every(({ x }) => Math.abs(x - rig.x) > 3);
-  if (style.turns && pull > 0 && flip.wait === 0 && isGood && rig.grounded) {
+  if (canTurn) {
     // It lands where they are now.
     if (hasCharge && g.charges.length === 0 && !style.blasts) return { mine: true };
     return { turn: true };

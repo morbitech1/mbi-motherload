@@ -125,7 +125,7 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
     if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'caught') feats.caught = true;
     if (event.kind === 'bitten') feats.bitten = true;
-    if (event.kind === 'hurt' && (event.cause === 'understudy' || event.cause === 'rocks' || event.cause === 'bomb')) feats.struck = true;
+    if (event.kind === 'hurt' && (event.cause === 'understudy' || event.cause === 'rocks' || event.cause === 'dash' || event.cause === 'bomb')) feats.struck = true;
     if (event.kind === 'knockedOver' && event.how === 'own') feats.tricked = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
     if (event.kind === 'bossFell') bossFell = true;

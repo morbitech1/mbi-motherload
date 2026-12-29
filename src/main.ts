@@ -76,6 +76,7 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   hinge: 'The hinge of the Vise burned through the hull. Back away from it when it glows red.',
   understudy: 'The Understudy hit the rig with all of its weight. Keep away from its glowing plate, and get off its belly when it rattles.',
   rocks: 'A rock that the Understudy shook loose went through the hull. Dust shows where they fall. Go where there is none.',
+  dash: 'The Understudy shot over the rig and tore rocks loose on its way. No dust warns you of those. When it rolls back, get behind it.',
   bomb: 'A charge of the Understudy went off next to the rig. It takes a second from when it lies on the ground.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };

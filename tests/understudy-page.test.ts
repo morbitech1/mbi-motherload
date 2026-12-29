@@ -98,12 +98,12 @@ describe('what Quill says', () => {
 
 describe('the end of a run in this fight', () => {
   it.each([
-    ['understudy', /weight.*plate.*rattles/is], ['rocks', /rock.*dust/is], ['bomb', /charge.*second/is],
+    ['understudy', /weight.*plate.*rattles/is], ['rocks', /rock.*dust/is], ['dash', /dust.*rolls back.*behind/is], ['bomb', /charge.*second/is],
   ] as const satisfies readonly (readonly [BossHit, RegExp])[])('says what hit the rig, and how to get away from it: %s', (cause, text) => {
     game.rig.hull = 1;
     const { x } = game.rig;
     if (cause === 'understudy') u.act = { kind: 'whirl', left: 0.1, isFalse: false };
-    else if (cause === 'rocks') u.rocks.push({ x, y: CEILING + 3, vy: 0, dust: 0 });
+    else if (cause === 'rocks' || cause === 'dash') u.rocks.push({ x, y: CEILING + 3, vy: 0, dust: 0, isTorn: cause === 'dash' });
     else u.bombs.push({ x, y: FLOOR - 0.4, vy: 0, on: 1, fuse: 0.1 });
     playUntil(() => game.status.kind === 'wrecked', 4);
     expect(game.status).toEqual({ kind: 'wrecked', cause });

@@ -92,11 +92,20 @@ describe('the signs of the Understudy', () => {
   });
 
   it('show where each rock lands and how far each charge reaches, while there is time to go', () => {
-    const { g } = show({ rocks: [{ x: 7, y: CEILING + 0.3, vy: 0, dust: 0.5 }], bombs: [{ x: 30, y: FLOOR - RIG.halfHeight, vy: 0, on: 1, fuse: 0.8 }] });
+    const { g } = show({ rocks: [{ x: 7, y: CEILING + 0.3, vy: 0, dust: 0.5, isTorn: false }], bombs: [{ x: 30, y: FLOOR - RIG.halfHeight, vy: 0, on: 1, fuse: 0.8 }] });
     const calls = drawn(g);
     expect(calls).toContainEqual(expect.objectContaining({ name: 'moveTo', args: [7 - 0.42, FLOOR] }));
     const frame = calls.find(({ name, args }) => name === 'strokeRect' && args[0] === 30 - UNDERSTUDY.bombReach);
     expect(frame?.args[2]).toBe(UNDERSTUDY.bombReach * 2);
+  });
+
+  it('show on the ground of the rig where a dash will start, and that what it tears loose falls faster', () => {
+    const [torn, loose] = [true, false].map((isTorn) => drawn(show({ act: { kind: 'sign', trick: 'dash', left: 9, dir: 1 }, rocks: [{ x: 7, y: CEILING + 3, vy: 13, dust: 0, isTorn }] }).g));
+    // It has yet to roll back from column 22.
+    expect(torn).toContainEqual(expect.objectContaining({ name: 'translate', args: [22 - UNDERSTUDY.dashRunUp, FLOOR - 0.6] }));
+    // Three streaks above the rock.
+    const lines = (calls: readonly Call[] | undefined): number => calls?.filter(({ name, args }) => name === 'lineTo' && Number(args[1]) < CEILING + 2).length ?? NaN;
+    expect(lines(torn) - lines(loose)).toBe(3);
   });
 });
 

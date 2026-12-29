@@ -119,7 +119,7 @@ export interface Charge {
 }
 
 /** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth` or burns the rig at its `hinge`. The Understudy drops `rocks` and a `bomb`. */
-export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge' | 'rocks' | 'bomb';
+export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge' | 'rocks' | 'dash' | 'bomb';
 /** What broke the rig. */
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossHit;
 
@@ -418,7 +418,7 @@ const USUAL_SHIELD = 4;
 /** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
 const HIT_LIMIT = 100;
 /** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
-export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50, understudy: 56 } as const satisfies Readonly<Record<BossKind, number>>;
+export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50, understudy: 50 } as const satisfies Readonly<Record<BossKind, number>>;
 
 /** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
 export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>

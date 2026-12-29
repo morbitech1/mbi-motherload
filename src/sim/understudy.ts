@@ -2,7 +2,7 @@ import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
 import { blastGap, CEILING, fallSeconds, FLOOR, hasLeft, isInArena, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
-import { climbSpeed } from './rig';
+import { climbSpeed, driveSpeed } from './rig';
 import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, type Pull } from './state';
 
 /**
@@ -11,7 +11,7 @@ import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, typ
  * knock it onto its back.
  */
 export const UNDERSTUDY = {
-  hp: 1_220,
+  hp: 1_560,
   halfWidth: 1.4,
   halfHeight: 1,
   /** On its back, it is lower. */
@@ -26,6 +26,9 @@ export const UNDERSTUDY = {
   lag: 0.35,
   speed: 6.5,
   restSeconds: [0.5, 1.1],
+  /** It attacks from over the rig, not from farther than this. It waits so long to get there. */
+  overTiles: 3,
+  overSeconds: 1.5,
 
   /**
    * They fall toward each other, and meet so many seconds after the rig turned over. What it does shows early in that
@@ -36,14 +39,17 @@ export const UNDERSTUDY = {
   /** Nothing of it touches the rig before this. */
   harmless: 0.75,
   slideTiles: [3, 4],
+  /** With a rig this close to a wall, it can only slide to one side. So it slides farther, or a corner would be the best place to wait. */
+  cornerTiles: 4,
+  cornerSlide: [4.2, 5.2],
   slideSpeed: 5.5,
   /** So long after they met, it steers to where the rig stood. */
   passSeconds: 0.12,
   /** Then it puts its own weight down, and the driver was too slow. */
   lateSeconds: [0.9, 1.02],
-  duelDamage: 34,
+  duelDamage: 30,
   /** A slam onto its plate throws the weight of the rig back, and a leap onto the rig has all of its own. */
-  weightDamage: 56,
+  weightDamage: 50,
   /** Its body hurts less than its weight. */
   bumpDamage: 20,
 
@@ -51,19 +57,22 @@ export const UNDERSTUDY = {
   downSeconds: 4,
   rattleSeconds: 0.9,
   throwDamage: 44,
-  /** After a charge, it lies on the other side, and the driver has to come over first. */
-  mineSeconds: 1.2,
+  /** After a charge it lies longer, because it lies on the other side, and the driver has to come over first. */
+  mineSeconds: 8.4,
   drillDamagePerSecond: 9.6,
-  /** Each time that it falls for a charge, it gets up sooner. */
-  fooledShare: 0.88,
+  /**
+   * Each time that it falls for a charge, it gets up sooner, above all after another charge. After about seven, nobody
+   * comes over in time. A driver can bring ten of each kind, and charges alone should not win.
+   */
+  fooledShare: { charge: 0.8, slam: 0.87 },
   leastDown: 1.8,
   /** It lands on what is this close to its middle. */
   mineReach: 1.6,
 
-  /** Signs before its attacks. The dust under the rocks comes on top. */
-  signSeconds: { rocks: 0.9, bombs: 0.8, dash: 0.95 },
-  /** From the sign until the last thing has fallen. */
-  trickSeconds: { rocks: 3.1, bombs: 2.4, dash: 2.8 },
+  /** Signs before its attacks. The dust under the rocks comes on top. That of a dash depends on the rig, see `dashSign`. */
+  signSeconds: { rocks: 0.9, bombs: 0.8 },
+  /** From the end of the sign until the last thing has fallen. */
+  trickSeconds: { rocks: 2.2, bombs: 1.6, dash: 2.45 },
   rockDust: 0.55,
   rockRadius: 0.42,
   rockSpacing: 1.35,
@@ -72,14 +81,19 @@ export const UNDERSTUDY = {
   /** One of the gaps is this far from the rig. */
   gapTiles: [1.5, 4.5],
   gapEvery: 7,
-  rockDamage: 30,
+  rockDamage: 38,
   bombEvery: 0.55,
   bombLies: 0.9,
-  bombReach: 2.1,
-  bombDamage: 34,
+  bombReach: 2.4,
+  bombDamage: 46,
   dashSpeed: 14,
-  dashTiles: [12, 17],
+  /** It rolls back so far during the sign, and then shoots over the rig. Only behind it nothing falls. */
+  dashRunUp: 4,
+  dashTiles: [15, 20],
   dashRock: 1.3,
+  /** What it tears loose on the way falls this fast from the start, so it is too late to wait for that. */
+  dashFall: 13,
+  dashDamage: 44,
 
   /** From this share of its health on, it turns over by itself. */
   halfShare: 0.5,
@@ -95,7 +109,7 @@ export const UNDERSTUDY = {
   chargeSpeed: 15,
   /** So many tiles past the rig. */
   chargePast: [4, 8],
-  chargeDamage: 34,
+  chargeDamage: 30,
   /** Then it is out of breath, and does not guard its roof. */
   spentSeconds: 2,
 } as const;
@@ -107,7 +121,7 @@ export type Trick = 'rocks' | 'bombs' | 'dash';
 
 export type Act =
   | { kind: 'wake'; left: number }
-  /** It stands on its side and does what the rig does. */
+  /** It stands on its side and does what the rig does. Below 0, it only wants to get over the rig. */
   | { kind: 'mirror'; left: number }
   | { kind: 'sign'; readonly trick: Trick; left: number; readonly dir: -1 | 1 }
   /** Bombs that it still has in its hands. */
@@ -132,7 +146,7 @@ export type Act =
   /** It is about to turn over by itself, or pretends to. */
   | { kind: 'whirl'; left: number; readonly isFalse: boolean }
   /** Once it has hit the rig, it goes home from where it lands. */
-  | { kind: 'leap'; hasHit?: boolean }
+  | { kind: 'leap'; hasHit: boolean }
   /** On the side of the rig. */
   | { kind: 'rev'; left: number; readonly dir: -1 | 1 }
   | { kind: 'charge'; left: number; readonly dir: -1 | 1 }
@@ -142,7 +156,7 @@ export type Act =
   | { kind: 'down'; left: number };
 
 /** A rock that comes loose where the dust falls, while `dust` is not over. */
-export interface Rock { readonly x: number; y: number; vy: number; dust: number }
+export interface Rock { readonly x: number; y: number; vy: number; dust: number; /** The dash tore it loose, and it falls fast and hits hard. */ readonly isTorn: boolean }
 /** A charge of its own. Its fuse burns from when it lies on something. */
 export interface Bomb { readonly x: number; y: number; vy: number; on: Pull | null; fuse: number }
 
@@ -277,8 +291,8 @@ export function hurtUnderstudy(g: Game, u: Understudy, amount: number): void {
 /** What knocked it over: the weight of the rig in the air or on its roof, a charge of the driver, or one of its own. */
 export type Knock = 'duel' | 'roof' | 'mine' | 'own';
 
-function lieDown(g: Game, u: Understudy): void {
-  const seconds = Math.max(U.leastDown, U.downSeconds * U.fooledShare ** u.fooled) + (u.way === g.flip.pull ? 0 : U.mineSeconds);
+function lieDown(u: Understudy, by: 'charge' | 'slam'): void {
+  const seconds = Math.max(U.leastDown, (by === 'charge' ? U.mineSeconds : U.downSeconds) * U.fooledShare[by] ** u.fooled);
   Object.assign(u, { y: standsAt(u.way), vx: 0, vy: 0, act: { kind: 'down', left: seconds } });
 }
 
@@ -287,14 +301,14 @@ function knock(g: Game, u: Understudy, how: Knock): void {
   // Its charges go out, and its rocks fall to dust, so the driver has it to themselves for a moment.
   Object.assign(u, { rocks: [], bombs: [] });
   if (how === 'mine' || how === 'own') {
-    lieDown(g, u);
+    lieDown(u, 'charge');
     u.fooled += 1;
     return;
   }
   const { rig, flip } = g;
   endFall(rig);
   rig.vy = -flip.pull * 3;
-  if (how === 'roof') { lieDown(g, u); return; }
+  if (how === 'roof') { lieDown(u, 'slam'); return; }
   // It flies ahead of the rig, to where the rig falls.
   Object.assign(u, { way: flip.pull, vx: 0, vy: flip.pull * RIG.terminalFall, act: { kind: 'flung' } });
 }
@@ -304,7 +318,7 @@ function knock(g: Game, u: Understudy, how: Knock): void {
 function startCross(g: Game, u: Understudy): void {
   u.guard = choose(g, u.guard, [{ what: 'claws', share: 0.55 }, { what: 'plate', share: 0.45 }]);
   const [first, last] = [U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1];
-  const slide = between(g, U.slideTiles);
+  const slide = between(g, isCornered(g) ? U.cornerSlide : U.slideTiles);
   const dir = u.x - slide < first ? 1 : u.x + slide > last ? -1 : g.rng() < 0.5 ? -1 : 1;
   u.act = {
     kind: 'cross', age: 0, guard: u.guard.what ?? 'claws', shows: between(g, U.showSeconds), meets: between(g, U.meetSeconds),
@@ -423,23 +437,39 @@ const revSeconds = (g: Game): number => Math.max(U.revSeconds, 0.45 + hopSeconds
 
 // ---- What it does from its own side ------------------------------------------
 
-const TRICKS = [{ what: 'rocks', share: 1 }, { what: 'bombs', share: 1 }, { what: 'dash', share: 0.8 }] as const satisfies readonly { readonly what: Trick; readonly share: number }[];
+const TRICKS = ['rocks', 'bombs', 'dash'] as const satisfies readonly Trick[];
+
+const isOver = ({ rig }: Game, u: Understudy): boolean => Math.abs(rig.x - u.x) < U.overTiles;
+const isCornered = ({ rig }: Game): boolean => Math.min(rig.x, WORLD.width - rig.x) < U.cornerTiles;
 
 function startTrick(g: Game, u: Understudy): void {
   if (isHalved(g, u) && turnLeft(g) > 4 && (u.since > 0 || (u.since === 0 && g.rng() < U.againChance))) { startWhirl(g, u); return; }
   // It starts nothing that the end of a turn would cut short.
-  const tricks = TRICKS.filter(({ what }) => U.trickSeconds[what] < turnLeft(g));
-  if (tricks.length === 0) { rest(g, u); return; }
+  const signs = { ...U.signSeconds, dash: dashSign(g) + untilDown(g, u) } as const satisfies Record<Trick, number>;
+  const tricks = TRICKS.filter((what) => signs[what] + U.trickSeconds[what] < turnLeft(g) && (what === 'rocks' || isOver(g, u)))
+    .map((what) => ({ what, share: 1 }));
+  // From farther away it only shakes rocks loose, and not for the third time in a row either.
+  const isBarred = tricks.every(({ what }) => what === u.trick.what) && u.trick.times >= 2;
+  if (tricks.length === 0 || isBarred) { rest(g, u); return; }
   u.trick = choose(g, u.trick, tricks);
   const trick = u.trick.what ?? 'rocks';
   u.since = Math.max(0, u.since) + 1;
-  const dir = u.x < 14 ? 1 : u.x > WORLD.width - 14 ? -1 : g.rng() < 0.5 ? -1 : 1;
+  // Close to a wall it dashes into the corner, because there has to be room behind it.
+  const room = U.dashRunUp + U.halfWidth + 2;
+  const dir = u.x < room ? -1 : u.x > WORLD.width - room ? 1 : g.rng() < 0.5 ? -1 : 1;
   if (trick === 'dash') u.facing = dir;
-  u.act = { kind: 'sign', trick, left: U.signSeconds[trick], dir };
+  u.act = { kind: 'sign', trick, left: signs[trick], dir };
   g.events.push({ kind: 'bossWindup', attack: trick });
 }
 
-/** Rocks come loose over the whole width, except for some gaps. One gap is close to the rig. */
+/** Seconds until the last loose rock is down. Nobody can keep away from those and get behind it at the same time. */
+const untilDown = ({ flip: { pull } }: Game, u: Understudy): number =>
+  Math.max(0, ...u.rocks.map(({ y, vy, dust }) => dust + fallSeconds(((pull > 0 ? FLOOR : CEILING) - y) * pull, Math.max(0, vy * pull), RIG.gravity)));
+
+/** This rig needs so long to get behind it, with some time to see the sign. */
+const dashSign = (g: Game): number => 0.25 + (U.dashRunUp + 1) / driveSpeed(g) + driveSpeed(g) / (2 * RIG.airAccel);
+
+/** Rocks come loose over the whole width, except for some gaps. One rock is right over the rig, and one gap is close to it. */
 function shakeLoose(g: Game, u: Understudy): void {
   const { rig, flip: { pull } } = g;
   const y = pull > 0 ? CEILING + 0.3 : FLOOR - 0.3;
@@ -449,9 +479,9 @@ function shakeLoose(g: Game, u: Understudy): void {
     const off = Math.abs(((x - gap) % U.gapEvery + U.gapEvery) % U.gapEvery);
     return Math.min(off, U.gapEvery - off) < U.rockGap / 2;
   };
-  for (let x = 0.5; x < WORLD.width; x += U.rockSpacing) {
-    const at = x + (g.rng() - 0.5) * 0.2;
-    if (!isFree(at)) u.rocks.push({ x: at, y, vy: 0, dust: U.rockDust + g.rng() * 0.3 });
+  for (let k = -Math.floor((rig.x - 0.4) / U.rockSpacing); rig.x + k * U.rockSpacing < WORLD.width - 0.4; k++) {
+    const at = rig.x + k * U.rockSpacing + (k === 0 ? 0 : (g.rng() - 0.5) * 0.2);
+    if (!isFree(at)) u.rocks.push({ x: at, y, vy: 0, dust: U.rockDust + g.rng() * 0.3, isTorn: false });
   }
 }
 
@@ -499,11 +529,12 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       return;
     case 'mirror':
       follow(g, u, dt);
-      act.left -= dt;
-      if (act.left <= 0 && isInArena(g)) startTrick(g, u);
+      act.left = Math.max(-U.overSeconds, act.left - dt);
+      if (act.left <= 0 && isInArena(g) && (isOver(g, u) || act.left === -U.overSeconds)) startTrick(g, u);
       return;
     case 'sign':
-      if (act.trick !== 'dash') follow(g, u, dt);
+      if (act.trick === 'dash') rollBack(g, u, act, dt);
+      else follow(g, u, dt);
       act.left -= dt;
       if (act.left <= 0) doTrick(g, u, act);
       return;
@@ -524,9 +555,12 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       act.toRock -= way;
       if (act.toRock <= 0) {
         act.toRock = U.dashRock;
-        u.rocks.push({ x: u.x, y: u.y - u.way * U.halfHeight, vy: 0, dust: 0 });
+        tearLoose(u, u.x);
       }
-      if (act.left <= 0 || u.x === from) rest(g, u);
+      const isAtWall = u.x === from;
+      // It hits the wall, and the corner comes down.
+      if (isAtWall) for (const far of [0.1, 1.1]) tearLoose(u, u.x + act.dir * far);
+      if (act.left <= 0 || isAtWall) rest(g, u);
       return;
     }
     case 'cross': stepCross(g, u, act, dt); return;
@@ -536,7 +570,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       if (u.way !== g.flip.pull) follow(g, u, dt);
       if (act.left > 0) return;
       if (act.isFalse) { doTrick(g, u, { kind: 'sign', trick: 'rocks', left: 0, dir: 1 }); return; }
-      Object.assign(u, { way: -u.way, vy: 0, act: { kind: 'leap' } });
+      Object.assign(u, { way: -u.way, vy: 0, act: { kind: 'leap', hasHit: false } });
       return;
     case 'leap':
       u.vx = approach(u.vx, 0, RIG.airDrag * dt);
@@ -562,7 +596,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       if (act.left <= 0) goHome(g, u);
       return;
     case 'flung':
-      if (fall(u, dt)) lieDown(g, u);
+      if (fall(u, dt)) lieDown(u, 'slam');
       return;
     case 'down':
       act.left -= dt;
@@ -576,6 +610,18 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
     }
   }
 }
+
+/** Where a dash will start from, once it has rolled back. Nothing falls behind this. */
+export const dashStart = (g: Game, { x }: Understudy, { left, dir }: Extract<Act, { kind: 'sign' }>): number =>
+  clamp(x - dir * U.dashRunUp * Math.min(1, left / dashSign(g)), U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1);
+
+/** Backs up before a dash, but not before the last loose rock is down. */
+function rollBack(g: Game, u: Understudy, { left, dir }: Extract<Act, { kind: 'sign' }>, dt: number): void {
+  u.vx = left > dashSign(g) ? 0 : (-dir * U.dashRunUp) / dashSign(g);
+  walk(u, dt);
+}
+
+const tearLoose = (u: Understudy, x: number): void => { u.rocks.push({ x, y: u.y - u.way * U.halfHeight, vy: -u.way * U.dashFall, dust: 0, isTorn: true }); };
 
 /** Follows the rig on its own side. It keeps away from the way out. */
 function follow(g: Game, u: Understudy, dt: number): void {
@@ -627,7 +673,7 @@ function stepRocks(g: Game, u: Understudy, dt: number): void {
     if (rock.dust > 0) { rock.dust = Math.max(0, rock.dust - dt); return true; }
     drop(rock, pull, dt);
     if (touches(g, rock.x, rock.y, U.rockRadius - 0.06)) {
-      hitRig(g, 'rocks', U.rockDamage, (Math.sign(g.rig.x - rock.x) || 1) * 3, pull * 2);
+      hitRig(g, rock.isTorn ? 'dash' : 'rocks', rock.isTorn ? U.dashDamage : U.rockDamage, (Math.sign(g.rig.x - rock.x) || 1) * 3, pull * 2);
       return false;
     }
     return pull > 0 ? rock.y < FLOOR - 0.2 : rock.y > CEILING + 0.2;

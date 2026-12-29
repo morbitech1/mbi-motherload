@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { guardOf, isLying, standsAt, UNDERSTUDY, type Bomb, type Rock, type Understudy } from '../sim/understudy';
+import { dashStart, guardOf, isLying, standsAt, UNDERSTUDY, type Bomb, type Rock, type Understudy } from '../sim/understudy';
 import { clamp, hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 import { drawRig, type RigPose } from './rigArt';
@@ -217,7 +217,7 @@ function drawBlastZone(ctx: Ctx, bomb: Bomb): void {
   ctx.setLineDash([]);
 }
 
-function drawRock(ctx: Ctx, { x, y, dust }: Rock, pull: 1 | -1, time: number): void {
+function drawRock(ctx: Ctx, { x, y, dust, isTorn }: Rock, pull: 1 | -1, time: number): void {
   const ground = pull > 0 ? FLOOR : CEILING;
   if (dust > 0) {
     ctx.fillStyle = 'rgba(225,226,234,0.75)';
@@ -231,6 +231,17 @@ function drawRock(ctx: Ctx, { x, y, dust }: Rock, pull: 1 | -1, time: number): v
   poly(ctx, [[x - 0.42, ground], [x + 0.42, ground], [x, ground - pull * 0.42]]);
   ctx.fillStyle = 'rgba(239,74,74,0.8)';
   ctx.fill();
+  if (isTorn) {
+    // It falls much faster than the others.
+    ctx.strokeStyle = 'rgba(225,226,234,0.55)';
+    ctx.lineWidth = 0.09;
+    ctx.beginPath();
+    for (const off of [-0.24, 0, 0.24]) {
+      ctx.moveTo(x + off, y - pull * 0.55);
+      ctx.lineTo(x + off, y - pull * (off === 0 ? 1.9 : 1.3));
+    }
+    ctx.stroke();
+  }
   const r = UNDERSTUDY.rockRadius;
   const turn = Math.floor(x * 7);
   ctx.save();
@@ -301,6 +312,17 @@ export function drawUnderstudyFight(ctx: Ctx, g: Game, u: Understudy, time: numb
     ctx.translate(u.x + act.dir * 2, u.y);
     ctx.scale(act.dir, 1);
     chevrons(ctx, 6, 1.7, 0.55, DANGER, time);
+    ctx.restore();
+  }
+  if (act.kind === 'sign' && act.trick === 'dash') {
+    // The same on the ground of the rig, because its driver looks there. They cover where rocks will fall, up to the wall.
+    const from = dashStart(g, u, act);
+    const room = act.dir > 0 ? WORLD.width - from : from;
+    ctx.save();
+    ctx.globalAlpha = 0.6;
+    ctx.translate(from, (pull > 0 ? FLOOR : CEILING) - pull * 0.6);
+    ctx.scale(act.dir, 1);
+    chevrons(ctx, Math.min(9, Math.floor(room / 1.7)), 1.7, 0.4, DANGER, time);
     ctx.restore();
   }
   drawUnderstudy(ctx, g, u, time);

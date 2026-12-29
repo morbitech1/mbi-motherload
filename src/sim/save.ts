@@ -547,8 +547,8 @@ function parseDoing(value: Record<string, unknown>): Doing {
   switch (kind) {
     case 'leap': return { kind, hasHit: value['hasHit'] === true };
     case 'flung': return { kind };
+    case 'mirror': return { kind, left: num(value, 'left', -UNDERSTUDY.overSeconds) };
     case 'wake':
-    case 'mirror':
     case 'spent':
     case 'down': return { kind, left: num(value, 'left') };
     case 'sign': return { kind, trick: oneOf(value['trick'], TRICKS, 'trick'), left: num(value, 'left'), dir: parseWay(value['dir']) };
@@ -569,7 +569,7 @@ const parseUnderstudy = (u: Record<string, unknown>, health: number): Understudy
   ...parseBossState(u), kind: 'understudy', hp: num(u, 'hp', 0, health), x: num(u, 'x', UNDERSTUDY.halfWidth, WORLD.width - UNDERSTUDY.halfWidth),
   y: num(u, 'y', CEILING + UNDERSTUDY.halfHeight, FLOOR - UNDERSTUDY.halfHeight), vx: signed(u, 'vx', WORLD.width), vy: signed(u, 'vy', RIG.terminalFall),
   facing: parseWay(u['facing']), way: parseWay(u['way']), rigWay: parseWay(u['rigWay']), act: parseDoing(record(u, 'act')),
-  rocks: records(u, 'rocks').map((r) => ({ x: num(r, 'x', 0, WORLD.width), y: num(r, 'y', CEILING, FLOOR), vy: signed(r, 'vy', RIG.terminalFall), dust: Math.max(0, signed(r, 'dust')) })),
+  rocks: records(u, 'rocks').map((r) => ({ x: num(r, 'x', 0, WORLD.width), y: num(r, 'y', CEILING, FLOOR), vy: signed(r, 'vy', RIG.terminalFall), dust: Math.max(0, signed(r, 'dust')), isTorn: r['isTorn'] === true })),
   bombs: records(u, 'bombs').map((b) => ({
     x: num(b, 'x', 0, WORLD.width), y: num(b, 'y', CEILING, FLOOR), vy: signed(b, 'vy', RIG.terminalFall), on: b['on'] === 1 || b['on'] === -1 ? b['on'] : null, fuse: num(b, 'fuse', 0, UNDERSTUDY.bombLies),
   })),

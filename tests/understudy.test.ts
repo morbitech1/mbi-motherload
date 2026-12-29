@@ -7,7 +7,7 @@ import { askFlip } from '../src/sim/flip';
 import { step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
 import { HARDEST_HITS, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
-import { guardOf, isLying, standsAt, UNDERSTUDY, understudyBody, understudyHealth, type Act, type Bomb, type Guard, type Understudy } from '../src/sim/understudy';
+import { dashStart, guardOf, isLying, standsAt, UNDERSTUDY, understudyBody, understudyHealth, type Act, type Bomb, type Guard, type Understudy } from '../src/sim/understudy';
 import { isSolid } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { bossAt, DT, plainGame, run, understudyOf, until } from './helpers';
@@ -70,7 +70,7 @@ describe('the Understudy wakes up', () => {
   });
 
   it('starts again with a short wait and its whole health if the rig leaves', () => {
-    const { g, u } = meet({ hp: 300, fooled: 3, rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0 }] });
+    const { g, u } = meet({ hp: 300, fooled: 3, rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0, isTorn: false }] });
     Object.assign(g.rig, { y: CEILING - 30 });
     run(g, DT);
     expect(u).toMatchObject({ mode: 'asleep', hp: understudyHealth(g.bossNumber), fooled: 0, rocks: [], act: { kind: 'wake', left: U.againSeconds } });
@@ -159,6 +159,17 @@ describe('when they meet in the air', () => {
     expect([hurts(events), knocks(events)]).toEqual([[], []]);
   });
 
+  it('claws slide farther from a rig that waits close to a wall, because there is only one side to go to', () => {
+    const slides = (x: number): readonly number[] => Array.from({ length: 12 }, (_, i) => {
+      const { g, u } = meet(nextGuard('claws'), x, i + 1);
+      askFlip(g);
+      run(g, 2 * DT);
+      return u.act.kind === 'cross' ? Math.abs(u.act.slideTo - u.x) : NaN;
+    });
+    for (const x of [1.5, U.cornerTiles - 0.1, WORLD.width - 1.5]) expect(Math.min(...slides(x)), `at column ${x}`).toBeGreaterThan(U.cornerSlide[0] - 0.05);
+    for (const x of [U.cornerTiles + 0.1, 20]) expect(Math.max(...slides(x)), `at column ${x}`).toBeLessThan(U.slideTiles[1] + 0.05);
+  });
+
   it('claws give way to the weight of a rig that comes down on them', () => {
     const { g, u } = cross('claws');
     const events = play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: true }), () => isLying(u));
@@ -241,7 +252,7 @@ describe('a charge that the driver leaves behind', () => {
     expect(knocks(events)).toEqual(['mine']);
     expect([u.way, u.y]).toEqual([1, standsAt(1)]);
     // The rig is on the other side, so it lies for longer.
-    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds + U.mineSeconds, 1);
+    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.mineSeconds, 1);
     run(g, 0.1);
     expect(g.charges).toEqual([]);
   });
@@ -252,18 +263,35 @@ describe('a charge that the driver leaves behind', () => {
     expect(knocks(play(g, () => ({ right: true }), () => u.act.kind !== 'cross'))).toEqual([]);
   });
 
-  it('works for a shorter time each time, but never for less than there is time to drill', () => {
+  it('works for a shorter time each time, until nobody can come over in time', () => {
     const times: number[] = [];
     for (let fooled = 0; fooled < 9; fooled++) {
       const { g, u } = cross('plate', { fooled });
       g.charges.push(mineAt(20));
       play(g, () => ({ right: true }), () => isLying(u));
       expect(u.fooled).toBe(fooled + 1);
-      if (u.act.kind === 'down') times.push(u.act.left - U.mineSeconds);
+      if (u.act.kind === 'down') times.push(u.act.left);
     }
-    expect(times[0]).toBeCloseTo(U.downSeconds, 1);
-    expect(times[1]).toBeCloseTo(U.downSeconds * U.fooledShare, 1);
+    expect(times[0]).toBeCloseTo(U.mineSeconds, 1);
+    expect(times[1]).toBeCloseTo(U.mineSeconds * U.fooledShare.charge, 1);
     expect(times.at(-1)).toBeCloseTo(U.leastDown, 1);
+  });
+
+  it('also shortens how long it lies after a slam, but by less, and there is always time to drill then', () => {
+    const lies = (fooled: number, endsInTheAir = false): number => {
+      const { g, u } = cross('claws', { fooled });
+      play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: true }), () => u.act.kind === 'flung');
+      if (endsInTheAir) g.flip.left = DT;
+      play(g, () => ({}), () => isLying(u));
+      expect(u.way === g.flip.pull).toBe(!endsInTheAir);
+      return u.act.kind === 'down' ? u.act.left : NaN;
+    };
+    // If the turn ends while it flies, it lies on the other side, but no longer than usual.
+    expect(lies(0, true)).toBeCloseTo(U.downSeconds, 1);
+    expect(lies(0)).toBeCloseTo(U.downSeconds, 1);
+    expect(lies(2)).toBeCloseTo(U.downSeconds * U.fooledShare.slam ** 2, 1);
+    expect(lies(20)).toBeCloseTo(U.leastDown, 1);
+    expect(U.leastDown).toBeGreaterThan(U.rattleSeconds + 0.5);
   });
 
   it('can be one of its own too, if the driver turns over while that lies there', () => {
@@ -338,8 +366,8 @@ describe('on its back', () => {
   });
 
   it('takes its rocks and charges out of the way', () => {
-    const { g, u } = cross('plate', { rocks: [{ x: 33, y: CEILING + 1, vy: 0, dust: 0.4 }], bombs: [{ x: 35, y: CEILING + 1, vy: 0, on: null, fuse: 1 }] });
-    Object.assign(u, { rocks: [{ x: 33, y: FLOOR - 1, vy: 0, dust: 3 }], bombs: [{ x: 35, y: DOWN, vy: 0, on: 1, fuse: 9 }] });
+    const { g, u } = cross('plate', { rocks: [{ x: 33, y: CEILING + 1, vy: 0, dust: 0.4, isTorn: false }], bombs: [{ x: 35, y: CEILING + 1, vy: 0, on: null, fuse: 1 }] });
+    Object.assign(u, { rocks: [{ x: 33, y: FLOOR - 1, vy: 0, dust: 3, isTorn: false }], bombs: [{ x: 35, y: DOWN, vy: 0, on: 1, fuse: 9 }] });
     g.charges.push(mineAt(20));
     play(g, () => ({ right: true }), () => isLying(u));
     expect([u.rocks, u.bombs]).toEqual([[], []]);
@@ -382,7 +410,7 @@ describe('what it does from its own side', () => {
   });
 
   it('has a sign of at least 0.75 seconds each', () => {
-    for (const seconds of [...Object.values(U.signSeconds), U.whirlSeconds[0], U.revSeconds, U.rattleSeconds]) expect(seconds).toBeGreaterThanOrEqual(0.75);
+    for (const seconds of [...Object.values(U.signSeconds), dash(20).left, U.whirlSeconds[0], U.revSeconds, U.rattleSeconds]) expect(seconds).toBeGreaterThanOrEqual(0.75);
   });
 
   it('shakes rocks loose over the whole width, except for gaps, one of them close to the rig', () => {
@@ -395,15 +423,15 @@ describe('what it does from its own side', () => {
       const isFree = (x: number): boolean => u.rocks.every((rock) => Math.abs(rock.x - x) > U.rockRadius + RIG.halfWidth);
       const near = Array.from({ length: 101 }, (_, k) => (k - 50) / 10).filter((off) => g.rig.x + off > 0.4 && g.rig.x + off < WORLD.width - 0.4 && isFree(g.rig.x + off));
       expect(near.length, `at column ${g.rig.x.toFixed(1)}`).toBeGreaterThan(0);
-      // It is never right where the rig is, so nobody can stand still.
-      expect(u.rocks.some((rock) => Math.abs(rock.x - g.rig.x) < 1), `at column ${g.rig.x.toFixed(1)}`).toBe(true);
+      // One falls right onto the rig, so nobody can stand still.
+      expect(u.rocks.some((rock) => Math.abs(rock.x - g.rig.x) < 0.01), `at column ${g.rig.x.toFixed(1)}`).toBe(true);
       // Dust comes first, so the driver sees where they fall.
       for (const { dust } of u.rocks) expect(dust).toBeGreaterThanOrEqual(U.rockDust - DT);
     }
   });
 
   it('a rock hurts a rig under it once, and is gone', () => {
-    const { g, u } = meet({ rocks: [{ x: 20, y: CEILING + 1, vy: 0, dust: 0.2 }] });
+    const { g, u } = meet({ rocks: [{ x: 20, y: CEILING + 1, vy: 0, dust: 0.2, isTorn: false }] });
     const events = run(g, 2);
     expect(hurts(events)).toEqual([`rocks ${U.rockDamage}`]);
     expect(u.rocks).toEqual([]);
@@ -431,25 +459,114 @@ describe('what it does from its own side', () => {
     }
   });
 
-  it('shoots along its side, and rocks fall behind it', () => {
-    const { g, u } = meet({ act: { kind: 'sign', trick: 'dash', left: DT / 2, dir: 1 } }, 10);
-    let most = 0;
-    const from = u.x;
-    play(g, () => ({}), () => { most = Math.max(most, u.rocks.length); return u.act.kind === 'mirror'; });
-    expect(u.x - from).toBeGreaterThan(U.dashTiles[0] - 0.5);
-    expect(most).toBeGreaterThan(4);
+  /** It has just begun the sign of a dash over a rig in this column. */
+  function dash(x: number, { from = 1, slow = false, over = {} }: { readonly from?: number; readonly slow?: boolean; readonly over?: Partial<Understudy> } = {}) {
+    for (let seed = from; ; seed++) {
+      const { g, u } = meet({ act: { kind: 'mirror', left: DT / 2 }, ...structuredClone(over) }, x, seed);
+      if (slow) { g.cargo[0] = 60; g.upgrades.engine = 0; }
+      run(g, DT);
+      if (u.act.kind === 'sign' && u.act.trick === 'dash') return { g, u, seed, dir: u.act.dir, left: u.act.left };
+    }
+  }
+
+  it('rolls back before a dash, shoots over the rig, and tears rocks loose only in front of where it starts', () => {
+    const { g, u, dir } = dash(20);
+    const first = u.x;
+    // The arrows on the ground know from the first moment where it will be.
+    const says: number[] = [];
+    play(g, () => ({}), () => { if (u.act.kind === 'sign') says.push(dashStart(g, u, u.act)); return u.act.kind === 'dash'; });
+    const start = u.x;
+    for (const x of says) expect(Math.abs(x - start)).toBeLessThan(0.1);
+    expect((first - start) * dir).toBeCloseTo(U.dashRunUp, 0);
+    const torn = new Set<Understudy['rocks'][number]>();
+    play(g, () => ({}), () => { for (const rock of u.rocks) torn.add(rock); return u.act.kind === 'mirror'; });
+    expect((u.x - start) * dir).toBeGreaterThan(U.dashTiles[0] - 0.5);
+    expect(torn.size).toBeGreaterThan(8);
+    for (const rock of torn) expect([rock.isTorn, rock.dust, (rock.x - start) * dir > 0.3]).toEqual([true, 0, true]);
+  });
+
+  it.each([['a quick rig', false], ['a slow rig with a full bay', true]] as const)('a dash hits %s that stays, and not one that goes behind it 0.3 seconds after the sign', (_, slow) => {
+    let from = 1;
+    for (const x of [1, 3, 5, 12, 20, 28, 35, 37, 39]) {
+      const { seed } = dash(x, { from, slow });
+      const hits = [false, true].map((goes) => {
+        const { g, u, dir } = dash(x, { from: seed, slow });
+        const signs = g.playTime;
+        const goesOn = (): boolean => goes && g.playTime > signs + 0.3 && (u.act.kind === 'sign' || (g.rig.x - u.x) * dir > -1);
+        let hasTorn = false;
+        const isOver = (): boolean => {
+          const torn = u.rocks.some(({ isTorn }) => isTorn);
+          hasTorn ||= torn;
+          return hasTorn && !torn && u.act.kind !== 'dash';
+        };
+        return hurts(play(g, () => (goesOn() ? toward(g, u.x - dir * 1.9) : {}), isOver));
+      });
+      expect(hits[0], `at column ${x}`).toEqual([`dash ${U.dashDamage}`]);
+      expect(hits[1], `at column ${x}`).toEqual([]);
+      from = seed + 1;
+    }
+  });
+
+  it('rolls back for longer if the rig is slow, and only once the last loose rock is down', () => {
+    const quick = dash(20).left;
+    expect(dash(20, { slow: true }).left).toBeGreaterThan(quick + 0.2);
+    const { g, u, left, dir } = dash(20, { over: { rocks: [{ x: 5, y: CEILING + 0.3, vy: 0, dust: 0.5, isTorn: false }] } });
+    // Half a second of dust, and then a fall of about 1.4 seconds.
+    expect(left - quick).toBeCloseTo(1.9, 0);
+    const first = u.x;
+    play(g, () => ({}), () => u.rocks.length === 0);
+    expect(Math.abs(u.x - first)).toBeLessThan(0.5);
+    play(g, () => ({}), () => u.act.kind === 'dash');
+    expect((first - u.x) * dir).toBeCloseTo(U.dashRunUp, 0);
+  });
+
+  it('dashes into the corner if a wall is near, and the corner comes down', () => {
+    for (const [x, dir] of [[0.6, -1], [4, -1], [36, 1], [39.4, 1]] as const) {
+      for (let i = 0, from = 1; i < 4; i++) {
+        const { g, u, dir: way, seed } = dash(x, { from });
+        from = seed + 1;
+        expect(way).toBe(dir);
+        const far: number[] = [];
+        play(g, () => ({}), () => { far.push(...u.rocks.map((rock) => (dir > 0 ? WORLD.width - rock.x : rock.x))); return u.act.kind === 'mirror'; });
+        expect(Math.min(...far)).toBeLessThan(RIG.halfWidth + U.rockRadius);
+      }
+    }
+  });
+
+  it('drops charges and dashes only from over the rig. From farther away it shakes rocks loose, after a wait, and not a third time', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const { g, u } = meet({ act: { kind: 'mirror', left: DT / 2 }, x: 30 }, 20, seed);
+      const signs: string[] = [];
+      let at = 0;
+      let last: Act | null = null;
+      play(g, () => ({}), () => {
+        u.x = 30;
+        g.rig.mercy = 1;
+        if (u.act !== last && u.act.kind === 'sign') { signs.push(u.act.trick); at ||= g.playTime; }
+        last = u.act;
+        return g.playTime > 15;
+      });
+      expect(signs).toEqual(['rocks', 'rocks']);
+      expect(at).toBeGreaterThan(U.overSeconds - 0.1);
+      // Once the rig is under it, it goes on at once, with something else.
+      u.x = g.rig.x;
+      const start = g.playTime;
+      play(g, () => ({}), () => u.act.kind === 'sign');
+      expect(g.playTime - start).toBeLessThan(U.restSeconds[1] + 0.1);
+      expect(u.act.kind === 'sign' ? u.act.trick : null).not.toBe('rocks');
+    }
   });
 
   it('starts nothing that the end of a turn would cut short', () => {
     const { g, u } = meet({ way: 1, y: standsAt(1), rigWay: -1, act: { kind: 'mirror', left: DT / 2 } });
-    Object.assign(g.flip, { pull: -1, left: 1.5, by: 'driver' });
+    Object.assign(g.flip, { pull: -1, left: 2.2, by: 'driver' });
     Object.assign(g.rig, { y: UP });
     run(g, 0.5);
     expect(u.act.kind).toBe('mirror');
   });
 
   it('keeps what flies between the floor and the ceiling, also if gravity turns over while it is fast', () => {
-    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.6, vy: -9, dust: 0 }], bombs: [{ x: 9, y: CEILING + 0.6, vy: -9, on: null, fuse: 9 }] });
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.6, vy: -9, dust: 0, isTorn: false }], bombs: [{ x: 9, y: CEILING + 0.6, vy: -9, on: null, fuse: 9 }] });
     for (let t = 0; t < 0.5; t += DT) {
       run(g, DT);
       for (const { y } of [...u.rocks, ...u.bombs]) expect(y).toBeGreaterThanOrEqual(CEILING);
@@ -458,7 +575,7 @@ describe('what it does from its own side', () => {
   });
 
   it('drops what has not come loose yet when the rig turns over', () => {
-    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.3, vy: 0, dust: 0.5 }, { x: 8, y: CEILING + 5, vy: 3, dust: 0 }] });
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.3, vy: 0, dust: 0.5, isTorn: false }, { x: 8, y: CEILING + 5, vy: 3, dust: 0, isTorn: false }] });
     askFlip(g);
     run(g, DT);
     expect(u.rocks.map(({ x }) => x)).toEqual([8]);
@@ -526,7 +643,7 @@ describe('half beaten', () => {
   });
 
   it('revs up for longer if this rig needs more time to fly over it', () => {
-    const slow = meet({ hp: HALF - 1, x: 12, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap' } });
+    const slow = meet({ hp: HALF - 1, x: 12, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap', hasHit: false } });
     Object.assign(slow.g.upgrades, { engine: 0 });
     slow.g.cargo[0] = 60;
     until(slow.g, () => slow.u.act.kind === 'rev');
@@ -624,15 +741,15 @@ describe('a save in the fight with the Understudy', () => {
           act.kind, ...(act.kind === 'sign' ? [act.trick] : []), ...(act.kind === 'whirl' ? [act.isFalse ? 'false' : 'real'] : []),
           ...(act.kind === 'cross' ? [act.guard, ...(act.falls ? ['falls'] : []), ...(act.outdone ? ['outdone'] : [])] : []),
           ...(act.kind === 'leap' && act.hasHit ? ['has hit'] : []),
-          ...u.rocks.map(({ dust }) => (dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
+          ...(act.kind === 'mirror' && act.left < 0 ? ['waits'] : []),
+          ...u.rocks.map(({ dust, isTorn }) => (isTorn ? 'torn' : dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
           ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
         ];
         const fresh = names.filter((name) => !seen.has(name));
         if (fresh.length === 0) return;
         for (const name of fresh) seen.add(name);
         const [one, two] = [load(serialize(g)), load(serialize(g))];
-        // A leap that has not hit says so in a save.
-        expect(two.boss, fresh.join()).toEqual(act.kind === 'leap' ? { ...u, act: { hasHit: false, ...act } } : u);
+        expect(two.boss, fresh.join()).toEqual(u);
         // The wait of a turn that still goes on is set anew in each step.
         expect(two.flip, fresh.join()).toEqual({ ...g.flip, wait: g.flip.pull < 0 ? FLIP.wait : g.flip.wait });
         run(one, 0.7, { right: true });
@@ -647,12 +764,12 @@ describe('a save in the fight with the Understudy', () => {
     }
     for (const name of [
       'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'has hit', 'rev', 'charge', 'spent', 'flung', 'down',
-      'dust', 'rock', 'in the air', 'on the ground', 'twice', 'fooled', 'turned',
+      'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'turned',
     ]) expect(seen, name).toContain(name);
   });
 
   it('loses the trip, but not the run, if something in it is damaged', () => {
-    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0 }], bombs: [{ x: 8, y: DOWN, vy: 0, on: 1, fuse: 0.4 }] });
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0, isTorn: false }], bombs: [{ x: 8, y: DOWN, vy: 0, on: 1, fuse: 0.4 }] });
     u.act = { kind: 'mirror', left: 1 };
     const text = serialize(g);
     expect(load(text).boss.mode).toBe('fighting');

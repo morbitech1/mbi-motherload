@@ -133,7 +133,7 @@ function wearUnderstudyDown(d: Driver): void {
 /** Drops the Understudy on one of its own charges. */
 function trickUnderstudy(d: Driver): void {
   const u = understudyOf(d.g);
-  Object.assign(u, { x: 25, y: WORLD.soilRows + 11, vy: 4, way: 1, act: { kind: 'leap' }, bombs: [{ x: 25, y: WORLD.soilRows + WORLD.chamberRows - 0.3, vy: 0, on: 1, fuse: 5 }] });
+  Object.assign(u, { x: 25, y: WORLD.soilRows + 11, vy: 4, way: 1, act: { kind: 'leap', hasHit: false }, bombs: [{ x: 25, y: WORLD.soilRows + WORLD.chamberRows - 0.3, vy: 0, on: 1, fuse: 5 }] });
   d.drive(0.6);
   expect(u.act.kind).toBe('down');
 }
@@ -829,7 +829,7 @@ describe('beating the Vise without a bite', () => {
 });
 
 describe('beating the Understudy', () => {
-  it.each([['its body', 'understudy'], ['its rocks', 'rocks'], ['its charges', 'bomb']] as const)('without a hit does not count once %s hurt the rig, also after the page was closed', (_, cause) => {
+  it.each([['its body', 'understudy'], ['its rocks', 'rocks'], ['its dash', 'dash'], ['its charges', 'bomb']] as const)('without a hit does not count once %s hurt the rig, also after the page was closed', (_, cause) => {
     const d = new Driver(makeStore(), plainGame(1, 4));
     wakeBoss(d);
     Object.assign(d.g.rig, { hull: 1e6, mercy: 0 });
