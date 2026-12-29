@@ -1,13 +1,20 @@
 import { bossName, ROUNDS, strengthOf } from '../data/bosses';
 import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
-import { loadProfile } from '../sim/profile';
+import { loadProfile, PROFILE_KEY } from '../sim/profile';
 import { collectSave, copyOf, isEmpty, sealSave, unreadableIn, type Save } from '../sim/transfer';
 import { formatInt } from '../util';
 import { h } from './dom';
 import { slotFor } from './slot';
 import { usesTouch } from './touch';
 import { deviceOf, list, type TransferHooks } from './transfer';
+
+export interface EndedRun {
+  /** From just before the end. */
+  readonly save: Save;
+  /** What was stored about the driver right after the end. */
+  readonly profile: string | null;
+}
 
 export interface FeedbackOrigin {
   /** The menu that the player comes from, and what it said. */
@@ -16,8 +23,8 @@ export interface FeedbackOrigin {
   readonly practice: number | null;
   /** Whether the menu shows the end of a run. */
   readonly isEnd: boolean;
-  /** The last run that ended on this page, from just before its end. */
-  readonly ended: Save | null;
+  /** The last run that ended on this page. */
+  readonly ended: EndedRun | null;
   readonly back: () => void;
 }
 
@@ -93,16 +100,18 @@ interface Collected {
 
 /**
  * Takes everything as it is when the page opens. Practice has no save, so there it is the one of the real game. If no
- * run waits there, the last one that ended goes along, because it may be what the player writes about.
+ * run waits there, the last one that ended goes along, because it may be what the player writes about. But away from the
+ * menu of its end, a driver who has changed since goes first, for example one with a new upgrade.
  */
 async function collectReport(k: TransferHooks, { place, practice, isEnd, ended }: FeedbackOrigin): Promise<Collected> {
   const here = practice === null ? deviceOf(k, k.isTest) : copyOf(slotFor(k.isTest));
   const unreadable = unreadableIn(here);
   const now = collectSave(here, true);
   const isOver = isEnd || (now.run === null && !unreadable.includes('run'));
-  const save = isOver && ended ? ended : now;
+  const isEnded = ended !== null && isOver && (isEnd || here.getItem(PROFILE_KEY) === ended.profile);
+  const save = isEnded ? ended.save : now;
   const hasSave = !isEmpty(save) && canSeal();
-  const aboutRun = !hasSave || !isOver ? '' : ended ? 'The save is from just before the last run ended.'
+  const aboutRun = !hasSave || !isOver ? '' : isEnded ? 'The save is from just before the last run ended.'
     : loadProfile(here).runsEnded > 0 ? 'The last run has ended, and it is not in the save.' : '';
   const where = [
     place,

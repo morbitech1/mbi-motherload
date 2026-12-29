@@ -18,14 +18,14 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
+import { cashIn, dropEndedSave, hasEnded, loadProfile, PROFILE_KEY } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
-import { lastStored, leaveRun, noteOf, type Save } from './sim/transfer';
+import { lastStored, leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
 import { byId, h, isField } from './ui/dom';
-import { showFeedback } from './ui/feedback';
+import { showFeedback, type EndedRun } from './ui/feedback';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
@@ -104,8 +104,8 @@ let phase: Phase = 'title';
 let endTimer = 0;
 let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
-/** The last run that ended on this page, from just before its end. It goes nowhere but into a report, as a test save. */
-let lastEnded: Save | null = null;
+/** The last run that ended on this page. It goes nowhere but into a report, as a test save. */
+let lastEnded: EndedRun | null = null;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
 /** Whether a new game still has to note how far the run was that it replaces. The browser can refuse that at first. */
@@ -636,8 +636,15 @@ function endRun(next: 'won' | 'wrecked', delay: number, then: () => void): void 
   endTimer = delay;
   const taken = isTaken();
   afterEnd = taken ? showTaken : then;
-  if (practice === null) lastEnded = taken ? null : lastStored(store, game);
-  if (!taken) cashIn(store, game);
+  if (!taken) settle();
+}
+
+/** Puts the echoes of the run into the profile, unless they are there already. That erases the run, so a report gets it first. */
+function settle(): boolean {
+  const save = practice === null ? lastStored(store, game) : null;
+  const kept = cashIn(store, game);
+  if (save) lastEnded = { save, profile: store.getItem(PROFILE_KEY) };
+  return kept;
 }
 
 /** The run is still in its save then, because nothing gets erased before the profile has its echoes. */
@@ -664,7 +671,7 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
 /** `seen` are the achievements of the run, for a driver who comes back to this menu. */
 function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   // This does nothing if the echoes went to the profile when the rig was lost.
-  if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
+  if (!settle()) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = seen ?? banner.empty();
   openMenu(() => ({
@@ -688,7 +695,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
  * an earlier page, and its echoes are stored already. This is the last the driver sees of it, so it does not come again.
  */
 function showWin(win: Win, seen?: readonly Notice[]): void {
-  if (win === game && !cashIn(store, game)) { showNotStored(game, () => showWin(win)); return; }
+  if (win === game && !settle()) { showNotStored(game, () => showWin(win)); return; }
   forgetWin(store, win);
   const unseen = seen ?? banner.empty();
   const next = loadProfile(store).bossesBeaten;

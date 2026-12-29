@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteMeeting } from '../src/sim/met';
-import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
+import { buyPerk, cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, takeSave } from '../src/sim/save';
 import { unseal } from '../src/sim/seal';
 import { MOST_TEXT, parseReport, type Report } from '../src/sim/report';
@@ -263,6 +263,94 @@ A lot more.
     expect(loadGame(storeOf(await saveIn(next)))).toMatchObject({ kind: 'loaded', game: { seed: currentGame().seed } });
   });
 
+  it.each([['the title', false], ['practice', true]])('from %s has the driver as they are now, once an upgrade is bought after a lost run', async (_, isPractice) => {
+    noteMeeting(localStorage, createGame(3));
+    begin(Object.assign(createGame(11), { cash: 60, echoes: 5 }));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    button('perks').click();
+    button('perk-armor').click();
+    tap('Escape');
+    if (isPractice) button('practice').click();
+    await openPage();
+    expect(text()).toContain(` ${WITHOUT} `);
+    const it = await report();
+    expect(it.place).toMatch(isPractice ? /^Practice menu\. Practice against the Keeper/ : /^Title\. /);
+    expect(it.place.endsWith(` ${WITHOUT}`)).toBe(true);
+    const save = await saveIn(it);
+    expect(save.run).toBeNull();
+    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 35, runsEnded: 3, perks: { armor: 1 } });
+    if (isPractice) button('leave').click();
+  });
+
+  it('has the lost run on the menu of its end, whatever another tab does with the driver', async () => {
+    begin(createGame(11));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    expect(buyPerk(localStorage, 'armor')).toBe(true);
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe(`${LOST} ${BEFORE_END}`);
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
+    button('title').click();
+    await openPage();
+    expect((await report()).place).toBe(`Title. ${WITHOUT}`);
+  });
+
+  /** Goes from the last events of a won run to the menu about it. */
+  function readStory(): void {
+    play(8);
+    for (let page = 0; document.querySelector(`#screen [data-key="next${page}"]`); page++) button(`next${page}`).click();
+  }
+
+  it.each([
+    ['a lost', () => { wreck(currentGame(), 'fuel'); play(3); }],
+    ['a won', () => { win(currentGame(), 20, 530); readStory(); }],
+  ])('has %s run also if the browser stores its end only at the second try', async (_, end) => {
+    begin(createGame(11));
+    play(1.2);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    end();
+    expect(menuTitle()).toBe('Echoes not stored');
+    full.mockRestore();
+    button('retry').click();
+    button('title').click();
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe(`Title. ${BEFORE_END}`);
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
+  });
+
+  it('has the run that waits on the title, if another tab has begun one since the loss', async () => {
+    begin(createGame(11));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    saveGame(localStorage, createGame(16));
+    button('title').click();
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe('Title.');
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 16 } });
+  });
+
+  it('does not take a run for lost that goes on in another tab', async () => {
+    begin(createGame(11));
+    play(1.2);
+    takeSave(localStorage, 'another tab');
+    saveGame(localStorage, Object.assign(createGame(11), { cash: 9_999 }));
+    wreck(currentGame(), 'fuel');
+    play(3);
+    expect(menuTitle()).toBe('Open in another tab');
+    button('title').click();
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe('Title.');
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 9_999 } });
+  });
+
   it('gives nobody a lost run back, because it opens only next to the real game', async () => {
     begin(Object.assign(createGame(11), { cash: 60 }));
     play(1.2);
@@ -346,25 +434,27 @@ A lot more.
     button('title').click();
     const elsewhere = makeStore();
     saveProfile(elsewhere, { ...loadProfile(elsewhere), echoes: 900, runsEnded: 7 });
+    const won = createGame(9);
+    win(won, 20, 530);
+    cashIn(elsewhere, won);
     const code = await sealSave(collectSave(elsewhere, false));
     window.history.replaceState(null, '', `/#save=${code}`);
     window.dispatchEvent(new Event('hashchange'));
     await until('Open this save?');
     button('place').click();
-    expect(menuTitle()).toBe('Gravelheart');
+    // That driver has not seen the end of the last run yet, so this page shows it.
+    button('summary').click();
     await openPage();
     const it = await report();
-    expect(it.place).toBe(`Title. ${WITHOUT}`);
-    expect(loadProfile(storeOf(await saveIn(it)))).toMatchObject({ echoes: 900, runsEnded: 7 });
+    expect(it.place).toBe(`Won against the Keeper. ${WITHOUT}`);
+    expect(loadProfile(storeOf(await saveIn(it)))).toMatchObject({ runsEnded: 8, endedSeeds: expect.arrayContaining([9]) });
   });
 
   it('after a win has the run from just before the boss fell, but not once the page has loaded again', async () => {
-    const goToEnd = (): void => { for (let page = 0; !menuTitle()?.startsWith('You beat'); page++) button(`next${page}`).click(); };
     begin(createGame(14));
     play(1.2);
     win(currentGame(), 20, 530);
-    play(8);
-    goToEnd();
+    readStory();
     await openPage();
     const it = await report();
     expect(it.place).toBe(`Won against the Keeper. ${BEFORE_END}`);
@@ -373,6 +463,10 @@ A lot more.
     saveGame(localStorage, createGame(16));
     await openPage();
     expect(loadGame(storeOf(await saveIn(await report())))).toMatchObject({ kind: 'loaded', game: { seed: 14 } });
+    button('title').click();
+    localStorage.removeItem('gravelheart.save');
+    await openPage();
+    expect((await report()).place).toBe(`Title. ${BEFORE_END}`);
     begin(createGame(15));
     play(1.2);
     win(currentGame(), 20, 530);
