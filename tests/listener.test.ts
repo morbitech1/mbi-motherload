@@ -1204,6 +1204,19 @@ describe('how many noises it takes', () => {
     }
   });
 
+  it('does not come at once: it takes a moment that is not always the same', () => {
+    const waits = Array.from({ length: 40 }, (_, seed) => {
+      const g = inFight(15.5, 2, seed + 1);
+      listenerOf(g).x = 15.5;
+      use(g, 'cap');
+      return until(g, () => kindOf(g) !== 'come');
+    });
+    expect(Math.min(...waits)).toBeGreaterThan(0.28);
+    expect(Math.min(...waits)).toBeLessThan(0.4);
+    expect(Math.max(...waits)).toBeGreaterThan(0.6);
+    expect(Math.max(...waits)).toBeLessThan(0.75);
+  });
+
   it('starts from the beginning after each time that it came', () => {
     const g = fixDice(inFight(25.5), 0.99);
     listenerOf(g).passed = 2;

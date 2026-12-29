@@ -575,7 +575,8 @@ function hasWayOut({ rig, world }: Game, spot: Spot): boolean {
     for (let x = from; x <= to; x++) if (isSolid(world, x, row)) return false;
     return true;
   };
-  return (spot.side !== 'left' && isOpenTo(left - 0.5)) || (spot.side !== 'right' && isOpenTo(right + 0.5));
+  // From the left or the right, its way goes to that side of the map, so there is no way out on that side.
+  return isOpenTo(left - 0.5) || isOpenTo(right + 0.5);
 }
 
 /** The least that a sign has to last for this rig. With less, no input would get it out of the way. */
