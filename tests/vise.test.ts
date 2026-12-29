@@ -4,13 +4,15 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, bossPlatforms, dangerAt, drillsBoss, isHalfBeaten } from '../src/sim/boss';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
-import { NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { loadGame, serialize } from '../src/sim/save';
+import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
   across, biteOf, hingeOf, isHot, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
 } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { bossAt, DT, plainGame, run, until, viseOf } from './helpers';
+import { enterVise, simulate, STYLES } from './visePilot';
 
 const kinds = (events: readonly GameEvent[]): readonly GameEvent['kind'][] => events.map(({ kind }) => kind);
 const count = (events: readonly GameEvent[], kind: GameEvent['kind']): number => events.filter((e) => e.kind === kind).length;
@@ -591,5 +593,52 @@ describe('what it does next', () => {
     const firsts = [4, 5].flatMap((seed) => story(seed, 100).firsts.join(''));
     for (const text of firsts) expect(text).not.toMatch(/000|111/);
     expect(firsts.join('')).toMatch(/00|11/);
+  });
+});
+
+describe('a save in the fight with the Vise', () => {
+  function load(text: string): Game {
+    const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+    if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
+    return loaded.game;
+  }
+
+  it('goes on exactly as it was, from every moment', () => {
+    const seen = new Set<string>();
+    for (const [seed, style] of [[1, STYLES.quick], [2, STYLES.holds], [3, STYLES.quick]] as const) {
+      const g = enterVise(seed, 4);
+      // Half broken, so the teeth also slide.
+      viseOf(g).jaws[0].hp = 390;
+      simulate(g, style, 60, () => {
+        Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+        const v = viseOf(g);
+        const { turn } = v;
+        const bite = biteOf(v);
+        const names = [
+          turn.kind, g.rig.action.kind,
+          ...(turn.kind === 'hinge' && turn.heat > 0 ? [isHot(turn) ? 'hot' : 'glows'] : []),
+          ...(turn.kind === 'close' && bite && bite.stop > 0 ? ['stops'] : []),
+          ...(bite?.grind && bite.grind.left < VISE.grindSeconds ? ['slides'] : []),
+          ...(bite?.caught ? ['caught'] : []), ...(v.jaws.some(({ hp }) => hp <= 0) ? ['one jaw'] : []),
+          ...v.shots.map(({ warn }) => (warn > 0 ? 'row' : 'tooth')), ...v.plan.map((move) => `then ${move}`),
+        ];
+        const fresh = names.filter((name) => !seen.has(name));
+        if (fresh.length === 0) return;
+        for (const name of fresh) seen.add(name);
+        const [one, two] = [load(serialize(g)), load(serialize(g))];
+        expect(two.boss, fresh.join()).toEqual(g.boss);
+        expect(two.cut, fresh.join()).toEqual(g.cut);
+        run(one, 0.7, { right: true });
+        run(two, 0.7, { right: true });
+        const three = load(serialize(two));
+        run(one, 0.7, { left: true });
+        run(three, 0.7, { left: true });
+        expect(three.boss, fresh.join()).toEqual(one.boss);
+        expect(three.rig, fresh.join()).toEqual(one.rig);
+      });
+    }
+    for (const name of ['wake', 'rest', 'spit', 'sign', 'close', 'shut', 'hinge', 'part', 'charging', 'hot', 'glows', 'stops', 'slides', 'caught', 'one jaw', 'row', 'tooth', 'then bite', 'then again', 'then burst']) {
+      expect(seen, name).toContain(name);
+    }
   });
 });

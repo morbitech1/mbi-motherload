@@ -527,7 +527,7 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
     }
     return;
   }
-  if (bite.stop > 0) { bite.stop -= dt; return; }
+  if (bite.stop > 0) { bite.stop = Math.max(0, bite.stop - dt); return; }
   const step = Math.min(bite.crank, VISE.speed * haste(g, v) * dt);
   bite.way += step;
   bite.crank -= step;

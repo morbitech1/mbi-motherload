@@ -110,7 +110,8 @@ export const enterVise = (seed: number, tier: number, round = 0): Game => {
   return g;
 };
 
-export function simulate(g: Game, style: Style, limit = 400): Fight {
+/** `watch` sees the game after every step. */
+export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) => void = () => {}): Fight {
   const v = viseOf(g);
   const { rig } = g;
   const rng = makeRng(g.seed ^ 0x51f15e);
@@ -133,6 +134,7 @@ export function simulate(g: Game, style: Style, limit = 400): Fight {
       if (view.isInside && charges > 0 && v.braced <= 0 && g.charges.length === 0) { charges -= 1; g.items.breach = 1; useItem(g, 'breach'); }
     }
     step(g, { ...NO_INPUT, ...input }, DT);
+    watch(g);
     for (const e of g.events.splice(0)) {
       if (e.kind === 'bossWindup' && e.attack === 'bite') count.bites++;
       if (e.kind === 'bitten') count.bitten++;
