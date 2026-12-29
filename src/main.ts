@@ -446,7 +446,7 @@ function confirmNew(choice: MapChoice): void {
 }
 
 /** How often a thumb has to push for a slam toward the ceiling. */
-const TWICE = 'twice in a row while you fall up. In the chamber of a boss, once is enough';
+const TWICE = 'twice while you fall up, and let go in between. In the chamber of a boss, once is enough';
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
@@ -1014,6 +1014,7 @@ function frame(now: number): void {
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
+    if (turnedHint !== null && game.flip.left <= FLIP.warn) tellOfTurn(false); // From here on, Up only brakes.
     const wasInFight = isInFight;
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
@@ -1036,6 +1037,7 @@ function frame(now: number): void {
     }
   }
   if (!menu.isOpen) fx.step(dt, game.flip.pull);
+  if (phase !== 'playing') toast.dropHint(); // It is about a run that is over, or that waits behind the title.
   toast.update(dt, menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;

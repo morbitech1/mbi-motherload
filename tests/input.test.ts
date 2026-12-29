@@ -48,12 +48,14 @@ it('keeps a held key through a menu, until you let go of it', () => {
   expect(input.controls(createGame(1))).toEqual({ left: false, right: false, up: false, down: false });
 });
 
-it('says whether a push down comes only from the screen, because a key for Down means Down', () => {
+it('says whether a thumb or a finger is down, but not together with a key for Down, because that means Down', () => {
   const input = new Input(() => true, () => {});
   const g = createGame(1);
   const push = { ...NO_INPUT, down: true };
   for (const from of ['stick', 'pointer'] as const) {
-    input[from] = () => push;
+    input[from] = () => ({ ...NO_INPUT, byScreen: true });
+    expect(input.controls(g)).toEqual({ ...NO_INPUT, byScreen: true });
+    input[from] = () => ({ ...push, byScreen: true });
     expect(input.controls(g)).toEqual({ ...push, byScreen: true });
     window.dispatchEvent(new Key('KeyS'));
     expect(input.controls(g)).toEqual(push);

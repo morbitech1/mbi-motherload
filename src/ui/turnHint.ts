@@ -1,8 +1,10 @@
+import { FLIP } from '../config';
 import type { SaveStore } from '../sim/save';
 import { joypadIsAway, usesTouch } from './touch';
 
 export const TURN_KEY = 'gravelheart.turned';
-export const HINT_SECONDS = 4;
+/** It is gone before the last second of a turn, because Up only brakes then. */
+export const HINT_SECONDS = FLIP.seconds - FLIP.warn - 0.2;
 /** Nobody has to see it more often than this, even if something else always gets in its way. */
 const MOST_TIMES = 3;
 
