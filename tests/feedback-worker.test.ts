@@ -273,6 +273,8 @@ describe('when GitHub fails', () => {
     ['refuses the token', () => Response.json({ message: secret }, { status: 401 })],
     ['has no such repository', () => Response.json({ message: secret }, { status: 404 })],
     ['refuses only the issue', (method) => (method === 'GET' ? Response.json([]) : Response.json({ message: secret }, { status: 422 }))],
+    // Then nobody knows how many reports there were today.
+    ['refuses only the list', (method) => Response.json({ message: secret }, { status: method === 'GET' ? 500 : 201 })],
     ['answers a new issue with anything but "created"', () => Response.json([])],
     ['answers with something else', () => new Response(secret)],
     ['does not answer', () => { throw new TypeError(secret); }],

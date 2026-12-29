@@ -121,7 +121,8 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   const byHand = Object.assign(h('label', { class: 'line' }, 'Report', whole), { hidden: true });
   const holds = [
     'your text', collected.save === null ? '' : practice === null ? 'your save as it is now' : 'the save of your real game',
-    'the version and web address of the game', 'the menu you came from', 'the size of your window', 'whether you use touch or keys', 'which browser and system you have',
+    'the version and web address of the game', practice === null ? 'the menu you came from' : 'the menu you came from and the boss there',
+    'the size and resolution of your window', 'whether you use touch or keys', 'which browser and system you have',
   ].filter(Boolean);
   const body = [
     closed, h('div', { class: 'kinds' }, ...choices.map(({ button }) => button)),
