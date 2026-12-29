@@ -342,7 +342,7 @@ describe('the red arrow in a fight', () => {
         if (shown > 0.5) warned = t;
         for (const event of g.events.splice(0)) {
           // The Keeper also bumps into the rig as it walks. That is no attack.
-          if (event.kind !== 'hurt' || (event.cause !== kind && event.cause !== 'hum') || event.amount === 12) continue;
+          if (event.kind !== 'hurt' || ![kind, 'hum', 'rocks', 'bomb'].includes(event.cause) || event.amount === 12) continue;
           times += 1;
           // Shards, waves, and notes take a while to arrive.
           expect(t - warned, `${kind} at ${t.toFixed(1)}, ${event.amount}`).toBeLessThan(2.5);

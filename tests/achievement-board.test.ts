@@ -128,7 +128,7 @@ describe('the board', () => {
     setProfile({ payday: { at: NOON, run: { number: 3, seconds: 4_000 } }, sale: { at: NOON, run: null } });
     openBoard();
     expect(find('.balance').textContent).toBe(`2 of ${ACHIEVEMENT_IDS.length}. Practice does not count.`);
-    expect(ACHIEVEMENT_IDS).toHaveLength(41);
+    expect(ACHIEVEMENT_IDS).toHaveLength(46);
     hover('payday');
     expect(detail()).toBe(`${ACHIEVEMENTS.payday.name}${ACHIEVEMENTS.payday.how}Run 3, 1 h 6 min in, on May 3, 2026`);
     hover('sale');

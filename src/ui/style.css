@@ -483,7 +483,7 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   body:not(.touch):has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) {
     top: 122px; bottom: auto; left: 16px; right: auto; width: 290px; max-width: none; margin: 0; padding: 7px 12px 9px;
   }
-  body:not(.touch):has(.boss.two-sided:not([hidden])) .hotbar:has(.slot, .move:not([hidden])) { z-index: 1; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) .hotbar { z-index: 1; }
   .touch:has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) {
     top: 62px; bottom: auto; left: auto; right: auto; inset-inline-start: 4px; width: 154px; max-width: none; padding: 4px 7px 5px; font-size: 12px; text-align: start;
   }

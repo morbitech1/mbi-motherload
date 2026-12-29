@@ -60,6 +60,8 @@ describe('the page with ?practice=choir', () => {
     button('boss').click();
     expect([menuTitle(), tells('Perfect pitch'), tells('Short cut')]).toEqual(['Practice: the Vise', true, true]);
     button('boss').click();
+    expect([menuTitle(), tells('Short cut')]).toEqual(['Practice: the Understudy', true]);
+    button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
     // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
     button('strength-2').click();
@@ -113,6 +115,8 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Vise');
+      button('boss').click();
+      expect(menuTitle()).toBe('Practice: the Understudy');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
       const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];

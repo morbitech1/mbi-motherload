@@ -15,9 +15,10 @@ import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/sta
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { hurtListener } from '../src/sim/listener';
+import { hurtUnderstudy } from '../src/sim/understudy';
 import { hurtJaw, SIDES } from '../src/sim/vise';
 import { formatInt } from '../src/util';
-import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run, viseOf } from './helpers';
+import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run, understudyOf, viseOf } from './helpers';
 import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
@@ -147,20 +148,21 @@ describe('beating the boss', () => {
     expect(pointerTargets(game)).toEqual([]);
   });
 
-  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Listener', 1000], [3, 'Vise', 1250], [4, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
+  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Listener', 1000], [3, 'Vise', 1250], [4, 'Understudy', 1500], [5, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
     game = begin(createGame(1, undefined, number));
     game.echoes = 9;
     Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
     play(0.1);
     const sign = document.querySelector<HTMLElement>('.boss')!;
     expect(sign.hidden).toBe(false);
-    const strength = number === 4 ? ' at strength 2' : '';
+    const strength = number === BOSS_KINDS.length ? ' at strength 2' : '';
     expect(sign.textContent).toBe(`The ${name}${name === 'Listener' ? ' is waking up' : strength}`);
-    expect(sign.className).toBe('boss');
+    expect(sign.className).toBe(name === 'Understudy' ? 'boss two-sided' : 'boss');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
     expect(text('.echoes')).toBe('9 echoes');
     if (name === 'Keeper') beat(game);
     else if (name === 'Choir') beatChoir(game);
+    else if (name === 'Understudy') hurtUnderstudy(game, understudyOf(game), 1e6);
     else if (name === 'Vise') for (const side of SIDES) hurtJaw(game, viseOf(game), side, 1e6);
     else hurtListener(game, listenerOf(game), 1e6);
     play(1 / 60);
@@ -377,7 +379,7 @@ describe('an ending that the page closed on', () => {
     }
   });
 
-  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}', '{"seed":1,"bossNumber":4,"bossKinds":5}'])(
+  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}', '{"seed":1,"bossNumber":5,"bossKinds":6}'])(
     'is skipped when nobody can tell what it was: %s', (value) => {
       localStorage.setItem(WIN, value);
       reload();
@@ -583,9 +585,9 @@ describe('how many bosses a driver has beaten', () => {
   });
 
   it('goes with the run into the save', () => {
-    const g = createGame(8, undefined, 6);
+    const g = createGame(8, undefined, 7);
     saveGame(localStorage, g);
-    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { bossNumber: 6 } });
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { bossNumber: 7 } });
     const { boss, ...data } = JSON.parse(serialize(g));
     expect(boss).toEqual({ kind: 'listener', strength: 1 });
     for (const bad of [undefined, 'x', -3, null]) {

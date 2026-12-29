@@ -48,9 +48,10 @@ describe('the choice of a map', () => {
       ['Bell Frost', 'Locked', 'Beat the Keeper in the Old Claim.'],
       ['Hush Moor', 'Locked', 'Beat the boss of Bell Frost.'],
       ['The Narrows', 'Locked', 'Beat the boss of Hush Moor.'],
+      ['Mirror Flats', 'Locked', 'Beat the boss of the Narrows.'],
     ]);
-    expect(cards().map((card) => card.matches('button'))).toEqual([true, false, false, false]);
-    for (const kind of ['choir', 'listener', 'vise'] as const) expect(document.querySelector('#screen')?.textContent).not.toContain(BOSS_NAMES[kind]);
+    expect(cards().map((card) => card.matches('button'))).toEqual([true, false, false, false, false]);
+    for (const kind of ['choir', 'listener', 'vise', 'understudy'] as const) expect(document.querySelector('#screen')?.textContent).not.toContain(BOSS_NAMES[kind]);
     for (const card of cards()) card.click();
     expect(currentGame().boss.kind).toBe('keeper');
   });
@@ -64,18 +65,19 @@ describe('the choice of a map', () => {
       ['Bell Frost', MAPS.choir.line, 'The Choir waits here. Not beaten yet.', 'A win pays 750 echoes.'],
       ['Hush Moor', 'Locked', 'Beat the Choir in Bell Frost.'],
       ['The Narrows', 'Locked', 'Beat the boss of Hush Moor.'],
+      ['Mirror Flats', 'Locked', 'Beat the boss of the Narrows.'],
     ]);
   });
 
   it('counts the wins for each boss', () => {
-    openTitle({ bossesBeaten: 2, bossWins: { 3: 7 } });
+    openTitle({ bossesBeaten: 2, bossWins: { 3: 7, 4: 4 } });
     button('new').click();
-    expect(cards().map((card) => words(card)[2])).toEqual(['The Keeper waits here. Beaten 3 times.', 'The Choir waits here. Beaten twice.', 'The Listener waits here. Beaten twice.', 'The Vise waits here. Not beaten yet.']);
-    expect(cards().slice(2).map((card) => words(card)[3])).toEqual(['A win pays 1,000 echoes.', 'A win pays 1,250 echoes.']);
+    expect(cards().map((card) => words(card)[2])).toEqual(['The Keeper waits here. Beaten 3 times.', 'The Choir waits here. Beaten twice.', 'The Listener waits here. Beaten twice.', 'The Vise waits here. Beaten once.', 'The Understudy waits here. Not beaten yet.']);
+    expect(cards().slice(2).map((card) => words(card)[3])).toEqual(['A win pays 1,000 echoes.', 'A win pays 1,250 echoes.', 'A win pays 1,500 echoes.']);
   });
 
   it.each(BOSS_KINDS)('starts the run on the map that you press, and selects it the next time, with the %s', (kind) => {
-    openTitle({ bossesBeaten: 2, bossWins: { 4: 4 } });
+    openTitle({ bossesBeaten: 2, bossWins: { 5: 5 } });
     button('new').click();
     button(`map-${kind}`).click();
     expect(currentGame().boss.kind).toBe(kind);
@@ -138,9 +140,9 @@ describe('the choice of a map', () => {
     openTitle({ lastMap: 'later', bossesBeaten: 0 });
     button('new').click();
     expect(selected()).toBe('map-keeper');
-    openTitle({ lastMap: 'later', bossWins: { 4: 4 } });
+    openTitle({ lastMap: 'later', bossWins: { 5: 5 } });
     button('new').click();
-    expect(selected()).toBe('map-vise');
+    expect(selected()).toBe('map-understudy');
   });
 });
 
@@ -211,20 +213,20 @@ describe('the strength of a boss', () => {
   });
 
   it('goes with the run, and is chosen again on this map the next time, but not on another', () => {
-    openTitle({ bossesBeaten: 2, bossWins: { 3: 9, 4: 4 } });
+    openTitle({ bossesBeaten: 2, bossWins: { 3: 9, 5: 5 } });
     button('new').click();
     button('choir-3').click();
     button('map-choir').click();
-    expect(currentGame()).toMatchObject({ beatenBefore: 4, bossPay: 1_125, boss: { kind: 'choir' } });
+    expect(currentGame()).toMatchObject({ beatenBefore: 5, bossPay: 1_125, boss: { kind: 'choir' } });
     expect(bossStrength(currentGame().bossNumber, currentGame().bossKinds).health).toBe(1.5);
     reload('kill');
     button('continue').click();
-    expect(currentGame()).toMatchObject({ beatenBefore: 4, bossPay: 1_125, boss: { kind: 'choir' } });
+    expect(currentGame()).toMatchObject({ beatenBefore: 5, bossPay: 1_125, boss: { kind: 'choir' } });
     expect(strengthOf(currentGame().bossNumber, currentGame().bossKinds)).toBe(2);
     reload('kill');
     button('new').click();
     expect(selected()).toBe('map-choir');
-    expect(BOSS_KINDS.map(chosen)).toEqual(['1', '3', '1', '1']);
+    expect(BOSS_KINDS.map(chosen)).toEqual(['1', '3', '1', '1', '1']);
   });
 
   it('never goes up by itself', () => {
@@ -295,8 +297,8 @@ describe('the end of a run that was won', () => {
     return pages;
   }
 
-  it.each([['keeper', 'choir', 'Bell Frost', 0], ['choir', 'listener', 'Hush Moor', 1], ['listener', 'vise', 'the Narrows', 2]] as const)('shows the map that the first win over the %s opened, and one press leads to it', (map, next, name, bossesBeaten) => {
-    expect(win({ bossesBeaten }, map)).toEqual(bossStory(bossesBeaten));
+  it.each([['keeper', 'choir', 'Bell Frost', 0], ['choir', 'listener', 'Hush Moor', 1], ['listener', 'vise', 'the Narrows', 2], ['vise', 'understudy', 'Mirror Flats', 3]] as const)('shows the map that the first win over the %s opened, and one press leads to it', (map, next, name, before) => {
+    expect(win({ bossWins: { 4: before } }, map)).toEqual(bossStory(before));
     expect(menuTitle()).toBe(`You beat the ${BOSS_NAMES[map]}`);
     expect(body()).toContain(`You opened ${name}`);
     expect(cards().map((card) => words(card)[0])).toEqual([MAPS[next].name]);
@@ -340,7 +342,7 @@ describe('the end of a run that was won', () => {
   });
 
   it('shows no map after the last one, and after a win over a boss that had fallen before', () => {
-    for (const [profile, map] of [[{ bossWins: { 4: 3 } }, 'vise'], [{ bossesBeaten: 1 }, 'keeper'], [{ bossesBeaten: 2, bossWins: { 3: 3 } }, 'choir']] as const) {
+    for (const [profile, map] of [[{ bossWins: { 5: 4 } }, 'understudy'], [{ bossesBeaten: 1 }, 'keeper'], [{ bossesBeaten: 2, bossWins: { 3: 3 } }, 'choir']] as const) {
       win(profile, map);
       expect(menuTitle()).toBe(`You beat the ${BOSS_NAMES[map]}`);
       expect(body()).not.toContain('You opened');
@@ -410,10 +412,13 @@ describe('the table of maps', () => {
   });
 
   it('gives a run the map of its boss, also when that boss came back in an older version', () => {
-    for (const [number, name] of [[0, 'Old Claim'], [1, 'Bell Frost'], [2, 'Hush Moor'], [3, 'The Narrows'], [5, 'Bell Frost']] as const) {
+    for (const [number, name] of [[0, 'Old Claim'], [1, 'Bell Frost'], [2, 'Hush Moor'], [3, 'The Narrows'], [4, 'Mirror Flats']] as const) {
       begin(createGame(3, undefined, number));
       play(0.1);
       expect(document.querySelector('#hud')?.textContent, `boss ${number}`).toContain(name);
     }
+    begin(createGame(3, undefined, 5, 4));
+    play(0.1);
+    expect(document.querySelector('#hud')?.textContent).toContain('Bell Frost');
   });
 });
