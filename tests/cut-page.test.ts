@@ -17,6 +17,8 @@ import { plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, tap, up } from './page';
 import { makeContext } from './recorder';
 
+vi.mock('../src/render/rigArt', { spy: true });
+
 /** The first run of a driver who has beaten the Listener. */
 const WITH = 3;
 const ROW = 60;
@@ -190,19 +192,40 @@ describe('the sign of the wait', () => {
     expect(game.cut.wait).toBe(0);
   });
 
+  it('goes along with the rig on the screen', () => {
+    const pose = (): Pick<RigPose, 'tooth' | 'charging' | 'dig'> | undefined => vi.mocked(drawRig).mock.lastCall?.[1];
+    expect(pose()).toMatchObject({ tooth: 1, charging: false, dig: null });
+    game.rig.facing = -1;
+    tap('KeyE');
+    play(0.1);
+    expect(pose()).toMatchObject({ charging: true, dig: 'left' });
+    play(0.3 + CUT.wait / 2);
+    expect(pose()?.charging).toBe(false);
+    expect(pose()?.tooth).toBeCloseTo(0.5, 1);
+    start(2);
+    expect(pose()).toMatchObject({ tooth: null });
+  });
+
   it('is on the rig too: the tooth is dull while it waits, and white once it is ready', () => {
     const POSE: RigPose = { facing: 1, dig: null, thrusting: false, driving: false, time: 0, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0, tooth: null, charging: false };
-    const colors = (more: Partial<RigPose>): ReadonlySet<unknown> => {
-      const seen = new Set<unknown>();
+    const painted = (more: Partial<RigPose>): readonly unknown[] => {
+      const seen: unknown[] = [];
       const ctx = makeContext(100, 100);
-      drawRig(new Proxy(ctx, { set: (on, key, value) => { if (key === 'fillStyle') seen.add(value); return Reflect.set(on, key, value); } }), { ...POSE, ...more });
+      drawRig(new Proxy(ctx, { set: (on, key, value) => { if (key === 'fillStyle') seen.push(value); return Reflect.set(on, key, value); } }), { ...POSE, ...more });
       return seen;
     };
+    const colors = (more: Partial<RigPose>): ReadonlySet<unknown> => new Set(painted(more));
     const [WHITE, DULL] = ['#fffaf0', '#8d8089'];
     expect([colors({}).has(WHITE), colors({}).has(DULL)]).toEqual([false, false]);
     expect([colors({ tooth: 1 }).has(WHITE), colors({ tooth: 1 }).has(DULL)]).toEqual([true, false]);
     expect([colors({ tooth: 0.9 }).has(WHITE), colors({ tooth: 0.9 }).has(DULL)]).toEqual([false, true]);
     expect(colors({ tooth: 0, charging: true }).has(WHITE)).toBe(true);
+    // The drill and the shell would hide it, so it comes after them.
+    const all = painted({ tooth: 1 });
+    for (const color of ['#a59a8c', '#3fae9f']) {
+      expect(all).toContain(color);
+      expect(all.indexOf(WHITE)).toBeGreaterThan(all.indexOf(color));
+    }
   });
 });
 

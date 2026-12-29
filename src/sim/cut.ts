@@ -6,7 +6,7 @@ import { chargeBoss, makeNoise } from './boss';
 import { isOutpostCell } from './outposts';
 import { digFuel, finishDig } from './rig';
 import { endFall, type Controls, type Game, type RigAction } from './state';
-import { isDiggable, tileOf } from './tiles';
+import { isDiggable, tileOf, type Tile } from './tiles';
 import { getCell } from './world';
 
 const { halfWidth: HW, halfHeight: HH } = RIG;
@@ -16,6 +16,8 @@ const SKIN = 0.001;
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
 export const canCut = (g: Game): boolean => hasMove(g.bossesBeaten, 'cut') && g.status.kind === 'active' && g.rig.y > 0;
 
+const cutFuel = (g: Game, row: number, tile: Tile): number => digFuel(g, row, tile) * CUT.fuel;
+
 const stopped = (g: Game, why: string): void => { g.events.push({ kind: 'cutStopped', why }); };
 
 /** What keeps a charge out of this cell, in words for the driver, or null. */
@@ -24,7 +26,7 @@ function wallAt(g: Game, x: number, row: number): string | null {
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return null;
   if (!isDiggable(tile, g.upgrades.drill)) return tile.kind === 'rock' ? drillNeed(tile.rock) : 'This ground does not break';
-  return g.rig.fuel > digFuel(g, row, tile) ? null : 'Not enough fuel to cut it';
+  return g.rig.fuel > cutFuel(g, row, tile) ? null : 'Not enough fuel to cut it';
 }
 
 /** The driver presses the key. The charge begins with the next step, or after a dig or a wait that is about to end. */
@@ -82,7 +84,7 @@ function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return true;
   count(g, action);
-  rig.fuel -= digFuel(g, row, tile);
+  rig.fuel -= cutFuel(g, row, tile);
   finishDig(g, x, row);
   makeNoise(g, 'drill', x + 0.5, row + 1, action.elapsed);
   return tile.kind !== 'magma' && tile.kind !== 'gas';
