@@ -443,6 +443,7 @@ describe('a save and a charge', () => {
     expect(far.rig.x - from).toBeLessThanOrEqual(CUT.tiles + 1);
     expect(far.cut.wait).toBe(CUT.wait);
     const odd = during({ left: 1.3, counts: 'no', elapsed: -4 });
+    expect(odd.rig.action).toMatchObject({ counts: true });
     finish(odd);
     expect(odd.cut.wait).toBe(CUT.wait);
     // Like any other broken action, these cost the trip.
@@ -481,6 +482,15 @@ describe('a charge at a boss', () => {
     expect(reasons(cut(g))).toEqual([]);
     expect(chargeBoss(g, k.x - 1, k.y, -1)).toBeNull();
     expect(chargeBoss(g, k.x - 1, k.y, 1)).toBe('stop');
+  });
+
+  it('goes on where a boss lies that has fallen', () => {
+    const g = inChamber(bossAt('keeper'));
+    run(g, 2 * DT);
+    Object.assign(keeperOf(g), { x: 8, attack: { kind: 'stalk', left: 1e6 } });
+    expect(chargeBoss(g, 7, g.rig.y, 1)).toBe('stop');
+    g.boss.mode = 'fallen';
+    expect(chargeBoss(g, 7, g.rig.y, 1)).toBeNull();
   });
 
   it('ends at a bell and does nothing to it, whether that hangs or stands', () => {

@@ -69,7 +69,6 @@ export class Moves {
     const wait = Math.max(0, g.cut.wait);
     this.slot.update(isThere, wait, g.rig.facing, canEnter);
     this.thumb.update(isThere, wait, g.rig.facing);
-    this.forTouch.hidden = !isThere;
     showMoves(isThere);
   }
 }

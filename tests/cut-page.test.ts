@@ -87,6 +87,12 @@ describe('E', () => {
     play(0.1);
     expect(game.rig.y).toBeLessThan(0);
     expect(game.cut).toEqual({ wait: 0, asked: 0 });
+    // Down there, the same press must not shoot the rig out of the outpost again.
+    playUntil(() => game.rig.grounded);
+    tap('KeyE');
+    play(0.5);
+    expect([column(), Math.floor(game.rig.y)]).toEqual([20, ROW]);
+    expect(game.cut).toEqual({ wait: 0, asked: 0 });
   });
 
   it('is the only key for it. Enter only enters', () => {
@@ -245,12 +251,12 @@ describe('the button above the joypad', () => {
     play(0.1);
     expect(game.rig.action.kind).toBe('charging');
     play(0.5);
-    const { wait } = game.cut;
-    lift();
-    play(0.1);
-    expect(game.cut.wait).toBeLessThan(wait);
-    expect(game.cut.asked).toBe(0);
     expect(column()).toBe(20 + CUT.tiles);
+    game.cut.wait = 0;
+    lift();
+    play(0.5);
+    expect(column()).toBe(20 + CUT.tiles);
+    expect(game.cut.wait).toBe(0);
   });
 
   it('goes where the thumb on the joypad steers', () => {
