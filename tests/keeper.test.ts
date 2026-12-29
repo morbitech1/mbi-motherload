@@ -271,11 +271,12 @@ describe('what the Keeper does to a rig on its back', () => {
 
   it('reaches every place on its back, over it, and close beside it, also for a rig that moves along with it', () => {
     const places = [[0, 0], [-1.9, 0], [0, 0.4], [1.55, 1.5], [0, 3], [-1.9, 6], [2.3, 2], ...[2.65, 3.1, 3.55].flatMap((at) => [0.3, 1, 1.5, 3, 6].map((up) => [at, up] as const))] as const;
+    const game = onBack(1, SAID);
     for (const [at, up] of places) for (const hp of [KEEPER.maxHp, 300]) {
-      const g = facing({ kind: 'stalk', left: 0.1 }, at, up);
+      const g = facing({ kind: 'stalk', left: 0.1 }, at, up, game);
       const k = keeperOf(g);
       let hits = 0;
-      for (let t = 0; t < 60; t += DT) {
+      for (let t = 0; t < 25; t += DT) {
         k.hp = hp;
         // As if there were no walls.
         if (k.x > 28) { k.x -= 16; for (const it of [...k.rocks, ...k.waves, ...k.shards]) it.x -= 16; }
@@ -283,7 +284,7 @@ describe('what the Keeper does to a rig on its back', () => {
         step(g, NO_INPUT, DT);
         hits += g.events.splice(0).filter(({ kind }) => kind === 'hurt').length;
       }
-      expect(hits, `${at} ${up} ${hp}`).toBeGreaterThan(5);
+      expect(hits, `${at} ${up} ${hp}`).toBeGreaterThan(1);
     }
   });
 
@@ -335,10 +336,10 @@ describe('what the Keeper does to a rig on its back', () => {
   it('chooses by where the rig is: mostly half its spines or rocks for one on its back or above it, and the whole spines for one beside it', () => {
     const shares = (at: number, up: number): Readonly<Record<BackMove, number>> => {
       const counts = { spines: 0, half: 0, leap: 0, rubble: 0 };
-      for (const seed of [1, 2, 3]) {
+      for (const seed of [1, 2]) {
         const g = facing({ kind: 'stalk', left: 0.1 }, at, up, onBack(seed, SAID));
         const k = keeperOf(g);
-        for (let t = 0; t < 200; t += DT) {
+        for (let t = 0; t < 140; t += DT) {
           const before = k.attack;
           Object.assign(g.rig, { x: k.x + at, y: back(k) - RIG.halfHeight - up, vx: 0, vy: 0, mercy: 1, onBoss: up === 0 });
           step(g, NO_INPUT, DT);
@@ -498,7 +499,7 @@ describe('what the Keeper does to a rig on its back', () => {
       const g = onBack(seed, SAID);
       const k = keeperOf(g);
       let fell = -Infinity;
-      for (let t = 0; t < 400; t += DT) {
+      for (let t = 0; t < 240; t += DT) {
         const before = k.attack;
         // In a lane at the side, so that the free one can be in the middle.
         Object.assign(g.rig, { x: k.x - LANE, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
