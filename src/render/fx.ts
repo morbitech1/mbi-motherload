@@ -4,6 +4,7 @@ import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
 import { isRumbling } from '../sim/listener';
+import { cellAt } from '../sim/rig';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
@@ -231,6 +232,9 @@ export class Effects {
       case 'pitch':
       case 'cutStopped':
       case 'cutReady':
+      case 'turned':
+      case 'flipStopped':
+      case 'flipReady':
         return;
       default: {
         const _exhaustive: never = event;
@@ -246,7 +250,8 @@ export class Effects {
       const { light, pebble, dark } = layerAt(g.boss.kind, event.y);
       this.burst(event.x, event.y + 0.2, 9, [light, pebble, dark], 3);
     } else if (event.kind === 'slam') {
-      for (let row = event.y; row < event.y + event.rows; row++) {
+      for (let i = 0; i < event.rows; i++) {
+        const row = cellAt(event.y, event.pull) + event.pull * i;
         const { light, pebble, dark } = layerAt(g.boss.kind, row);
         this.burst(event.x, row + 0.5, 12, [light, pebble, dark], 5);
       }
@@ -262,7 +267,7 @@ export class Effects {
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
       this.hintWait = 1.6;
-    } else if (event.kind === 'cutStopped') {
+    } else if (event.kind === 'cutStopped' || event.kind === 'flipStopped') {
       this.label(x, y - 0.7, event.why, '#ffd27a', 1.6);
       this.hintWait = 1.6;
     } else if (event.kind === 'job') {

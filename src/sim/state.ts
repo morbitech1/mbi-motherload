@@ -21,7 +21,7 @@ import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
 
-export type DigDirection = 'left' | 'right' | 'down';
+export type DigDirection = 'left' | 'right' | 'down' | 'up';
 
 export type RigAction =
   | { kind: 'free' }
@@ -52,6 +52,28 @@ export interface Cut {
   wait: number;
   /** Seconds in which the last press of its key still counts. */
   asked: number;
+}
+
+/** Which way things fall: 1 is down, and -1 is up. */
+export type Pull = 1 | -1;
+
+/** What turned gravity over. The clock turns it back when the time or the fuel is over, or at the surface. */
+export type TurnedBy = 'driver' | 'boss' | 'clock';
+
+/** The move that turns gravity over, see `flip`. */
+export interface Flip {
+  /** Which way the rig and everything loose falls now. It never changes during a dig or a charge. */
+  pull: Pull;
+  /** Seconds until up is down again. At 0, only the end of a dig or of a charge is still missing. */
+  left: number;
+  /** Who turned it over. For the driver, it burns fuel and needs a wait after it. */
+  by: Exclude<TurnedBy, 'clock'>;
+  /** Seconds until the driver can use it again. */
+  wait: number;
+  /** Seconds in which the last press of its key still counts. */
+  asked: number;
+  /** What a boss wants, as soon as the rig is free. */
+  due: { readonly pull: Pull; readonly seconds: number; readonly costsWait: boolean } | null;
 }
 
 export interface Rig {
@@ -89,6 +111,8 @@ export interface Charge {
   readonly maxRock: number;
   /** Seconds left. At 0 it goes off as soon as it lies on something. */
   fuse: number;
+  /** Which way it fell to where it lies. It stays there when gravity turns over. Null while it is in the air. */
+  on: Pull | null;
   /** It was set so high that it does nothing to a boss, or to a bell, whose top is below this row at the blast. */
   readonly seenBelow: number;
 }
@@ -149,8 +173,8 @@ export type GameEvent =
   | { readonly kind: 'landed'; readonly speed: number }
   /** The weight is down, and the rig will break what it lands on. */
   | { readonly kind: 'slamReady' }
-  /** So many rows broke under the rig, from this row down. `smashed` says that the last ones were too hard for the drill. */
-  | { readonly kind: 'slam'; readonly x: number; readonly y: number; readonly rows: number; readonly smashed: boolean }
+  /** So many rows broke under the rig, from this row on in the direction of the fall. `smashed` says that the last ones were too hard for the drill. */
+  | { readonly kind: 'slam'; readonly x: number; readonly y: number; readonly pull: Pull; readonly rows: number; readonly smashed: boolean }
   /** The weight broke a tile with something of value in it. */
   | { readonly kind: 'lost'; readonly what: string; readonly x: number; readonly y: number }
   /** The rig hit a boss with its weight. */
@@ -213,6 +237,11 @@ export type GameEvent =
   | { readonly kind: 'jawBroke'; readonly x: number; readonly y: number }
   /** The wait is over. */
   | { readonly kind: 'cutReady' }
+  /** Gravity turned over for the rig, and pulls it this way now. */
+  | { readonly kind: 'turned'; readonly pull: Pull; readonly by: TurnedBy }
+  /** It does not turn over, and this is why. */
+  | { readonly kind: 'flipStopped'; readonly why: string }
+  | { readonly kind: 'flipReady' }
   /** The splinter on the dashboard has found something. */
   | { readonly kind: 'pitch' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
@@ -257,6 +286,7 @@ export interface Game extends Terms {
   readonly boss: Boss;
   readonly pitch: Pitch;
   readonly cut: Cut;
+  readonly flip: Flip;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -303,6 +333,8 @@ export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight -
 export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
+export const newFlip = (): Flip => ({ pull: 1, left: 0, by: 'driver', wait: 0, asked: 0, due: null });
+
 /** Without terms, the run gets those from when the bosses came in turn. */
 export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0, bossKinds: number = BOSS_KINDS.length, terms: Terms = termsInTurn(bossNumber, bossKinds)): Game {
   const world = generateWorld(seed);
@@ -339,6 +371,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     boss,
     pitch: newPitch(),
     cut: { wait: 0, asked: 0 },
+    flip: newFlip(),
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },

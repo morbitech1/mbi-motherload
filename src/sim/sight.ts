@@ -14,7 +14,7 @@ export interface Light {
   /** How far the lamp reaches from the middle of the rig, to the sides and up and down. The lit area is an ellipse. */
   readonly across: number;
   readonly upDown: number;
-  /** The open shaft right under the rig, with its walls and its floor. */
+  /** The open shaft where the rig would fall, with its walls and its end. */
   readonly shaft: { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number };
 }
 
@@ -28,17 +28,17 @@ export function lampPower(g: Pick<Game, 'upgrades' | 'rig'>): number {
 export const lampColumns = (g: Pick<Game, 'upgrades'>): number => partValue(g, 'lamp') * 2 + 1;
 
 /**
- * The ground right under an open shaft is lit however weak the lamp is, or a falling rig would meet it too late.
- * A rig between two columns lands on the higher floor.
+ * The ground at the end of an open shaft is lit however weak the lamp is, or a falling rig would meet it too late.
+ * A rig between two columns lands on the nearer end.
  */
-function shaftUnder({ rig, world }: Game): Light['shaft'] {
+function shaftUnder({ rig, world, flip: { pull } }: Game): Light['shaft'] {
   const from = Math.floor(rig.x - RIG.halfWidth);
   const to = Math.floor(rig.x + RIG.halfWidth);
-  const y0 = Math.floor(rig.y);
-  const last = Math.floor(rig.y + SIGHT.minUpDown - 0.5);
-  let y1 = y0;
-  while (y1 < last && !isSolid(world, from, y1) && !isSolid(world, to, y1)) y1++;
-  return { x0: from - 1, x1: to + 1, y0, y1 };
+  const row = Math.floor(rig.y);
+  const last = Math.floor(rig.y + pull * (SIGHT.minUpDown - 0.5));
+  let end = row;
+  while (end !== last && !isSolid(world, from, end) && !isSolid(world, to, end)) end += pull;
+  return { x0: from - 1, x1: to + 1, y0: Math.min(row, end), y1: Math.max(row, end) };
 }
 
 export function lightOf(g: Game): Light {

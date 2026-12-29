@@ -42,7 +42,7 @@ it('lets the ice of Bell Frost ring softly under the drill, but not at every til
 it('gives everything that a slam does a sound of its own', () => {
   const at = { x: 10, y: 60 };
   const events: readonly GameEvent[] = [
-    { kind: 'slamReady' }, { kind: 'slam', ...at, rows: 2, smashed: false }, { kind: 'slam', ...at, rows: 2, smashed: true },
+    { kind: 'slamReady' }, { kind: 'slam', ...at, pull: 1, rows: 2, smashed: false }, { kind: 'slam', ...at, pull: 1, rows: 2, smashed: true },
     { kind: 'bossSlammed', ...at }, { kind: 'songBroken', ...at }, { kind: 'hitWasted', why: '' },
   ];
   const sounds = events.map((event) => soundOf(event));

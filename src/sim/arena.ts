@@ -24,7 +24,7 @@ export interface BossState {
   blasted: number;
 }
 
-/** A place on a boss where the rig can stand and drill. */
+/** A place on a boss where the rig can stand and drill. `top` is the row under its feet, so for a rig that falls up it is the lower side of the boss. */
 export interface Platform { readonly left: number; readonly right: number; readonly top: number }
 /** All of something solid, seen from the side. */
 export interface Body extends Platform { readonly bottom: number }

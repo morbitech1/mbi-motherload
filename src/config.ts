@@ -60,6 +60,22 @@ export const CUT = {
   remember: 0.5,
 } as const;
 
+/** Q below ground turns gravity over for the rig and for everything loose. See `flip`. */
+export const FLIP = {
+  /** Seconds that the rig falls up. */
+  seconds: 5,
+  /** Seconds from the end of that to the next time. */
+  wait: 20,
+  /** A boss can turn gravity over for longer than the driver, but no longer than this. */
+  longest: 60,
+  /** What it burns, as a multiple of what the engine burns to fly. */
+  fuel: 2,
+  /** A press counts for so many seconds, because a dig or the wait can be about to end. */
+  remember: 0.5,
+  /** Out of the ground the rig is no faster than this, so the drop back to the ground alone does not hurt. */
+  outSpeed: 9,
+} as const;
+
 /** A charge goes off this long after it was set, or later, when it lands. */
 export const FUSE_SECONDS = 0.7;
 

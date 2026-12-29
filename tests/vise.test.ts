@@ -777,7 +777,7 @@ describe('a broken jaw', () => {
       hold(g, middleOf(bite, bite.gap), 0.2);
       expect(v.jaws[other].out - from).toBeCloseTo(VISE.speed * VISE.lastPace * 0.2, 0);
       // Nothing of the broken one is in the way.
-      expect(bossPlatforms(v, false).every(({ left, right }) => (side === 0 ? right > 3 : left < WORLD.width - 3))).toBe(true);
+      expect(bossPlatforms(v, false, 1).every(({ left, right }) => (side === 0 ? right > 3 : left < WORLD.width - 3))).toBe(true);
       hold(g, middleOf(bite, bite.gap), 30, {}, () => v.turn.kind === 'shut');
       expect(v.jaws[other].out).toBeCloseTo(WORLD.width, 5);
       expect(v.jaws[side].out).toBeLessThanOrEqual(VISE.rest);

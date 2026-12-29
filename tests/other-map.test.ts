@@ -70,7 +70,7 @@ it.each(BOSS_KINDS)('the dust has the colors of the ground on the map of the %s'
   };
   const { light, pebble, dark } = layerAt(map, ROW);
   expect(dustOf((fx) => fx.onRigEvent(g, { kind: 'dug', x: 20, y: ROW }))).toEqual(new Set([light]));
-  expect(dustOf((fx) => fx.onRigEvent(g, { kind: 'slam', x: 20, y: ROW, rows: 2, smashed: false }))).toEqual(new Set([light]));
+  expect(dustOf((fx) => fx.onRigEvent(g, { kind: 'slam', x: 20, y: ROW, pull: 1, rows: 2, smashed: false }))).toEqual(new Set([light]));
   g.rig.action = { kind: 'digging', dir: 'down', tx: 20, ty: ROW, fromX: 20.5, fromY: ROW, elapsed: 0, duration: 1 };
   expect(dustOf((fx) => fx.emitRigTrail(g, 1))).toEqual(new Set([light]));
   vi.mocked(Math.random).mockRestore();

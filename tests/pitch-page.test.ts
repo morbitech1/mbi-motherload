@@ -272,7 +272,7 @@ describe('the sign of the Listener', () => {
       if (loaded.kind !== 'loaded') throw new Error('the save did not load');
       return loaded.game;
     };
-    const charge = { x: 20.5, y: spot.floor - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 0, fuse: 0.5, seenBelow: spot.floor } as const;
+    const charge = { x: 20.5, y: spot.floor - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 0, fuse: 0.5, on: null, seenBelow: spot.floor } as const;
     for (const [name, act, charges, after] of [
       ['a burst', { kind: 'rise', left: 0.02, spot, blind: false }, [], 'burst'],
       ['a charge', { kind: 'rise', left: 0.02, spot, blind: false }, [charge], 'burst'],

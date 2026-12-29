@@ -3,7 +3,7 @@ import { bossStrength } from '../data/bosses';
 import { approach, clamp, pick, smoothstep } from '../util';
 import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { climbSpeed } from './rig';
-import { endFall, hitRig, loadRatio, partValue, win, type Game } from './state';
+import { endFall, hitRig, loadRatio, partValue, win, type Game, type Pull } from './state';
 
 /**
  * The left and the right wall of the chamber are its jaws. They close over all rows at once. One tooth is missing in
@@ -282,8 +282,8 @@ function roomAt(v: Vise, side: Side, y: number): { readonly top: number; readonl
   return null;
 }
 
-/** A jaw is as solid as ground. The rig can stand on it in its shaft, in the gap, and beside the hinge. */
-export function visePlatforms(v: Vise): readonly Platform[] {
+/** A jaw is as solid as ground. The rig can stand on it in its shaft, in the gap, and beside the hinge. One that falls up stands under the roof of the same rooms. */
+export function visePlatforms(v: Vise, pull: Pull = 1): readonly Platform[] {
   const bite = biteOf(v);
   if (!bite || !isOut(v)) return [];
   return wholeSides(v).flatMap((side) => {
@@ -292,10 +292,10 @@ export function visePlatforms(v: Vise): readonly Platform[] {
       const [a, b] = [across(side, out - depth), across(side, out)];
       return { left: Math.min(a, b), right: Math.max(a, b), top };
     };
-    const below = (slot: number): number => slotTop(bite, slot) + VISE.slotRows;
+    const end = (slot: number): number => slotTop(bite, slot) + (pull > 0 ? VISE.slotRows : 0);
     return [
-      from(out, CEILING), from(VISE.gapDepth, below(bite.gap)),
-      ...(bite.opened === side ? [from(roomDepth(v.jaws[side]), below(bite.crack))] : []),
+      ...(pull > 0 ? [from(out, CEILING)] : []), from(VISE.gapDepth, end(bite.gap)),
+      ...(bite.opened === side ? [from(roomDepth(v.jaws[side]), end(bite.crack))] : []),
     ];
   });
 }

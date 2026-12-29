@@ -373,7 +373,7 @@ describe('an ending that the page closed on', () => {
       reload();
       click('summary');
       expect(menuTitle()).toBe(`You beat the ${bossTitle(bossNumber, bossKinds ?? 2)}`);
-      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch', 'Short cut'].slice(0, bossKinds ?? 2)[bossNumber]);
+      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch', 'Short cut', 'Wrong way up'].slice(0, bossKinds ?? 2)[bossNumber]);
     }
   });
 
@@ -418,7 +418,7 @@ describe('the radio in a fight', () => {
     const keeper = keeperOf(game);
     // As if the driver had read what came before.
     Object.assign(keeper, { hp: saidHalf ? 1 : 200, saidHalf, reading: 0 });
-    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
+    if (saidHalf) game.charges.push({ x: keeper.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, on: null, seenBelow: FLOOR });
     play(0.5);
     const next = radioFor(0).find((m) => m.trigger.kind === kind);
     expect(text('#radio p')).not.toBe('');
@@ -527,7 +527,7 @@ describe('a run that is won', () => {
     keeperOf(again).reading = 0;
     again.items.breach = 1;
     Object.assign(again.rig, { x: keeperOf(again).x, y: keeperOf(again).y - 2 });
-    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, seenBelow: FLOOR });
+    again.charges.push({ x: keeperOf(again).x, y: keeperOf(again).y, vy: 0, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.01, on: null, seenBelow: FLOOR });
     const messages = run(again, 1).flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []));
     expect(messages).toEqual(['half', 'fall']);
     expect(again.status.kind).toBe('won');

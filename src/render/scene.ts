@@ -355,7 +355,7 @@ export class Scene {
     ctx.save();
     ctx.translate(rig.x, rig.y);
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
-    if (rig.slamming) drawBallast(ctx, slamRows(fallen(rig)), canSmash(fallen(rig)), time);
+    if (rig.slamming) drawBallast(ctx, slamRows(fallen(g)), canSmash(fallen(g)), time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
       dig: digging,
