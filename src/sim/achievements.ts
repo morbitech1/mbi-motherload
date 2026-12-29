@@ -46,7 +46,7 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
     case 'bossAwake': return g.boss.kind === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
     case 'bossBeaten': return g.boss.kind === goal.boss && (goal.without ? news.bossFell && !g.feats[SPOILED_BY[goal.without]] : g.boss.mode === 'fallen');
     // The Works never takes a part back, so the rig had no better one at any time in the fight.
-    case 'thinShield': return news.bossFell && g.upgrades.cooling <= goal.tier;
+    case 'thinShield': return news.bossFell && (goal.boss === undefined || g.boss.kind === goal.boss) && g.upgrades.cooling <= goal.tier;
     case 'edges': return Math.min(g.feats.leftEdge, g.feats.rightEdge) >= goal.row;
     case 'sale': return g.stats.oreSold > 0;
     case 'tiles': return g.stats.tilesDug >= goal.count;

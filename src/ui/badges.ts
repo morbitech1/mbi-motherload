@@ -19,6 +19,13 @@ const KEEPER = '<path d="M1.5 21.5 2.5 12l3.7 3L7.5 6l3 5L12.5 1.5 15 11l3-5 .5 
 const bell = (x: number, y: number, size: number, color: string): string =>
   `<path d="M${x - 0.25 * size} ${y - size}h${0.5 * size}l${0.18 * size} ${0.62 * size} ${0.24 * size} ${0.38 * size}h${-1.34 * size}l${0.24 * size} ${-0.38 * size}z" fill="${color}"/>`;
 
+/** A shield that is only filled to a third, over the lower part of a boss. */
+const thinShield = (x: number, y: number): string => {
+  const outline = `M${x - 5.2} ${y}h10.4v5.2c0 3.4-2.2 5.2-5.2 6.8-3-1.6-5.2-3.4-5.2-6.8z`;
+  return `<path class="gap" d="${outline}" fill="none" stroke-width="4.2"/><path d="${outline}" fill="#7fd6e6"/>`
+    + `<path class="hole" d="M${x - 3.9} ${y + 1.3}h7.8v5.2h-7.8z" fill="#1b1424" stroke="none"/>`;
+};
+
 const gem = (row: number, column: number, color: string): string =>
   `<path d="M${12 + (column - row / 2) * 5.8} ${1 + row * 5.6}l2.4 2.5-2.4 2.5-2.4-2.5z" fill="${color}" stroke-width="0.8"/>`;
 
@@ -55,23 +62,29 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
   beat: `${KEEPER}<path class="cut" d="M6 15l3.5 3.5M9.5 15 6 18.5M14.5 15l3.5 3.5M18 15l-3.5 3.5" fill="none" stroke-width="1.6"/>`,
   quiet: '<rect x="8.8" y="9" width="6.4" height="10.5" rx="1" fill="#ef6a5b"/><path d="M12 9c0-3 4-1.5 4-4.5" fill="none" stroke-width="1.6"/>'
     + '<path class="gap" d="M5 19 19 5" fill="none" stroke-width="4.4"/><circle cx="12" cy="12" r="10" fill="none" stroke="#f2b14a" stroke-width="2.2"/><path d="M5 19 19 5" fill="none" stroke="#f2b14a" stroke-width="2.2"/>',
+  thinKeeper: `${KEEPER}${thinShield(12, 10.6)}`,
   hum: '<path d="M1.5 2.5h21" fill="none" stroke-width="2"/><path d="M5 2.5v5M12 2.5V10M19 2.5v5" fill="none"/>'
     + `${bell(5, 15, 7.5, '#d93a72')}${bell(19, 15, 7.5, '#d93a72')}${bell(12, 19, 9.5, '#ff9dbb')}<circle cx="12" cy="20.8" r="1.6" fill="#ffd98a"/>`,
   choir: `${bell(12, 21.5, 19, '#d93a72')}<path class="cut" d="M12.5 2.5 9.5 8l4.5 4-4 4 2.5 5.5" fill="none" stroke-width="1.8"/>`,
   offbeat: `<path d="M1.5 21.5 3 17l2 3 2-4.5 2.5 4 2.5-4 2.5 4L17 15.5 19 20l2-3 1.5 4.5z" fill="#ff9a4a"/>`
     + `<path class="gap" d="M4 12.5h16" fill="none" stroke-width="1.4" stroke-dasharray="2 2"/>${bell(12, 10.5, 9, '#ff9dbb')}`,
+  thinChoir: `${bell(11.7, 19.5, 16, '#ff9dbb')}${thinShield(17.3, 10.6)}`,
   rumble: '<path d="M1.5 21.5V15l4 1.5 3-2.5 3.5 3 3.5-3 3 2.5 4-1.5v6.5z" fill="#8a5a90"/>'
     + '<path d="M4 10c1.5-2 3-2 4 0s2.5 2 4 0 2.5-2 4 0 2.5 2 4 0M6.5 5c1.2-1.6 2.4-1.6 3.5 0s2.8 1.6 4 0 2.4-1.6 3.5 0" fill="none" stroke="#c9bfae" stroke-width="2"/>',
   listener: '<path d="M2 21.5V9C2 4 5 2 7.5 1.5L8.5 6v15.5zM22 21.5V9c0-5-3-7-5.5-7.5L15.5 6v15.5z" fill="#c9bfae"/>'
     + '<path d="M8.5 6.5l3 1.5-3 1.5zM15.5 6.5l-3 1.5 3 1.5zM8.5 11l2.5 1.3-2.5 1.3zM15.5 11 13 12.3l2.5 1.3z" fill="#fffaf0" stroke-width="0.8"/><path class="hole" d="M8.5 21.5c0-6 7-6 7 0z" fill="#ff7a4a"/>',
   untouched: '<path d="M1.5 21.5V17h5l1.5-4.5h8l1.5 4.5h5v4.5z" fill="#8a5a90"/><path class="cut" d="M9 21.5l1-5.5M15 21.5l-1-5.5" fill="none"/>'
     + '<path d="M16 2.5c2.8.2 4.3 2 4 5.5H8.5C8.3 4.2 10.2 2.2 13 2.2c1 0 2 .1 3 .3z" fill="#3fae9f"/><path d="M1.5 4h4M3 7h3" fill="none" stroke="#f2b14a" stroke-width="1.8"/>',
+  thinListener: '<path d="M1.5 21.5V9C1.5 4 4 2 6.5 1.5L7.5 6v15.5zM22.5 21.5V9c0-5-2.5-7-5-7.5L16.5 6v15.5z" fill="#c9bfae"/>'
+    + `<path d="M7.5 4.5l3.5 1.7-3.5 1.7zM16.5 4.5 13 6.2l3.5 1.7z" fill="#fffaf0" stroke-width="0.8"/>${thinShield(12, 10.6)}`,
   jaws: '<path d="M1.5 2h5v20h-5zM17.5 2h5v20h-5z" fill="#5c6672"/>'
     + '<path d="M6.5 3l4 2.3-4 2.3zM6.5 9l4 2.3-4 2.3zM6.5 16.4l4 2.3-4 2.3zM17.5 3l-4 2.3 4 2.3zM17.5 9l-4 2.3 4 2.3zM17.5 16.4l-4 2.3 4 2.3z" fill="#fffaf0" stroke-width="0.8"/>',
   vise: '<path d="M1.5 2h5v20h-5zM17.5 2h5v20h-5z" fill="#5c6672"/><path d="M6.5 3l4 2.3-4 2.3zM17.5 16.4l-4 2.3 4 2.3z" fill="#fffaf0" stroke-width="0.8"/>'
     + '<circle cx="6.5" cy="14.5" r="3" fill="#f2b14a"/><circle cx="17.5" cy="8.5" r="3" fill="#f2b14a"/><path class="cut" d="M4.6 12.6l3.8 3.8M15.6 6.6l3.8 3.8" fill="none" stroke-width="1.5"/>',
   unbitten: '<path d="M1.5 1.5h21V5l-3 3.5L16.5 5l-3 3.5h-3L7.5 5l-3 3.5L1.5 5zM1.5 22.5h21V20l-3-3-3 3-3-3h-3l-3 3-3-3-3 3z" fill="#fffaf0"/>'
     + '<path d="M6 15.5c-.3-4 1.8-5.5 5-5.5s5.2 1.5 5 5.5z" fill="#3fae9f"/><circle class="hole" cx="12.8" cy="12.6" r="1.3" fill="#ffe3a1"/>',
+  thinVise: '<path d="M1.5 2h4v20h-4zM18.5 2h4v20h-4z" fill="#5c6672"/>'
+    + `<path d="M5.5 2.8l4.5 2.4-4.5 2.4zM18.5 2.8 14 5.2l4.5 2.4z" fill="#fffaf0" stroke-width="0.8"/>${thinShield(12, 10.6)}`,
   curtain: '<path d="M1.5 3h21" fill="none" stroke-width="2"/><path d="M3 4.5h18v14.8l-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2L3 19.3z" fill="#cfe9ec"/>'
     + '<path class="cut" d="M6.2 6.5v11M17.8 6.5v11" fill="none"/><path class="hole" d="M12 6.5l3.2 4.8L12 17.5l-3.2-6.2z" fill="#d93a72"/>',
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'

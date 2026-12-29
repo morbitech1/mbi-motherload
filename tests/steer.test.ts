@@ -1406,7 +1406,7 @@ describe('achievements and presses on the game', () => {
     for (const event of ['pointerenter', 'pointermove'] as const) badge().dispatchEvent(new PointerEvent(event, { ...other, bubbles: event === 'pointermove' }));
     expect(detail()).toContain(ACHIEVEMENTS.tiles.how);
     button('badge-0').dispatchEvent(new PointerEvent('pointerenter', other));
-    expect(detail()).toBe('Not unlocked yet');
+    expect(detail()).toContain(ACHIEVEMENTS.depth100.how);
     clock += 1000;
     for (const event of ['pointerdown', 'pointerup'] as const) badge().dispatchEvent(new PointerEvent(event, { ...other, bubbles: true }));
     badge().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
