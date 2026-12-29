@@ -7,7 +7,7 @@ import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
+import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf, look, sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
@@ -24,6 +24,13 @@ const open = (g: Game, from: number, to: number, top = TOP, bottom = FLOOR_ROW -
   for (let y = top; y <= bottom; y++) for (let x = from; x <= to; x++) setCell(g.world, x, y, CELL.empty);
 };
 const pack = (g: Game): void => { g.world.cells.fill(CELL.loose, CEILING * WORLD.width); };
+
+/** Packs the chamber again, with a hollow of 7 by 3 around column 15. So there is ground on every side of it. */
+function small(g: Game): Game {
+  pack(g);
+  open(g, 12, 18, FLOOR_ROW - 3);
+  return g;
+}
 
 /** A packed chamber with one long hollow, from column 5 to column 25. The rig stands in it, and the Listener is awake. */
 function inFight(x = 15.5, bossNumber = 2, seed = 1): Game {
@@ -145,7 +152,7 @@ describe('the chamber of the Listener', () => {
     const g = inFight(6.5);
     open(g, 28, 36);
     g.seen.fill(0);
-    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32), shakeAt: 0 }] satisfies Act[]) {
+    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32), shakeAt: 0 }] satisfies Act[]) {
       act(g, next);
       run(g, DT);
       for (const [x, y] of [[31, FLOOR_ROW - 1], [33, TOP + 1], [32, FLOOR_ROW]] as const) expect(sightAt(g, x, y), `${next.kind} ${x}`).toBe('lit');
@@ -289,7 +296,7 @@ describe('what the Listener hears', () => {
 });
 
 describe('where and when it comes up', () => {
-  it('shows its sign for more than a second, at the noise, and the arrow points there from below', () => {
+  it('shows its sign at the noise, and the arrow points there from below', () => {
     const g = fixDice(inFight(25.5), 0);
     listenerOf(g).x = 20;
     startDig(g, { right: true });
@@ -300,8 +307,7 @@ describe('where and when it comes up', () => {
     const danger = dangerAt(g);
     expect(danger).toMatchObject({ x: 25.5 });
     expect(danger?.y).toBeGreaterThan(FLOOR_ROW);
-    expect(until(g, () => kindOf(g) === 'burst')).toBeCloseTo(LISTENER.riseSeconds, 1);
-    expect(LISTENER.riseSeconds).toBeGreaterThan(1);
+    expect(until(g, () => kindOf(g) === 'burst')).toBeGreaterThanOrEqual(LISTENER.riseSeconds - 2 * DT);
   });
 
   it('never shows a sign for less than three quarters of a second, however often it was beaten', () => {
@@ -469,7 +475,7 @@ describe('its throat', () => {
     const { act: now } = listenerOf(stays);
     expect(now.kind).toBe('gape');
     expect(now.left).toBeCloseTo(LISTENER.closeSeconds, 1);
-    expect(now.left).toBeGreaterThan(0.8);
+    expect(now.left).toBeGreaterThanOrEqual(LISTENER.minSign);
     const events = run(stays, LISTENER.closeSeconds + 0.1);
     expect(kinds(events)).toContain('snap');
     expect(hits(events)).toBe(1);
@@ -552,7 +558,7 @@ describe('Down next to its open throat', () => {
       for (const [input, isHeld] of [[{ down: true }, true], [{}, false]] as const) {
         const g = inFight(15.5 + dx);
         g.upgrades.drill = 1;
-        act(g, { kind: 'burst', left: 0.2, spot: spot(15, FLOOR_ROW, side), stuck: true, again: false, blind: false });
+        act(g, { kind: 'burst', left: 0.2, spot: spot(15, FLOOR_ROW, side), stuck: true, blind: false });
         g.rig.mercy = 1;
         run(g, 0.1, { down: true });
         expect(g.rig.action).toMatchObject({ kind: 'digging', dir: 'down' });
@@ -622,7 +628,7 @@ describe('Down next to its open throat', () => {
 
   it('digs as always once it is gone', () => {
     const g = beside('below', 2);
-    act(g, { kind: 'sink', left: 1e6, spot: spot(15), again: false });
+    act(g, { kind: 'sink', left: 1e6, spot: spot(15) });
     expect(kinds(run(g, 0.3, { down: true }))).toContain('digStart');
   });
 });
@@ -903,8 +909,8 @@ describe('a charge as bait', () => {
     const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next), false).map((platform) => platform.top);
     expect(top({ kind: 'gape', left: 1, spot: spot(15), shakeAt: 0 })).toEqual([FLOOR_ROW]);
     expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
-    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false, blind: false })).toEqual([]);
-    expect(top({ kind: 'sink', left: 1, spot: spot(15), again: false })).toEqual([]);
+    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, blind: false })).toEqual([]);
+    expect(top({ kind: 'sink', left: 1, spot: spot(15) })).toEqual([]);
   });
 
   it('does nothing if it falls in from the shaft, and the Listener says why', () => {
@@ -935,41 +941,376 @@ describe('a charge as bait', () => {
   });
 });
 
-describe('below half of its health', () => {
-  const missed = (share: number, spotAt = 32): Game => {
+describe('after it came for a noise', () => {
+  /** Lets it come up at column 32, far from the rig, as if a noise there had called it, and stops as it goes back into the ground. */
+  function called(share: number, more: number, x = 15.5): Game {
+    const g = small(inFight(x));
+    g.rig.mercy = 1e9;
+    const l = act(g, { kind: 'rise', left: DT, spot: spot(32), blind: false });
+    Object.assign(l, { hp: listenerHealth(g.bossNumber) * share, more, sides: ['below'] });
+    until(g, () => kindOf(g) === 'sink');
+    return g;
+  }
+  /** The sides of all attacks from now on, until it roams again. */
+  function rest(g: Game): readonly Side[] {
+    const sides: Side[] = [];
+    let last: Act | null = null;
+    until(g, () => {
+      const { act: now } = listenerOf(g);
+      // It opens a lot of ground on its way, and then it could only come from below.
+      if (now.kind === 'sink' && now !== last) small(g);
+      if (now.kind === 'rise' && now !== last) { sides.push(now.spot.side); expect(now.blind).toBe(true); }
+      last = now;
+      return now.kind === 'roam';
+    }, {}, 60);
+    return sides;
+  }
+
+  it('comes for the rig itself as often as it has planned, and each time from another side than before', () => {
+    for (const more of [0, 1, 2, 5]) for (const share of [1, 0.4]) {
+      const sides = ['below', ...rest(called(share, more))];
+      expect(sides, `${more} times at ${share}`).toHaveLength(more + 1);
+      for (const [i, side] of sides.entries()) expect(side, `${i} of ${sides.join()}`).not.toBe(sides[i + 1]);
+    }
+  });
+
+  it('goes to where the rig is then, and leaves one in the shaft alone', () => {
+    const g = called(1, 3, 17.5);
+    until(g, () => kindOf(g) === 'rise');
+    expect(spotOf(g).column).toBe(17);
+    const away = called(1, 3);
+    putInCell(away, 30, CEILING - 2);
+    until(away, () => kindOf(away) !== 'sink');
+    expect(kindOf(away)).toBe('roam');
+  });
+
+  it('plans none or one of these while it has more than half of its health, and one or two below that', () => {
+    const plans = (share: number): ReadonlySet<number> => new Set(Array.from({ length: 40 }, (_, seed) => {
+      const g = inFight(15.5, 2, seed + 1);
+      const l = listenerOf(g);
+      Object.assign(l, { hp: listenerHealth(g.bossNumber) * share, more: 5, lost: 400 });
+      use(g, 'cap');
+      until(g, () => kindOf(g) === 'rise' || kindOf(g) === 'feint');
+      expect(l.lost).toBe(0);
+      return l.more;
+    }));
+    expect(plans(0.6)).toEqual(new Set([0, 1]));
+    expect(plans(0.4)).toEqual(new Set([1, 2]));
+  });
+
+  it('comes once more for each 55 health that it lost in its throat, but never more than 7 times', () => {
+    const after = (lost: number): number => {
+      const g = inFight(8.5);
+      const l = act(g, { kind: 'gape', left: 0.05, spot: spot(15), shakeAt: 0 });
+      Object.assign(l, { more: 1, lost });
+      until(g, () => kindOf(g) === 'sink');
+      return l.more;
+    };
+    expect([54, 55, 220, 1e4].map(after)).toEqual([1, 2, 5, 7]);
+    // All that hurts it counts.
+    const g = inFight();
+    const { lost } = listenerOf(g);
+    hurtListener(g, listenerOf(g), 60);
+    expect(listenerOf(g).lost).toBe(lost + 60);
+  });
+
+  it('comes for the engine only once, because nothing was loud', () => {
     const g = inFight();
     g.rig.mercy = 1e9;
-    listenerOf(g).hp = listenerHealth(g.bossNumber) * share;
-    act(g, { kind: 'rise', left: DT, spot: spot(spotAt), blind: false });
-    until(g, () => kindOf(g) === 'sink' || kindOf(g) === 'gape');
-    until(g, () => kindOf(g) !== 'sink');
-    return g;
+    listenerOf(g).hp = listenerHealth(g.bossNumber) * 0.4;
+    act(g, { kind: 'listen', left: DT, of: LISTENS }).quiet = LISTENER.patience - 1;
+    until(g, () => kindOf(g) === 'rise');
+    expect(rest(g).slice(1)).toEqual([]);
+  });
+});
+
+describe('the side that it comes from', () => {
+  /** Calls it with a charge at the rig, and gives the place that it picks. */
+  function comes(g: Game): Spot {
+    act(g, { kind: 'roam', left: 1e6 });
+    g.charges.length = 0;
+    use(g, 'cap');
+    until(g, () => 'spot' in listenerOf(g).act);
+    return spotOf(g);
+  }
+
+  it('is any of the four, and never the same more than twice in a row', () => {
+    const g = small(inFight());
+    g.rig.mercy = 1e9;
+    const sides = Array.from({ length: 200 }, () => comes(g).side);
+    for (const side of ['below', 'left', 'right', 'above'] as const) {
+      expect(sides.filter((it) => it === side).length, side).toBeGreaterThan(25);
+    }
+    expect(sides.some((side, i) => side === sides[i + 1])).toBe(true);
+    expect(sides.some((side, i) => side === sides[i + 1] && side === sides[i + 2])).toBe(false);
+  });
+
+  /** All sides that it takes for a charge at the rig, with the ground as it is. */
+  const sidesAt = (g: Game): readonly Side[] => {
+    const found = new Set(Array.from({ length: 60 }, () => comes(g).side));
+    return (['below', 'left', 'right', 'above'] as const).filter((side) => found.has(side));
   };
 
-  it('comes a second time after a miss, under the rig, but not a third time', () => {
-    expect(kindOf(missed(0.6))).toBe('roam');
-    const g = missed(0.4);
-    expect([kindOf(g), spotOf(g).column]).toEqual(['rise', 15]);
-    until(g, () => kindOf(g) === 'sink');
-    until(g, () => kindOf(g) !== 'sink');
-    expect(kindOf(g)).toBe('roam');
+  it('has ground to come out of: not the air above a high hollow, and not a side of the map', () => {
+    expect(sidesAt(small(inFight()))).toEqual(['below', 'left', 'right', 'above']);
+    const high = small(inFight());
+    open(high, 14, 16, CEILING);
+    expect(sidesAt(high)).toEqual(['below', 'left', 'right']);
+    const corner = inFight();
+    pack(corner);
+    open(corner, 0, 2, FLOOR_ROW - 3);
+    Object.assign(corner.rig, { x: 0.5 });
+    expect(sidesAt(corner)).toEqual(['below', 'right', 'above']);
   });
 
-  it('does not come a second time for a rig in the shaft', () => {
-    const g = missed(0.4);
-    expect(kindOf(g)).toBe('rise');
-    act(g, { kind: 'sink', left: 0.1, spot: spot(32), again: true });
-    putInCell(g, 30, CEILING - 2);
-    until(g, () => kindOf(g) !== 'sink');
-    expect(kindOf(g)).toBe('roam');
+  it('can be on the other side of a hollow, but not at the end of a long tunnel', () => {
+    const tunnel = (to: number): Game => {
+      const g = inFight(8.5);
+      pack(g);
+      open(g, 7, to);
+      return g;
+    };
+    // From the right, it needs room for itself first.
+    const far = 8 + LISTENER.rows - LISTENER.past - 1;
+    expect(sidesAt(tunnel(far + LISTENER.crosses))).toContain('right');
+    expect(sidesAt(tunnel(far + LISTENER.crosses + 1))).not.toContain('right');
   });
 
-  it('does not do that after it hung in a hollow, so there is time to get away', () => {
-    const g = missed(0.4, 20);
-    expect(kindOf(g)).toBe('gape');
-    until(g, () => kindOf(g) === 'sink');
-    until(g, () => kindOf(g) !== 'sink');
-    expect(kindOf(g)).toBe('roam');
+  it('is always below if there is no ground anywhere', () => {
+    const g = inFight();
+    open(g, 0, WORLD.width - 1, CEILING, FLOOR - 1);
+    g.rig.y = FLOOR - RIG.halfHeight;
+    expect(sidesAt(g)).toEqual(['below']);
+  });
+
+  it.each([
+    ['below', { left: 14, right: 17, top: FLOOR_ROW - 4, bottom: FLOOR }],
+    ['above', { left: 14, right: 17, top: CEILING, bottom: FLOOR_ROW }],
+    ['left', { left: 0, right: 17, top: FLOOR_ROW - 3, bottom: FLOOR_ROW }],
+    ['right', { left: 14, right: WORLD.width, top: FLOOR_ROW - 3, bottom: FLOOR_ROW }],
+  ] as const)('from %s, it hits all of its way, and nothing beside that', (side, way) => {
+    const at = (x: number, y: number): number => {
+      const g = inFight();
+      open(g, 0, WORLD.width - 1, CEILING, FLOOR - 1);
+      act(g, { kind: 'rise', left: DT, spot: spot(15, FLOOR_ROW, side), blind: true });
+      Object.assign(g.rig, { x, y, vx: 0, vy: 0, grounded: false });
+      return hits(run(g, 2 * DT));
+    };
+    const [x, y] = [(way.left + way.right) / 2, (way.top + way.bottom) / 2];
+    const inside = [[x, y], [way.left + 0.3, y], [way.right - 0.3, y], [x, way.top + 0.2], [x, way.bottom - 0.4]] as const;
+    expect(inside.map(([a, b]) => at(a, b))).toEqual([1, 1, 1, 1, 1]);
+    const outside = [
+      ...(way.left > 0 ? [[way.left - 0.5, y]] : []), ...(way.right < WORLD.width ? [[way.right + 0.5, y]] : []),
+      ...(way.top > CEILING ? [[x, way.top - 0.5]] : []), ...(way.bottom < FLOOR ? [[x, way.bottom + 0.5]] : []),
+    ].filter(([a = 0]) => a > 0.4 && a < WORLD.width - 0.4);
+    expect(outside.length).toBeGreaterThanOrEqual(3);
+    expect(outside.map(([a = 0, b = 0]) => at(a, b))).toEqual(outside.map(() => 0));
+  });
+
+  it.each(['below', 'left', 'right', 'above'] as const)('is where the red arrow points from the moment that the sign shows: %s', (side) => {
+    const g = inFight(15.9);
+    act(g, { kind: 'rise', left: 1, spot: spot(15, FLOOR_ROW, side), blind: false });
+    const danger = dangerAt(g);
+    const [dx, dy] = [(danger?.x ?? 0) - g.rig.x, (danger?.y ?? 0) - g.rig.y];
+    const points = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'above' : 'below';
+    expect(points).toBe(side);
+  });
+});
+
+describe('how many noises it takes', () => {
+  /** Digs tile after tile until it comes, and counts them. */
+  function noises(seed: number, prepare: (g: Game) => void = () => {}): { readonly count: number; readonly stirs: readonly number[] } {
+    const g = inFight(15.5, 2, seed);
+    prepare(g);
+    const stirs: number[] = [];
+    for (let count = 1; count <= 5; count++) {
+      Object.assign(g.rig, { x: 25.5, y: ON_FLOOR, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
+      setCell(g.world, 26, FLOOR_ROW - 1, CELL.loose);
+      const events = run(g, 0.5, { right: true });
+      for (const event of events) if (event.kind === 'stirred') stirs.push(event.times);
+      if (kindOf(g) !== 'roam') return { count, stirs };
+      run(g, 0.6);
+    }
+    throw new Error('it never came');
+  }
+
+  it('is one, two, or three for the drill, about as often each, and each one that it lets pass stirs it', () => {
+    const all = Array.from({ length: 90 }, (_, i) => noises(i + 1));
+    for (const count of [1, 2, 3]) expect(all.filter((it) => it.count === count).length, `${count}`).toBeGreaterThan(15);
+    for (const { count, stirs } of all) expect(stirs).toEqual([1, 2].slice(0, count - 1));
+  });
+
+  it('is always one for all that is louder', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = inFight(15.5, 2, seed);
+      use(g, 'cap');
+      expect(kindOf(g)).toBe('come');
+    }
+  });
+
+  it('starts from the beginning after each time that it came', () => {
+    const g = fixDice(inFight(25.5), 0.99);
+    listenerOf(g).passed = 2;
+    startDig(g, { right: true });
+    until(g, () => 'spot' in listenerOf(g).act);
+    expect(listenerOf(g).passed).toBe(0);
+  });
+
+  it('leaves time to make the next noise, because it stays awake after one that it let pass', () => {
+    const g = fixDice(inFight(25.5), 0.99);
+    listenerOf(g).act.left = 0.2;
+    startDig(g, { right: true });
+    expect(listenerOf(g).passed).toBe(1);
+    expect(until(g, () => kindOf(g) === 'listen')).toBeGreaterThan(LISTENER.stirSeconds - 0.1);
+  });
+});
+
+describe('a false sign', () => {
+  /** Below half of its health, with a charge that called it. */
+  function lies(seed: number, share = 0.4): Game {
+    const g = small(inFight(15.5, 2, seed));
+    listenerOf(g).hp = listenerHealth(g.bossNumber) * share;
+    use(g, 'cap');
+    until(g, () => 'spot' in listenerOf(g).act);
+    return g;
+  }
+
+  it('comes first in three of four attacks below half of its health, and never above that', () => {
+    const share = (hp: number): number => Array.from({ length: 80 }, (_, i) => kindOf(lies(i + 1, hp))).filter((kind) => kind === 'feint').length / 80;
+    expect(share(0.6)).toBe(0);
+    expect(share(0.4)).toBeGreaterThan(0.6);
+    expect(share(0.4)).toBeLessThan(0.9);
+  });
+
+  it('shows another side than the one that it comes from, for at least 0.75 s, and the real sign follows for as long', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const g = lies(seed);
+      const { act: now } = listenerOf(g);
+      if (now.kind !== 'feint') continue;
+      expect(now.lie.side).not.toBe(now.spot.side);
+      expect(until(g, () => kindOf(g) !== 'feint')).toBeGreaterThanOrEqual(LISTENER.minSign - 2 * DT);
+      expect(listenerOf(g).act).toMatchObject({ kind: 'rise', spot: now.spot });
+      expect(until(g, () => kindOf(g) !== 'rise')).toBeCloseTo(LISTENER.minSign, 1);
+    }
+  });
+
+  it('does not fool the red arrow, which points to the real side from its first moment', () => {
+    const g = inFight(15.9);
+    act(g, { kind: 'feint', left: 0.8, lie: spot(15, FLOOR_ROW, 'above'), spot: spot(15, FLOOR_ROW, 'left'), blind: false });
+    const danger = dangerAt(g);
+    expect(danger?.x).toBeLessThan(g.rig.x - 3);
+    expect(Math.abs((danger?.y ?? 0) - g.rig.y)).toBeLessThan(2);
+    expect(danger?.soon).toBeCloseTo(0.8 + LISTENER.minSign);
+  });
+
+  it('hits nothing', () => {
+    const g = inFight();
+    act(g, { kind: 'feint', left: 0.3, lie: spot(15, FLOOR_ROW, 'above'), spot: spot(32), blind: false });
+    expect(hits(run(g, 0.3 + LISTENER.minSign + LISTENER.burstSeconds))).toBe(0);
+  });
+});
+
+describe('a sign for a rig that has to drill its way out', () => {
+  /** The rig in a cell of its own, and it is about to come for that from this side. */
+  function boxedIn(drill: number, side: Side, prepare: (g: Game) => void = () => {}): number {
+    const g = inFight();
+    Object.assign(g.upgrades, { drill });
+    pack(g);
+    putInCell(g, 15, FLOOR_ROW - 1);
+    prepare(g);
+    const l = act(g, { kind: 'sink', left: DT, spot: spot(32, FLOOR_ROW, side === 'below' ? 'above' : 'below') });
+    const others = (['below', 'left', 'right', 'above'] as const).filter((it) => it !== side);
+    // The dice only leave this side.
+    for (let seed = 0; seed < 200; seed++) {
+      const copy = load(serialize(g));
+      Object.assign(copy.rng, { state: seed * 7919 + 1 });
+      Object.assign(listenerOf(copy), { more: 1 });
+      run(copy, 2 * DT);
+      const { act: now } = listenerOf(copy);
+      if (now.kind === 'rise' && now.spot.side === side) return now.left;
+    }
+    throw new Error(`it never came from ${side}, only from ${others.join()} (${l.act.kind})`);
+  }
+
+  it('lasts as long as its drill needs, so a slower drill gets a longer one', () => {
+    const [slow, fast] = [boxedIn(3, 'below'), boxedIn(5, 'below')];
+    expect(slow).toBeGreaterThan(fast + 0.2);
+    expect(fast).toBeGreaterThanOrEqual(LISTENER.climbSeconds - 2 * DT);
+  });
+
+  it('is as short as they get with open air next to the rig', () => {
+    expect(boxedIn(3, 'below', (g) => { open(g, 12, 15, FLOOR_ROW - 1); })).toBeCloseTo(LISTENER.quickSeconds, 1);
+    expect(boxedIn(3, 'below', (g) => { open(g, 14, 15, FLOOR_ROW - 1); })).toBeGreaterThan(1.2);
+    // The way it comes from is no way out.
+    expect(boxedIn(3, 'left', (g) => { open(g, 12, 15, FLOOR_ROW - 1); })).toBeGreaterThan(1.2);
+    expect(boxedIn(3, 'left', (g) => { open(g, 15, 18, FLOOR_ROW - 1); })).toBeCloseTo(LISTENER.quickSeconds, 1);
+  });
+
+  it.each([3, 4, 5])('is long enough to get out with parts of tier index %d, from every side', (tier) => {
+    for (const side of ['below', 'left', 'right', 'above'] as const) {
+      const seconds = boxedIn(tier, side);
+      const g = inFight();
+      for (const part of ['drill', 'engine'] as const) g.upgrades[part] = tier;
+      pack(g);
+      putInCell(g, 15, FLOOR_ROW - 1);
+      const escapes = ([{ left: true }, { right: true }, { down: true }] as const).some((input) => {
+        const copy = load(serialize(g));
+        act(copy, { kind: 'rise', left: seconds, spot: spot(15, FLOOR_ROW, side), blind: true });
+        // Three tenths of a second go by before the driver does anything.
+        run(copy, 0.3);
+        return hits(run(copy, seconds + LISTENER.burstSeconds, input)) === 0;
+      });
+      expect(escapes, side).toBe(true);
+    }
+  });
+});
+
+describe('the shaking of its head', () => {
+  const shakes = (x: number, y = ON_FLOOR): number => {
+    const g = inFight(x);
+    act(g, { kind: 'gape', left: 2.5, spot: spot(15), shakeAt: 2.4 });
+    Object.assign(g.rig, { y });
+    return hits(run(g, 0.1 + LISTENER.shakeSeconds + 0.1, { up: y < ON_FLOOR }));
+  };
+
+  it('hits both sides of its throat, up to 3 tiles away, but not what stands in it', () => {
+    expect([15.5, 14.6, 16.4].map((x) => shakes(x))).toEqual([0, 0, 0]);
+    expect([17.4, 19, 13.6, 12].map((x) => shakes(x))).toEqual([1, 1, 1, 1]);
+    expect([20.6, 10.4].map((x) => shakes(x))).toEqual([0, 0]);
+  });
+
+  it('happens in four of five throats, once, with a sign of at least 0.75 s and time before the snap', () => {
+    let shaken = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = inFight(15.5, 2, seed);
+      g.rig.mercy = 1e9;
+      act(g, { kind: 'burst', left: DT, spot: spot(15), stuck: true, blind: false });
+      const times: Record<string, number> = {};
+      const throats: string[] = [];
+      until(g, () => {
+        const { act: now } = listenerOf(g);
+        if (now.kind !== 'gape') return kindOf(g) === 'sink';
+        const throat = throatOf(now);
+        if (throats.at(-1) !== throat) throats.push(throat);
+        times[throat] = (times[throat] ?? 0) + DT;
+        return false;
+      });
+      const isShaken = throats.includes('shakes');
+      if (isShaken) shaken++;
+      expect(throats).toEqual(isShaken ? ['open', 'shaking', 'shakes', 'open', 'closing'] : ['open', 'closing']);
+      expect(times['closing']).toBeGreaterThanOrEqual(LISTENER.minSign);
+      if (isShaken) expect(times['shaking']).toBeGreaterThanOrEqual(LISTENER.minSign);
+    }
+    expect(shaken / 60).toBeGreaterThan(0.65);
+    expect(shaken / 60).toBeLessThan(0.95);
+  });
+
+  it('has the red arrow point away from the place that is safe', () => {
+    const g = inFight(18);
+    act(g, { kind: 'gape', left: 2.5, spot: spot(15), shakeAt: 2 });
+    expect(dangerAt(g)?.x).toBeGreaterThan(g.rig.x + 1);
+    act(g, { kind: 'gape', left: 0.5, spot: spot(15), shakeAt: 0 });
+    expect(dangerAt(g)?.y).toBeGreaterThan(g.rig.y + 1);
   });
 });
 
@@ -1023,8 +1364,8 @@ describe('a save in the fight with the Listener', () => {
         // One of the drivers only sets charges, and two only wait.
         step(g, seed > 3 ? NO_INPUT : { ...NO_INPUT, left: t % 7 < 1.5, right: t % 7 > 3 && t % 7 < 4.5, down: t % 7 > 6.8 }, DT);
         g.events.length = 0;
-        const { act: now, heard } = listenerOf(g);
-        const names = [now.kind, ...(heard ? [`heard ${heard.what}`] : []), ...('stuck' in now ? [`stuck ${now.stuck}`] : []), ...('again' in now ? [`again ${now.again}`] : []), ...('blind' in now ? [`blind ${now.blind}`] : [])];
+        const { act: now, heard, more } = listenerOf(g);
+        const names = [now.kind, ...(heard ? [`heard ${heard.what}`] : []), ...('stuck' in now ? [`stuck ${now.stuck}`] : []), ...(more > 0 ? ['more'] : []), ...('blind' in now ? [`blind ${now.blind}`] : [])];
         const fresh = names.filter((name) => !seen.has(name));
         if (seed < 5 && i % 900 === 0) { g.items.cap = 1; useItem(g, 'cap'); }
         if (fresh.length === 0) continue;
@@ -1041,7 +1382,7 @@ describe('a save in the fight with the Listener', () => {
         expect([...three.world.cells], fresh.join()).toEqual([...one.world.cells]);
       }
     }
-    for (const name of ['wake', 'roam', 'listen', 'come', 'rise', 'burst', 'gape', 'sink', 'stuck true', 'stuck false', 'again true', 'again false', 'blind true', 'blind false', 'heard drill', 'heard charge']) {
+    for (const name of ['wake', 'roam', 'listen', 'come', 'rise', 'burst', 'gape', 'sink', 'stuck true', 'stuck false', 'more', 'feint', 'blind true', 'blind false', 'heard drill', 'heard charge']) {
       expect(seen, name).toContain(name);
     }
   });
@@ -1053,14 +1394,16 @@ describe('a save in the fight with the Listener', () => {
     { kind: 'come', left: 0.3 },
     ...[false, true].flatMap((is): readonly Act[] => [
       { kind: 'rise', left: 0.6, spot: spot(20), blind: is },
-      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is, blind: is },
-      { kind: 'sink', left: 0.5, spot: spot(20), again: is },
+      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, blind: is },
+      { kind: 'feint', left: 0.4, lie: spot(20, FLOOR_ROW, 'left'), spot: spot(20, FLOOR_ROW, 'above'), blind: is },
     ]),
+    { kind: 'sink', left: 0.2, spot: spot(20, FLOOR_ROW, 'right') },
     { kind: 'gape', left: 2, spot: spot(20), shakeAt: 0 },
+    { kind: 'gape', left: 2, spot: spot(20, FLOOR_ROW, 'left'), shakeAt: 1.5 },
   ];
   it.each(ACTS)('brings back all that it knows in $kind', (now) => {
     const g = inFight();
-    const all = { x: 11.5, hp: 700, braced: 1.5, quiet: 1, goal: 33, saidHalf: true, heard: { x: 9.5, floor: FLOOR_ROW, what: 'slam' } } as const;
+    const all = { x: 11.5, hp: 700, braced: 1.5, quiet: 1, goal: 33, saidHalf: true, heard: { x: 9.5, floor: FLOOR_ROW, what: 'slam' }, passed: 2, more: 3, lost: 120.5, sides: ['left', 'above'] } as const;
     Object.assign(act(g, now), all);
     const { boss } = load(serialize(g));
     expect(boss).toMatchObject({ ...all, act: now });
@@ -1101,47 +1444,55 @@ describe('a save in the fight with the Listener', () => {
 
 describe('a simulated driver', () => {
   const SEEDS = 12;
-  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS): { readonly won: number; readonly lost: number; readonly seconds: number; readonly clean: number } => {
+  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS): { readonly won: number; readonly lost: number; readonly seconds: number; readonly hits: number; readonly clean: number } => {
     const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), STYLES[style], limit));
     return {
       won: all.filter(({ won }) => won).length, lost: all.filter(({ lost }) => lost).length,
-      seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, clean: all.filter(({ won, hits: times }) => won && times === 0).length,
+      seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, hits: all.reduce((sum, { hits: times }) => sum + times, 0) / seeds,
+      clean: all.filter(({ won, hits: times }) => won && times === 0).length,
     };
   };
 
-  it('who listens and moves mostly wins with good parts, in one or two minutes', () => {
+  it('who is quick and reads the signs wins most fights with good parts, in one or two minutes', () => {
     const { won, seconds } = fights('careful', 4);
-    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
-    expect(seconds).toBeGreaterThan(50);
-    expect(seconds).toBeLessThan(130);
+    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.65);
+    expect(seconds).toBeGreaterThan(60);
+    expect(seconds).toBeLessThan(120);
   }, 30_000);
 
-  it('who trusts the red arrow sometimes wins without a hit, as one of the achievements asks', () => {
-    expect(fights('sharp', 4).clean).toBeGreaterThan(0);
-  }, 30_000);
-
-  it('who listens and moves has a chance with middling parts', () => {
+  it('who is quick and reads the signs has a chance with middling parts, and nearly always wins with the best', () => {
     const { won } = fights('careful', 3);
-    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.25);
-    expect(won).toBeLessThan(SEEDS * 0.9);
-  }, 30_000);
-
-  it('who listens and moves nearly always wins with the best parts', () => {
+    expect(won).toBeGreaterThan(0);
+    expect(won).toBeLessThan(SEEDS * 0.75);
     expect(fights('careful', 5).won).toBeGreaterThanOrEqual(SEEDS * 0.9);
   }, 30_000);
 
-  it('who is slow and misses signs mostly loses with middling parts', () => {
-    expect(fights('clumsy', 3).won).toBeLessThan(SEEDS * 0.5);
+  it('who trusts the red arrow is hit much less, and sometimes not at all, as one of the achievements asks', () => {
+    const [arrow, signs] = [fights('sharp', 4), fights('careful', 4)];
+    expect(arrow.won).toBeGreaterThanOrEqual(SEEDS * 0.9);
+    expect(arrow.hits).toBeLessThan(signs.hits * 0.6);
+    expect(arrow.clean).toBeGreaterThan(0);
   }, 30_000);
 
-  it('who is slow and misses signs mostly wins with the best parts', () => {
-    expect(fights('clumsy', 5).won).toBeGreaterThan(SEEDS * 0.5);
+  it('who takes longer to react learns to win with the arrow, and mostly loses without it', () => {
+    const [arrow, signs] = [fights('ordinaryArrow', 4, 300, 16), fights('ordinary', 4, 300, 16)];
+    expect(arrow.won).toBeGreaterThanOrEqual(6);
+    expect(signs.won).toBeLessThanOrEqual(arrow.won - 2);
+  }, 60_000);
+
+  it.each(['loopOut', 'loopIn', 'loopDown', 'loopClock', 'loopReads'] as const)('who always does the same thing never wins: %s', (style) => {
+    expect(fights(style, 4, 300, 10)).toMatchObject({ won: 0, lost: 10 });
+  }, 30_000);
+
+  it('who is slow and misses signs mostly loses with middling parts, and has a chance with the best', () => {
+    expect(fights('clumsy', 3).won).toBeLessThan(SEEDS * 0.25);
+    expect(fights('clumsy', 5).won).toBeGreaterThan(SEEDS * 0.25);
   }, 30_000);
 
   it('who brings four breaching charges as bait wins sooner', () => {
     const { won, seconds } = fights('bomber', 4);
     expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
-    expect(seconds).toBeLessThan(60);
+    expect(seconds).toBeLessThan(70);
   }, 30_000);
 
   it('who stands and drills loses, also with the best parts', () => {

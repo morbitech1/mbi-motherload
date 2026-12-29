@@ -31,6 +31,9 @@ export const STYLES = {
   careful: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 0 },
   bomber: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, charges: 4 },
   sharp: { reaction: 0.2, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.02, charges: 0, arrow: true },
+  /** Needs 0.4 s to react, and misses one sign in ten. */
+  ordinary: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, charges: 0 },
+  ordinaryArrow: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, charges: 0, arrow: true },
   clumsy: { reaction: 0.45, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.3, charges: 0 },
   silent: { reaction: 0.25, throat: 'reads', noise: 'never', dodges: 'reads', slips: 0.03, charges: 0 },
   noisy: { reaction: 0.25, throat: 'reads', noise: 'always', dodges: 'reads', slips: 0.03, charges: 0 },
@@ -39,6 +42,7 @@ export const STYLES = {
   loopOut: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
   loopIn: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'in', slips: 0, charges: 0 },
   loopDown: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'down', slips: 0, charges: 0 },
+  loopReads: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
   loopClock: { reaction: 0.25, throat: 1.5, noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
 } as const satisfies Record<string, Style>;
 
@@ -170,10 +174,8 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number
       if (act.kind === 'gape' && !wasKind.startsWith('gape')) gapes++;
       wasKind = looksOf(l);
       wait = style.reaction;
-      if (act.kind === 'rise' || act.kind === 'feint') {
-        slip = rng() < style.slips;
-        Object.assign(from, { x: rig.x, y: rig.y });
-      }
+      if (wasKind === 'rise' || wasKind === 'feint' || wasKind === 'gape closing') slip = rng() < style.slips;
+      if (act.kind === 'rise' || act.kind === 'feint') Object.assign(from, { x: rig.x, y: rig.y });
     }
     wait -= DT;
     if (wait <= 0) seen = wasKind;
@@ -217,7 +219,7 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   if (seen.startsWith('gape') && act.kind === 'gape') {
     const middle = act.spot.column;
     const isSign = seen === 'gape shaking' || seen === 'gape closing' || seen === 'gape shakes';
-    const isTime = style.throat === 'reads' ? seen === 'gape closing' : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : LISTENER.gapeSeconds - act.left > style.throat;
+    const isTime = style.throat === 'reads' ? seen === 'gape closing' && !slip : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : LISTENER.gapeSeconds - act.left > style.throat;
     if (!isTime) {
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
       // Next to the throat, the drill takes the rig in.

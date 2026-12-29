@@ -1,7 +1,8 @@
-import { RIG, WORLD } from '../config';
+import { DIG, RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Mouth, type Platform } from './arena';
+import { soilSeconds } from './rig';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
@@ -16,7 +17,7 @@ export const LISTENER = {
   /** It hears nothing while it wakes up, so a driver has the time to read what comes over the radio. Later in the run it only takes a moment. */
   wakeSeconds: 10,
   againSeconds: 3,
-  drillDamagePerSecond: 12.5,
+  drillDamagePerSecond: 22,
   /** From below and from above, it breaks out over this many columns to each side of the middle one, and this many rows up from the floor there. */
   side: 1,
   rows: 4,
@@ -37,38 +38,48 @@ export const LISTENER = {
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,
-  comeSeconds: [0.4, 1.2],
+  comeSeconds: [0.3, 0.7],
   /** It answers the first, the second, or the third tile that the drill cuts. These are the odds each time. Anything louder brings it at once. */
   answers: [1 / 3, 1 / 2, 1],
   /** When it lets a noise pass, it stays awake for at least so long. So a driver can try again before it listens. */
-  stirSeconds: 1.6,
+  stirSeconds: 1.4,
   /** How fast it wanders while it has nothing to go for. */
   wander: 4,
   /** The rumble lasts about this long before it stops to listen. */
-  roamSeconds: [2.4, 4.6],
+  roamSeconds: [2, 3.6],
   listenSeconds: [1.5, 3],
   /** It hears nothing in the first moment, because a driver needs time to notice that the rumble is gone. A dig from then is forgiven to its end. */
   settleSeconds: 0.5,
   /** After so many times in a row in which it heard nothing, it goes for the hum of the engine. */
   patience: 2,
   /** How long the sign shows before it bursts out. A noise while it listens brings it up faster. */
-  riseSeconds: 1.2,
-  quickSeconds: 0.85,
+  riseSeconds: 0.95,
+  quickSeconds: 0.75,
   /** No sign is ever shorter than this. */
   minSign: 0.75,
+  /** Without open air to the side of it, at most this far from its middle, a rig has to drill or climb out. Then the sign lasts at least so long. */
+  nearWay: 2.2,
+  climbSeconds: 1.02,
+  /** And at least this much longer than its drill needs for the way to the side. */
+  drillSeconds: 0.38,
+  /** After it came for a noise, it comes for the rig itself this many times more, at least and at most. The second pair is for below half of its health. */
+  more: [[0, 1], [1, 2]],
+  /** And once more for each time that it lost this much health in its throat. So a driver who drills to the last moment has more to get away from. */
+  pays: 55,
+  mostMore: 7,
   /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
-  feintShare: 0.5,
+  feintShare: 0.75,
   feintSeconds: 0.8,
   burstSeconds: 0.3,
   gapeSeconds: 4,
   /** For so long before its throat snaps shut, it trembles. */
-  closeSeconds: 0.9,
+  closeSeconds: 0.8,
   /** In this share of the times that it hangs there, it shakes its head once. That hits everything beside its throat, up to `shakeReach` columns away. */
-  shakeShare: 0.65,
+  shakeShare: 0.8,
   shakeSign: 0.85,
   shakeSeconds: 0.25,
   shakeReach: 3,
-  sinkSeconds: 0.9,
+  sinkSeconds: 0.3,
   damage: 30,
   /** A place is a hollow with this many open cells in the 3 by 3 over its floor. */
   hollowCells: 6,
@@ -98,15 +109,15 @@ export type Act =
   | { kind: 'listen'; left: number; readonly of: number }
   /** It is on its way to the last noise. A new one draws it away. */
   | { kind: 'come'; left: number }
-  /** It shows a sign at `lie`, and will come out at `spot`. */
-  | { kind: 'feint'; left: number; readonly lie: Spot; readonly spot: Spot }
+  /** It shows a sign at `lie`, and will come out at `spot`. `blind` is the same as in its next act. */
+  | { kind: 'feint'; left: number; readonly lie: Spot; readonly spot: Spot; readonly blind: boolean }
   /** The sign before it bursts out. `blind` is for when it goes for the engine. Then it keeps its throat shut. */
   | { kind: 'rise'; left: number; readonly spot: Spot; readonly blind: boolean }
-  | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly again: boolean; readonly blind: boolean }
+  | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly blind: boolean }
   /** It hangs in a hollow with its throat open. It shakes its head when so many seconds are left, or never if that is 0. */
   | { kind: 'gape'; left: number; readonly spot: Spot; readonly shakeAt: number }
-  /** Goes back into the ground, and comes `again` for the rig, from another side, if it is frantic and has missed. */
-  | { kind: 'sink'; left: number; readonly spot: Spot; readonly again: boolean };
+  /** Goes back into the ground. */
+  | { kind: 'sink'; left: number; readonly spot: Spot };
 
 export interface Listener extends BossState {
   readonly kind: 'listener';
@@ -121,6 +132,10 @@ export interface Listener extends BossState {
   goal: number;
   /** How many noises it has let pass since it came the last time. */
   passed: number;
+  /** How many times more it comes for the rig, each time from another side, before it goes back to roaming. */
+  more: number;
+  /** How much health it lost since it last came for a noise. */
+  lost: number;
   /** The sides that it came from, with the last one at the end. It keeps only as many as it needs. */
   sides: readonly Side[];
 }
@@ -130,7 +145,7 @@ export const listenerHealth = (bossNumber: number, bossKinds?: number): number =
 export function createListener(bossNumber: number, bossKinds?: number): Listener {
   return {
     kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
-    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2, passed: 0, sides: [],
+    x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2, passed: 0, more: 0, lost: 0, sides: [],
   };
 }
 
@@ -150,7 +165,7 @@ export function fillChamber(world: World, seed: number): void {
   }
 }
 
-/** Half of its health is gone. From then on it comes a second time when it has missed. */
+/** Half of its health is gone. From then on it lies, and comes more often in a row. */
 export const isFrantic = (g: Game, l: Listener): boolean => l.hp < listenerHealth(g.bossNumber, g.bossKinds) / 2;
 const pace = (g: Game, l: Listener): number => bossStrength(g.bossNumber, g.bossKinds).pace * (isFrantic(g, l) ? 0.85 : 1);
 const sign = (g: Game, l: Listener, seconds: number): number => Math.max(LISTENER.minSign, seconds * pace(g, l));
@@ -227,7 +242,7 @@ function endDig({ rig, world }: Game, l: Listener): void {
 export type Throat = 'open' | 'shaking' | 'shakes' | 'closing';
 export function throatOf({ left, shakeAt }: Extract<Act, { kind: 'gape' }>): Throat {
   if (left <= LISTENER.closeSeconds) return 'closing';
-  if (left > shakeAt + LISTENER.shakeSign || left <= shakeAt - LISTENER.shakeSeconds) return 'open';
+  if (shakeAt <= 0 || left > shakeAt + LISTENER.shakeSign || left <= shakeAt - LISTENER.shakeSeconds) return 'open';
   return left > shakeAt ? 'shaking' : 'shakes';
 }
 
@@ -433,6 +448,7 @@ export function hurtListener(g: Game, l: Listener, amount: number): void {
   // A rig that was lost in this same step has not won.
   if (l.mode !== 'fighting' || g.status.kind !== 'active') return;
   l.hp = Math.max(0, l.hp - amount);
+  l.lost += amount;
   l.hurtFlash = 0.12;
   if (l.hp > 0) return;
   l.mode = 'fallen';
@@ -505,7 +521,7 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   l.x = middleOf(spot);
   g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow && isHollow(g.world, spot) });
   swallow(g, l, spot);
-  return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, again: !blind && isFrantic(g, l), blind };
+  return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, blind };
 }
 
 /** A hollow falls in once it has hung there. The ways out of the chamber stay open, and so does the ground around the rig. */
@@ -543,9 +559,34 @@ function listen(g: Game): Act {
 /** It does not always set out at once. */
 const comeTo = (g: Game): Act => ({ kind: 'come', left: between(g, LISTENER.comeSeconds) });
 
-function rise(g: Game, l: Listener, seconds: number, spot: Spot, blind: boolean): Act {
+/** Whether there is open air from here to the end of its way on one side, close enough for a rig that drives. */
+function hasWayOut({ rig, world }: Game, spot: Spot): boolean {
+  const { left, right } = pathOf(spot);
+  const row = Math.floor(rig.y);
+  const isOpenTo = (end: number): boolean => {
+    const [from, to] = [Math.floor(Math.min(rig.x - RIG.halfWidth, end)), Math.floor(Math.max(rig.x + RIG.halfWidth, end))];
+    if (Math.abs(end - rig.x) > LISTENER.nearWay + 0.5 || from < 0 || to >= world.width) return false;
+    for (let x = from; x <= to; x++) if (isSolid(world, x, row)) return false;
+    return true;
+  };
+  return (spot.side !== 'left' && isOpenTo(left - 0.5)) || (spot.side !== 'right' && isOpenTo(right + 0.5));
+}
+
+/** The least that a sign has to last for this rig. With less, no input would get it out of the way. */
+function leastSign(g: Game, spot: Spot): number {
+  const { action, x, y } = g.rig;
+  const isDigging = action.kind === 'digging';
+  if (!isInPath(spot, x, y) || (!isDigging && hasWayOut(g, spot))) return LISTENER.minSign;
+  const { left, right } = pathOf(spot);
+  // From a side of the map, the shortest way out is one tile longer.
+  const tiles = Math.ceil(Math.min(left > 0 ? x - left : Infinity, right < g.world.width ? right - x : Infinity, LISTENER.side + LISTENER.past + 1));
+  const drill = tiles * soilSeconds(g, y) * DIG.looseShare + (isDigging ? action.duration - action.elapsed : 0);
+  return Math.max(LISTENER.climbSeconds, LISTENER.drillSeconds + drill);
+}
+
+function rise(g: Game, seconds: number, spot: Spot, blind: boolean): Act {
   g.events.push({ kind: 'bossWindup', attack: 'rise' });
-  return { kind: 'rise', left: sign(g, l, seconds), spot, blind };
+  return { kind: 'rise', left: seconds, spot, blind };
 }
 
 function gape(g: Game, spot: Spot): Act {
@@ -567,9 +608,15 @@ function stepThroat(g: Game, act: Extract<Act, { kind: 'gape' }>, before: Throat
 interface Plan {
   readonly seconds: number;
   readonly blind: boolean;
-  /** The side of the attack that this one follows. It then comes from another one. */
+  /** The side of the attack that this one follows. It then comes from another one, and the count of those that are still to come goes on. */
   readonly after?: Side;
   readonly canFeint?: boolean;
+}
+
+/** Nobody can tell how often it comes this time. */
+function howOften(g: Game, l: Listener): number {
+  const [least, most] = LISTENER.more[isFrantic(g, l) ? 1 : 0];
+  return least + Math.floor(g.rng() * (most - least + 1));
 }
 
 /** Picks a side, and shows the sign for it, or first a false one. */
@@ -579,11 +626,15 @@ function attack(g: Game, l: Listener, at: (side: Side) => Spot, { seconds, blind
   l.quiet = 0;
   l.passed = 0;
   l.heard = null;
+  if (after) l.more -= 1;
+  else Object.assign(l, { more: blind ? 0 : howOften(g, l), lost: 0 });
   l.sides = [...l.sides, spot.side].slice(-LISTENER.sameSide);
   const lies = spots.filter(({ side }) => side !== spot.side);
-  if (!canFeint || !isFrantic(g, l) || lies.length === 0 || g.rng() >= LISTENER.feintShare) return rise(g, l, seconds, spot, blind);
+  if (!canFeint || !isFrantic(g, l) || lies.length === 0 || g.rng() >= LISTENER.feintShare) {
+    return rise(g, Math.max(sign(g, l, seconds), leastSign(g, spot)), spot, blind);
+  }
   g.events.push({ kind: 'bossWindup', attack: 'feint' });
-  return { kind: 'feint', left: sign(g, l, LISTENER.feintSeconds), lie: oneOf(g, lies), spot };
+  return { kind: 'feint', left: sign(g, l, LISTENER.feintSeconds), lie: oneOf(g, lies), spot, blind };
 }
 
 /** What comes after this act. */
@@ -601,19 +652,20 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       if (Math.abs(l.x - heard.x) > 0.5) return act;
       return attack(g, l, (side) => spotAt(side, heard.x, heard.floor), { seconds: LISTENER.riseSeconds, blind: false, canFeint: true });
     }
-    // Everybody has seen by now that something comes, so this sign is a short one.
-    case 'feint': return rise(g, l, LISTENER.quickSeconds, act.spot, false);
+    // The red arrow has pointed there since the false sign began, so this sign is as short as they get.
+    case 'feint': return rise(g, LISTENER.minSign, act.spot, act.blind);
     case 'rise': return burst(g, l, act.spot, act.blind);
     case 'burst':
-      return act.stuck ? gape(g, act.spot) : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: act.again };
+      return act.stuck ? gape(g, act.spot) : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'gape':
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
       strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false);
       caveIn(g, act.spot);
-      return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: false };
+      l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(l.lost / LISTENER.pays));
+      return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'sink':
-      if (!act.again || !isInArena(g)) return roam(g, l);
-      return attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: act.spot.side });
+      if (l.more <= 0 || !isInArena(g)) return roam(g, l);
+      return attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: act.spot.side, canFeint: true });
     default: {
       const _exhaustive: never = act;
       return _exhaustive;

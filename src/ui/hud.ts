@@ -72,7 +72,7 @@ function newsOf({ boss }: Game): string {
   if (act.kind === 'wake') return ' is waking up';
   if (act.kind === 'listen') return ' is listening';
   if (act.kind === 'come' || (act.kind === 'roam' && passed > 0)) return ' heard something';
-  return act.kind === 'rise' && act.blind ? ' hears your engine' : '';
+  return (act.kind === 'rise' || act.kind === 'feint') && act.blind ? ' comes for your engine' : '';
 }
 
 export class Hud {

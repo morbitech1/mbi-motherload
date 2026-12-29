@@ -391,11 +391,11 @@ function parseAct(value: Record<string, unknown>): Act {
     case 'come': return { kind, left };
     // It always listened for 2 seconds before that time changed.
     case 'listen': return { kind, left, of: value['of'] === undefined ? Math.max(2, left) : num(value, 'of', left) };
-    case 'feint': return { kind, left, lie: parseSpot(record(value, 'lie')), spot: parseSpot(record(value, 'spot')) };
+    case 'feint': return { kind, left, lie: parseSpot(record(value, 'lie')), spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
     case 'rise': return { kind, left, spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
-    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true, blind: value['blind'] === true };
+    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, blind: value['blind'] === true };
     case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')), shakeAt: value['shakeAt'] === undefined ? 0 : num(value, 'shakeAt', 0, LISTENER.gapeSeconds) };
-    case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')), again: value['again'] === true };
+    case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')) };
     default: throw new SaveError('unknown act of the Listener');
   }
 }
@@ -407,10 +407,16 @@ function parseHeard(value: unknown): Listener['heard'] {
   return { x: num(value, 'x', 0, WORLD.width), floor: Math.floor(num(value, 'floor', CEILING, FLOOR)), what };
 }
 
+/** Before it came more than twice in a row, its act said whether it comes again. */
+function parseMore({ more, act }: Record<string, unknown>): number {
+  if (more !== undefined) return count(more, LISTENER.mostMore);
+  return isRecord(act) && act['again'] === true && act['stuck'] !== true ? 1 : 0;
+}
+
 const parseListener = (l: Record<string, unknown>, health: number): Listener => ({
   ...parseBossState(l), kind: 'listener', x: num(l, 'x', 0, WORLD.width), hp: num(l, 'hp', 0, health), act: parseAct(record(l, 'act')),
   heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
-  passed: count(l['passed'], LISTENER.answers.length - 1), sides: Array.isArray(l['sides']) ? l['sides'].map(parseSide).slice(-LISTENER.sameSide) : [],
+  passed: count(l['passed'], LISTENER.answers.length - 1), more: parseMore(l), lost: l['lost'] === undefined ? 0 : num(l, 'lost', 0, health), sides: Array.isArray(l['sides']) ? l['sides'].map(parseSide).slice(-LISTENER.sameSide) : [],
 });
 
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
