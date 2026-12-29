@@ -40,7 +40,7 @@ const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell
 describe('the page with ?practice=choir', () => {
   it('opened on the practice menu, and says that nothing counts', () => {
     expect(menuTitle()).toBe('Practice: the Choir');
-    expect(screen()).toContain('Nothing counts here. Your save, your echoes, and your achievements stay as they are.');
+    expect(screen()).toContain('Nothing counts here, and your save stays as it is.');
   });
 
   it('tells about the moves for the boss that it is about, also before the start', () => {

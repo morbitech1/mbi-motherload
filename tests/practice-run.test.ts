@@ -21,8 +21,8 @@ const stored = (): Record<string, string> => ({ ...localStorage });
 const TIERS = { drill: 3, hull: 2, engine: 3, tank: 4, cooling: 1, bay: 0, lamp: 2 } as const;
 
 /** Puts the rig of a run into the chamber and lets the fight begin. */
-function meet(bossNumber = 0): Game {
-  const g = begin(createGame(7, { ...loadProfile(localStorage).perks, armor: 2 }, bossNumber));
+function meet(bossNumber = 0, kinds?: number): Game {
+  const g = begin(createGame(7, { ...loadProfile(localStorage).perks, armor: 2 }, bossNumber, kinds));
   Object.assign(g.upgrades, TIERS);
   Object.assign(g.rig, { x: 20.5, y: CEILING + 3, fuel: maxFuel(g), hull: maxHull(g), mercy: 1e9 });
   playUntil(() => g.boss.mode === 'fighting', 15);
@@ -110,7 +110,7 @@ describe('a boss that the driver has met', () => {
   it('is offered right after the loss, with the rig of that fight, and leaves to the same menu', () => {
     expect(has('practice')).toBe(false);
     meet();
-    expect(metBosses(localStorage)).toMatchObject([{ kind: 'keeper', strengths: 1, build: { upgrades: TIERS, perks: { armor: 2 } } }]);
+    expect(metBosses(localStorage)).toMatchObject([{ kind: 'keeper', strengths: 1, parts: TIERS }]);
     lose();
     expect(menuTitle()).toBe('Rig lost');
     const lost = text();
@@ -118,12 +118,11 @@ describe('a boss that the driver has met', () => {
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
     expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(text()).toContain('The tiers of its parts: drill 4, hull 3, engine 4, fuel tank 5, cooling 2, cargo bay 1, lamp 3.');
+    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, cooling 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
     button('start').click();
     play(0.2);
     const g = currentGame();
     expect(g.upgrades).toEqual(TIERS);
-    expect(g.perks.armor).toBe(2);
     expect([g.rig.fuel, g.rig.hull]).toEqual([expect.closeTo(maxFuel(g), 1), maxHull(g)]);
     expect(g.rig.y).toBeGreaterThan(WORLD.soilRows - 10);
     expect(g.items).toMatchObject({ jerrycan: 2, foam: 3, cap: 5, breach: 2, outpost: 0 });
@@ -157,7 +156,7 @@ describe('where practice is', () => {
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Keeper');
     expect(['boss', 'round', 'rig'].filter(has)).toEqual([]);
-    expect(text()).toContain('You get a rig with tier 5 of every part.');
+    expect(text()).toContain('Every part of your rig has tier 5.');
     expect(text()).not.toMatch(/Choir|Listener/);
     tap('Escape');
     expect(menuTitle()).toBe('Gravelheart');
@@ -186,13 +185,33 @@ describe('where practice is', () => {
     expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Keeper']);
   });
 
-  it.each([['fuel', 'after a fight that the rig has left'], ['hum', 'because of the Choir']] as const)('is there after a loss to %s %s', (cause, _) => {
-    const g = meet(cause === 'hum' ? 1 : 0);
-    g.rig.y = CEILING - 5;
-    lose(cause);
+  it('is there when the rig has left the fight and runs out of fuel', () => {
+    meet().rig.y = CEILING - 5;
+    lose('fuel');
     expect(menuTitle()).toBe('Rig lost');
     button('practice').click();
-    expect(menuTitle()).toBe(`Practice: the ${cause === 'hum' ? 'Choir' : 'Keeper'}`);
+    expect(menuTitle()).toBe('Practice: the Keeper');
+  });
+
+  it('is about the boss of the run, also in a run from when there were two bosses', () => {
+    // By today's count, number 5 would be the Listener at its second meeting.
+    expect(meet(5, 2).boss.kind).toBe('choir');
+    lose('choir');
+    expect(button('practice').textContent).toContain('Practice against the Choir');
+    button('practice').click();
+    expect([menuTitle(), button('round').textContent]).toEqual(['Practice: the Choir', 'StrengthThird meeting']);
+  });
+
+  it('says which items come along, with forks only for the Choir', () => {
+    noteMeeting(localStorage, createGame(3));
+    noteMeeting(localStorage, createGame(3, undefined, 1));
+    reload('kill');
+    button('practice').click();
+    for (const isChoir of [false, true]) {
+      expect(menuTitle()).toBe(`Practice: the ${isChoir ? 'Choir' : 'Keeper'}`);
+      expect(text()).toContain(isChoir ? 'You get jerrycans, weld foam, charges, and tuning forks.' : 'You get jerrycans, weld foam, and charges.');
+      button('boss').click();
+    }
   });
 
   it('is not there after a loss that has nothing to do with the boss, only on the title', () => {
@@ -233,22 +252,27 @@ describe('where practice is', () => {
 });
 
 describe('the rig of practice', () => {
-  it('is the one from the last fight, or one with tier 5 parts and the permanent upgrades of today', () => {
+  it('has the parts from the last fight or of tier 5, and the permanent upgrades of today', () => {
     meet();
     lose();
     const profile = loadProfile(localStorage);
     saveProfile(localStorage, { ...profile, perks: { ...profile.perks, fuel: 1, kit: 1 } });
     button('practice').click();
+    expect(button('rig').textContent).toBe('PartsAs in your last fight');
+    button('start').click();
+    expect(currentGame().upgrades).toEqual(TIERS);
+    expect(currentGame().perks).toMatchObject({ fuel: 1, armor: 0 });
+    lose();
     button('rig').click();
-    expect(button('rig').textContent).toBe('RigTier 5 parts');
-    expect(text()).toContain('You get a rig with tier 5 of every part.');
+    expect(button('rig').textContent).toBe('PartsAll of tier 5');
+    expect(text()).toContain('Every part of your rig has tier 5. Your permanent upgrades count too.');
     button('start').click();
     expect(new Set(Object.values(currentGame().upgrades))).toEqual(new Set([4]));
     expect(currentGame().perks).toMatchObject({ fuel: 1, armor: 0 });
     expect(currentGame().items.outpost).toBe(0);
     // Another try is with the same rig.
     lose();
-    expect(button('rig').textContent).toBe('RigTier 5 parts');
+    expect(button('rig').textContent).toBe('PartsAll of tier 5');
     expect(button('start').textContent).toBe('Try again');
     button('rig').click();
     // It is another fight now, so the menu no longer says how the last one ended.
@@ -264,12 +288,12 @@ describe('the rig of practice', () => {
     const g = meet();
     g.upgrades.drill = 5;
     play(0.5);
-    expect(metBosses(localStorage)[0]?.build?.upgrades.drill).toBe(TIERS.drill);
+    expect(metBosses(localStorage)[0]?.parts?.drill).toBe(TIERS.drill);
     g.rig.y = CEILING - 3;
     play(0.1);
     g.rig.y = CEILING + 3;
     play(0.1);
-    expect(metBosses(localStorage)[0]?.build?.upgrades.drill).toBe(5);
+    expect(metBosses(localStorage)[0]?.parts?.drill).toBe(5);
   });
 
   it('comes from a fight that was only left, and practice itself is no meeting', () => {

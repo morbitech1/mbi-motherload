@@ -16,7 +16,7 @@ import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
-import { practiceGame, tierFive } from './sim/practice';
+import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
@@ -283,8 +283,9 @@ function enterPractice(number: number, back: () => void): void {
 
 function startPractice(p: Practice): void {
   sound.start();
-  const own = p.isOwnRig ? metAs(toPractice(), p.number)?.build : null;
-  begin(practiceGame(newSeed(), p.number, own ?? tierFive(loadProfile(realStore).perks)));
+  const own = p.isOwnRig ? metAs(toPractice(), p.number)?.parts : null;
+  // The permanent upgrades are the ones of today, because the next run has them too.
+  begin(practiceGame(newSeed(), p.number, own ?? undefined, loadProfile(realStore).perks));
 }
 
 /** Takes the place of the title in practice. */
@@ -649,14 +650,13 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = seen ?? banner.empty();
-  const isBossToBlame = game.boss.mode === 'fighting' || cause === game.boss.kind || cause === 'hum';
   openMenu(() => ({
     title: 'Rig lost',
     body: [
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
-      isBossToBlame ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
+      game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
