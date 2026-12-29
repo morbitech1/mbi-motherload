@@ -3,9 +3,10 @@ import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
-import { FLOOR } from '../src/sim/arena';
+import { SHIELD_NEWS } from '../src/data/radio';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { makeNoise } from '../src/sim/boss';
-import { buyPart, step } from '../src/sim/game';
+import { buyPart, newsInFight, resumeRadio, step } from '../src/sim/game';
 import { metBosses, noteMeeting } from '../src/sim/met';
 import { practiceGame } from '../src/sim/practice';
 import { loadProfile } from '../src/sim/profile';
@@ -149,6 +150,19 @@ describe('what the Works says about a hard hit', () => {
       Object.assign(g.upgrades, { cooling: 3, hull: 5 });
       expect(hardestHit(g, cooling), `${kind}, armor ${armor}, tier ${cooling + 1}`).toBeCloseTo(taken(HARDEST_HITS[kind], cooling, kind, armor), 6);
       expect(g.upgrades.cooling).toBe(3);
+    }
+  });
+});
+
+describe('the message in a run from before the shield', () => {
+  it('goes to the radio or to the pause menu, and never to both', () => {
+    for (const kind of BOSS_KINDS) for (const [mode, y, isInFight] of [['asleep', 300, false], ['fighting', CEILING - 3, false], ['fighting', CEILING + 3, true]] as const) {
+      const g = plainGame(1, bossAt(kind));
+      g.boss.mode = mode;
+      g.rig.y = y;
+      resumeRadio(g);
+      const sent = g.events.flatMap((event) => (event.kind === 'radio' ? [event.message] : []));
+      expect([sent.includes(SHIELD_NEWS), newsInFight(g)], `${kind}, ${mode} at ${y}`).toEqual(isInFight ? [false, SHIELD_NEWS] : [true, null]);
     }
   });
 });
