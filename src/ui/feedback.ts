@@ -178,10 +178,10 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   };
 
   async function send(): Promise<void> {
-    const ready = report();
+    const ready = step === 'sending' ? null : report();
     if (!ready) return;
     step = 'sending';
-    say(''); // This turns the button off, so a second press does nothing.
+    say('');
     k.refresh(); // There is no way out until the answer is here, or the player could send the same again.
     const isStillHere = k.watchMenu();
     const status = await ask(SEND, { method: 'POST', body: await seal(ready) });
