@@ -48,9 +48,9 @@ If Cloudflare does not publish or delete a preview, the job fails, and its error
 
 **Send feedback** is on the title, in the pause menu, and on the screens after a lost or a won run. The player chooses **Bug** or **Improvement** and writes a text. The Worker of the published game makes an issue of it in this repository, with the label `feedback` and either `bug` or `enhancement`. Reports from previews go the same way. There is no database.
 
-Set this up once, and again before the token runs out:
+Set this up once. Before the token runs out, do steps 1 to 4 again:
 
-1. In GitHub, open **Settings** of your own account, then **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, and select **Generate new token**.
+1. In GitHub, open **Settings** of your own account, then **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, and select **Generate new token**. Give it a name and an expiration date, and note the date, because the game stops sending reports on that day.
 2. For **Resource owner**, choose the owner of this repository. An organization may have to approve the token.
 3. For **Repository access**, choose **Only select repositories** and pick this one. Under **Permissions**, give it **Issues** with **Read and write**, and nothing else. Copy the token right away, because GitHub shows it only once.
 4. In the Cloudflare dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings**. Under **Variables and Secrets**, add the token with the type **Secret** and the name `FEEDBACK_TOKEN`, and select **Deploy**. To renew it, edit the secret that is there.
