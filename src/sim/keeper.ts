@@ -230,8 +230,8 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
 const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber, g.bossKinds).pace });
 
 /**
- * Seconds that each of these shows before it can hit, calm and below half health. A rig with parts of tier 4 gets
- * away from each of them in half a second, wherever it is.
+ * Seconds that each of these shows before it can hit, calm and below half health. A driver with parts of shop tier 4
+ * who sees it after 0.3 seconds gets away from each of them, wherever they are.
  */
 const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
   spines: [0.8, 0.75],
@@ -239,16 +239,12 @@ const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>>
   leap: [0.9, 0.85],
   rubble: [0.8, 0.75],
 };
+/** What the driver meets for the first time in this run shows this long, and so do the first spines of each fight. */
 const NEW_SIGN = 1.7;
 /** Seconds until its first attack, if the driver has not met it in this run. Quill has something to say first. */
 const FIRST_WAIT = 3.5;
-/** Seconds of rest after an attack on its back. It varies by this share, so nobody can count it. */
-const REST: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
-  spines: [0.3, 0.2],
-  half: [0.3, 0.2],
-  leap: [0.3, 0.2],
-  rubble: [0.3, 0.2],
-};
+/** Seconds of rest after an attack on its back, calm and below half health. It varies by this share, so nobody can count it. */
+const REST = [0.3, 0.2] as const;
 const REST_VARIES = 0.7;
 /** This share of the attacks on its back brings another one right after it, calm and below half health. */
 const PAIR_SHARE = [0.7, 1] as const;
@@ -308,7 +304,7 @@ function restAfter(g: Game, k: Keeper, move: BackMove): Attack {
     return { kind: 'stalk', left: PAIR_PAUSE + (move === 'rubble' ? RUBBLE_PAUSE : 0) };
   }
   k.paired = false;
-  return rest(g, REST[move][mood] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
+  return rest(g, REST[mood] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
 }
 
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
