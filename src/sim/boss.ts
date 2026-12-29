@@ -6,7 +6,7 @@ import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, typ
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, DigDirection, Game } from './state';
-import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, wholeSides, type Vise } from './vise';
+import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, type Vise } from './vise';
 
 export type Boss = Keeper | Choir | Listener | Vise;
 
@@ -186,7 +186,7 @@ export function isHalfBeaten(g: Game): boolean {
     case 'keeper': return isEnraged(g, boss);
     case 'choir': return wholeBells(boss).length < boss.bells.length;
     case 'listener': return isFrantic(g, boss);
-    case 'vise': return wholeSides(boss).length < boss.jaws.length;
+    case 'vise': return isWorn(g, boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;

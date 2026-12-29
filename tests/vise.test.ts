@@ -8,7 +8,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
-  across, biteOf, isHot, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
+  across, biteOf, decoyOf, isCrackLit, isHot, isSliding, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
 } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
@@ -33,7 +33,7 @@ function meet(seed = 1, x = 20.5, y = CEILING + 7): { readonly g: Game; readonly
 
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
   // The jaw that comes first has the cracked tooth, unless a test says otherwise.
-  first: 1, meet: 20, gap: 1, cracked: over.opened ?? over.first ?? 1, crack: 4, shows: 0, guard: null, lag: 4, way: 0, crank: 5, stop: 0, grind: null, caught: false, opened: null, ...over,
+  first: 1, meet: 20, gap: 1, cracked: over.opened ?? over.first ?? 1, crack: 4, shows: 0, decoy: null, guard: null, lag: 4, way: 0, crank: 5, stop: 0, grind: null, caught: false, opened: null, ...over,
 });
 /** The jaws are on their way, as far as the bite says. */
 function close(v: Vise, bite: Bite): void {
@@ -57,7 +57,7 @@ function atHinge(side: Side = 0, over: Partial<Extract<Turn, { kind: 'hinge' }>>
   const { g, v } = meet();
   v.jaws[0].out = 13;
   v.jaws[1].out = 13;
-  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite, next: 99, heat: 0, ...over };
+  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite, next: 99, last: null, heat: 0, ...over };
   const x = across(side, 13 - VISE.roomDepth + RIG.halfWidth + 0.02);
   Object.assign(g.rig, { x, y: slotTop(bite, bite.crack) + VISE.slotRows - RIG.halfHeight, facing: side === 0 ? -1 : 1 });
   step(g, NO_INPUT, DT);
@@ -160,11 +160,10 @@ describe('a bite', () => {
       const { g, v } = meet(1, 17, CEILING + row);
       const bite = biteFor({ gap: 3, crack: 0 });
       close(v, bite);
-      const hull = g.rig.hull;
       const events = row > 13 ? run(g, 6) : hold(g, g.rig.y, 6);
       expect(count(events, 'bitten'), `row ${row}`).toBe(1);
-      expect(hull - g.rig.hull).toBeCloseTo(VISE.biteDamage, 5);
-      expect(events.find((e) => e.kind === 'hurt')).toMatchObject({ cause: 'vise' });
+      // Without the engine, the rig falls out of the gap once the jaws open.
+      expect(events.filter((e) => e.kind === 'hurt' && e.cause !== 'fall')).toEqual([{ kind: 'hurt', amount: VISE.biteDamage, cause: 'vise' }]);
     }
     const { g, v } = meet(1, 17, CEILING + 12);
     const bite = biteFor({ gap: 2 });
@@ -266,32 +265,39 @@ describe('a driver who waits in the orange row', () => {
       return { g, v, bite, sign: v.turn.left };
     });
   }
+  const isDark = ({ shows }: Bite): boolean => shows > WORLD.width * 1.5;
+  const isLate = (bite: Bite): boolean => bite.shows > 0 && !isDark(bite);
   const share = (all: readonly { readonly bite: Bite }[], isSo: (bite: Bite) => boolean): number => all.filter(({ bite }) => isSo(bite)).length / all.length;
 
   it('gets no trick in the first bite, and the jaw with the crack comes first', () => {
-    for (const { bite } of bites(true)) expect(bite).toMatchObject({ cracked: bite.first, shows: 0, guard: null, grind: null });
+    for (const { bite } of bites(true)) expect(bite).toMatchObject({ cracked: bite.first, shows: 0, decoy: null, guard: null, grind: null });
   });
 
   it('cannot count on the jaw, the light, the row, or the clock after that', () => {
     const all = bites(false);
-    expect(share(all, ({ first, cracked }) => first === cracked)).toBeCloseTo(0.5, 0);
-    // One of the tricks, both, or none.
-    for (const isLate of [true, false]) {
-      for (const isGuarded of [true, false]) expect(share(all, ({ shows, guard }) => shows > 0 === isLate && (guard !== null) === isGuarded)).toBeGreaterThan(0.15);
-    }
+    const isSecond = share(all, ({ first, cracked }) => first !== cracked);
+    expect(isSecond).toBeGreaterThan(0.4);
+    expect(isSecond).toBeLessThan(0.6);
+    // The orange light is late in most bites, there from the start in some, and never comes in others.
+    expect(share(all, isLate)).toBeGreaterThan(0.5);
+    expect(share(all, ({ shows }) => shows === 0)).toBeGreaterThan(0.03);
+    expect(share(all, isDark)).toBeGreaterThan(0.1);
+    const guarded = share(all, ({ guard }) => guard !== null);
+    expect(guarded).toBeGreaterThan(0.8);
+    expect(guarded).toBeLessThan(0.98);
     const signs = all.map(({ sign }) => sign);
     expect(Math.min(...signs)).toBeGreaterThanOrEqual(VISE.minSign - DT);
     expect(Math.max(...signs) - Math.min(...signs)).toBeGreaterThan(0.4);
-    // Below half of its health, the teeth slide in most bites, and then no light is late.
+    // Once a jaw is hurt, the teeth slide in most bites, also when the light is late.
     const worn = bites(false, true);
     expect(share(worn, ({ grind }) => grind !== null)).toBeGreaterThan(0.6);
-    expect(share(worn, ({ grind, shows }) => grind !== null && shows > 0)).toBe(0);
+    expect(share(worn, (bite) => bite.grind !== null && isLate(bite))).toBeGreaterThan(0.3);
   });
 
   it('sees a late light when the tooth is still a few tiles away, in a row beside the gap', () => {
     let seen = 0;
     for (const { g, v, bite } of bites(false)) {
-      if (bite.shows === 0) continue;
+      if (!isLate(bite)) continue;
       expect(Math.abs(bite.crack - bite.gap)).toBeLessThanOrEqual(VISE.lateSlots);
       const { x } = g.rig;
       hold(g, middleOf(bite, bite.gap), 20, {}, () => v.turn.kind === 'close' && bite.way >= bite.shows);
@@ -325,15 +331,62 @@ describe('a driver who waits in the orange row', () => {
     }
   });
 
-  it('gets no such tooth before the teeth have slid', () => {
-    const { g, v } = meet();
-    const bite = biteFor({ first: 0, way: 8, guard: 8.1, crank: 20, grind: { at: 9, by: 1, left: VISE.grindSeconds } });
-    close(v, bite);
-    g.rig.y = middleOf(bite, bite.gap);
-    hold(g, g.rig.y, 2, {}, () => bite.grind === null || v.shots.length > 0);
-    expect([bite.grind, v.shots]).toEqual([null, []]);
-    hold(g, g.rig.y, 0.05);
-    expect(v.shots).toHaveLength(1);
+  it('sees no orange light at all in some bites, and always in the bite right after a rig was at the hinge', () => {
+    const dark = bites(false).find(({ bite }) => isDark(bite) && bite.grind === null);
+    if (!dark) throw new Error('every bite had a light');
+    const { g, v, bite } = dark;
+    hold(g, middleOf(bite, bite.gap), 20, {}, () => { expect(isCrackLit(bite)).toBe(false); return v.turn.kind === 'part'; });
+    expect(v.turn.kind).toBe('part');
+    for (let seed = 1; seed <= 20; seed++) {
+      const again = meet(seed);
+      Object.assign(again.v, { turn: { kind: 'rest', left: 0 }, plan: ['again'], led: { side: 0, times: 1 } });
+      step(again.g, NO_INPUT, DT);
+      expect(isDark(biteOf(again.v)!)).toBe(true);
+    }
+  });
+
+  it('often gets a second tooth, through the half where they are by then', () => {
+    const rows: number[][] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      const { g, v } = meet(seed);
+      const bite = biteFor({ first: 0, way: 1, guard: 1.1 });
+      close(v, bite);
+      const top = slotTop(bite, bite.gap);
+      g.rig.y = top + 0.4;
+      const seen: number[] = [];
+      let last: object | undefined;
+      // They get out of the way of the first one, into the other half.
+      hold(g, top + 1.6, 6, {}, () => {
+        const shot = v.shots.at(-1);
+        // One at a time, so there is always a safe half.
+        expect(v.shots.length).toBeLessThan(2);
+        if (shot && shot !== last) { last = shot; seen.push(shot.row - top); }
+        return v.turn.kind !== 'close';
+      });
+      rows.push(seen);
+    }
+    expect(rows.every(([first]) => first === 0)).toBe(true);
+    const twice = rows.filter(({ length }) => length > 1);
+    expect(twice.length).toBeGreaterThan(5);
+    expect(twice.length).toBeLessThan(20);
+    for (const [, second] of twice) expect(second).toBe(1);
+  });
+
+  it('gets no such tooth right before the teeth slide, and the teeth wait for one that flies', () => {
+    for (const at of [9, 8.1 + VISE.guardFree + 1]) {
+      const { g, v } = meet();
+      const bite = biteFor({ first: 0, way: 8, guard: 8.1, crank: 20, grind: { at, by: 1, left: VISE.grindSeconds } });
+      close(v, bite);
+      const top = slotTop(bite, bite.gap);
+      g.rig.y = top + 0.5;
+      let teeth = 0;
+      hold(g, top + 1.6, 6, {}, () => {
+        teeth = Math.max(teeth, v.shots.length);
+        if (isSliding(bite)) expect(v.shots).toEqual([]);
+        return bite.grind === null;
+      });
+      expect([bite.grind, teeth]).toEqual([null, at === 9 ? 0 : 1]);
+    }
   });
 });
 
@@ -352,6 +405,7 @@ describe('Short cut', () => {
       // It stands at the hinge.
       expect(across(side, g.rig.x) - RIG.halfWidth).toBeCloseTo(13 - VISE.roomDepth, 1);
       const outs = v.jaws.map(({ out }) => out);
+      Object.assign(v.turn, { next: 99 }); // This is not about its answer.
       run(g, 1);
       expect(v.jaws.map(({ out }) => out)).toEqual(outs);
     }
@@ -372,7 +426,7 @@ describe('Short cut', () => {
     expect(broke).toBe(40);
   });
 
-  it('stops at every other tooth, and then the bite hits', () => {
+  it('gets the rig bitten at every other tooth, also while the jaws stand still', () => {
     const { g, v } = meet();
     const bite = biteFor({ first: 0, way: 13 - VISE.rest, stop: 1 });
     close(v, bite);
@@ -381,10 +435,18 @@ describe('Short cut', () => {
     const events = run(g, 0.4, { left: true });
     expect(events.find((e) => e.kind === 'cutStopped')).toMatchObject({ why: expect.stringMatching(/teeth hold.*orange/) });
     expect(g.rig.x).toBeGreaterThan(13 + RIG.halfWidth - 0.02);
-    // Teeth that stand still are only a wall.
-    expect([count(events, 'toothBroke'), count(events, 'bitten')]).toEqual([0, 0]);
-    expect(count(run(g, 3), 'bitten')).toBe(1);
+    expect([count(events, 'toothBroke'), count(events, 'bitten')]).toEqual([0, 1]);
+    // The teeth throw it into the gap, and this bite is over for it.
+    expect(count(run(g, 3), 'hurt')).toBe(0);
+
+    // Without a charge, teeth that stand still are only a wall.
+    const slow = meet();
+    const same = biteFor({ first: 0, way: 13 - VISE.rest, stop: 9 });
+    close(slow.v, same);
+    Object.assign(slow.g.rig, { x: 13.6, y: middleOf(same, 6) });
+    expect(count(hold(slow.g, slow.g.rig.y, 1, { left: true }), 'hurt')).toBe(0);
   });
+
 
   it('goes past the teeth while they stand back in the wall', () => {
     for (const kind of ['rest', 'sign'] as const) {
@@ -424,6 +486,29 @@ describe('Short cut', () => {
     expect(kinds(charge(0, { shows: 13 - VISE.rest - 0.1 }))).toContain('toothBroke');
   });
 
+  it('gets to the hinge or ends, also while the teeth slide', () => {
+    for (const row of ['crack', 'gap'] as const) {
+      for (const by of [-1, 1] as const) {
+        for (let left = 0.05; left < VISE.grindSeconds; left += 0.1) {
+          for (const y of [0.4, 1, 1.6]) {
+            const { g, v } = meet();
+            const bite = biteFor({ first: 0, gap: 2, crack: 4, way: 13 - VISE.rest, grind: { at: 5, by, left } });
+            close(v, bite);
+            Object.assign(g.rig, { x: 15, y: slotTop(bite, bite[row]) + y, facing: -1 });
+            askCut(g);
+            const at = `${row}, by ${by}, ${left.toFixed(2)} s left, ${y}`;
+            run(g, 0.6, { left: true });
+            expect(g.rig.action.kind, at).toBe('free');
+            // The row can slide away from a rig at its edge. In the middle of it, there is time.
+            if (row === 'gap' && y === 1) expect(g.rig.hull, at).toBe(1e6);
+            if (row === 'crack' && y === 1) expect(v.turn.kind, at).toBe('hinge');
+            if (v.turn.kind === 'hinge') expect(drillsBoss(g), at).toBe('left');
+          }
+        }
+      }
+    }
+  });
+
   it('does not save a rig from the teeth beside the crack', () => {
     const { g, v } = meet();
     const bite = biteFor({ first: 0, way: 11 - VISE.rest, crank: 6 });
@@ -458,7 +543,7 @@ describe('at the hinge', () => {
     expect(v.turn.kind).toBe('hinge');
     const { x } = g.rig;
     events.push(...hold(g, g.rig.y, 1.2));
-    expect(v.turn.kind).toBe('rest');
+    expect(['rest', 'sign']).toContain(v.turn.kind);
     expect(count(events, 'hurt')).toBe(0);
     expect(g.rig.x).toBeCloseTo(x, 1);
     expect(v.jaws[0].out).toBe(VISE.rest);
@@ -474,15 +559,43 @@ describe('at the hinge', () => {
     expect(drillsBoss(g)).toBe('left');
   });
 
-  it('answers the drill in more than one way, each with its own sign', () => {
-    const signs = new Set<string>();
-    for (let seed = 1; seed <= 12; seed++) {
+  it('answers the drill in two ways, each with its own sign, and rarely twice in a row in the same way', () => {
+    const firsts = new Set<string>();
+    let [same, other] = [0, 0];
+    for (let seed = 1; seed <= 30; seed++) {
       const { g, v } = atHinge(0, { next: 0.2 });
-      Object.assign(g.rng, { state: seed * 7_919 });
-      for (const e of run(g, VISE.hingeSeconds - 0.5)) if (e.kind === 'bossWindup') signs.add(e.attack);
+      Object.assign(g, { rng: makeRng(seed * 7_919) });
+      g.rig.mercy = 99; // A hit would shut the hole.
+      const signs = run(g, VISE.hingeSeconds - 0.5).flatMap((e) => (e.kind === 'bossWindup' ? [e.attack] : []));
       expect(v.turn.kind).toBe('hinge');
+      expect(signs.length).toBeGreaterThan(1);
+      for (const [i, sign] of signs.entries()) if (i === 0) firsts.add(sign); else if (sign === signs[i - 1]) same++; else other++;
     }
-    expect([...signs].sort()).toEqual(['heat', 'spit']);
+    expect([...firsts].sort()).toEqual(['heat', 'spit']);
+    expect(same).toBeGreaterThan(0);
+    expect(other).toBeGreaterThan(same * 2);
+  });
+
+  it('is over as soon as the heat or a tooth hits the rig', () => {
+    for (const cause of ['hinge', 'tooth']) {
+      const { g, v } = atHinge(0, cause === 'hinge' ? { heat: VISE.hotSeconds + 0.1 } : {});
+      if (cause === 'tooth') v.shots.push({ side: 1, row: Math.floor(g.rig.y), x: g.rig.x + 3, warn: 0.1 });
+      const events = hold(g, g.rig.y, 1, { left: true }, () => v.turn.kind !== 'hinge');
+      expect(events.flatMap((e) => (e.kind === 'hurt' ? [e.cause] : []))).toEqual([cause]);
+      expect(v.turn.kind).toBe('part');
+    }
+  });
+
+  it('is often followed by a bite without a rest', () => {
+    const next = Array.from({ length: 40 }, (_, i) => {
+      const { g, v } = atHinge(0, { left: 0.05 });
+      Object.assign(g, { rng: makeRng(i * 7_919 + 1) });
+      until(g, () => v.turn.kind === 'rest' || v.turn.kind === 'sign');
+      return v.turn.kind;
+    });
+    const share = next.filter((kind) => kind === 'sign').length / next.length;
+    expect(share).toBeGreaterThan(0.5);
+    expect(share).toBeLessThan(0.95);
   });
 
   it('gets hot after a glow, and burns a rig that stays, but not one that backs away', () => {
@@ -579,7 +692,7 @@ describe('a broken jaw', () => {
     const { g, v } = breakJaw(0);
     const bite = biteFor({ opened: 1, first: 1 });
     v.jaws[1].out = 13;
-    v.turn = { kind: 'hinge', left: 3, side: 1, bite, next: 99, heat: 0 };
+    v.turn = { kind: 'hinge', left: 3, side: 1, bite, next: 99, last: null, heat: 0 };
     v.jaws[1].hp = 1;
     v.shots.push({ side: 1, row: FLOOR - 1, x: 20, warn: 1 });
     Object.assign(g.rig, { x: WORLD.width - 13 + VISE.roomDepth - RIG.halfWidth - 0.02, y: middleOf(bite, bite.crack) + 0.6, facing: 1 });
@@ -589,7 +702,7 @@ describe('a broken jaw', () => {
     expect(bossHealth(g)).toEqual([0, 0]);
   });
 
-  it('grinds before that, once a jaw is half broken: the teeth slide by one slot, and the gap takes the rig along', () => {
+  it('grinds before that, once it has lost a fifth of its health: the teeth slide by one slot, and the gap takes the rig along', () => {
     for (const by of [-1, 1] as const) {
       const { g, v } = meet();
       const bite = biteFor({ first: 0, gap: 2, crack: 4, grind: { at: 6, by, left: VISE.grindSeconds } });
@@ -618,8 +731,82 @@ describe('a broken jaw', () => {
       }
       return found;
     };
-    expect(grinds(jawHealth(3) / 2)).toBe(0);
-    expect(grinds(jawHealth(3) / 2 - 1)).toBeGreaterThan(12);
+    const worn = jawHealth(3) * (1 - VISE.wornShare);
+    expect(grinds(worn)).toBe(0);
+    expect(grinds(worn - 1)).toBeGreaterThan(20);
+  });
+});
+
+describe('the second orange light', () => {
+  /** The bites of a Vise with one jaw left. */
+  const lastBites = (): readonly { readonly g: Game; readonly v: Vise; readonly bite: Bite }[] => Array.from({ length: 200 }, (_, i) => {
+    const { g, v } = meet(i + 1, 14 + (i % 13));
+    v.jaws[0].hp = 0;
+    Object.assign(v, { turn: { kind: 'rest', left: 0 }, plan: ['bite'], led: { side: 1, times: 1 } });
+    step(g, NO_INPUT, DT);
+    const bite = biteOf(v);
+    if (!bite) throw new Error('no bite');
+    return { g, v, bite };
+  });
+
+  it('is there in most bites of the last jaw, in a row of its own, and comes on together with the right one', () => {
+    const all = lastBites();
+    const fooled = all.filter(({ bite }) => bite.decoy !== null);
+    expect(fooled.length).toBeGreaterThan(130);
+    expect(fooled.length).toBeLessThan(195);
+    let [alone, nearer, further] = [0, 0, 0];
+    for (const { bite } of fooled) {
+      const { decoy, gap, crack, grind, shows } = bite;
+      if (!decoy) continue;
+      expect([gap, crack]).not.toContain(decoy.slot);
+      expect(decoy.slot + (grind?.by ?? 0)).toBeGreaterThanOrEqual(0);
+      expect(decoy.slot + (grind?.by ?? 0)).toBeLessThan(VISE.slots);
+      if (shows > WORLD.width) { alone++; continue; }
+      expect(decoy.shows).toBe(shows);
+      const [wrong, right] = [Math.abs(decoy.slot - gap), Math.abs(crack - gap)];
+      if (wrong < right) nearer++;
+      if (wrong > right) further++;
+    }
+    // Sometimes it is the only one. And neither the closer nor the further one is always right.
+    expect(alone).toBeGreaterThan(15);
+    expect(further).toBeGreaterThan(5);
+    expect(nearer).toBeGreaterThan(further);
+  });
+
+  it('never comes while both jaws are whole', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const { g, v } = meet(seed);
+      Object.assign(v, { turn: { kind: 'rest', left: 0 }, plan: ['bite'], led: { side: 1, times: 1 } });
+      step(g, NO_INPUT, DT);
+      expect(biteOf(v)?.decoy).toBeNull();
+    }
+  });
+
+  it('leads to a tooth that holds, and a label says how to tell', () => {
+    for (const row of ['decoy', 'crack'] as const) {
+      const { g, v } = meet();
+      v.jaws[0].hp = 0;
+      const bite = biteFor({ first: 1, lag: 0, way: 13 - VISE.rest, crank: 2, stop: 0.5, decoy: { slot: 3, shows: 0 } });
+      close(v, bite);
+      Object.assign(g.rig, { x: WORLD.width - 16.5, y: middleOf(bite, row === 'decoy' ? 3 : bite.crack), facing: 1 });
+      askCut(g);
+      const events = run(g, 0.4, { right: true });
+      expect(count(events, 'toothBroke')).toBe(row === 'decoy' ? 0 : 1);
+      if (row === 'decoy') expect(events.find((e) => e.kind === 'cutStopped')).toMatchObject({ why: expect.stringMatching(/arrows run the other way/) });
+    }
+  });
+
+  it('slides with the teeth, and shows only once the jaw has come so far', () => {
+    const { g, v } = meet();
+    v.jaws[0].hp = 0;
+    const bite = biteFor({ first: 1, lag: 0, crank: 30, decoy: { slot: 3, shows: 5 }, grind: { at: 8, by: 1, left: VISE.grindSeconds } });
+    close(v, bite);
+    g.rig.y = middleOf(bite, bite.gap);
+    expect(decoyOf(bite)).toBeNull();
+    hold(g, g.rig.y, 5, {}, () => isSliding(bite));
+    expect(decoyOf(bite)).toBe(3);
+    hold(g, g.rig.y, 5, {}, () => bite.grind === null);
+    expect([bite.gap, bite.decoy?.slot, bite.crack]).toEqual([2, 4, 5]);
   });
 });
 
@@ -659,6 +846,20 @@ describe('the teeth that it spits', () => {
     expect(v.shots).toEqual([]);
     v.shots.push({ side: 1, row: CEILING + 7, x: WORLD.width - VISE.rest, warn: 0.8 });
     expect(count(hold(g, CEILING + 6.2, 4), 'hurt')).toBe(0);
+  });
+
+  it('jam Short cut when they hit, and never make its wait shorter', () => {
+    for (const [wait, after] of [[0, VISE.jamSeconds], [7, 7]] as const) {
+      const { g, v } = meet(1, 20.5, CEILING + 7.5);
+      g.cut.wait = wait;
+      v.shots.push({ side: 0, row: CEILING + 7, x: 19.5, warn: 0 });
+      const events = hold(g, CEILING + 7.5, 1, {}, () => v.shots.length === 0);
+      expect(kinds(events)).toContain('hurt');
+      expect(g.cut.wait).toBeGreaterThan(after - 0.2);
+      expect(g.cut.wait).toBeLessThanOrEqual(after);
+      // The driver hears why it does not answer the key.
+      expect(events.some((e) => e.kind === 'cutStopped' && /jammed/.test(e.why))).toBe(wait === 0);
+    }
   });
 
   it('leave from where the tips of their jaw are by then, and break at the other jaw', () => {
@@ -704,7 +905,7 @@ describe('the teeth that it spits', () => {
     expect(aimed).toBeGreaterThan(20);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(2);
     expect(Math.max(...counts)).toBeLessThanOrEqual(VISE.spitCount[1]);
-    expect(counts.size).toBeGreaterThan(2);
+    expect(counts.size).toBeGreaterThan(1);
   });
 });
 
@@ -788,10 +989,11 @@ describe('a save in the fight with the Vise', () => {
 
   it('goes on exactly as it was, from every moment', () => {
     const seen = new Set<string>();
-    for (const [seed, style] of [[1, STYLES.quick], [2, STYLES.holds], [3, STYLES.quick], [4, STYLES.quick]] as const) {
+    for (const [seed, style] of [[1, STYLES.quick], [2, STYLES.holds], [3, STYLES.quick], [4, { ...STYLES.quick, misses: ['white'] }]] as const) {
       const g = enterVise(seed, 4);
       // Half broken, so the teeth also slide.
       viseOf(g).jaws[0].hp = 390;
+      viseOf(g).plan.push('burst');
       simulate(g, style, 60, () => {
         Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
         const v = viseOf(g);
@@ -802,6 +1004,7 @@ describe('a save in the fight with the Vise', () => {
           ...(turn.kind === 'hinge' && turn.heat > 0 ? [isHot(turn) ? 'hot' : 'glows'] : []),
           ...(turn.kind === 'close' && bite && bite.stop > 0 ? ['stops'] : []),
           ...(bite?.grind && bite.grind.left < VISE.grindSeconds ? ['slides'] : []),
+          ...(bite && decoyOf(bite) !== null ? ['second light'] : []), ...(turn.kind === 'hinge' && turn.last ? [`after ${turn.last}`] : []),
           ...(bite?.caught ? ['caught'] : []), ...(v.jaws.some(({ hp }) => hp <= 0) ? ['one jaw'] : []),
           ...v.shots.map(({ warn }) => (warn > 0 ? 'row' : 'tooth')), ...v.plan.map((move) => `then ${move}`),
         ];
@@ -820,7 +1023,7 @@ describe('a save in the fight with the Vise', () => {
         expect(three.rig, fresh.join()).toEqual(one.rig);
       });
     }
-    for (const name of ['wake', 'rest', 'spit', 'sign', 'close', 'shut', 'hinge', 'part', 'charging', 'hot', 'glows', 'stops', 'slides', 'caught', 'one jaw', 'row', 'tooth', 'then bite', 'then again', 'then burst']) {
+    for (const name of ['wake', 'rest', 'spit', 'sign', 'close', 'shut', 'hinge', 'part', 'charging', 'hot', 'glows', 'stops', 'slides', 'caught', 'one jaw', 'second light', 'after heat', 'after tooth', 'row', 'tooth', 'then bite', 'then again', 'then burst']) {
       expect(seen, name).toContain(name);
     }
   });

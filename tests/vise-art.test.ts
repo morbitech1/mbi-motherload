@@ -47,7 +47,7 @@ function show(turn: Turn, prepare: (g: Game, v: Vise) => void = () => {}): { rea
   return { g, v };
 }
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
-  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: null, lag: 3, way: 9 - VISE.rest, crank: 4, stop: 0, grind: null, caught: false, opened: null, ...over,
+  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: null, lag: 3, way: 9 - VISE.rest, crank: 4, stop: 0, grind: null, caught: false, opened: null, ...over,
 });
 
 /** The light through the gap and the light through the crack, if they are there. They go from one jaw to the other. */
@@ -69,7 +69,7 @@ describe('the light', () => {
       expect(white, turn.kind).toBeDefined();
       expect(orange.length, turn.kind).toBeGreaterThanOrEqual(3);
     }
-    for (const turn of [{ kind: 'rest', left: 1 }, { kind: 'spit' }, { kind: 'part', bite: biteFor() }, { kind: 'hinge', left: 3, side: 0, bite: biteFor({ opened: 0 }), next: 9, heat: 0 }] as const) {
+    for (const turn of [{ kind: 'rest', left: 1 }, { kind: 'spit' }, { kind: 'part', bite: biteFor() }, { kind: 'hinge', left: 3, side: 0, bite: biteFor({ opened: 0 }), next: 9, last: null, heat: 0 }] as const) {
       const { g, v } = show(turn);
       expect(lights(g, v), turn.kind).toEqual({ white: undefined, orange: [] });
     }
@@ -92,9 +92,9 @@ describe('the light', () => {
   });
 
   /** The columns of the arrowheads in the orange light. Their point is in the middle row, and their back is beside it. */
-  const heads = (g: Game, time: number): readonly { readonly x: number; readonly dir: number }[] => {
+  const heads = (g: Game, time: number, slot = 4): readonly { readonly x: number; readonly dir: number }[] => {
     const calls = drawn(g, time);
-    const middle = slotTop(biteFor(), 4) + 1;
+    const middle = slotTop(biteFor(), slot) + 1;
     return calls.flatMap(({ name, args }, i) => {
       const [back, tip, end] = [args, calls[i + 1]?.args ?? [], calls[i + 2]?.args ?? []].map(([x, y]) => ({ x: Number(x), y: Number(y) }));
       const isHead = name === 'moveTo' && back && tip && end && near(back.y, middle - 0.5) && near(tip.y, middle) && near(end.y, middle + 0.5) && near(back.x, end.x);
@@ -113,6 +113,24 @@ describe('the light', () => {
         // An upright phone shows this many tiles to each side of the rig.
         expect(now.filter(({ x }) => Math.abs(x - g.rig.x) < 4.75).length).toBeGreaterThanOrEqual(4);
       }
+    }
+  });
+
+  it('that leads nowhere is orange too, but its arrowheads run to the broken jaw, and no part of it is bright', () => {
+    for (const whole of SIDES) {
+      const bite = biteFor({ first: whole, cracked: whole, decoy: { slot: 5, shows: 5 } });
+      const { g, v } = show({ kind: 'close', bite }, (_, vise) => { vise.jaws[whole === 0 ? 1 : 0].hp = 0; });
+      const toWhole = whole === 0 ? -1 : 1;
+      const [right, wrong] = [heads(g, 1, 4), heads(g, 1, 5)];
+      expect(right.length).toBeGreaterThan(8);
+      expect(wrong.length).toBeGreaterThan(8);
+      expect(right.every(({ dir }) => dir === toWhole)).toBe(true);
+      expect(wrong.every(({ dir }) => dir === -toWhole)).toBe(true);
+      expect(wrong.filter(({ x }) => Math.abs(x - g.rig.x) < 4.75).length).toBeGreaterThanOrEqual(4);
+      expect(boxes(drawn(g)).filter(({ width, height }) => near(width, CHARGE_REACH) && height > 1)).toHaveLength(1);
+      // Without the light, there is nothing to see of it.
+      Object.assign(v.turn, { bite: { ...bite, decoy: { slot: 5, shows: 99 } } });
+      expect(heads(g, 1, 5)).toEqual([]);
     }
   });
 
@@ -168,7 +186,7 @@ describe('the hinge', () => {
   /** The rig in the hole of a jaw, with its front at this distance from the wall of the jaw. */
   function inHole(side: Side, out: number, front: number, y: number): { readonly g: Game; readonly v: Vise } {
     const bite = biteFor({ first: side, cracked: side, opened: side });
-    return show({ kind: 'hinge', left: 4, side, bite, next: 99, heat: 0 }, (g, v) => {
+    return show({ kind: 'hinge', left: 4, side, bite, next: 99, last: null, heat: 0 }, (g, v) => {
       v.jaws[0].out = out;
       v.jaws[1].out = out;
       Object.assign(g.rig, { x: across(side, front + RIG.halfWidth), y: slotTop(bite, 4) + y, vx: 0, vy: 0, facing: side === 0 ? 1 : -1 });
@@ -233,7 +251,7 @@ describe('the hinge', () => {
   it('is dark while the jaws open again, because nothing drills it then', () => {
     const bite = biteFor({ opened: 0 });
     const { g } = show({ kind: 'part', bite });
-    const lit = show({ kind: 'hinge', left: 3, side: 0, bite, next: 9, heat: 0 });
+    const lit = show({ kind: 'hinge', left: 3, side: 0, bite, next: 9, last: null, heat: 0 });
     const glows = (it: Game): number => boxes(drawn(it)).filter(({ height, top }) => height === 2 && near(top, slotTop(bite, 4))).length;
     expect(glows(g)).toBeLessThan(glows(lit.g));
   });

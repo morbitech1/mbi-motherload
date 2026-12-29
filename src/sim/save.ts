@@ -448,13 +448,14 @@ function parseSide(value: unknown): Side {
 const parseSlot = (value: Record<string, unknown>, key: string): number => Math.floor(num(value, key, 0, VISE.slots - 1));
 
 function parseBite(value: Record<string, unknown>): Bite {
-  const { grind, opened } = value;
+  const { grind, opened, decoy } = value;
   const [gap, crack] = [parseSlot(value, 'gap'), parseSlot(value, 'crack')];
   const slides = isRecord(grind) ? { at: num(grind, 'at', 0, WORLD.width * 2), by: grind['by'] === 1 ? 1 : -1, left: num(grind, 'left', 0, VISE.grindSeconds) } as const : null;
+  const second = isRecord(decoy) ? { slot: parseSlot(decoy, 'slot'), shows: num(decoy, 'shows', 0, WORLD.width * 2) } : null;
   const isOff = (slot: number): boolean => slot < 0 || slot >= VISE.slots;
-  if (gap === crack || (slides && [gap, crack].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
+  if (gap === crack || second?.slot === gap || second?.slot === crack || (slides && [gap, crack, second?.slot ?? gap].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
   return {
-    cracked: parseSide(value['cracked']), shows: num(value, 'shows', 0, WORLD.width * 2), guard: value['guard'] === null || value['guard'] === undefined ? null : num(value, 'guard', 0, WORLD.width * 2),
+    cracked: parseSide(value['cracked']), shows: num(value, 'shows', 0, WORLD.width * 2), decoy: second, guard: value['guard'] === null || value['guard'] === undefined ? null : num(value, 'guard', 0, WORLD.width * 2),
     first: parseSide(value['first']), meet: num(value, 'meet', VISE.leastWay, WORLD.width - VISE.leastWay), gap, crack, lag: num(value, 'lag', 0, WORLD.width), way: num(value, 'way', 0, WORLD.width * 2), crank: num(value, 'crank', 0, VISE.crankTiles[1]), stop: num(value, 'stop'),
     grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseSide(opened),
   };
@@ -470,7 +471,7 @@ function parseViseTurn(value: Record<string, unknown>): ViseTurn {
     case 'shut': return { kind, left: num(value, 'left'), bite: parseBite(record(value, 'bite')) };
     case 'close':
     case 'part': return { kind, bite: parseBite(record(value, 'bite')) };
-    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
+    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), last: value['last'] === 'heat' || value['last'] === 'tooth' ? value['last'] : null, heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
     default: throw new SaveError('unknown turn of the Vise');
   }
 }

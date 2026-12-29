@@ -3,7 +3,7 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
-import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
+import { across, backOf, biteOf, CHARGE_REACH, decoyOf, isCrackLit, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
@@ -43,11 +43,13 @@ export interface Style {
   readonly waits: 'floor' | 'air' | 'here';
   /** Always stays this far from the left wall, or goes to the side of the cracked tooth. */
   readonly column: number | null;
+  /** Which jaw a driver charges at who does not look at the arrowheads: the one that comes first or the other one. */
+  readonly guess: 'first' | 'second';
   /** Moves no further than they have to. */
   readonly isLazy: boolean;
 }
 
-const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, waits: 'air', column: null, isLazy: false };
+const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, waits: 'air', column: null, guess: 'first', isLazy: false };
 export const STYLES = {
   careful,
   quick: { ...careful, reaction: 0.2, slips: 0 },
@@ -104,8 +106,12 @@ export function look(g: Game, v: Vise, style: Style): View {
     const y = CEILING + (slot + 0.5 + slide) * VISE.slotRows;
     return Math.abs(y - middle) < screen.upDown + 0.5 ? y : null;
   };
+  const decoy = bite && decoyOf(bite);
+  const oranges = bite ? [...(isCrackLit(bite) ? [bite.crack] : []), ...(decoy === null || sees(style, 'arrows') ? [] : [decoy])].map(seen).filter((y) => y !== null) : [];
+  // Without the arrowheads, one orange light is like the other, so they take the closest one.
+  const crack = oranges.sort((a, b) => Math.abs(a - rig.y) - Math.abs(b - rig.y))[0] ?? null;
   return {
-    light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack: isCrackLit(bite) ? seen(bite.crack) : null, side: bite.cracked, key: bite } : null,
+    light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack, side: bite.cracked, key: bite } : null,
     tips: SIDES.map((side) => (wholeSides(v).includes(side) && Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : null)),
     isStopped: (bite?.stop ?? 0) > 0 || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
     isInside: v.turn.kind === 'hinge',
@@ -217,6 +223,12 @@ function inward({ rig }: Game, { screen }: Style): Partial<Controls> {
   return { right: rig.x < near, left: rig.x > WORLD.width - near };
 }
 
+/** The jaw that comes first is the closer one, if they see both. */
+function guessed({ rig }: Game, { tips }: View, { guess }: Style): readonly Side[] {
+  const seen = SIDES.flatMap((side) => { const tip = tips[side] ?? null; return tip === null ? [] : [{ side, far: Math.abs(tip - rig.x) }]; }).sort((a, b) => a.far - b.far);
+  return (guess === 'first' ? seen.slice(0, 1) : seen.slice(-1)).map(({ side }) => side);
+}
+
 const toColumn = ({ rig }: Game, x: number): Partial<Controls> => ({ left: rig.x > x + 0.4, right: rig.x < x - 0.4 });
 
 /** The jaws meet where the rig was, so the other jaw does not come to the side of the cracked one. */
@@ -272,7 +284,7 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
     if (goal === null) return sees(style, 'rows') ? dodge() : hover;
     if (canAttack) {
       const isInRow = row !== null && Math.abs(rig.y - row) < VISE.slotRows / 2 - 0.05;
-      for (const side of sees(style, 'arrows') ? [light.side] : SIDES) {
+      for (const side of sees(style, 'arrows') ? [light.side] : guessed(g, view, style)) {
         const tip = view.tips[side];
         if (tip === null || tip === undefined || turn.kind !== 'close') continue;
         // What they see is a moment old. A jaw that moved then has come closer, or has stopped by now.

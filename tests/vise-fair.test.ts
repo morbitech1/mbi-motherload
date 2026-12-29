@@ -8,7 +8,7 @@ import { CELL } from '../src/sim/tiles';
 import { across, backOf, HINGE, jawHealth, SIDES, slotTop, VISE, type Bite, type Turn } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { bossAt, DT, plainGame, run, viseOf } from './helpers';
-import { enterVise, SCREENS, simulate, STYLES, type Style } from './visePilot';
+import { asPerson, enterVise, SCREENS, SIGNS, simulate, STYLES, type Style } from './visePilot';
 
 /** Lets a driver fight without long rests, with a hull that gets full again. Returns how the Vise hit them. */
 function hitsOn(g: Game, style: Style, seconds: number): readonly string[] {
@@ -44,6 +44,25 @@ describe('a driver who sees each sign after 0.3 seconds and only gets out of the
 });
 
 describe('no cheap way wins', () => {
+  /** How many of six fights a driver with parts of tier 5 wins, who is no machine: each sign takes them another time. */
+  const winsOf = (over: Partial<Style>): number => [1, 2, 3, 4, 5, 6].filter((seed) => simulate(enterVise(seed, 4), asPerson({ ...STYLES.careful, ...over }), 300).won).length;
+
+  it('but a careful driver has a good chance', () => {
+    expect(winsOf({})).toBeGreaterThanOrEqual(4);
+  });
+
+  it.each(SIGNS.map((sign) => [sign] as const))('without a look at one sign: %s', (sign) => {
+    expect(winsOf({ misses: [sign] })).toBeLessThanOrEqual(1);
+  });
+
+  it('from one place near a wall', () => {
+    for (const column of [0.5, 5]) expect(winsOf({ column }), `column ${column}`).toBeLessThanOrEqual(1);
+  });
+
+  it('with a guess which jaw it is', () => {
+    expect(winsOf({ misses: ['arrows'], guess: 'second' })).toBeLessThanOrEqual(1);
+  });
+
   it('with one answer to every sign: always to the crack, and hold on to the hinge', () => {
     for (const style of [STYLES.loop, STYLES.patientLoop]) {
       for (const seed of [1, 2]) expect(simulate(enterVise(seed, 3), style, 120)).toMatchObject({ won: false, lost: true });
@@ -57,9 +76,9 @@ describe('no cheap way wins', () => {
     let charges = 0;
     for (const side of SIDES) {
       while (v.jaws[side].hp > 0) {
-        const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
+        const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, decoy: null, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
         for (const jaw of v.jaws) jaw.out = 13;
-        Object.assign(v, { turn: { kind: 'hinge', left: 4, side, bite, next: 99, heat: 0 }, braced: 0 });
+        Object.assign(v, { turn: { kind: 'hinge', left: 4, side, bite, next: 99, last: null, heat: 0 }, braced: 0 });
         Object.assign(g.rig, { x: across(side, backOf(v.jaws[side]) + HINGE.sticksOut + RIG.halfWidth), y: slotTop(bite, 4) + 1.6, hull: 1e6, fuel: 1e6 });
         g.items.breach = 1;
         useItem(g, 'breach');
@@ -75,10 +94,10 @@ describe('no cheap way wins', () => {
 describe('a driver who leaves', () => {
   /** The boss lets go of a rig that is further up than this. */
   const LEASH_ROWS = 60 / WORLD.metersPerRow;
-  const bite = (): Bite => ({ first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: 14, lag: 4, way: 11.8, crank: 4, stop: 0, grind: null, caught: false, opened: null });
+  const bite = (): Bite => ({ first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: 14, lag: 4, way: 11.8, crank: 4, stop: 0, grind: null, caught: false, opened: null });
   const turns: readonly (() => Turn)[] = [
     () => ({ kind: 'wake', left: 5 }), () => ({ kind: 'rest', left: 1 }), () => ({ kind: 'spit' }), () => ({ kind: 'sign', left: 1, bite: bite() }), () => ({ kind: 'close', bite: bite() }),
-    () => ({ kind: 'shut', left: 0.3, bite: bite() }), () => ({ kind: 'hinge', left: 3, side: 0, bite: { ...bite(), opened: 0 }, next: 1, heat: 1 }), () => ({ kind: 'part', bite: bite() }),
+    () => ({ kind: 'shut', left: 0.3, bite: bite() }), () => ({ kind: 'hinge', left: 3, side: 0, bite: { ...bite(), opened: 0 }, next: 1, last: null, heat: 1 }), () => ({ kind: 'part', bite: bite() }),
   ];
 
   it('finds a Vise with full health that needs three seconds, whatever it did before', () => {

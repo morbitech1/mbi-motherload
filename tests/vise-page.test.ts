@@ -21,7 +21,7 @@ function find(selector: string): HTMLElement {
 }
 
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
-  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: null, lag: 4, way: 13 - VISE.rest, crank: 4, stop: 0.8, grind: null, caught: false, opened: null, ...over,
+  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: null, lag: 4, way: 13 - VISE.rest, crank: 4, stop: 0.8, grind: null, caught: false, opened: null, ...over,
 });
 
 /** The rig in the chamber with good parts. The Vise rests until a test says something else. */
@@ -88,7 +88,7 @@ describe('Short cut and the drill against the Vise', () => {
     const bite = biteFor({ opened: 0 });
     v.jaws[0].out = 13;
     v.jaws[1].out = 9;
-    Object.assign(v, { turn: { kind: 'hinge', left: 4, side: 0, bite, next: 99, heat: 0 } });
+    Object.assign(v, { turn: { kind: 'hinge', left: 4, side: 0, bite, next: 99, last: null, heat: 0 } });
     Object.assign(game.rig, { x: 12, y: slotTop(bite, bite.crack) + VISE.slotRows - RIG.halfHeight });
     // The camera glides to the rig.
     for (let i = 0; i < 60; i++) { Object.assign(v.turn, { left: 4 }); play(1 / 60); }
@@ -144,7 +144,7 @@ describe('the end of a run in the jaws', () => {
     } else {
       const bite = biteFor({ opened: 0 });
       for (const jaw of v.jaws) jaw.out = 13;
-      Object.assign(v, { turn: { kind: 'hinge', left: 4, side: 0, bite, next: 99, heat: VISE.hotSeconds } });
+      Object.assign(v, { turn: { kind: 'hinge', left: 4, side: 0, bite, next: 99, last: null, heat: VISE.hotSeconds } });
       Object.assign(game.rig, { x: 13 - VISE.roomDepth + RIG.halfWidth, y: slotTop(bite, bite.crack) + 1 });
     }
     playUntil(() => game.status.kind === 'wrecked', 4);
@@ -155,7 +155,7 @@ describe('the end of a run in the jaws', () => {
 });
 
 it('a page that closes in the middle of a bite brings back the same bite', () => {
-  Object.assign(v, { turn: { kind: 'close', bite: biteFor({ shows: 14, guard: 13.5, stop: 0.5 }) } });
+  Object.assign(v, { turn: { kind: 'close', bite: biteFor({ shows: 14, decoy: null, guard: 13.5, stop: 0.5 }) } });
   v.jaws[0].out = 13;
   v.jaws[1].out = 9;
   Object.assign(game.rig, { y: slotTop(biteFor(), 1) + 1 });
