@@ -1,5 +1,5 @@
 import { RIG, WORLD } from '../config';
-import type { Danger } from '../sim/arena';
+import type { Aim } from '../sim/boss';
 import { clamp } from '../util';
 
 /** Something an arrow points at, measured in tiles from the rig. */
@@ -23,7 +23,7 @@ export interface Target {
   /** Its arrow stays on the line to it, further out than the others if they are in the way. Beside that, it would seem to mark something else. */
   readonly isOnLine?: boolean;
   /** The hit that it warns of. */
-  readonly danger?: Danger;
+  readonly danger?: Aim;
 }
 
 export const distance = (t: Target): number => Math.hypot(t.dx, t.dy);

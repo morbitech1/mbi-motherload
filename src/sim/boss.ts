@@ -93,16 +93,27 @@ function dangersOf(g: Game): readonly Danger[] {
   }
 }
 
+/** What the red arrow points to, and since when, in the time of the run. */
+export interface Aim extends Danger { readonly since: number }
+
 /** The arrow only leaves something for another thing that hits this many seconds earlier. Without this, it would switch back and forth between two shards. */
 const SOONER = 0.2;
+/** Nobody can follow an arrow that turns faster than this, so it stays for so many seconds, also with what has just passed. */
+const HOLD = 0.35;
+/** But a hit that comes this soon gets the arrow at once. */
+const CLOSE = 0.3;
 
 /** Where the next hit comes from, or null while nothing can hit the rig. `last` is what this was before. */
-export function dangerAt(g: Game, last: Danger | null = null): Danger | null {
+export function dangerAt(g: Game, last: Aim | null = null): Aim | null {
   if (g.boss.mode !== 'fighting') return null;
   const dangers = [...dangersOf(g)].sort((a, b) => a.soon - b.soon);
   const [first] = dangers;
   const same = last && dangers.find(({ what }) => what === last.what);
-  return (same && first && same.soon - first.soon < SOONER ? same : first) ?? null;
+  if (!first) return null;
+  // Right after a hit, nothing can hit the rig for a moment.
+  const isHeld = last && g.playTime - last.since < HOLD && Math.max(first.soon, g.rig.mercy) > CLOSE;
+  if (last && (isHeld || (same && same.soon - first.soon < SOONER))) return { ...(same ?? last), since: last.since };
+  return { ...first, since: g.playTime };
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */

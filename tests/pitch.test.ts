@@ -481,7 +481,41 @@ describe('the red arrow in a fight', () => {
       expect(dangerAt(g)).toMatchObject({ what: right });
       expect(dangerAt(g, first)).toMatchObject({ what: left });
       Object.assign(right!, { x: 22.5 });
+      g.rig.mercy = 0;
       expect(dangerAt(g, first)).toMatchObject({ what: right });
+    });
+
+    it('stays for a third of a second with what it points at, also when that has passed, unless the next hit is very close', () => {
+      const g = calm((_, k) => { k.shards.push({ x: 24, y: Y, vx: -7.5, vy: 0, left: 4 }); k.rocks.push({ x: 20.5, y: CEILING + 0.4, vy: 0, warn: 0.5 }); });
+      const k = keeperOf(g);
+      const [shard, rock] = [k.shards[0]!, k.rocks[0]!];
+      g.rig.mercy = 0;
+      const first = dangerAt(g);
+      expect(first).toMatchObject({ what: shard });
+      const later = (seconds: number, edit = (): void => {}): object | undefined => {
+        const copy = { ...rock };
+        edit();
+        g.playTime += seconds;
+        const now = dangerAt(g, first)?.what;
+        g.playTime -= seconds;
+        Object.assign(rock, copy);
+        return now;
+      };
+      k.shards.length = 0;
+      expect(later(0.3)).toBe(shard);
+      expect(later(0.4)).toBe(rock);
+      const isClose = (): void => { Object.assign(rock, { warn: 0, y: Y - 2, vy: 8 }); };
+      expect(later(0.1, isClose)).toBe(rock);
+      // For a moment after a hit, nothing can hit the rig.
+      g.rig.mercy = 0.8;
+      expect(later(0.1, isClose)).toBe(shard);
+      k.rocks.length = 0;
+      expect(dangerAt(g, first)).toBeNull();
+    });
+
+    it('prefers a shard that flies right at the rig to one that only comes close a bit earlier', () => {
+      const g = calm((_, k) => { k.shards.push({ x: 23.9, y: Y - 1.6, vx: -7.5, vy: 0, left: 4 }, { x: 15.7, y: Y, vx: 7.5, vy: 0, left: 4 }); });
+      expect(dangerAt(g)).toMatchObject({ what: keeperOf(g).shards[1] });
     });
   });
 
@@ -510,6 +544,31 @@ describe('the red arrow in a fight', () => {
     expect(hits).toBeGreaterThan(20);
     expect(unseen / hits).toBeLessThanOrEqual(0.1);
     expect(jumps).toBe(0);
+  });
+
+  it('turns to something else quickly no more than about 3 times a minute, also when many rocks fall', () => {
+    let [turns, minutes] = [0, 0];
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = inFight(0);
+      g.rng.state = seed * 104729;
+      let last = pitchTarget(g)[0];
+      let since = 0;
+      for (let t = 0; t < 60; t += DT) {
+        Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
+        keeperOf(g).hp = 400;
+        const side = Math.sin(t * 2.1 + seed) + Math.sin(t * 5.3);
+        step(g, { ...NO_INPUT, left: side < -0.5, right: side > 0.5 }, DT);
+        const [next] = pitchTarget(g, last);
+        if (next && next.danger?.what !== last?.danger?.what) {
+          const turn = last ? Math.abs(Math.atan2(next.dy * last.dx - next.dx * last.dy, next.dx * last.dx + next.dy * last.dy)) : 0;
+          if (turn > Math.PI / 3 && t - since < 0.35) turns += 1;
+          since = t;
+        }
+        last = next;
+      }
+      minutes += 1;
+    }
+    expect(turns / minutes).toBeLessThanOrEqual(4);
   });
 
   it('is only for a driver with the move, and only while the fight lasts', () => {

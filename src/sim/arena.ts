@@ -47,6 +47,8 @@ export interface Danger {
 
 /** Tiles a second that a rig gets aside. What it cannot reach in time cannot hit it. */
 const ASIDE = 6;
+/** What goes by at this many tiles counts as a second later than what comes right at the rig, because it hits only a rig that moves there. */
+const BESIDE = 2;
 
 /** Something that flies in a straight line, or null once it has passed the rig, or if it goes by too far away. */
 export function flying({ rig }: Game, what: { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number }): Danger | null {
@@ -57,7 +59,7 @@ export function flying({ rig }: Game, what: { readonly x: number; readonly y: nu
   // A bit more than the size of the rig and of the thing.
   const past = Math.max(0, Math.abs(dx * vy - dy * vx) / speed - 0.7);
   const soon = Math.max(0, ahead) / speed;
-  return ahead < -0.7 || past > ASIDE * soon ? null : { x, y, soon: soon + past / ASIDE, what };
+  return ahead < -0.7 || past > ASIDE * soon ? null : { x, y, soon: soon + past / BESIDE, what };
 }
 
 /** Seconds that a fall of so many rows takes. */
