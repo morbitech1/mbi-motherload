@@ -314,6 +314,18 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
 /** What is left of some damage with the permanent upgrades of the driver. */
 export const damageTaken = (g: Game, amount: number): number => amount * (1 - perkValue(g.perks, 'armor'));
 
+/** What gets through the shield, from 0 to 1. */
+export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g, 'cooling');
+
+/** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
+const USUAL_SHIELD = 4;
+/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
+const HARDEST_HIT = 100;
+
+/** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
+export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
+  Math.min(HARDEST_HIT, usual * (pastShield(g) / (1 - pick(PARTS.cooling.tiers, USUAL_SHIELD).value)));
+
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
   const taken = damageTaken(g, amount);
@@ -330,22 +342,7 @@ export function endFall(rig: Rig): void {
   if (rig.press === 'new') rig.press = 'old';
 }
 
-/** What gets through the shield, from 0 to 1. */
-export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g, 'cooling');
-
-/** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
-const USUAL_SHIELD = 4;
-/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
-const HARDEST_HIT = 100;
-
-/** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. */
-export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
-  Math.min(HARDEST_HIT, usual * (pastShield(g) / (1 - pick(PARTS.cooling.tiers, USUAL_SHIELD).value)));
-
-/**
- * Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. Every hit of a boss goes through
- * here, so the shield works against all of them. `damage` is for the usual shield.
- */
+/** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
 export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
   if (rig.mercy > 0) return false;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { PERKS } from '../src/data/perks';
+import { NO_PERKS, PERKS } from '../src/data/perks';
 import { FLOOR } from '../src/sim/arena';
 import { makeNoise } from '../src/sim/boss';
 import { buyPart, step } from '../src/sim/game';
@@ -18,14 +18,14 @@ import { bossAt, DT, makeStore, plainGame, putInCell, until } from './helpers';
 
 const SHIELDS = PARTS.cooling.tiers;
 const TIERS = [...SHIELDS.keys()];
+
 /** What a hit takes that costs a rig with the fifth tier this much. */
 function taken(usual: number, cooling: number, by: BossKind | 'hum' = 'keeper', armor = 0): number {
-  const g = plainGame();
-  const rig = createGame(1, { ...g.perks, armor });
-  Object.assign(rig.upgrades, { cooling, hull: 5 });
-  rig.rig.hull = 260;
-  expect(hitRig(rig, by, usual, 0, 0)).toBe(true);
-  return 260 - rig.rig.hull;
+  const g = createGame(1, { ...NO_PERKS, armor });
+  Object.assign(g.upgrades, { cooling, hull: 5 });
+  g.rig.hull = 260;
+  expect(hitRig(g, by, usual, 0, 0)).toBe(true);
+  return 260 - g.rig.hull;
 }
 
 describe('the shield', () => {
@@ -146,7 +146,7 @@ describe('a save with the shield', () => {
     expect(load(JSON.stringify(data))).toMatchObject({ cash: 1_234, upgrades: { cooling: 6, hull: 5 } });
   });
 
-  it('has the last tier bought in one step, and only for its price', () => {
+  it('has the last tier if the driver paid for it, in one step from the first', () => {
     const g = createGame(1);
     const price = SHIELDS[6]!.price;
     g.cash = price - 1;
