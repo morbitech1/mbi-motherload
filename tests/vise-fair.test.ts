@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { CEILING } from '../src/sim/arena';
+import { dangerAt } from '../src/sim/boss';
+import { step, useItem } from '../src/sim/game';
+import { maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { across, backOf, HINGE, jawHealth, SIDES, slotTop, VISE, type Bite, type Turn } from '../src/sim/vise';
+import { setCell } from '../src/sim/world';
+import { bossAt, DT, plainGame, run, viseOf } from './helpers';
+import { enterVise, SCREENS, simulate, STYLES, type Style } from './visePilot';
+
+/** Lets a driver fight without long rests, with a hull that gets full again. Returns how the Vise hit them. */
+function hitsOn(g: Game, style: Style, seconds: number): readonly string[] {
+  const v = viseOf(g);
+  const hits: string[] = [];
+  simulate(g, style, seconds, () => {
+    if (v.turn.kind === 'rest') v.turn.left = Math.min(v.turn.left, 0.3);
+    // Whoever drops from the ceiling to the floor without the engine has themselves to blame.
+    for (const e of g.events) if (e.kind === 'hurt' && e.cause !== 'fall') hits.push(`${e.cause} at ${g.playTime.toFixed(1)} s, seed ${g.seed}`);
+    Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+  });
+  return hits;
+}
+
+describe('a driver who sees each sign after 0.3 seconds and only gets out of the way', () => {
+  const dodger: Style = { ...STYLES.hider, slips: 0 };
+  const cases = Object.keys(SCREENS).flatMap((screen) => (['light', 'full'] as const).map((bay) => [screen as keyof typeof SCREENS, bay] as const));
+
+  it.each(cases)('is never hit on a %s screen, with a %s bay', (screen, bay) => {
+    for (const [seed, waits, jaw] of [[1, 'air', 390], [2, 'floor', 0]] as const) {
+      const g = enterVise(seed, 4);
+      const v = viseOf(g);
+      if (bay === 'full') Object.assign(g.upgrades, { engine: 1 });
+      if (bay === 'full') g.cargo[0] = 1_000;
+      // The teeth slide in one of these fights, and one jaw is alone in the other.
+      v.jaws[seed === 1 ? 0 : 1].hp = jaw;
+      const before = v.jaws.map(({ hp }) => hp);
+      expect(hitsOn(g, { ...dodger, waits, screen: SCREENS[screen] }, 60)).toEqual([]);
+      // Nobody wins that way.
+      expect(v.jaws.map(({ hp }) => hp)).toEqual(before);
+    }
+  });
+});
+
+describe('no cheap way wins', () => {
+  it('with one answer to every sign: always to the crack, and hold on to the hinge', () => {
+    for (const style of [STYLES.loop, STYLES.patientLoop]) {
+      for (const seed of [1, 2]) expect(simulate(enterVise(seed, 3), style, 120)).toMatchObject({ won: false, lost: true });
+    }
+  });
+
+  it('with charges alone, unless the driver brings ten', () => {
+    const g = plainGame(1, bossAt('vise'));
+    const v = viseOf(g);
+    Object.assign(v, { mode: 'fighting' });
+    let charges = 0;
+    for (const side of SIDES) {
+      while (v.jaws[side].hp > 0) {
+        const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
+        for (const jaw of v.jaws) jaw.out = 13;
+        Object.assign(v, { turn: { kind: 'hinge', left: 4, side, bite, next: 99, heat: 0 }, braced: 0 });
+        Object.assign(g.rig, { x: across(side, backOf(v.jaws[side]) + HINGE.sticksOut + RIG.halfWidth), y: slotTop(bite, 4) + 1.6, hull: 1e6, fuel: 1e6 });
+        g.items.breach = 1;
+        useItem(g, 'breach');
+        run(g, 1);
+        charges += 1;
+      }
+    }
+    expect(charges).toBe(10);
+    expect(v.mode).toBe('fallen');
+  });
+});
+
+describe('a driver who leaves', () => {
+  /** The boss lets go of a rig that is further up than this. */
+  const LEASH_ROWS = 60 / WORLD.metersPerRow;
+  const bite = (): Bite => ({ first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: 14, lag: 4, way: 11.8, crank: 4, stop: 0, grind: null, caught: false, opened: null });
+  const turns: readonly (() => Turn)[] = [
+    () => ({ kind: 'wake', left: 5 }), () => ({ kind: 'rest', left: 1 }), () => ({ kind: 'spit' }), () => ({ kind: 'sign', left: 1, bite: bite() }), () => ({ kind: 'close', bite: bite() }),
+    () => ({ kind: 'shut', left: 0.3, bite: bite() }), () => ({ kind: 'hinge', left: 3, side: 0, bite: { ...bite(), opened: 0 }, next: 1, heat: 1 }), () => ({ kind: 'part', bite: bite() }),
+  ];
+
+  it('finds a Vise with full health that needs three seconds, whatever it did before', () => {
+    for (const turn of turns) {
+      const g = plainGame(1, bossAt('vise'));
+      const v = viseOf(g);
+      for (let row = CEILING - LEASH_ROWS - 4; row < CEILING; row++) setCell(g.world, 20, row, CELL.empty);
+      Object.assign(v, { mode: 'fighting', turn: turn(), plan: ['again'], volley: { left: 3, next: 0.1 } });
+      v.shots.push({ side: 1, row: CEILING + 3, x: 30, warn: 0.5 });
+      v.jaws[0].hp = 100;
+      v.jaws[1].hp = 0;
+      Object.assign(g.rig, { x: 20.5, y: CEILING - LEASH_ROWS - 1, hull: 1e6, fuel: 1e6 });
+      g.tremorIn = 1e9;
+      const { kind } = v.turn;
+      step(g, { ...NO_INPUT, up: true }, DT);
+      expect(viseOf(g), kind).toMatchObject({ mode: 'asleep', shots: [], volley: { left: 0 }, turn: { kind: 'wake', left: VISE.againSeconds } });
+      expect(viseOf(g).jaws, kind).toEqual(SIDES.map(() => ({ hp: jawHealth(bossAt('vise')), out: VISE.rest })));
+
+      // Back in, nothing happens for so long.
+      Object.assign(g.rig, { y: CEILING + 3, vy: 0 });
+      g.events.length = 0;
+      const events = run(g, VISE.againSeconds - 0.1);
+      expect(events.some((e) => e.kind === 'bossWindup' || (e.kind === 'hurt' && e.cause !== 'fall')), kind).toBe(false);
+      expect(dangerAt(g)).toBeNull();
+      expect(run(g, 1).some((e) => e.kind === 'bossWindup'), kind).toBe(true);
+    }
+  });
+});

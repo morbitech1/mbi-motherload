@@ -28,7 +28,7 @@ const HELP = `Makes a test save. It opens next to the player's own game and neve
 
 The run
   --seed <number>       The world. Default: 1
-  --boss <number>       0 is the first Keeper, 1 the first Choir, 2 the second Keeper. Default: as --beaten
+  --boss <number>       0 is the first Keeper, 1 the first Choir, 2 the first Listener, 3 the first Vise. Default: as --beaten
   --row <1 to ${LAST_ROW}>      Puts the rig in a cave this many rows down, with a shaft up to town. A row is ${WORLD.metersPerRow} m. Default: in town
   --column <0 to ${WORLD.width - 1}>   Default: ${Math.floor(WORLD.spawnX)}
   --tier <1 to ${TIERS}>       Of all parts. Default: 1

@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, bite: 150, spit: 520, grind: 60, heat: 900 } as const satisfies Record<Windup, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Partial<Record<Windup, number>>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -126,6 +126,17 @@ export class Sound {
     return { gain, filter };
   }
 
+  /** The Vise often does two things at once, so each of its signs has a sound of another kind. */
+  private windup(attack: Windup): void {
+    switch (attack) {
+      case 'bite': this.tone(90, 150, 0.7, 0.3, 'sawtooth'); this.tone(240, 180, 0.12, 0.25, 'square', 0.05); return;
+      case 'spit': this.tone(520, 520, 0.05, 0.12, 'square'); this.tone(660, 660, 0.05, 0.12, 'square', 0.1); return;
+      case 'grind': this.hiss(260, 1.1, 0.6); this.tone(60, 46, 1.1, 0.35, 'sawtooth'); return;
+      case 'heat': this.tone(300, 1_100, 0.8, 0.16, 'triangle'); this.hiss(4_200, 0.8, 0.14); return;
+      default: this.tone(90, WINDUP[attack], 0.6, 0.26, 'sawtooth');
+    }
+  }
+
   private tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = 'triangle', delay = 0): void {
     const { ctx, master } = this;
     if (!ctx || !master) return;
@@ -219,7 +230,7 @@ export class Sound {
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;
       case 'job': (event.ready ? [0, 5, 9, 12] : [0, 7]).forEach((s, i) => this.tone(523 * 2 ** (s / 12), 523 * 2 ** (s / 12), 0.2, 0.15, 'triangle', i * 0.08)); return;
-      case 'bossWindup': this.tone(90, WINDUP[event.attack], 0.6, 0.26, 'sawtooth'); return;
+      case 'bossWindup': this.windup(event.attack); return;
       case 'keeperSlam': this.hiss(500, 0.7, 0.9); this.tone(70, 26, 0.6, 0.7, 'sine'); return;
       case 'bellLanded': this.hiss(700, 0.5, 0.6); this.ring(220, 1.2); return;
       case 'bellBroke': this.hiss(3000, 0.9, 0.5); this.ring(330, 1.6); this.tone(500, 90, 0.8, 0.3, 'sawtooth'); return;

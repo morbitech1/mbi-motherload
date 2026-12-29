@@ -38,3 +38,14 @@ it('gives everything that a slam does a sound of its own', () => {
   // This one comes with a slam, for every tile that had something in it.
   expect(soundOf({ kind: 'lost', what: 'Cobalt', ...at })).toBe('');
 });
+
+it('gives each sign and each blow of the Vise a sound of its own', () => {
+  const at = { x: 10, y: 525 };
+  const events: readonly GameEvent[] = [
+    ...(['bite', 'spit', 'grind', 'heat'] as const).map((attack) => ({ kind: 'bossWindup', attack }) as const),
+    { kind: 'jawsShut', ...at }, { kind: 'toothSpat', ...at }, { kind: 'toothBroke', ...at }, { kind: 'jawBroke', ...at },
+  ];
+  const sounds = events.map(soundOf);
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(events.length);
+});

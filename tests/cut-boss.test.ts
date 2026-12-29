@@ -13,7 +13,7 @@ vi.mock('../src/sim/boss', { spy: true });
 const [COLUMN, ROW] = [15, 200];
 let game: Game;
 
-/** What a charge does with an answer from the boss that no boss of today gives. */
+/** What a charge does with each answer of a boss, without the rules of a real one. */
 describe('a boss can', () => {
   beforeEach(() => {
     vi.mocked(chargeBoss).mockReset();

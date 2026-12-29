@@ -96,7 +96,9 @@ export function look(g: Game, v: Vise, { screen }: Style): View {
   const middle = Math.min(rig.y, FLOOR + 1.5 - screen.upDown);
   const seen = (slot: number): number | null => {
     if (!bite) return null;
-    const y = slotTop(bite, slot) + VISE.slotRows / 2;
+    // The arrowheads show where the light goes, so nobody waits until it is there.
+    const slide = bite.grind && bite.grind.left < VISE.grindSeconds ? bite.grind.by : 0;
+    const y = CEILING + (slot + 0.5 + slide) * VISE.slotRows;
     return Math.abs(y - middle) < screen.upDown + 0.5 ? y : null;
   };
   return {
@@ -146,6 +148,8 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
   const count = { bites: 0, bitten: 0, tooth: 0, burned: 0, opened: 0 };
   let [seconds, planIn, charges, slip] = [0, 0, style.charges, false];
   let last: object | null = null;
+  /** They remember where a light was that is not on the screen any more. */
+  let known: { gap: number | null; crack: number | null } = { gap: null, crack: null };
   let input: Partial<Controls> = {};
   for (; seconds < limit && g.status.kind === 'active' && v.mode !== 'fallen'; seconds += DT) {
     const now = look(g, v, style);
@@ -158,8 +162,10 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
       miss.y = (rng() * 2 - 1) * style.spread;
     }
     sign = next;
-    const view = views.length > late ? views.splice(0, views.length - late).at(-1) : undefined;
-    if (view?.light && view.light.key !== last) { last = view.light.key; slip = rng() < style.slips; miss.home = rig.x; }
+    const seen = views.length > late ? views.splice(0, views.length - late).at(-1) : undefined;
+    if (seen?.light && seen.light.key !== last) { last = seen.light.key; slip = rng() < style.slips; miss.home = rig.x; known = { gap: null, crack: null }; }
+    if (seen?.light) known = { gap: seen.light.gap ?? known.gap, crack: seen.light.crack ?? known.crack };
+    const view = seen?.light ? { ...seen, light: { ...seen.light, ...known } } : seen;
     planIn -= DT;
     if (planIn <= 0 && view) {
       planIn = 0.04;
@@ -230,7 +236,11 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
     const isIn = across(turn.side, rig.x) < v.jaws[turn.side].out;
     // A tooth comes through the lower half of the hole, so they press against the top of it.
     const top = slotTop(turn.bite, turn.bite.crack);
-    if (!isIn) return {};
+    // The heat threw them out, so they fly back into the hole.
+    if (!isIn) {
+      const isInFront = rig.y > top + RIG.halfHeight && rig.y < top + VISE.slotRows - RIG.halfHeight;
+      return { ...flyTo(g, clearHeight(view.rows, top + 1)), left: isInFront && isLeft, right: isInFront && !isLeft };
+    }
     if (view.isHot && style.answers) {
       const far = across(turn.side, rig.x) - RIG.halfWidth - backOf(v.jaws[turn.side]);
       const back = far < VISE.heatReach + 0.25 + (style.spread > 0 ? 0.15 + miss.x : 0);
@@ -258,7 +268,8 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
         // What they see is a moment old. A jaw that moved then has come closer, or has stopped by now.
         const far = Math.abs(tip - rig.x) + miss.x - (view.isStopped ? 0 : VISE.speed * style.reaction * style.trust);
         const toward = { left: side === 0, right: side === 1 };
-        if (isInRow && far < CHARGE_REACH) return { ...flyTo(g, goal), ...toward, cut: true };
+        const isClear = !style.avoids || view.rows.every((at) => Math.abs(at - rig.y) > RIG.halfHeight + VISE.toothRadius);
+        if (isInRow && isClear && far < CHARGE_REACH) return { ...flyTo(g, goal), ...toward, cut: true };
         // It stopped a bit too far away, so they go closer.
         if (style.closesIn && view.isStopped && far < CHARGE_REACH + 3) return { ...flyTo(g, goal), ...toward };
       }

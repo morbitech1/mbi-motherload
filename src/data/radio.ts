@@ -136,7 +136,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the first teeth fly. */
-const VISE_WAKES = 'That is the Vise. Its jaws close on you. White light means a missing tooth, and you are safe there. The orange tooth is cracked. Use Short cut to break it when it is close, and drill the hinge.';
+const VISE_WAKES = 'That is the Vise. Its jaws close on you. White light means a missing tooth, and you are safe there. Orange arrows run to the orange tooth. Use Short cut to break it when it is close, and drill the hinge.';
 
 /** The run after the Listener let go, with the Vise at the bottom. */
 const VISE: Readonly<Record<MessageId, Line>> = {
@@ -151,7 +151,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And take weld foam to the bottom. I have seen the marks on those walls.'),
   d320: bellwether('1,600 meters. Bonus sent. The surveyors have quit. They left us the tape.'),
   d400: quill('I hear stone on stone, and then a long pause. Here is an advance from head office. Put it into the hull and the engine.'),
-  d470: quill('The left and the right wall down there are jaws, and they close on you. One tooth is missing. White light falls through there, and it is the only safe place. One tooth is cracked and shines orange. Use Short cut to break it when a jaw is close, and hold toward the hinge behind it to drill. Break both jaws and this run ends. It pays more echoes, so spend your cash first.'),
+  d470: quill('The left and the right wall down there are jaws, and they close on you. One tooth is missing. White light falls through there, and it is the only safe place. One tooth is cracked and shines orange, and arrows in its light run to it. Use Short cut to break it when that jaw is close, and hold toward the hinge behind it to drill. Break both jaws and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...it bit that one off. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it is chewing. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers have moved closer, to save us the trouble.'),
@@ -165,7 +165,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office goes up to two of you now.'),
   doneLamp: bellwether('The lamp jobs are done. The map office works at night, by your light.'),
   wake: quill(VISE_WAKES),
-  half: quill('One jaw is broken. The other is faster and comes all the way across. When the light flickers, its teeth slide one step up or down, so go with it.'),
+  half: quill('One jaw is broken. The other is faster and comes all the way across. When arrows show in the white light, its teeth slide one step that way, so go with them.'),
   fall: quill('It stopped. I can see both walls, and they stay where they are.'),
 };
 
@@ -223,9 +223,9 @@ const RETURNS = {
   vise: {
     d80: unknown('...the walls grow back. Do not stand still between them.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take weld foam along if you mean to go to the bottom.'),
-    d470: quill('The Vise is below you again, and it closes faster. You are safe in the white light. Use Short cut to break the orange tooth when a jaw is close, and hold toward the hinge to drill. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Vise is below you again, and it closes faster. You are safe in the white light. Orange arrows run to the cracked tooth. Use Short cut to break it when that jaw is close, and hold toward the hinge to drill. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(VISE_WAKES),
-    half: quill('One jaw is broken. The other is faster and comes all the way across. When the light flickers, its teeth slide one step.'),
+    half: quill('One jaw is broken. The other is faster and comes all the way across. When arrows show in the white light, its teeth slide one step that way.'),
     fall: quill('Both walls are walls again. I would not lean on them.'),
   },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;

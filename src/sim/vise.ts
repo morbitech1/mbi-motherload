@@ -28,7 +28,7 @@ export const VISE = {
   signSeconds: [1.3, 1.9],
   minSign: 1.2,
   /** They close crank by crank, each so many tiles far, and stop for a moment after each. A charge has to begin when they are close enough. */
-  speed: 13,
+  speed: 16,
   crankTiles: [3, 6],
   crankStop: [0.45, 0.85],
   /** The last jaw moves this much faster, and stops for this share of the time. */
@@ -50,18 +50,19 @@ export const VISE = {
   /** A blast at the hinge does this many times its damage. With more, a few charges would beat it without the drill. */
   blastShare: 1.2,
   /**
-   * After the first bite, a driver who only waits in the orange row gets into trouble in one of two ways. The orange light
+   * After the first bite, a driver who only waits in one row gets into trouble in two ways. The orange light
    * comes on late, when the cracked tooth has so many tiles left to the rig and is at most so many slots from the gap.
-   * Or a tooth flies through one half of that row, which it does so many tiles before it is there.
+   * And a tooth flies through one half of the row where the rig waits, in white or orange light, and shows that when the
+   * cracked tooth has so many tiles left.
    */
-  lateChance: 0.4,
-  lateTiles: [8, 12],
+  lateChance: 0.5,
+  lateTiles: [6, 9],
   lateSlots: 2,
-  guardChance: 0.4,
-  guardTiles: [9, 13],
+  guardChance: 0.5,
+  guardTiles: [7, 11],
   /** A half broken jaw grinds. It stops on the way, and the teeth slide one slot up or down in the middle of this time. */
   grindSeconds: 1.15,
-  grindChance: 0.6,
+  grindChance: 0.75,
   /** The teeth that it spits fly along one row. The sign shows that row for so long before. */
   spitSeconds: 0.95,
   minSpit: 0.8,
@@ -74,8 +75,8 @@ export const VISE = {
   spitDamage: 16,
   toothRadius: 0.27,
   /** A rig at the hinge gets an answer after so many seconds, and the next one so long after that. It is a tooth through the hole, or the hinge gets hot. */
-  answerSeconds: [0.7, 1.4],
-  answerEvery: [1.7, 2.2],
+  answerSeconds: [0.6, 1.2],
+  answerEvery: [1.4, 1.8],
   /** The hinge glows for so long, and then burns a rig that is closer than `heatReach` to it. */
   heatSign: 0.8,
   hotSeconds: 0.8,
@@ -115,7 +116,7 @@ export interface Bite {
   readonly cracked: Side;
   crack: number;
   readonly shows: number;
-  /** A tooth flies through the row of the cracked one when the first jaw has come so far. */
+  /** A tooth comes for the rig in its light when the first jaw has come so far. */
   guard: number | null;
   /** How many tiles the first jaw is ahead of the second one. */
   readonly lag: number;
@@ -408,6 +409,21 @@ function slotsNear(g: Game, seconds: number, farthest: number): readonly number[
   });
 }
 
+/**
+ * Whether the rig can get out of the way of a tooth in this row, between this ceiling and this floor, before it flies.
+ * A full bay makes the rig too slow to climb over one from the floor.
+ */
+function canLeave(g: Game, row: number, top: number, bottom: number): boolean {
+  const { rig } = g;
+  const clear = RIG.halfHeight + VISE.toothRadius;
+  const [up, down] = [rig.y - (row + 0.5 - clear), row + 0.5 + clear - rig.y];
+  if (up <= 0 || down <= 0) return true;
+  const seconds = spitWarning(g) - VISE.reaction;
+  return (rig.y - up - RIG.halfHeight >= top && up <= reach(g, seconds, true)) || (rig.y + down + RIG.halfHeight <= bottom && down <= reach(g, seconds, false));
+}
+/** How long the row of a tooth shows before it flies. */
+const spitWarning = (g: Game): number => Math.max(VISE.minSpit, VISE.spitSeconds * pace(g));
+
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
 function startBite(g: Game, v: Vise, isQuick: boolean): void {
@@ -434,15 +450,18 @@ function startBite(g: Game, v: Vise, isQuick: boolean): void {
   // How far the first jaw has come when the cracked tooth has so many tiles left to the place where the rig is now.
   const wayAt = (tiles: number): number => across(cracked, meet) - VISE.rest + (cracked === first ? 0 : lag) - tiles;
   const isGrinding = isWorn(g, v) && g.rng() < VISE.grindChance;
-  const trick = isGrinding || isFirstBite ? 1 : g.rng();
-  if (trick < VISE.lateChance) bite.shows = Math.max(0, wayAt(between(g, VISE.lateTiles)));
-  else if (trick < VISE.lateChance + VISE.guardChance) bite.guard = Math.max(0, wayAt(between(g, VISE.guardTiles)));
+  if (!isFirstBite) {
+    if (!isGrinding && g.rng() < VISE.lateChance) bite.shows = Math.max(0, wayAt(between(g, VISE.lateTiles)));
+    if (g.rng() < VISE.guardChance) bite.guard = Math.max(0, wayAt(between(g, VISE.guardTiles)));
+  }
   // Whoever sees it late starts from the gap.
   const cracks = (bite.shows > 0 ? SLOTS.filter((slot) => Math.abs(slot - bite.gap) <= VISE.lateSlots) : slotsNear(g, comes - VISE.reaction, VISE.farthest))
     .filter((slot) => slot !== bite.gap);
   bite.crack = cracks.length > 0 ? roll(cracks) : bite.gap === 0 ? 1 : bite.gap - 1;
   if (isGrinding) {
-    const ways = ([-1, 1] as const).filter((by) => [bite.gap, bite.crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
+    // A full rig may be too slow to go up with the teeth. From the middle of the light, it has to get up by one row at least.
+    const isSlow = reach({ ...g, rig: { ...rig, vy: 0 } }, VISE.grindSeconds - VISE.reaction, true) < 1.3;
+    const ways = ([-1, 1] as const).filter((by) => !(isSlow && by < 0) && [bite.gap, bite.crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
     const by = ways[Math.floor(g.rng() * ways.length)];
     const goal = goalOf(v, first, bite);
     if (by) bite.grind = { at: (goal - VISE.rest) * (0.3 + g.rng() * 0.35), by, left: VISE.grindSeconds };
@@ -460,24 +479,26 @@ function aimTooth(g: Game, v: Vise): void {
   const { turn } = v;
   const here = clamp(Math.floor(g.rig.y), CEILING, FLOOR - 1);
   const hole = turn.kind === 'hinge' ? slotTop(turn.bite, turn.bite.crack) : null;
-  const isFree = (row: number): boolean => v.shots.every((shot) => Math.abs(shot.row - row) >= 2);
+  const [top, bottom] = hole === null ? [CEILING, FLOOR] : [hole, hole + VISE.slotRows];
+  const isFree = (row: number): boolean => v.shots.every((shot) => Math.abs(shot.row - row) >= 2) && canLeave(g, row, top, bottom);
   const free = Array.from({ length: WORLD.chamberRows }, (_, i) => CEILING + i)
-    .filter((row) => (hole === null ? Math.abs(row - here) <= 4 : row >= hole && row < hole + VISE.slotRows) && isFree(row));
+    .filter((row) => row >= top && row < bottom && Math.abs(row - here) <= 4 && isFree(row));
   if (free.length === 0) return;
   const row = free.includes(here) && g.rng() < VISE.spitAimed ? here : pick(free, Math.floor(g.rng() * free.length));
   const whole = wholeSides(v);
   const side = whole.length > 1 && turn.kind === 'hinge' ? otherOf(turn.side) : pick(whole, Math.floor(g.rng() * whole.length));
   const from = turn.kind === 'hinge' && turn.side === side ? across(side, backOf(v.jaws[side])) : tipsOf(v, side);
-  v.shots.push({ side, row, x: from, warn: Math.max(VISE.minSpit, VISE.spitSeconds * pace(g)) });
+  v.shots.push({ side, row, x: from, warn: spitWarning(g) });
   g.events.push({ kind: 'bossWindup', attack: 'spit' });
 }
 
-/** A tooth through the row of the cracked one, in the half where the rig is. The other half stays safe. */
-function guardCrack(g: Game, v: Vise, bite: Bite): void {
+/** A tooth through the light that the rig is in, in the same half. The other half stays safe. */
+function guardLight(g: Game, v: Vise, bite: Bite): void {
   bite.guard = null;
-  const top = slotTop(bite, bite.crack);
-  const half = isAtCrack(bite, g.rig.y) ? (g.rig.y < top + 1 ? 0 : 1) : g.rng() < 0.5 ? 0 : 1;
-  v.shots.push({ side: bite.cracked, row: top + half, x: tipsOf(v, bite.cracked), warn: Math.max(VISE.minSpit, VISE.spitSeconds * pace(g)) });
+  const top = slotTop(bite, isInGap(bite, g.rig.y) ? bite.gap : bite.crack);
+  const half = isInGap(bite, g.rig.y) || isAtCrack(bite, g.rig.y) ? (g.rig.y < top + 1 ? 0 : 1) : g.rng() < 0.5 ? 0 : 1;
+  const row = canLeave(g, top + half, top, top + VISE.slotRows) ? top + half : top + 1 - half;
+  v.shots.push({ side: bite.cracked, row, x: tipsOf(v, bite.cracked), warn: spitWarning(g) });
   g.events.push({ kind: 'bossWindup', attack: 'spit' });
 }
 
@@ -572,7 +593,8 @@ function throwRig(g: Game, bite: Bite, dt: number): void {
 function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
   const { grind, guard } = bite;
   const lead = v.jaws[bite.first];
-  if (guard !== null && bite.way >= guard) guardCrack(g, v, bite);
+  // Not before the teeth have slid, or the rig would have to go through its row with them.
+  if (guard !== null && bite.way >= guard && !grind) guardLight(g, v, bite);
   if (grind && bite.way >= grind.at) {
     if (grind.left === VISE.grindSeconds) g.events.push({ kind: 'bossWindup', attack: 'grind' });
     grind.left -= dt;
@@ -629,7 +651,8 @@ function stepTurn(g: Game, v: Vise, dt: number): void {
       turn.left -= dt;
       turn.heat = Math.max(0, turn.heat - dt);
       turn.next -= dt;
-      if (turn.next <= 0 && turn.left > VISE.heatSign + VISE.trembleSeconds) {
+      // One thing at a time: it waits until the last tooth is gone.
+      if (turn.next <= 0 && v.shots.length === 0 && turn.left > VISE.heatSign + VISE.trembleSeconds) {
         turn.next = between(g, VISE.answerEvery);
         if (g.rng() < 0.5) aimTooth(g, v);
         else {
