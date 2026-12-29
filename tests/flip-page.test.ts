@@ -8,7 +8,7 @@ import { drawFaintArrow, drawTurnClock } from '../src/render/rigArt';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
-import { maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
+import { maxFuel, maxHull, wreck, type Game, type GameEvent } from '../src/sim/state';
 import { fallen } from '../src/sim/slam';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
@@ -729,6 +729,40 @@ describe('what tells the driver that they are upside down', () => {
       return isThere;
     });
     expect(shown).toEqual([true, true, true, false]);
+  });
+
+  it('is not a message in the last second, because Up only brakes then', () => {
+    openUp(12);
+    tap('KeyQ');
+    playUntil(() => message().startsWith('Hard landing'));
+    game.flip.left = FLIP.warn + TOAST_SECONDS + 0.4;
+    playUntil(() => message().startsWith('You are upside down'));
+    playUntil(() => message() === '');
+    expect(game.flip.left).toBeCloseTo(FLIP.warn, 1);
+    // Nobody had the time to read it, so it comes again.
+    playUntil(() => game.flip.pull > 0 && game.rig.grounded);
+    play(TOAST_SECONDS + 0.1);
+    game.flip.wait = 0;
+    tap('KeyQ');
+    play(0.2);
+    expect(message()).toContain('You are upside down');
+  });
+
+  it('is gone on the title screen, and beside the menu about a lost rig', () => {
+    tap('KeyQ');
+    play(0.2);
+    expect(message()).toContain('You are upside down');
+    tap('Escape');
+    button('title').click();
+    play(0.1);
+    expect(message()).toBe('');
+    start();
+    tap('KeyQ');
+    play(0.2);
+    expect(message()).toContain('You are upside down');
+    wreck(game, 'fall');
+    playUntil(() => menuTitle() === 'Rig lost', 10);
+    expect(message()).toBe('');
   });
 
   it('is gone in the next run', () => {

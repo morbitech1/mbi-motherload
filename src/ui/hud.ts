@@ -321,10 +321,11 @@ export class Toast {
     if (this.left <= 0) this.showHint();
   }
 
-  /** Takes a hint away that is no longer true. */
-  dropHint(text: string): void {
-    if (this.unread?.text === text) this.unread = null;
-    if (this.shown?.text !== text) return;
+  /** Takes a hint away that is no longer true, or every hint. */
+  dropHint(text?: string): void {
+    const isIt = (hint: Hint | null): boolean => hint !== null && (text === undefined || hint.text === text);
+    if (isIt(this.unread)) this.unread = null;
+    if (this.left <= 0 || !isIt(this.shown)) return;
     this.left = 0;
     this.root.hidden = true;
   }

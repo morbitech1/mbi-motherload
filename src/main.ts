@@ -1007,6 +1007,7 @@ function frame(now: number): void {
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
+    if (turnedHint !== null && game.flip.left <= FLIP.warn) tellOfTurn(false); // From here on, Up only brakes.
     const wasInFight = isInFight;
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
@@ -1029,6 +1030,7 @@ function frame(now: number): void {
     }
   }
   if (!menu.isOpen) fx.step(dt, game.flip.pull);
+  if (phase !== 'playing') toast.dropHint(); // It is about a run that is over, or that waits behind the title.
   toast.update(dt, menu.isOpen);
 
   const near = running ? nearBuilding(game) : null;
