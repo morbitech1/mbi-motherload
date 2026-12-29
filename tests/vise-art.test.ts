@@ -47,7 +47,7 @@ function show(turn: Turn, prepare: (g: Game, v: Vise) => void = () => {}): { rea
   return { g, v };
 }
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
-  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: null, lag: 3, way: 9 - VISE.rest, crank: 4, stop: 0, grind: null, caught: false, opened: null, ...over,
+  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: null, lag: 3, way: 9 - VISE.rest, crank: 4, stop: 0, grind: null, caught: false, opened: null, ...over,
 });
 
 /** The light through the gap and the light through the crack, if they are there. They go from one jaw to the other. */
@@ -113,24 +113,6 @@ describe('the light', () => {
         // An upright phone shows this many tiles to each side of the rig.
         expect(now.filter(({ x }) => Math.abs(x - g.rig.x) < 4.75).length).toBeGreaterThanOrEqual(4);
       }
-    }
-  });
-
-  it('that leads nowhere is orange too, but its arrowheads run to the broken jaw, and no part of it is bright', () => {
-    for (const whole of SIDES) {
-      const bite = biteFor({ first: whole, cracked: whole, decoy: { slot: 5, shows: 5 } });
-      const { g, v } = show({ kind: 'close', bite }, (_, vise) => { vise.jaws[whole === 0 ? 1 : 0].hp = 0; });
-      const toWhole = whole === 0 ? -1 : 1;
-      const [right, wrong] = [heads(g, 1, 4), heads(g, 1, 5)];
-      expect(right.length).toBeGreaterThan(8);
-      expect(wrong.length).toBeGreaterThan(8);
-      expect(right.every(({ dir }) => dir === toWhole)).toBe(true);
-      expect(wrong.every(({ dir }) => dir === -toWhole)).toBe(true);
-      expect(wrong.filter(({ x }) => Math.abs(x - g.rig.x) < 4.75).length).toBeGreaterThanOrEqual(4);
-      expect(boxes(drawn(g)).filter(({ width, height }) => near(width, CHARGE_REACH) && height > 1)).toHaveLength(1);
-      // Without the light, there is nothing to see of it.
-      Object.assign(v.turn, { bite: { ...bite, decoy: { slot: 5, shows: 99 } } });
-      expect(heads(g, 1, 5)).toEqual([]);
     }
   });
 

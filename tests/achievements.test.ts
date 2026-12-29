@@ -10,7 +10,7 @@ import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { hurtBell } from '../src/sim/choir';
 import { hurtListener, LISTENER } from '../src/sim/listener';
-import { hurtJaw } from '../src/sim/vise';
+import { hurtJaw, VISE } from '../src/sim/vise';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
@@ -664,6 +664,42 @@ describe('beating the Listener before it finds you', () => {
     wakeBoss(d);
     finish(d);
     expect(d.has('untouched')).toBe(true);
+  });
+});
+
+describe('beating the Vise without a bite', () => {
+  /** Hangs in front of a jaw that closes, away from its gap. */
+  function getBitten(d: Driver): void {
+    const v = viseOf(d.g);
+    Object.assign(d.g.rig, { hull: 1e6, fuel: 1e6, x: 8, y: WORLD.soilRows + 9, vx: 0, vy: 0, mercy: 0, action: { kind: 'free' } });
+    v.jaws[0].out = 6;
+    v.turn = { kind: 'close', bite: { first: 0, meet: 20, gap: 0, cracked: 0, crack: 6, shows: 0, guard: null, lag: 0, way: 6 - VISE.rest, crank: 20, stop: 0, grind: null, caught: false, opened: null } };
+    d.drive(0.3);
+  }
+
+  it('does not count when it bit the rig once, also after the page was closed', () => {
+    const d = new Driver(makeStore(), plainGame(1, 3));
+    wakeBoss(d);
+    expect(d.g.feats.bitten).toBe(false);
+    getBitten(d);
+    expect(d.g.feats.bitten).toBe(true);
+    const later = reopen(d);
+    expect(later.g.feats.bitten).toBe(true);
+    for (const side of [0, 1] as const) hurtJaw(later.g, viseOf(later.g), side, 1e6);
+    later.look();
+    expect([later.has('vise'), later.has('unbitten')]).toEqual([true, false]);
+  });
+
+  it('counts when that was in an earlier fight', () => {
+    const d = new Driver(makeStore(), plainGame(1, 3));
+    wakeBoss(d);
+    getBitten(d);
+    d.visit(5, WORLD.soilRows - 40);
+    expect(d.g.boss.mode).toBe('asleep');
+    wakeBoss(d);
+    for (const side of [0, 1] as const) hurtJaw(d.g, viseOf(d.g), side, 1e6);
+    d.look();
+    expect(d.has('unbitten')).toBe(true);
   });
 });
 

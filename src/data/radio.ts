@@ -140,8 +140,8 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
 /** The driver reads it before the first teeth fly. */
 const VISE_WAKES = 'That is the Vise. Its jaws close on you. In the white light, you are safe. Orange arrows run to the orange tooth. Use Short cut to break it when it is close, and drill the hinge.';
 
-/** The first jaw is hurt. From now on the teeth slide, and once it is broken there are false lights. */
-const VISE_HURT = 'That hurt it. When arrows show in the white light, the teeth slide one step that way. Once a jaw is broken, do not trust orange arrows that run to that side.';
+/** The first jaw is hurt. From now on the teeth slide, and once it is broken the other one shows its cracked tooth only to a rig in the white light. */
+const VISE_HURT = 'That hurt it. When arrows show in the white light, the teeth slide one step that way. Once a jaw is broken, the orange light only comes on while you are in the white one.';
 
 /** The run after the Listener let go, with the Vise at the bottom. */
 const VISE: Readonly<Record<MessageId, Line>> = {
@@ -155,7 +155,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   d195: bellwether('Magma from here on. Steer around it, or bring a good shield and a thick hull. The tooth goes into it as gladly as into anything else. Bonus sent.'),
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And take weld foam to the bottom. I have seen the marks on those walls.'),
   d320: bellwether('1,600 meters. Bonus sent. The surveyors have quit. They left us the tape.'),
-  d400: quill('I hear stone on stone, and then a long pause. Here is an advance from head office. Put it into the shield first, and then the engine. Behind a thin one, a bite takes a third of your hull, or more.'),
+  d400: quill('I hear stone on stone, and then a long pause. Here is an advance from head office. Put it into the shield first, and then the engine. Behind a thin one, a bite takes nearly half of your hull, or more.'),
   d470: quill('The left and the right wall down there are jaws, and they close on you. One tooth is missing. White light falls through there, and it is the only safe place. In most bites, one tooth is cracked and shines orange, and arrows in its light run to it. Use Short cut to break it when that jaw is close, and hold toward the hinge behind it to drill. Break both jaws and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...it bit that one off. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it is chewing. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),

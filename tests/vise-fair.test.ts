@@ -8,7 +8,7 @@ import { CELL } from '../src/sim/tiles';
 import { across, backOf, HINGE, jawHealth, SIDES, slotTop, VISE, type Bite, type Turn } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { bossAt, DT, plainGame, run, viseOf } from './helpers';
-import { asPerson, enterVise, SCREENS, SIGNS, simulate, STYLES, type Style } from './visePilot';
+import { asPerson, enterLastAct, enterVise, SCREENS, SIGNS, simulate, STYLES, type Style } from './visePilot';
 
 /** Lets a driver fight without long rests, with a hull that gets full again. Returns how the Vise hit them. */
 function hitsOn(g: Game, style: Style, seconds: number): readonly string[] {
@@ -24,21 +24,57 @@ function hitsOn(g: Game, style: Style, seconds: number): readonly string[] {
 }
 
 describe('a driver who sees each sign after 0.3 seconds and only gets out of the way', () => {
-  const dodger: Style = { ...STYLES.hider, slips: 0 };
+  const dodger: Style = { ...STYLES.hider, slips: 0, stopsWell: true };
   const cases = Object.keys(SCREENS).flatMap((screen) => (['light', 'full'] as const).map((bay) => [screen as keyof typeof SCREENS, bay] as const));
 
   it.each(cases)('is never hit on a %s screen, with a %s bay', (screen, bay) => {
-    for (const [seed, waits, jaw] of [[1, 'air', 390], [2, 'floor', 0]] as const) {
-      const g = enterVise(seed, 4);
+    // The teeth slide in one of these fights, and one jaw is alone in the other.
+    for (const [seed, waits, isLast] of [[1, 'air', false], [2, 'floor', true]] as const) {
+      const g = isLast ? enterLastAct(seed, 4, 1) : enterVise(seed, 4);
       const v = viseOf(g);
+      if (!isLast) v.jaws[0].hp = 390;
       if (bay === 'full') Object.assign(g.upgrades, { engine: 1 });
       if (bay === 'full') g.cargo[0] = 1_000;
-      // The teeth slide in one of these fights, and one jaw is alone in the other.
-      v.jaws[seed === 1 ? 0 : 1].hp = jaw;
       const before = v.jaws.map(({ hp }) => hp);
       expect(hitsOn(g, { ...dodger, waits, screen: SCREENS[screen] }, 60)).toEqual([]);
       // Nobody wins that way.
       expect(v.jaws.map(({ hp }) => hp)).toEqual(before);
+    }
+  });
+
+  it.each([RIG.halfWidth, WORLD.width - RIG.halfWidth])('is never hit at a wall either: column %d', (column) => {
+    const half = enterVise(1, 4);
+    viseOf(half).jaws[0].hp = 390;
+    for (const g of [half, enterLastAct(2, 4, 0), enterLastAct(3, 4, 1)]) {
+      expect(hitsOn(g, { ...dodger, column }, 60)).toEqual([]);
+    }
+  });
+});
+
+describe('the last jaw', () => {
+  /** How many of six fights a driver wins from the moment when one jaw is broken, with a full hull. */
+  const winsOf = (over: Partial<Style>): number =>
+    [1, 2, 3, 4, 5, 6].filter((seed) => simulate(enterLastAct(seed, 4, seed % 2 === 0 ? 0 : 1), asPerson({ ...STYLES.careful, ...over }), 300).won).length;
+
+  it('beats a driver who does not look at the white light, but not a careful one', () => {
+    expect(winsOf({ misses: ['white'] })).toBe(0);
+    expect(winsOf({})).toBeGreaterThanOrEqual(3);
+  });
+
+  it('leaves no place in the chamber where a rig is safe, whichever jaw it is', () => {
+    for (const broken of SIDES) {
+      for (const x of [RIG.halfWidth, 20.5, WORLD.width - RIG.halfWidth]) {
+        for (const y of [RIG.halfHeight, 7, WORLD.chamberRows - RIG.halfHeight]) {
+          const g = enterLastAct(1, 4, broken);
+          let hurt = 0;
+          for (let t = 0; t < 90 && hurt < maxHull(g); t += DT) {
+            Object.assign(g.rig, { x, y: CEILING + y, vx: 0, vy: 0, hull: 1e6, fuel: 1e6 });
+            step(g, NO_INPUT, DT);
+            for (const e of g.events.splice(0)) if (e.kind === 'hurt') hurt += e.amount;
+          }
+          expect(hurt, `jaw ${broken} is broken, column ${x}, row ${y}`).toBeGreaterThanOrEqual(maxHull(g));
+        }
+      }
     }
   });
 });
@@ -80,7 +116,7 @@ describe('no cheap way wins', () => {
     let charges = 0;
     for (const side of SIDES) {
       while (v.jaws[side].hp > 0) {
-        const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, decoy: null, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
+        const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
         for (const jaw of v.jaws) jaw.out = 13;
         Object.assign(v, { turn: { kind: 'hinge', left: 4, side, bite, next: 99, last: null, heat: 0 }, braced: 0 });
         Object.assign(g.rig, { x: across(side, backOf(v.jaws[side]) + HINGE.sticksOut + RIG.halfWidth), y: slotTop(bite, 4) + 1.6, hull: 1e6, fuel: 1e6 });
@@ -98,7 +134,7 @@ describe('no cheap way wins', () => {
 describe('a driver who leaves', () => {
   /** The boss lets go of a rig that is further up than this. */
   const LEASH_ROWS = 60 / WORLD.metersPerRow;
-  const bite = (): Bite => ({ first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: 14, lag: 4, way: 11.8, crank: 4, stop: 0, grind: null, caught: false, opened: null });
+  const bite = (): Bite => ({ first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: 14, lag: 4, way: 11.8, crank: 4, stop: 0, grind: null, caught: false, opened: null });
   const turns: readonly (() => Turn)[] = [
     () => ({ kind: 'wake', left: 5 }), () => ({ kind: 'rest', left: 1 }), () => ({ kind: 'spit' }), () => ({ kind: 'sign', left: 1, bite: bite() }), () => ({ kind: 'close', bite: bite() }),
     () => ({ kind: 'shut', left: 0.3, bite: bite() }), () => ({ kind: 'hinge', left: 3, side: 0, bite: { ...bite(), opened: 0 }, next: 1, last: null, heat: 1 }), () => ({ kind: 'part', bite: bite() }),

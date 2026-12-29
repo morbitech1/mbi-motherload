@@ -48,7 +48,7 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS) expect(say(number, 'd400'), `boss ${number}`).toMatch(/shield/);
     expect(say(0, 'd400')).toMatch(/hits hard.*thin one.*real fight/);
     expect(say(1, 'd400')).toMatch(/shield first.*thin one.*bell takes a third of your hull, or more/s);
-    expect(say(3, 'd400')).toMatch(/shield first.*thin one.*bite takes a third of your hull, or more/s);
+    expect(say(3, 'd400')).toMatch(/shield first.*thin one.*bite takes nearly half of your hull, or more/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     // Only the Choir answers one.
     for (const number of NUMBERS) for (const id of ['d255', 'd470']) expect(/tuning fork/i.test(say(number, id)), `${number} ${id}`).toBe(bossKind(number) === 'choir');

@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { across, biteOf, CHARGE_REACH, HINGE, decoyOf, isCrackLit, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -203,12 +203,12 @@ function drawSlide(ctx: Ctx, left: number, right: number, y: number, by: -1 | 1,
   }
 }
 
-/** Arrowheads in an orange light run to one jaw. If that one has the cracked tooth, the light is bright as far as a charge gets to it. */
+/** Arrowheads in the orange light run to the jaw with the cracked tooth. The light is bright as far as a charge gets to it. */
 function drawWay(ctx: Ctx, v: Vise, side: Side, length: number, top: number, strength: number, time: number): void {
   const tip = tipsOf(v, side);
   const away = side === 0 ? 1 : -1;
   ctx.globalAlpha = strength;
-  if (v.turn.kind === 'close' && isWhole(v.jaws[side])) {
+  if (v.turn.kind === 'close') {
     const reach = Math.min(length, CHARGE_REACH);
     const glow = ctx.createLinearGradient(tip, 0, tip + away * CHARGE_REACH, 0);
     glow.addColorStop(0, 'rgba(255,176,74,0.55)');
@@ -251,8 +251,8 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
 
   if (grind && grind.left < VISE.grindSeconds) drawSlide(ctx, left, right, gap + VISE.slotRows / 2, grind.by, time);
 
-  const orange = (slot: number, side: Side): void => {
-    const top = slotTop(bite, slot);
+  if (isCrackLit(bite)) {
+    const top = slotTop(bite, bite.crack);
     for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
       const pulse = 0.55 + 0.3 * Math.sin(time * 7 + at * 5);
       ctx.globalAlpha = flicker * pulse;
@@ -262,11 +262,8 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
       ctx.fillStyle = AMBER_LIGHT;
       ctx.fillRect(left, top + at - width * 0.3, right - left, width * 0.6);
     }
-    drawWay(ctx, v, side, right - left, top, flicker, time);
-  };
-  if (isCrackLit(bite)) orange(bite.crack, bite.cracked);
-  const decoy = decoyOf(bite);
-  if (decoy !== null) orange(decoy, bite.cracked === 0 ? 1 : 0);
+    drawWay(ctx, v, bite.cracked, right - left, top, flicker, time);
+  }
   ctx.restore();
 }
 

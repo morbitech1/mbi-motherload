@@ -21,7 +21,7 @@ function find(selector: string): HTMLElement {
 }
 
 const biteFor = (over: Partial<Bite> = {}): Bite => ({
-  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, decoy: null, guard: null, lag: 4, way: 13 - VISE.rest, crank: 4, stop: 0.8, grind: null, caught: false, opened: null, ...over,
+  first: 0, meet: 20, gap: 1, cracked: 0, crack: 4, shows: 0, guard: null, lag: 4, way: 13 - VISE.rest, crank: 4, stop: 0.8, grind: null, caught: false, opened: null, ...over,
 });
 
 /** The rig in the chamber with good parts. The Vise rests until a test says something else. */
@@ -155,7 +155,7 @@ describe('the end of a run in the jaws', () => {
 });
 
 it('a page that closes in the middle of a bite brings back the same bite', () => {
-  Object.assign(v, { turn: { kind: 'close', bite: biteFor({ shows: 14, decoy: null, guard: 13.5, stop: 0.5 }) } });
+  Object.assign(v, { turn: { kind: 'close', bite: biteFor({ shows: 14, guard: 13.5, stop: 0.5 }) } });
   v.jaws[0].out = 13;
   v.jaws[1].out = 9;
   Object.assign(game.rig, { y: slotTop(biteFor(), 1) + 1 });
