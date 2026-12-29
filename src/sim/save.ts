@@ -15,8 +15,8 @@ import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side as BackSide } from './keeper';
-import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
-import { isWhole, jawHealth, SIDES, VISE, type Bite, type Jaw, type Move, type Side, type Turn as ViseTurn, type Vise } from './vise';
+import { LISTENER, listenerHealth, SIDES as BURST_SIDES, type Act, type Listener, type Side as BurstSide, type Spot } from './listener';
+import { isWhole, jawHealth, SIDES as JAW_SIDES, VISE, type Bite, type Jaw, type Move, type Side as JawSide, type Turn as ViseTurn, type Vise } from './vise';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
@@ -426,9 +426,12 @@ function parseChoir(c: Record<string, unknown>, health: number): Choir {
   };
 }
 
+/** Before it came from every side, it always came from below. */
+const parseBurstSide = (value: unknown): BurstSide => BURST_SIDES.find((side) => side === value) ?? 'below';
+
 function parseSpot(value: Record<string, unknown>): Spot {
   const floor = Math.floor(num(value, 'floor', CEILING + 1, FLOOR));
-  return { column: Math.floor(num(value, 'column', LISTENER.side, WORLD.width - 1 - LISTENER.side)), floor, top: Math.floor(num(value, 'top', CEILING, floor - 1)) };
+  return { side: parseBurstSide(value['side']), column: Math.floor(num(value, 'column', LISTENER.side, WORLD.width - 1 - LISTENER.side)), floor, top: Math.floor(num(value, 'top', CEILING, floor - 1)) };
 }
 
 function parseAct(value: Record<string, unknown>): Act {
@@ -437,12 +440,14 @@ function parseAct(value: Record<string, unknown>): Act {
   switch (kind) {
     case 'wake':
     case 'roam':
-    case 'listen':
     case 'come': return { kind, left };
+    // It always listened for 2 seconds before that time changed.
+    case 'listen': return { kind, left, of: value['of'] === undefined ? Math.max(2, left) : num(value, 'of', left) };
+    case 'feint': return { kind, left, lie: parseSpot(record(value, 'lie')), spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
     case 'rise': return { kind, left, spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
-    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true, blind: value['blind'] === true };
-    case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')) };
-    case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')), again: value['again'] === true };
+    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, blind: value['blind'] === true };
+    case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')), shakeAt: value['shakeAt'] === undefined ? 0 : num(value, 'shakeAt', 0, LISTENER.gapeSeconds) };
+    case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')) };
     default: throw new SaveError('unknown act of the Listener');
   }
 }
@@ -454,13 +459,20 @@ function parseHeard(value: unknown): Listener['heard'] {
   return { x: num(value, 'x', 0, WORLD.width), floor: Math.floor(num(value, 'floor', CEILING, FLOOR)), what };
 }
 
+/** Before it came more than twice in a row, its act said whether it comes again. */
+function parseMore({ more, act }: Record<string, unknown>): number {
+  if (more !== undefined) return count(more, LISTENER.mostMore);
+  return isRecord(act) && act['again'] === true && act['stuck'] !== true ? 1 : 0;
+}
+
 const parseListener = (l: Record<string, unknown>, health: number): Listener => ({
   ...parseBossState(l), kind: 'listener', x: num(l, 'x', 0, WORLD.width), hp: num(l, 'hp', 0, health), act: parseAct(record(l, 'act')),
   heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
+  passed: count(l['passed'], LISTENER.answers.length - 1), more: parseMore(l), lost: l['lost'] === undefined ? 0 : num(l, 'lost', 0, health), sides: Array.isArray(l['sides']) ? l['sides'].map(parseBurstSide).slice(-LISTENER.sameSide) : [],
 });
 
-function parseSide(value: unknown): Side {
-  const side = SIDES.find((known) => known === value);
+function parseJawSide(value: unknown): JawSide {
+  const side = JAW_SIDES.find((known) => known === value);
   if (side === undefined) throw new SaveError('unknown jaw');
   return side;
 }
@@ -474,9 +486,9 @@ function parseBite(value: Record<string, unknown>): Bite {
   const isOff = (slot: number): boolean => slot < 0 || slot >= VISE.slots;
   if (gap === crack || (slides && [gap, crack].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
   return {
-    cracked: parseSide(value['cracked']), shows: num(value, 'shows', 0, WORLD.width * 2), guard: value['guard'] === null || value['guard'] === undefined ? null : num(value, 'guard', -WORLD.width, WORLD.width * 2),
-    first: parseSide(value['first']), meet: num(value, 'meet', 0, WORLD.width), gap, crack, lag: num(value, 'lag', 0, WORLD.width), way: num(value, 'way', 0, WORLD.width * 2), crank: num(value, 'crank', 0, VISE.crankTiles[1]), stop: num(value, 'stop'),
-    grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseSide(opened),
+    cracked: parseJawSide(value['cracked']), shows: num(value, 'shows', 0, WORLD.width * 2), guard: value['guard'] === null || value['guard'] === undefined ? null : num(value, 'guard', -WORLD.width, WORLD.width * 2),
+    first: parseJawSide(value['first']), meet: num(value, 'meet', 0, WORLD.width), gap, crack, lag: num(value, 'lag', 0, WORLD.width), way: num(value, 'way', 0, WORLD.width * 2), crank: num(value, 'crank', 0, VISE.crankTiles[1]), stop: num(value, 'stop'),
+    grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseJawSide(opened),
   };
 }
 
@@ -490,7 +502,7 @@ function parseViseTurn(value: Record<string, unknown>): ViseTurn {
     case 'shut': return { kind, left: num(value, 'left'), bite: parseBite(record(value, 'bite')) };
     case 'close':
     case 'part': return { kind, bite: parseBite(record(value, 'bite')) };
-    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), last: value['last'] === 'heat' || value['last'] === 'tooth' ? value['last'] : null, heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
+    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseJawSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), last: value['last'] === 'heat' || value['last'] === 'tooth' ? value['last'] : null, heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
     default: throw new SaveError('unknown turn of the Vise');
   }
 }
@@ -506,8 +518,8 @@ function parseVise(v: Record<string, unknown>, health: number): Vise {
   const [led, volley] = [record(v, 'led'), record(v, 'volley')];
   return {
     ...parseBossState(v), kind: 'vise', jaws: [left, right], turn: parseViseTurn(record(v, 'turn')), plan: list(v, 'plan').map(parseMove),
-    shots: records(v, 'shots').map((s) => ({ side: parseSide(s['side']), row: Math.floor(num(s, 'row', CEILING, FLOOR - 1)), x: num(s, 'x', 0, WORLD.width), warn: signed(s, 'warn') })),
-    volley: { left: count(volley['left'], VISE.spitCount[1]), next: num(volley, 'next') }, led: { side: parseSide(led['side']), times: count(led['times']) }, wasDark: v['wasDark'] === true,
+    shots: records(v, 'shots').map((s) => ({ side: parseJawSide(s['side']), row: Math.floor(num(s, 'row', CEILING, FLOOR - 1)), x: num(s, 'x', 0, WORLD.width), warn: signed(s, 'warn') })),
+    volley: { left: count(volley['left'], VISE.spitCount[1]), next: num(volley, 'next') }, led: { side: parseJawSide(led['side']), times: count(led['times']) }, wasDark: v['wasDark'] === true,
   };
 }
 

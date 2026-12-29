@@ -173,7 +173,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'bite' | 'spit' | 'grind' | 'heat' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'feint' | 'shake' | 'close' | 'bite' | 'spit' | 'grind' | 'heat' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   /** A rock broke on the back of the Keeper. */
   | { readonly kind: 'rubble'; readonly x: number; readonly y: number }
@@ -183,14 +183,18 @@ export type GameEvent =
   | { readonly kind: 'shock' }
   /** The shock hit the rig. */
   | { readonly kind: 'shocked' }
+  /** The Listener heard the drill here and did not come yet, for so many times in a row. */
+  | { readonly kind: 'stirred'; readonly x: number; readonly y: number; readonly times: number }
   /** The Listener breaks out of the ground, over the floor at this row. `stuck` says that it hangs there with its throat open. */
   | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly stuck: boolean; readonly isNew: boolean }
+  /** It shakes its head, and hits what is beside its throat. */
+  | { readonly kind: 'thrash'; readonly x: number; readonly y: number }
   /** Its throat snaps shut. */
   | { readonly kind: 'snap'; readonly x: number; readonly y: number }
-  /** It hit the rig. */
-  | { readonly kind: 'caught' }
+  /** It hit the rig. `isUnderRoof` says that it came from a side, and that a low roof kept the rig from flying up. */
+  | { readonly kind: 'caught'; readonly isUnderRoof: boolean }
   /** A charge went off inside it. */
-  | { readonly kind: 'swallowed'; readonly x: number; readonly y: number }
+  | { readonly kind: 'swallowed'; readonly x: number; readonly y: number; readonly isBait: boolean }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
   /** The rig shoots off sideways, from here. */

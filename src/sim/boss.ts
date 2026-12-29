@@ -3,9 +3,9 @@ import { bossKind, bossName } from '../data/bosses';
 import { countBlast, fadedDamage } from './blasts';
 import { CAP_DAMAGE } from '../data/items';
 import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Platform } from './arena';
+import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Mouth, type Platform } from './arena';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, mouthAt, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, DigDirection, Game } from './state';
 import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, wholeSides, type Vise } from './vise';
 
@@ -30,7 +30,7 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
   switch (boss.kind) {
     case 'keeper': return keeperPlatforms(boss);
     case 'choir': return choirPlatforms(boss, isSlamming);
-    case 'listener': return listenerPlatforms(boss);
+    case 'listener': return listenerPlatforms(boss, isSlamming);
     case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;
@@ -39,12 +39,15 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
   }
 }
 
+/** The open throat of the boss that is next to the rig, or null. Only the Listener has one. */
+export const bossMouth = ({ boss, rig, world }: Game): Mouth | null => (boss.kind === 'listener' ? mouthAt(world, boss, rig.x, rig.y + RIG.halfHeight) : null);
+
 /** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
 export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
   switch (boss.kind) {
     case 'keeper': return shellAt(boss, x);
     case 'choir': return outlinesAt(boss, x);
-    case 'listener': return listenerPlatforms(boss);
+    case 'listener': return listenerPlatforms(boss, false);
     case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;

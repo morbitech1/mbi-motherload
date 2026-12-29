@@ -293,7 +293,7 @@ export class Scene {
       drawViseMarks(ctx, g.boss, { left: left / tile, right: (left + canvas.width) / tile, panels: () => this.panelsInWorld(corner) }, text);
     }
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
-    fx.drawLabels(ctx, text);
+    fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
 
     if (fx.flash > 0) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);

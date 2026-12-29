@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble' | 'bite' | 'spit' | 'grind' | 'heat'>, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, feint: 190, shake: 480, close: 60 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble' | 'bite' | 'spit' | 'grind' | 'heat'>, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -36,10 +36,10 @@ const HUM_ROWS = 60;
 /** Seconds between two chimes, and at most twice that. */
 const CHIME_EVERY = 0.5;
 
-/** The Listener in the ground. It is louder when it is close, and silent while it listens. */
+/** The Listener in the ground. It is louder when it is close and after each noise that it let pass, and silent while it listens. */
 function rumbleLevel({ boss, rig }: Game): number {
   if (boss.kind !== 'listener' || boss.mode !== 'fighting' || !isRumbling(boss)) return 0;
-  return 0.35 + 0.5 * nearness(Math.abs(boss.x - rig.x));
+  return 0.35 + 0.5 * nearness(Math.abs(boss.x - rig.x)) + 0.15 * boss.passed;
 }
 
 /** All sound is synthesized. Nothing plays until start() runs from a key press or click. */
@@ -263,7 +263,9 @@ export class Sound {
       case 'bellLanded': this.hiss(700, 0.5, 0.6); this.ring(220, 1.2); return;
       case 'bellBroke': this.hiss(3000, 0.9, 0.5); this.ring(330, 1.6); this.tone(500, 90, 0.8, 0.3, 'sawtooth'); return;
       case 'shock': this.hiss(420, 0.7, 0.9); this.tone(60, 240, 0.4, 0.5, 'sawtooth'); return;
+      case 'stirred': this.tone(48 + 22 * event.times, 70 + 34 * event.times, 0.45, 0.3, 'sawtooth'); return;
       case 'burst': this.hiss(800, 0.6, 0.9); this.tone(60, 200, 0.35, 0.6, 'sawtooth'); return;
+      case 'thrash': this.hiss(900, 0.35, 0.8); this.tone(150, 60, 0.25, 0.5, 'sawtooth'); return;
       case 'snap': this.tone(1_200, 300, 0.09, 0.3, 'square'); this.hiss(500, 0.3, 0.6); return;
       case 'caveIn': this.hiss(260, 0.9, 0.6); return;
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
