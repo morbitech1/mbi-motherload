@@ -192,17 +192,24 @@ describe('the sign of the wait', () => {
 
   it('is on the rig too: the tooth is dull while it waits, and white once it is ready', () => {
     const POSE: RigPose = { facing: 1, dig: null, thrusting: false, driving: false, time: 0, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0, tooth: null, charging: false };
-    const colors = (more: Partial<RigPose>): ReadonlySet<unknown> => {
-      const seen = new Set<unknown>();
+    const painted = (more: Partial<RigPose>): readonly unknown[] => {
+      const seen: unknown[] = [];
       const ctx = makeContext(100, 100);
-      drawRig(new Proxy(ctx, { set: (on, key, value) => { if (key === 'fillStyle') seen.add(value); return Reflect.set(on, key, value); } }), { ...POSE, ...more });
+      drawRig(new Proxy(ctx, { set: (on, key, value) => { if (key === 'fillStyle') seen.push(value); return Reflect.set(on, key, value); } }), { ...POSE, ...more });
       return seen;
     };
+    const colors = (more: Partial<RigPose>): ReadonlySet<unknown> => new Set(painted(more));
     const [WHITE, DULL] = ['#fffaf0', '#8d8089'];
     expect([colors({}).has(WHITE), colors({}).has(DULL)]).toEqual([false, false]);
     expect([colors({ tooth: 1 }).has(WHITE), colors({ tooth: 1 }).has(DULL)]).toEqual([true, false]);
     expect([colors({ tooth: 0.9 }).has(WHITE), colors({ tooth: 0.9 }).has(DULL)]).toEqual([false, true]);
     expect(colors({ tooth: 0, charging: true }).has(WHITE)).toBe(true);
+    // The drill and the shell would hide it, so it comes after them.
+    const all = painted({ tooth: 1 });
+    for (const color of ['#a59a8c', '#3fae9f']) {
+      expect(all).toContain(color);
+      expect(all.indexOf(WHITE)).toBeGreaterThan(all.indexOf(color));
+    }
   });
 });
 

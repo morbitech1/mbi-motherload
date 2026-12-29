@@ -58,11 +58,11 @@ function flame(ctx: Ctx, x: number, y: number, size: number, time: number): void
   }
 }
 
-/** A curved tooth below the drill. It is dull after a charge, and white with a glint once it is ready again. */
+/** A curved tooth in front of the lower half of the drill. It is dull after a charge, and white with a glint once it is ready again. */
 function drawTooth(ctx: Ctx, ready: number, charging: boolean, time: number): void {
-  const length = charging ? 0.44 : 0.2 + 0.04 * ready;
+  const length = charging ? 0.46 : 0.28 + 0.04 * ready;
   ctx.save();
-  ctx.translate(0.27, 0.17);
+  ctx.translate(0.23, 0.17);
   ctx.beginPath();
   ctx.moveTo(-0.02, -0.055);
   ctx.quadraticCurveTo(length * 0.7, -0.07, length, -0.1);
@@ -112,7 +112,6 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.lineCap = 'round';
 
   if (pose.charging) drawRush(ctx, time);
-  if (pose.tooth !== null) drawTooth(ctx, pose.tooth, pose.charging, time);
 
   // Drill. It swings down for a vertical dig.
   ctx.save();
@@ -189,6 +188,8 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.04;
   ctx.stroke();
+
+  if (pose.tooth !== null) drawTooth(ctx, pose.tooth, pose.charging, time);
 
   // Cabin porthole and driver.
   disc(ctx, 0.13, -0.09, 0.125);
