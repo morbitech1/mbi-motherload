@@ -17,6 +17,8 @@ import { plainGame, putInCell } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, tap, up } from './page';
 import { makeContext } from './recorder';
 
+vi.mock('../src/render/rigArt', { spy: true });
+
 /** The first run of a driver who has beaten the Listener. */
 const WITH = 3;
 const ROW = 60;
@@ -188,6 +190,20 @@ describe('the sign of the wait', () => {
     play(0.1);
     expect(words).toHaveLength(2);
     expect(game.cut.wait).toBe(0);
+  });
+
+  it('goes along with the rig on the screen', () => {
+    const pose = (): Pick<RigPose, 'tooth' | 'charging' | 'dig'> | undefined => vi.mocked(drawRig).mock.lastCall?.[1];
+    expect(pose()).toMatchObject({ tooth: 1, charging: false, dig: null });
+    game.rig.facing = -1;
+    tap('KeyE');
+    play(0.1);
+    expect(pose()).toMatchObject({ charging: true, dig: 'left' });
+    play(0.3 + CUT.wait / 2);
+    expect(pose()?.charging).toBe(false);
+    expect(pose()?.tooth).toBeCloseTo(0.5, 1);
+    start(2);
+    expect(pose()).toMatchObject({ tooth: null });
   });
 
   it('is on the rig too: the tooth is dull while it waits, and white once it is ready', () => {
