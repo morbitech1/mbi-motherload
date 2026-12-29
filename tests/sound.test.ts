@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
-import { createGame, type GameEvent } from '../src/sim/state';
+import { createGame, type Game, type GameEvent } from '../src/sim/state';
 
 /** What the sounds begin with: the pitch of a tone, and the volume of each part. Nothing here makes a noise. */
 let played: number[] = [];
@@ -12,13 +12,26 @@ const node: unknown = new Proxy(function () {}, {
 });
 beforeEach(() => { vi.stubGlobal('AudioContext', node); });
 
-function soundOf(event: GameEvent): string {
+function soundOf(event: GameEvent, g = createGame(1), times = 1): string {
   const sound = new Sound();
   sound.start();
   played = [];
-  sound.onEvent(event, createGame(1));
+  for (let i = 0; i < times; i++) sound.onEvent(event, g);
   return played.join();
 }
+
+it('lets the ice of Bell Frost ring softly under the drill, but not at every tile, on no other map, and not in the fight', () => {
+  const dug: GameEvent = { kind: 'dug', x: 10, y: 60 };
+  const [old, ice, moor] = [0, 1, 2].map((boss) => createGame(1, undefined, boss)) as [Game, Game, Game];
+  const plain = soundOf(dug, old);
+  expect(soundOf(dug, moor)).toBe(plain);
+  const ringing = soundOf(dug, ice);
+  expect(ringing.startsWith(`${plain},`)).toBe(true);
+  // The time stands still in this test, so only the first tile can ring.
+  expect(soundOf(dug, ice, 3).split(',')).toHaveLength(ringing.split(',').length + 2 * plain.split(',').length);
+  ice.boss.mode = 'fighting';
+  expect(soundOf(dug, ice)).toBe(plain);
+});
 
 it('gives everything that a slam does a sound of its own', () => {
   const at = { x: 10, y: 60 };
@@ -26,7 +39,7 @@ it('gives everything that a slam does a sound of its own', () => {
     { kind: 'slamReady' }, { kind: 'slam', ...at, rows: 2, smashed: false }, { kind: 'slam', ...at, rows: 2, smashed: true },
     { kind: 'bossSlammed', ...at }, { kind: 'songBroken', ...at }, { kind: 'hitWasted', why: '' },
   ];
-  const sounds = events.map(soundOf);
+  const sounds = events.map((event) => soundOf(event));
   expect(sounds).not.toContain('');
   expect(new Set(sounds).size).toBe(events.length);
   // This one comes with a slam, for every tile that had something in it.
