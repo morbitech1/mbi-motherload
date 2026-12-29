@@ -864,7 +864,7 @@ describe('a charge as bait', () => {
     Object.assign(g.rig, { x: 8.5 });
     const events: GameEvent[] = [];
     const { hp } = listenerOf(g);
-    for (let t = 0; t < 8 && kindOf(g) !== 'gape'; t += DT) events.push(...run(g, DT / 2));
+    for (let t = 0; t < 8 && kindOf(g) !== 'sink'; t += DT) events.push(...run(g, DT / 2));
     return [hp - listenerOf(g).hp, events];
   };
 
@@ -875,7 +875,7 @@ describe('a charge as bait', () => {
     for (const x of [15, 39]) {
       const [lost, events] = swallowed(id, (g) => { listenerOf(g).x = x; });
       expect(lost).toBeCloseTo(1.2 * damage);
-      expect(kinds(events)).toContain('swallowed');
+      expect(events).toContainEqual(expect.objectContaining({ kind: 'swallowed', isBait: true }));
       expect(kinds(events)).not.toContain('explosion');
     }
     expect((WORLD.width - 16) / LISTENER.speed + LISTENER.riseSeconds).toBeGreaterThan(FUSE_SECONDS);
@@ -943,21 +943,69 @@ describe('a charge as bait', () => {
   it('braces it, so a second charge in the same throat only wastes itself', () => {
     const g = inFight();
     const { hp } = listenerOf(g);
+    act(g, { kind: 'gape', left: LISTENER.gapeSeconds, spot: spot(15), shakeAt: 0 });
+    run(g, 0.1);
     use(g, 'breach');
-    Object.assign(g.rig, { x: 8.5 });
-    until(g, () => kindOf(g) === 'gape');
+    until(g, () => g.charges.length === 0);
     const one = hp - listenerOf(g).hp;
     expect(one).toBeGreaterThan(0);
-    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR, vx: 0, vy: 0, grounded: true });
     // Tries all the time, for as long as the blast of the first one lasts.
     let sets = 0;
     g.items.breach = 9;
-    for (let t = 0; t < BRACE_SECONDS - LISTENER.burstSeconds - 0.1; t += DT) { if (useItem(g, 'breach')) sets++; step(g, NO_INPUT, DT); }
+    for (let t = 0; t < BRACE_SECONDS - 0.1; t += DT) { if (useItem(g, 'breach')) sets++; step(g, NO_INPUT, DT); }
     expect(kindOf(g)).toBe('gape');
     expect([sets, hp - listenerOf(g).hp]).toEqual([0, one]);
     // A driver who waits can use the next one.
-    until(g, () => kindOf(g) === 'roam');
+    run(g, 0.2);
     expect(useItem(g, 'breach')).toBe(true);
+  });
+
+  it.each([['swallowed', () => {}], ['wasted', (g: Game) => { listenerOf(g).braced = 9; }], ['spat out', (g: Game) => { g.charges.splice(0, 1, ...g.charges.map((charge) => ({ ...charge, seenBelow: CEILING }))); }]] as const)(
+    'keeps its throat shut in a hollow, also when it is %s, and the next dig opens it again', (_, edit) => {
+      const g = inFight();
+      use(g, 'cap');
+      edit(g);
+      Object.assign(g.rig, { x: 8.5 });
+      const seen = new Set<string>();
+      until(g, () => { seen.add(kindOf(g)); return kindOf(g) === 'sink'; });
+      expect(seen).toContain('burst');
+      expect(seen).not.toContain('gape');
+      expect(g.charges).toEqual([]);
+      Object.assign(act(g, { kind: 'come', left: DT }), { more: 0, x: 15.5, heard: { x: 15.5, floor: FLOOR_ROW, what: 'drill' } });
+      until(g, () => kindOf(g) === 'gape');
+    });
+
+  it('also keeps it shut if only its blast was heard, because it was set while the Listener was deaf, and the game says why', () => {
+    const comeFor = (what: Noise): readonly [next: string, events: readonly GameEvent[]] => {
+      // From below, so it does not hit the rig on its way.
+      const g = fixDice(inFight(), 0);
+      Object.assign(act(g, { kind: 'sink', left: 0.3, spot: spot(30) }), { more: 0 });
+      if (what === 'blast') use(g, 'cap');
+      else { until(g, () => kindOf(g) === 'roam'); makeNoise(g, what, 15.5, FLOOR_ROW); }
+      Object.assign(g.rig, { x: 8.5 });
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'burst'; });
+      until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) !== 'burst'; });
+      // The blast is over with that. It says nothing about the next attack.
+      expect(listenerOf(g).heard).toBeNull();
+      return [kindOf(g), events];
+    };
+    const [next, events] = comeFor('blast');
+    expect(next).toBe('sink');
+    expect(kinds(events)).not.toContain('swallowed');
+    expect(kinds(events)).toContain('explosion');
+    expect(events).toContainEqual({ kind: 'hitWasted', why: 'A blast keeps its throat shut' });
+    expect(comeFor('slam')[0]).toBe('gape');
+  });
+
+  it.each([['cap', 1, 2], ['breach', 1, 4], ['breach', 6, 7]] as const)('counts as lost health, so after a %s it comes more often: %d times becomes %d', (id, more, after) => {
+    const g = inFight();
+    use(g, id);
+    Object.assign(g.rig, { x: 8.5 });
+    Object.assign(act(g, { kind: 'rise', left: DT / 2, spot: spot(15), blind: false }), { more });
+    run(g, DT);
+    expect(kindOf(g)).toBe('burst');
+    expect(listenerOf(g).more).toBe(after);
   });
 
   it('is not enough to win on its own: that takes at least 8 breaching charges, and the four that a rig carries leave work for the drill', () => {
@@ -975,7 +1023,9 @@ describe('a charge as bait', () => {
       run(g, 0.1);
       use(g, 'cap');
       const { hp } = listenerOf(g);
-      until(g, () => g.charges.length === 0, {}, 5);
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return g.charges.length === 0; }, {}, 5);
+      expect([...events, ...g.events].flatMap((event) => (event.kind === 'swallowed' ? [event.isBait] : []))).toEqual(x === 15.5 ? [false] : []);
       return hp - listenerOf(g).hp;
     };
     expect(blastAt(15.5)).toBeCloseTo(1.2 * CAP_DAMAGE);
@@ -1899,7 +1949,7 @@ describe('a simulated driver', () => {
     expect(arrow.clean).toBeGreaterThan(0);
   }, 30_000);
 
-  it('who takes longer to react and misses one sign in ten mostly loses, but wins at least every other time with some foam and a few charges', () => {
+  it('who takes longer to react and misses one sign in ten mostly loses, but wins at least every other time with some foam and a few charges for its throat', () => {
     const [items, none] = [fights('ordinaryItems', 4), fights('ordinary', 4)];
     expect(items.won).toBeGreaterThanOrEqual(SEEDS * 0.5);
     expect(none.won).toBeLessThanOrEqual(SEEDS * 0.25);
@@ -1946,11 +1996,24 @@ describe('a simulated driver', () => {
     expect(fights('clumsy', 5).won).toBeLessThan(SEEDS * 0.5);
   }, 30_000);
 
-  it('who brings four breaching charges as bait wins sooner', () => {
-    const { won, seconds } = fights('bomber', 4);
-    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
-    expect(seconds).toBeLessThan(70);
-  }, 30_000);
+  it('who is quick and brings four breaching charges as bait wins more often, but not in a minute', () => {
+    const [bait, none] = [fights('bomber', 4, 300, 24), fights('careful', 4, 300, 24)];
+    expect(bait.won).toBeGreaterThan(none.won);
+    expect(bait.seconds).toBeGreaterThan(80);
+  }, 60_000);
+
+  it('who reads the signs and has all the charges of practice do the calling does not always win', () => {
+    const { won } = fights('baiter', 4, 300, 24);
+    expect(won).toBeGreaterThanOrEqual(12);
+    expect(won).toBeLessThanOrEqual(20);
+  }, 60_000);
+
+  it('who hides under a roof in the bottom row and only sets bait there mostly loses, also with a full bay', () => {
+    const wins = (style: Style): number => Array.from({ length: SEEDS }, (_, i) => simulate(enterChamber(i + 1, 4), style, 200)).filter(({ won }) => won).length;
+    expect(wins(STYLES.hider)).toBeLessThanOrEqual(SEEDS / 3);
+    expect(wins(STYLES.slowHider)).toBeLessThanOrEqual(1);
+    expect(wins({ ...STYLES.slowHider, items: { foam: 10, cap: 10, breach: 10 } })).toBeLessThan(SEEDS * 0.75);
+  }, 60_000);
 
   it('who stands and drills loses, also with the best parts, and does not win behind the best shields', () => {
     for (const [tier, shield] of [[3, 3], [5, 4], [5, 5], [5, 6]] as const) for (let seed = 1; seed <= 8; seed++) {

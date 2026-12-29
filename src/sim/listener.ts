@@ -63,7 +63,7 @@ export const LISTENER = {
   climbSeconds: 0.64,
   /** After it came for a noise, it comes for the rig itself this many times more, at least and at most. The second pair is for below half of its health. */
   more: [[1, 2], [2, 3]],
-  /** And once more for each time that it lost this much health in its throat. So a driver who drills to the last moment has more to get away from. */
+  /** And once more for each time that it lost this much health in its throat, or to a charge that it swallowed. So a driver who drills to the last moment has more to get away from. */
   pays: 50,
   mostMore: 7,
   /** If it bites the rig, it gets back this share of that health. */
@@ -482,22 +482,29 @@ export function listenerBlast(g: Game, l: Listener, x: number, y: number, radius
     top: floor,
     strike: () => {
       g.events.push({ kind: 'bossHurt', x: clamp(x, left, right), y: floor });
-      if (isInside) g.events.push({ kind: 'swallowed', x, y: floor });
+      if (isInside) g.events.push({ kind: 'swallowed', x, y: floor, isBait: false });
       hurtListener(g, l, damage * (isInside ? LISTENER.inside : 1));
     },
   };
 }
 
+/** It comes for the rig once more for each time that it lost this much health. */
+function payBack(l: Listener, lost: number): void {
+  l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(lost / LISTENER.pays));
+}
+
 /** Swallows the charges that lie where it bursts out. They go off inside it. */
-function swallow(g: Game, l: Listener, spot: Spot): void {
-  for (const charge of g.charges.filter(({ x, y }) => meets(spot, x, y))) {
+function swallow(g: Game, l: Listener, spot: Spot, bait: readonly Charge[]): void {
+  for (const charge of bait) {
     g.charges.splice(g.charges.indexOf(charge), 1);
     if (l.braced > 0) { g.events.push({ kind: 'hitWasted', why: 'The Listener is braced' }); continue; }
     // It hears a charge that falls from high up, and spits it out.
     if (spot.floor > charge.seenBelow) { g.events.push({ kind: 'blastSeen' }); continue; }
-    g.events.push({ kind: 'swallowed', x: charge.x, y: spot.floor });
+    g.events.push({ kind: 'swallowed', x: charge.x, y: spot.floor, isBait: true });
     l.braced = BRACE_SECONDS;
-    hurtListener(g, l, charge.bossDamage * LISTENER.inside);
+    const damage = charge.bossDamage * LISTENER.inside;
+    hurtListener(g, l, damage);
+    payBack(l, damage);
   }
 }
 
@@ -530,14 +537,18 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const wasHollow = isHollow(g.world, spot);
   // The shaft is a safe place, but not one to win from. Otherwise a driver could go up at each sign, and down again to each open throat.
   const isGone = !isInArena(g);
-  const stuck = !blind && wasHollow && !isGone;
+  // It does not get stuck on a charge, or on the hole that one made. Otherwise each charge would open its throat, however far away the driver is.
+  const bait = g.charges.filter(({ x, y }) => meets(spot, x, y));
+  const isBlast = l.heard?.what === 'blast';
+  const stuck = !blind && wasHollow && !isGone && !isBlast && bait.length === 0;
   if (!blind && wasHollow && isGone) g.events.push({ kind: 'hitWasted', why: 'You left, so its throat stays shut' });
+  else if (isBlast && wasHollow && bait.length === 0) g.events.push({ kind: 'hitWasted', why: 'A blast keeps its throat shut' });
   if (blind && isGone) l.more += 1;
   const { left, right, top, bottom } = boxOf(spot);
   for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);
-  l.x = middleOf(spot);
+  Object.assign(l, { x: middleOf(spot), heard: null });
   g.events.push({ kind: 'burst', x: middleOf(spot), y: spot.floor, stuck, isNew: !wasHollow && isHollow(g.world, spot) });
-  swallow(g, l, spot);
+  swallow(g, l, spot, bait);
   return { kind: 'burst', left: LISTENER.burstSeconds, spot, stuck, blind };
 }
 
@@ -700,7 +711,6 @@ function attack(g: Game, l: Listener, at: (side: Side) => Spot, { seconds, blind
   const spot = oneOf(g, spots);
   l.quiet = 0;
   l.passed = 0;
-  l.heard = null;
   if (after) l.more -= 1;
   else Object.assign(l, { more: blind ? 0 : howOften(g, l), lost: 0 });
   l.sides = [...l.sides, spot.side].slice(-LISTENER.sameSide);
@@ -754,7 +764,7 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
       if (strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false)) heal(g, l);
       caveIn(g, act.spot);
-      l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(l.lost / LISTENER.pays));
+      payBack(l, l.lost);
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'sink':
       if (l.more <= 0 || !isInArena(g)) return roam(g, l);

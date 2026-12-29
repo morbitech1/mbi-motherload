@@ -23,8 +23,10 @@ export interface Style {
   readonly dodges: 'reads' | 'out' | 'in' | 'down' | 'up' | 'never';
   /** How often they miss a sign completely. */
   readonly slips: number;
-  /** What they bring. They set charges as bait, and use foam as soon as all of it does something. */
+  /** What they bring. They use foam as soon as all of it does something. */
   readonly items?: Partial<Record<ItemId, number>>;
+  /** Where they set their charges: in a hollow, as bait, or in the open throat while they drill there. It is bait if this is missing. */
+  readonly charges?: 'bait' | 'throat';
   /** Trusts the red arrow more than the signs. */
   readonly arrow?: boolean;
   /** Signs that they do not react to at all. */
@@ -35,7 +37,12 @@ export interface Style {
   readonly near?: number;
   /** Only makes noise in these columns. */
   readonly home?: readonly [from: number, to: number];
+  /** Lives in the bottom row, under a roof of ground, and only goes to the side there. Does nothing about an attack from the left or right. */
+  readonly hides?: boolean;
 }
+
+/** What practice puts into the bay. */
+const PRACTICE = { foam: 3, cap: 5, breach: 2 } as const satisfies Partial<Record<ItemId, number>>;
 
 /** From the left or right, from below or above, after a noise, right after another attack or for the engine, a false one, and the two of the throat. */
 export type Sign = 'sides' | 'columns' | 'noise' | 'follow' | 'lies' | 'shaking' | 'closing';
@@ -55,8 +62,12 @@ export const STYLES = {
   /** Needs 0.4 s to react, and misses one sign in ten. */
   ordinary: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1 },
   ordinaryArrow: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, arrow: true },
-  /** The same driver with what practice puts into the bay. */
-  ordinaryItems: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, items: { foam: 3, cap: 5, breach: 2 } },
+  /** The same driver with what practice puts into the bay. The charges go into the open throat. */
+  ordinaryItems: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, items: PRACTICE, charges: 'throat' },
+  /** Reads the signs, and has the charges do the calling. */
+  baiter: { reaction: 0.3, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, items: PRACTICE },
+  hider: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.03, hides: true, items: PRACTICE },
+  slowHider: { reaction: 0.4, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.1, hides: true, items: PRACTICE },
   clumsy: { reaction: 0.45, throat: 'reads', noise: 'bait', dodges: 'reads', slips: 0.3 },
   silent: { reaction: 0.25, throat: 'reads', noise: 'never', dodges: 'reads', slips: 0.03 },
   noisy: { reaction: 0.25, throat: 'reads', noise: 'always', dodges: 'reads', slips: 0.03 },
@@ -215,8 +226,9 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
   Object.assign(g.items, { foam: 0, breach: 0, cap: 0, ...style.items });
   const bomb = (): boolean => {
     const id = BAIT.find((it) => g.items[it] > 0);
-    return id !== undefined && g.charges.length === 0 && useItem(g, id);
+    return id !== undefined && g.charges.length === 0 && l.braced <= 0 && useItem(g, id);
   };
+  const isBaiter = style.charges !== 'throat';
   const from: Step = { x: rig.x, y: rig.y, wall: 1, opened: 0 };
   let planIn = 0;
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
@@ -232,7 +244,8 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
     if (planIn <= 0) {
       planIn = 0.05;
       if (g.items.foam > 0 && maxHull(g) - rig.hull >= FOAM) useItem(g, 'foam');
-      input = plan(g, style, seen, from, bomb);
+      if (!isBaiter && rig.onBoss && seen.looks === 'gape open') bomb();
+      input = plan(g, style, seen, from, isBaiter ? bomb : () => false);
     }
     step(g, { ...NO_INPUT, ...input }, DT);
     onStep(input);
@@ -314,12 +327,40 @@ function scout(g: Game): Partial<Controls> {
     ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
 }
 
+/** What a driver who hides does, or null while the throat is open. */
+function planHiding(g: Game, style: Style, { looks, act, slip }: Sight, sign: Spot | null, bomb: () => boolean): Partial<Controls> | null {
+  const { rig, world } = g;
+  const [cx, cy, bottom] = [Math.floor(rig.x), Math.floor(rig.y), FLOOR - 1];
+  const isRoofed = (x: number): boolean => x >= 0 && x < WORLD.width && isSolid(world, x, bottom - 1);
+  const isHidden = (x: number, y: number): boolean => y === bottom && isRoofed(x) && (isRoofed(x - 1) || !isOpen(g, x - 1, bottom));
+  const isCalm = rig.action.kind === 'digging' || (isHidden(cx, cy) && Math.abs(rig.x - cx - 0.5) < 0.2);
+  const hide = (): Partial<Controls> => (isCalm ? {} : follow(g, wayTo(g, isHidden, 1.2)));
+  if (act.kind === 'gape') return looks === 'gape closing' && !slip ? hide() : null;
+  if (cy < bottom) return rig.action.kind === 'digging' ? {} : follow(g, wayTo(g, (_, y) => y === bottom, 2));
+  if (sign) {
+    const isAtSide = sign.side === 'left' || sign.side === 'right';
+    if (slip || isAtSide || [0, -0.25, 0.25].every((aside) => isSafe(sign, Math.floor(rig.x + aside), cy))) return {};
+    return follow(g, wayTo(g, (x, y) => y === bottom && isSafe(sign, x, y), 2));
+  }
+  if (looks === 'listen') return {};
+  if (looks !== 'roam' || g.charges.length > 0) return hide();
+  if (rig.action.kind === 'digging') return {};
+  const isPlace = (x: number, y: number): boolean => y === bottom && isBaitPlace(g, x, y);
+  if (isPlace(cx, cy) && rig.grounded && bomb()) return {};
+  const toPlace = style.charges !== 'throat' && BAIT.some((id) => g.items[id] > 0) ? wayTo(g, isPlace, 6) : wayTo(g, (x, y) => isPlace(x, y) && (canDig(g, x + 1, y) || canDig(g, x - 1, y)), 3);
+  if (toPlace && toPlace.length > 1 && toPlace.length < 14) return follow(g, toPlace);
+  if (canDig(g, cx + 1, cy)) return { right: true };
+  return canDig(g, cx - 1, cy) ? { left: true } : follow(g, wayTo(g, (x, y) => y === bottom && !isKnown(g, x, y), 2));
+}
+
 function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boolean): Partial<Controls> {
   const { looks: seen, act, slip } = sight;
   const { rig } = g;
   const [cx, cy] = [Math.floor(rig.x), Math.floor(rig.y)];
   if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
   const sign = signOf(sight, style);
+  const hidden = style.hides ? planHiding(g, style, sight, sign, bomb) : null;
+  if (hidden) return hidden;
   if ((seen === 'feint' || seen === 'rise' || seen === 'burst') && sign) {
     if (isIgnored(style, act)) return {};
     const gone = (rig.x - from.x) * from.wall;

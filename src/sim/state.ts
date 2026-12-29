@@ -168,7 +168,7 @@ export type GameEvent =
   /** It hit the rig. */
   | { readonly kind: 'caught' }
   /** A charge went off inside it. */
-  | { readonly kind: 'swallowed'; readonly x: number; readonly y: number }
+  | { readonly kind: 'swallowed'; readonly x: number; readonly y: number; readonly isBait: boolean }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
   /** The splinter on the dashboard has found something. */
