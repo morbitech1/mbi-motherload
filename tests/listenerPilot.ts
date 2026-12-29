@@ -137,7 +137,12 @@ function follow(g: Game, way: readonly Cell[] | null): Partial<Controls> {
   }
   const near = Math.abs(gap) < 0.1;
   const aim = { left: gap < -0.1, right: gap > 0.1 };
-  if (ty < cy) return { ...aim, up: Math.abs(gap) < 0.3 };
+  if (ty < cy) {
+    // The rig flies on after the key is up again, so the driver steers against that. They climb wherever nothing is over the rig.
+    const drift = gap - rig.vx * 0.12;
+    const isClear = [-1, 1].every((side) => !isSolid(g.world, Math.floor(rig.x + side * RIG.halfWidth), cy - 1));
+    return { left: drift < -0.1, right: drift > 0.1, up: Math.abs(gap) < 0.3 || isClear };
+  }
   if (ty > cy) return near && isWall ? { down: true } : aim;
   return aim;
 }
@@ -146,6 +151,10 @@ const isSafe = (spot: Spot, x: number, y: number): boolean => {
   const { left, right, top, bottom } = pathOf(spot);
   return x < left || x >= right || y < top - 1 || y >= bottom;
 };
+
+/** Whether a rig that holds Up is over an attack from the side in this cell, because the ground above keeps it there. */
+const isUnderCeiling = (g: Game, { side, top }: Spot, x: number, y: number): boolean =>
+  (side === 'left' || side === 'right') && y === top - 1 && isOpen(g, x, y) && isSolid(g.world, x, y - 1);
 
 /** The side that the red arrow shows, as a driver reads it: the way that it points most. */
 function sideOfArrow(g: Game): Side | null {
@@ -336,6 +345,13 @@ function planHiding(g: Game, style: Style, { looks, act, slip }: Sight, sign: Sp
   const isCalm = rig.action.kind === 'digging' || (isHidden(cx, cy) && Math.abs(rig.x - cx - 0.5) < 0.2);
   const hide = (): Partial<Controls> => (isCalm ? {} : follow(g, wayTo(g, isHidden, 1.2)));
   if (act.kind === 'gape') return looks === 'gape closing' && !slip ? hide() : null;
+  // Once there is nothing left to dig, only the ballast is loud.
+  const hasBallast = g.bossesBeaten > 0;
+  const isTall = (x: number): boolean => [1, 2, 3, 4].every((up) => isOpen(g, x, FLOOR - up));
+  if (hasBallast && looks === 'roam' && !rig.grounded && cy >= FLOOR - 4) {
+    if (rig.vy > 0) return { down: rig.y - rig.fallFrom > 0.5 };
+    return { up: rig.y + rig.vy * 0.05 > FLOOR - 3.55 };
+  }
   if (cy < bottom) return rig.action.kind === 'digging' ? {} : follow(g, wayTo(g, (_, y) => y === bottom, 2));
   if (sign) {
     const isAtSide = sign.side === 'left' || sign.side === 'right';
@@ -350,7 +366,10 @@ function planHiding(g: Game, style: Style, { looks, act, slip }: Sight, sign: Sp
   const toPlace = style.charges !== 'throat' && BAIT.some((id) => g.items[id] > 0) ? wayTo(g, isPlace, 6) : wayTo(g, (x, y) => isPlace(x, y) && (canDig(g, x + 1, y) || canDig(g, x - 1, y)), 3);
   if (toPlace && toPlace.length > 1 && toPlace.length < 14) return follow(g, toPlace);
   if (canDig(g, cx + 1, cy)) return { right: true };
-  return canDig(g, cx - 1, cy) ? { left: true } : follow(g, wayTo(g, (x, y) => y === bottom && !isKnown(g, x, y), 2));
+  if (canDig(g, cx - 1, cy)) return { left: true };
+  const toWall = wayTo(g, (x, y) => y === bottom && (!isKnown(g, x, y) || canDig(g, x + 1, y) || canDig(g, x - 1, y)), 2);
+  if (toWall || !hasBallast) return follow(g, toWall);
+  return isTall(cx) ? { up: true } : follow(g, wayTo(g, (x, y) => y === bottom && isTall(x), 2));
 }
 
 function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boolean): Partial<Controls> {
@@ -371,7 +390,10 @@ function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boole
     if (style.dodges === 'reads' && !slip) {
       if (style.least) return leastMove(g, sign);
       if (isSafe(sign, cx, cy) && isSafe(sign, Math.floor(rig.x - 0.25), cy) && isSafe(sign, Math.floor(rig.x + 0.25), cy)) return {};
-      return follow(g, wayTo(g, (x, y) => isSafe(sign, x, y), 2));
+      if (isUnderCeiling(g, sign, cx, cy)) return { left: rig.x > cx + 0.6, right: rig.x < cx + 0.4, up: true };
+      const way = wayTo(g, (x, y) => isSafe(sign, x, y) || isUnderCeiling(g, sign, x, y), 2);
+      const isUp = !rig.grounded && way !== null && way.at(-1)![1] < cy;
+      return { ...follow(g, way), ...(isUp ? { up: true } : {}) };
     }
     return style.noise === 'always' ? { down: true } : {};
   }

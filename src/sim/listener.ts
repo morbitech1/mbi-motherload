@@ -34,7 +34,7 @@ export const LISTENER = {
   throat: 1.3,
   /** So many columns beside the middle of its throat, and all along its neck, Down takes the rig into the throat. Its jaws reach nearly this far. */
   beside: 2.5,
-  /** A charge that goes off in its throat does this many times its damage. With more, a few of them would beat it without the drill. */
+  /** A charge that goes off in its open throat does this many times its damage. With more, a few of them would beat it without the drill. */
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,
@@ -63,7 +63,7 @@ export const LISTENER = {
   climbSeconds: 0.64,
   /** After it came for a noise, it comes for the rig itself this many times more, at least and at most. The second pair is for below half of its health. */
   more: [[1, 2], [2, 3]],
-  /** And once more for each time that it lost this much health in its throat, or to a charge that it swallowed. So a driver who drills to the last moment has more to get away from. */
+  /** And once more for each time that it lost this much health in its throat. So a driver who drills to the last moment has more to get away from. */
   pays: 50,
   mostMore: 7,
   /** If it bites the rig, it gets back this share of that health. */
@@ -71,7 +71,7 @@ export const LISTENER = {
   /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
   feintShare: 0.75,
   burstSeconds: 0.3,
-  gapeSeconds: 4,
+  gapeSeconds: 3.5,
   /** For so long before its throat snaps shut, it trembles. */
   closeSeconds: 0.95,
   /** In this share of the times that it hangs there, it shakes its head once. That hits everything beside its throat, up to `shakeReach` columns away. */
@@ -488,11 +488,6 @@ export function listenerBlast(g: Game, l: Listener, x: number, y: number, radius
   };
 }
 
-/** It comes for the rig once more for each time that it lost this much health. */
-function payBack(l: Listener, lost: number): void {
-  l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(lost / LISTENER.pays));
-}
-
 /** Swallows the charges that lie where it bursts out. They go off inside it. */
 function swallow(g: Game, l: Listener, spot: Spot, bait: readonly Charge[]): void {
   for (const charge of bait) {
@@ -502,9 +497,7 @@ function swallow(g: Game, l: Listener, spot: Spot, bait: readonly Charge[]): voi
     if (spot.floor > charge.seenBelow) { g.events.push({ kind: 'blastSeen' }); continue; }
     g.events.push({ kind: 'swallowed', x: charge.x, y: spot.floor, isBait: true });
     l.braced = BRACE_SECONDS;
-    const damage = charge.bossDamage * LISTENER.inside;
-    hurtListener(g, l, damage);
-    payBack(l, damage);
+    hurtListener(g, l, charge.bossDamage);
   }
 }
 
@@ -622,14 +615,26 @@ function whenSeen(g: Game): Start {
   }
   // With its wheels in a narrow hole, it cannot go to the side either. The ground that it stands on is no wall.
   const wall = rig.driving ? wallTo(world, rig.x, rig.x + facing * (RIG.halfWidth + driveSpeed(g) * late), rig.y, RIG.halfHeight - 0.01) : null;
-  const x = wall === null ? clamp(rig.x + rig.vx * late, RIG.halfWidth, world.width - RIG.halfWidth) : wall + 0.5 - facing * (0.5 + RIG.halfWidth);
-  const vx = wall === null ? rig.vx : 0;
+  // A rig that drives is at full speed by then.
+  const goes = rig.driving ? facing * driveSpeed(g) : rig.vx;
+  const x = wall === null ? clamp(rig.x + goes * late, RIG.halfWidth, world.width - RIG.halfWidth) : wall + 0.5 - facing * (0.5 + RIG.halfWidth);
+  const vx = wall === null ? goes : 0;
   // Right at a wall, its edge is no ground to stand on.
   const ground = floorUnder(world, wall === null ? x : x - facing * 0.01, rig.y + RIG.halfHeight) - RIG.halfHeight;
   const pull = rig.thrusting ? -RIG.climbAccel : RIG.gravity;
   const y = rig.y + rig.vy * late + (pull * late ** 2) / 2;
   if (y >= ground) return { x, y: ground, vx, vy: 0, rest: wall === null ? 0 : tile };
   return { x, y: isSolid(world, Math.floor(x), Math.floor(y)) ? rig.y : y, vx, vy: rig.vy + pull * late, rest: 0 };
+}
+
+/** The seconds until a rig that flies up is back at the same height, if it gets into a narrow hole up there, with a wall on its way to this column. */
+function secondsInHole(world: World, { x, y, vy }: Pick<Start, 'x' | 'y' | 'vy'>, end: number): number {
+  if (vy >= 0) return 0;
+  const peak = y - vy ** 2 / (2 * RIG.gravity) - RIG.halfHeight;
+  for (let row = Math.floor(y) - 1; row >= Math.floor(peak) && !isSolid(world, Math.floor(x), row); row--) {
+    if (wallTo(world, x, end, row) !== null) return (-2 * vy) / RIG.gravity;
+  }
+  return 0;
 }
 
 /** The seconds from this start until the rig is out of its way to the left or right. It may have to stop first. Only the drill gets it through the ground. */
@@ -639,26 +644,47 @@ function secondsAside(g: Game, spot: Spot, { x, y, vx, vy, rest }: Start): numbe
   const [speed, accel] = [driveSpeed(g), vy === 0 ? RIG.groundAccel : RIG.airAccel];
   const ways = [{ end: left, side: -1 }, { end: right, side: 1 }].filter(({ end }) => end > 0 && end < world.width).map(({ end, side }) => {
     const far = (end - x) * side + RIG.halfWidth;
-    if (wallTo(world, x - side * RIG.halfWidth, end + side * 0.5, y) === null) return far / speed + (speed - vx * side) ** 2 / (2 * accel * speed);
-    return Math.max(LISTENER.climbSeconds, Math.ceil(far) * soilSeconds(g, y) * DIG.looseShare);
+    const isOpen = wallTo(world, x - side * RIG.halfWidth, end + side * 0.5, y) === null;
+    if (isOpen) return { isOpen, seconds: far / speed + (speed - vx * side) ** 2 / (2 * accel * speed) + secondsInHole(world, { x, y, vy }, end + side * 0.5) };
+    return { isOpen, seconds: Math.max(LISTENER.climbSeconds, Math.ceil(far) * soilSeconds(g, y) * DIG.looseShare) };
   });
-  return rest + Math.min(...ways);
+  // In the air, it cannot drill to the side. So an open way comes first there.
+  const flown = vy === 0 ? [] : ways.filter(({ isOpen }) => isOpen);
+  return rest + Math.min(...(flown.length > 0 ? flown : ways).map(({ seconds }) => seconds));
 }
 
 /** The seconds until something gets this far, if it already moves there with this speed. */
 const secondsFor = (far: number, speed: number, accel: number): number => (far <= 0 ? 0 : (Math.sqrt(speed ** 2 + 2 * accel * far) - speed) / accel);
 
+/** The seconds from this start until the rig has driven out from under a roof and stands still where it can fly up to this row, or Infinity if there is no such place. */
+function secondsOut(g: Game, top: number, { x, y, vx }: Start): number {
+  const { world } = g;
+  const speed = driveSpeed(g);
+  const row = Math.floor(y);
+  const ways = [-1, 1].map((side) => {
+    let column = Math.floor(x);
+    while (!isSolid(world, column, row) && !isAllOpen(world, { left: column, right: column + 1, top, bottom: row + 1 })) column += side;
+    if (isSolid(world, column, row)) return Infinity;
+    const away = column === Math.floor(x) ? Math.abs(vx) : -vx * side;
+    return Math.abs(column + 0.5 - x) / speed + ((speed + away) ** 2 / speed + speed) / (2 * RIG.groundAccel);
+  });
+  return Math.min(...ways);
+}
+
 /** The seconds from this start until the rig is over or under its way from a side, or null if it cannot get there. The drill never goes up. */
-function secondsOverOrUnder(g: Game, { top, floor }: Spot, { x, y, vy, rest }: Start): number | null {
+function secondsOverOrUnder(g: Game, { top, floor }: Spot, start: Start): number | null {
   const { rig, world } = g;
+  const { x, y, vx, vy, rest } = start;
   const feet = y + RIG.halfHeight;
   const ground = floorUnder(world, x, feet);
   const tiles = Math.max(0, floor + 1 - ground);
   const under = floor < FLOOR ? secondsFor(ground - feet, vy, RIG.gravity) + tiles * soilSeconds(g, floor) * DIG.looseShare : Infinity;
-  // It may stop earlier than that, so all of the air over it has to be open.
-  const air = { left: Math.floor(Math.min(x, rig.x) - RIG.halfWidth), right: Math.floor(Math.max(x, rig.x) + RIG.halfWidth) + 1, top: top - 1, bottom: Math.floor(y) };
+  // It may stop earlier than that, and it rolls on for a bit, so all of the air over that has to be open.
+  const end = x + (vx * Math.abs(vx)) / (2 * RIG.groundAccel);
+  const air = { left: Math.floor(Math.min(end, x, rig.x) - RIG.halfWidth), right: Math.floor(Math.max(end, x, rig.x) + RIG.halfWidth) + 1, top: top - 1, bottom: Math.floor(y) };
   const over = isAllOpen(world, air) ? secondsFor(feet - top, -vy, RIG.climbAccel) : Infinity;
-  const least = Math.min(under, over);
+  // At the bottom, a roof leaves only one way: out from under it first.
+  const least = under === Infinity && over === Infinity ? secondsOut(g, top - 1, start) + secondsFor(feet - top, 0, RIG.climbAccel) : Math.min(under, over);
   return least === Infinity ? null : rest + least;
 }
 
@@ -764,7 +790,7 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
       if (strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false)) heal(g, l);
       caveIn(g, act.spot);
-      payBack(l, l.lost);
+      l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(l.lost / LISTENER.pays));
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'sink':
       if (l.more <= 0 || !isInArena(g)) return roam(g, l);
