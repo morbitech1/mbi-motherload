@@ -376,7 +376,7 @@ describe('the Choir', () => {
     };
     expect(songs(1, 1)).toBeGreaterThan(songs(1, 0));
     expect(songs(1, 2)).toBeGreaterThan(songs(1, 1));
-    expect(songs(3, 0)).toBeGreaterThan(songs(1, 0));
+    expect(songs(bossAt('choir', 1), 0)).toBeGreaterThan(songs(1, 0));
     expect(songs(bossAt('choir', ROUNDS - 1), 2)).toBeGreaterThan(songs(1, 2));
     expect(bellHealth(bossAt('choir', 1))).toBeGreaterThan(bellHealth(1));
     expect(bellHealth(bossAt('choir', ROUNDS))).toBe(bellHealth(bossAt('choir', ROUNDS - 1)));
@@ -656,7 +656,7 @@ describe('the tuning fork', () => {
   };
 
   it('is for sale only in a run with the Choir', () => {
-    for (const [bossNumber, isSold] of [[0, false], [1, true], [2, false], [3, false], [4, true]] as const) {
+    for (const [bossNumber, isSold] of [[bossAt('keeper'), false], [bossAt('choir'), true], [bossAt('listener'), false], [bossAt('vise'), false], [bossAt('choir', 1), true]] as const) {
       const g = plainGame(1, bossNumber);
       g.cash = 1e6;
       expect(isOffered(g, 'fork')).toBe(isSold);
@@ -1043,8 +1043,8 @@ describe('a slam on the Choir', () => {
     expect(white(1, 0, falls(false))).toBe(1.4);
     expect(white(1, 0, falls(true))).toBe(0.75);
     // Every sign of an attack lasts at least 0.7 seconds.
-    expect(white(7, 1, falls(true))).toBe(0.7);
-    expect(white(7, 2, { kind: 'hang' })).toBe(1.2);
+    expect(white(bossAt('choir', 2), 1, falls(true))).toBe(0.7);
+    expect(white(bossAt('choir', 2), 2, { kind: 'hang' })).toBe(1.2);
   });
 
   it('has 3 seconds between two songs while a bell is down, and half of that is enough otherwise', () => {

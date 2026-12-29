@@ -1,7 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
-import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
@@ -133,6 +133,10 @@ const middleOf = ({ column }: Spot): number => column + 0.5;
 export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
   (act.kind === 'gape' ? [{ left: middleOf(act.spot) - LISTENER.throat, right: middleOf(act.spot) + LISTENER.throat, top: act.spot.floor }] : []);
 
+/** What of it stands in the way of a charge: its neck in the ground, and all of it while it bursts out. */
+export const listenerBody = ({ act }: Listener): readonly Body[] =>
+  (act.kind === 'gape' || act.kind === 'burst' ? [{ ...spotSides(act.spot), top: act.kind === 'burst' ? act.spot.top : act.spot.floor, bottom: FLOOR }] : []);
+
 /** The next hit, from the moment that its sign shows. It comes from so far below the floor and the rig that an arrow to it points down. */
 const FROM_BELOW = 2.5;
 export function listenerDangers({ rig }: Game, { act }: Listener): readonly Danger[] {
@@ -188,8 +192,12 @@ function isHollow(world: World, { column, floor }: Spot): boolean {
   return open >= LISTENER.hollowCells;
 }
 
-/** Something is loud here. The ground above the chamber keeps it out, so nobody can call it from where it cannot hit back. */
-export function hear(g: Game, l: Listener, what: Noise, x: number, y: number): void {
+/**
+ * Something is loud here. The ground above the chamber keeps it out, so nobody can call it from where it cannot hit back.
+ * `since` is how many seconds ago the driver began with it. A dig cannot stop halfway. So one that began before the
+ * driver could know better does not count, however slow the drill is.
+ */
+export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, since = 0): void {
   if (l.mode !== 'fighting' || y <= CEILING) return;
   const { act } = l;
   switch (act.kind) {
@@ -200,7 +208,7 @@ export function hear(g: Game, l: Listener, what: Noise, x: number, y: number): v
     case 'listen':
       // A blast, from a charge that a rig in the shaft had set before it left.
       if (!isInArena(g)) { l.act = { kind: 'come', left: LISTENER.comeSeconds }; break; }
-      if (act.left > LISTENER.listenSeconds - LISTENER.settleSeconds) return;
+      if (LISTENER.listenSeconds - act.left - since < LISTENER.settleSeconds) return;
       l.quiet = 0;
       l.act = rise(g, l, LISTENER.quickSeconds, spotUnder(g), false);
       return;
@@ -309,10 +317,6 @@ function caveIn(g: Game, { column, floor, top }: Spot): void {
   g.events.push({ kind: 'caveIn', x: column + 0.5, y: floor });
 }
 
-/** A dig cannot stop halfway. So one that began before the driver could know better does not count, however slow the drill is. */
-const isForgiven = ({ act }: Listener, elapsed: number): boolean =>
-  act.kind === 'listen' && LISTENER.listenSeconds - act.left - elapsed < LISTENER.settleSeconds;
-
 function roam(g: Game, l: Listener): Act {
   const [least, most] = LISTENER.roamSeconds;
   // It has no idea where the rig is, so it wanders around where it was last.
@@ -372,7 +376,7 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
     return;
   }
 
-  if (rig.action.kind === 'digging' && !isForgiven(l, rig.action.elapsed)) hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight);
+  if (rig.action.kind === 'digging') hear(g, l, 'drill', rig.action.fromX, rig.action.fromY + RIG.halfHeight, rig.action.elapsed);
   const { act } = l;
   act.left -= dt;
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);

@@ -95,7 +95,7 @@ export class MapPictures {
     look.air(ctx, view);
     toWorld(ctx);
     ctx.translate(20.5, CAVE.length - 0.36);
-    drawRig(ctx, { facing: 1, dig: null, thrusting: false, driving: true, time: TIME, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0 });
+    drawRig(ctx, { facing: 1, dig: null, thrusting: false, driving: true, time: TIME, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0, tooth: null, charging: false });
     return canvas;
   }
 }

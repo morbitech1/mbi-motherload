@@ -14,8 +14,10 @@ import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/sav
 import { createGame, damageRig, maxFuel, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run } from './helpers';
 import { hurtListener } from '../src/sim/listener';
+import { hurtJaw, SIDES } from '../src/sim/vise';
+import { formatInt } from '../src/util';
+import { choirOf, hurtKeeper, keeperOf, listenerOf, oldWin, putInCell, run, viseOf } from './helpers';
 import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
@@ -145,28 +147,29 @@ describe('beating the boss', () => {
     expect(pointerTargets(game)).toEqual([]);
   });
 
-  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Listener', 1000], [3, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
+  it.each([[0, 'Keeper', 500], [1, 'Choir', 750], [2, 'Listener', 1000], [3, 'Vise', 1250], [4, 'Keeper', 1000]])('says at the last hit that the run is won and what it pays (boss %i)', (number, name, reward) => {
     game = begin(createGame(1, undefined, number));
     game.echoes = 9;
     Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vx: 0, vy: 0, grounded: false, mercy: 1e6 });
     play(0.1);
     const sign = document.querySelector<HTMLElement>('.boss')!;
     expect(sign.hidden).toBe(false);
-    const strength = number === 3 ? ' at strength 2' : '';
+    const strength = number === 4 ? ' at strength 2' : '';
     expect(sign.textContent).toBe(`The ${name}${name === 'Listener' ? ' is waking up' : strength}`);
     expect(sign.className).toBe('boss');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)').length).toBeGreaterThan(0);
     expect(text('.echoes')).toBe('9 echoes');
     if (name === 'Keeper') beat(game);
     else if (name === 'Choir') beatChoir(game);
+    else if (name === 'Vise') for (const side of SIDES) hurtJaw(game, viseOf(game), side, 1e6);
     else hurtListener(game, listenerOf(game), 1e6);
     play(1 / 60);
     expect(menuTitle()).toBeNull();
     expect(sign.hidden).toBe(false);
-    expect(sign.textContent).toBe(`You beat the ${name}${strength}+${reward === 1000 ? '1,000' : reward} echoes`);
+    expect(sign.textContent).toBe(`You beat the ${name}${strength}+${formatInt(reward)} echoes`);
     expect(sign.classList).toContain('won');
     expect(document.querySelectorAll('.boss-fill:not([hidden] *)')).toHaveLength(0);
-    expect(text('.echoes')).toBe(`${reward === 1000 ? '1,009' : reward + 9} echoes`);
+    expect(text('.echoes')).toBe(`${formatInt(reward + 9)} echoes`);
   });
 
   it('keeps the arrows in an older run that goes on after the win, and counts its boss', () => {
@@ -365,16 +368,16 @@ describe('an ending that the page closed on', () => {
 
   it('brings a move only the first time that a boss falls', () => {
     // A win from before the third boss does not say how many there were, and then there were two.
-    for (const bossKinds of [undefined, 2, 3]) for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
+    for (const bossKinds of [undefined, 2, 3, 4]) for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
       localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, bossKinds, deepestRow: 534, playTime: 60, echoes: 0 }));
       reload();
       click('summary');
       expect(menuTitle()).toBe(`You beat the ${bossTitle(bossNumber, bossKinds ?? 2)}`);
-      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch'][bossNumber]);
+      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch', 'Short cut'].slice(0, bossKinds ?? 2)[bossNumber]);
     }
   });
 
-  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}', '{"seed":1,"bossNumber":3,"bossKinds":5}'])(
+  it.each(['', 'null', '{', '[]', '3', '"x"', '{}', '{"seed":1}', '{"bossNumber":1}', '{"seed":"1","bossNumber":1}', '{"seed":1,"bossNumber":-1}', '{"seed":1,"bossNumber":1.5}', '{"seed":1,"bossNumber":"1"}', '{"seed":1,"bossNumber":null}', '{"seed":1,"bossNumber":4,"bossKinds":5}'])(
     'is skipped when nobody can tell what it was: %s', (value) => {
       localStorage.setItem(WIN, value);
       reload();
@@ -580,9 +583,9 @@ describe('how many bosses a driver has beaten', () => {
   });
 
   it('goes with the run into the save', () => {
-    const g = createGame(8, undefined, 5);
+    const g = createGame(8, undefined, 6);
     saveGame(localStorage, g);
-    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { bossNumber: 5 } });
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { bossNumber: 6 } });
     const { boss, ...data } = JSON.parse(serialize(g));
     expect(boss).toEqual({ kind: 'listener', strength: 1 });
     for (const bad of [undefined, 'x', -3, null]) {

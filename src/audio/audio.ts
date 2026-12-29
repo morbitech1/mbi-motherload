@@ -1,6 +1,6 @@
 import type { Game, GameEvent } from '../sim/state';
 import { CEILING } from '../sim/arena';
-import { canDrillBoss } from '../sim/boss';
+import { drillsBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
 import { isRumbling } from '../sim/listener';
 import { stratumIndexAt } from '../data/strata';
@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble'>, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble' | 'bite' | 'spit' | 'grind' | 'heat'>, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -175,6 +175,11 @@ export class Sound {
         this.hiss(900, 0.9, 0.55);
         [0, 0.13, 0.22, 0.38, 0.5].forEach((delay, i) => this.tone(260 - i * 25, 90, 0.07, 0.22, 'square', delay));
         return;
+      // The Vise often does two things at once, so each of its signs has a sound of another kind.
+      case 'bite': this.tone(90, 150, 0.7, 0.3, 'sawtooth'); this.tone(240, 180, 0.12, 0.25, 'square', 0.05); return;
+      case 'spit': this.tone(520, 520, 0.05, 0.12, 'square'); this.tone(660, 660, 0.05, 0.12, 'square', 0.1); return;
+      case 'grind': this.hiss(260, 1.1, 0.6); this.tone(60, 46, 1.1, 0.35, 'sawtooth'); return;
+      case 'heat': this.tone(300, 1_100, 0.8, 0.16, 'triangle'); this.hiss(4_200, 0.8, 0.14); return;
       default: this.tone(90, WINDUP[attack], 0.6, 0.26, 'sawtooth');
     }
   }
@@ -242,6 +247,9 @@ export class Sound {
       case 'chargeSet': [0, 0.2, 0.4, 0.55].forEach((d) => this.tone(1200, 1200, 0.05, 0.12, 'square', d)); return;
       case 'traveled': this.tone(260, 1040, 0.35, 0.2, 'sine'); this.tone(390, 1560, 0.35, 0.12, 'triangle', 0.06); return;
       case 'itemUsed': this.tone(500, 1000, 0.2, 0.18); return;
+      case 'cut': this.tone(120, 620, 0.3, 0.3, 'sawtooth'); this.hiss(1_800, 0.35, 0.5); return;
+      case 'cutReady': this.tone(784, 1_175, 0.1, 0.1); return;
+      case 'cutStopped':
       case 'rockHeld':
       case 'hitWasted':
       case 'blastSeen':
@@ -260,6 +268,11 @@ export class Sound {
       case 'caveIn': this.hiss(260, 0.9, 0.6); return;
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
       case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
+      case 'jawsShut': this.hiss(700, 0.6, 0.9); this.tone(80, 28, 0.6, 0.7, 'sine'); return;
+      case 'toothSpat': this.tone(900, 240, 0.12, 0.16, 'triangle'); this.hiss(1_800, 0.12, 0.2); return;
+      case 'toothBroke': this.hiss(3_200, 0.5, 0.6); this.tone(1_400, 200, 0.3, 0.3, 'square'); return;
+      case 'jawBroke': this.hiss(1_200, 1.2, 0.9); this.tone(160, 24, 1.2, 0.6, 'sawtooth'); return;
+      case 'bitten':
       case 'caught': // The damage has a sound.
       case 'shocked': return;
       case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
@@ -280,7 +293,7 @@ export class Sound {
     const { ctx } = this;
     if (!ctx) return;
     const now = ctx.currentTime;
-    const digging = g !== null && (g.rig.action.kind === 'digging' || canDrillBoss(g));
+    const digging = g !== null && (g.rig.action.kind === 'digging' || drillsBoss(g) !== null);
     this.drill?.gain.gain.setTargetAtTime(digging ? 0.2 : 0, now, 0.03);
     this.jet?.gain.gain.setTargetAtTime(g?.rig.thrusting ? 0.17 : 0, now, 0.05);
     if (g) this.jet?.filter.frequency.setTargetAtTime(520 + g.upgrades.engine * 90, now, 0.1);

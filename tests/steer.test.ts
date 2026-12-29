@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WORLD } from '../src/config';
+import { CUT, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
 import { CHOIR, hurtBell } from '../src/sim/choir';
@@ -556,6 +556,18 @@ describe('a short tap on the game', () => {
     shortTap(1, 0);
     pass(4);
     expect(game.stats.tilesDug).toBe(3);
+  });
+
+  it('counts after Short cut too', () => {
+    inCell();
+    game.bossesBeaten = 3;
+    game.rig.facing = 1;
+    tap('KeyE');
+    pass(0.05);
+    expect(game.rig.action.kind).toBe('charging');
+    shortTap(1, 0);
+    pass(2);
+    expect(game.stats.tilesDug).toBe(CUT.tiles + 1);
   });
 
   it.each([

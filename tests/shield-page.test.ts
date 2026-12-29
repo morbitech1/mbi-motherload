@@ -91,7 +91,7 @@ describe('the menu after a lost rig', () => {
   };
 
   it('says how much the shield blocked when a boss broke the rig, and that there is a better one', () => {
-    for (const cause of ['keeper', 'choir', 'listener', 'hum'] as const) expect(lose(cause), cause).toContain(' Your shield blocked 0% of each hit, and the best one blocks 90%. This run is over.');
+    for (const cause of ['keeper', 'choir', 'listener', 'hum', 'vise', 'tooth', 'hinge'] as const) expect(lose(cause), cause).toContain(' Your shield blocked 0% of each hit, and the best one blocks 90%. This run is over.');
     expect(lose('keeper', 3)).toContain('Your shield blocked 48% of each hit, and the best one blocks 90%.');
     expect(lose('keeper', 6)).toContain('Your shield blocked 90% of each hit. This run is over.');
   });

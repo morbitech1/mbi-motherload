@@ -3,6 +3,9 @@ import { NO_INPUT, type Controls } from './sim/state';
 
 export type Command =
   | { readonly kind: 'dock' }
+  /** Enters or travels where there is something for it, and is Short cut everywhere else. */
+  | { readonly kind: 'use' }
+  | { readonly kind: 'cut' }
   | { readonly kind: 'cargo' }
   | { readonly kind: 'pause' }
   | { readonly kind: 'mute' }
@@ -21,7 +24,7 @@ function commandFor(code: string, key: string): Command | null {
   if (key === '+' || key === '=') return { kind: 'zoom', closer: true };
   if (key === '-') return { kind: 'zoom', closer: false };
   switch (code) {
-    case 'KeyE':
+    case 'KeyE': return { kind: 'use' };
     case 'Enter': return { kind: 'dock' };
     case 'KeyC':
     case 'Tab': return { kind: 'cargo' };

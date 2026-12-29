@@ -47,6 +47,18 @@ export const MAPS: Readonly<Record<BossKind, ClaimMap>> = {
       { name: 'Bog iron', base: '#563f00', dark: '#442e00', light: '#69511b', pebble: '#cc8560', wall: '#170f00', wallLight: '#241a05' },
     ),
   },
+  vise: {
+    name: 'The Narrows', place: 'the Narrows',
+    line: 'Noon in a red canyon. Its two cliffs lean a little closer every day.',
+    layers: layers(
+      { name: 'Red sand', base: '#883929', dark: '#732a1c', light: '#99503a', pebble: '#ecc0a9', wall: '#1d0a07', wallLight: '#2c140f' },
+      { name: 'Brick stone', base: '#7f2e33', dark: '#6a1f25', light: '#914441', pebble: '#efbdb0', wall: '#1d0909', wallLight: '#2b1313' },
+      { name: 'Rose marl', base: '#782b4b', dark: '#641d3b', light: '#8b4158', pebble: '#efbbbf', wall: '#1a080f', wallLight: '#28111a' },
+      { name: 'Oxblood', base: '#6f262e', dark: '#5b1720', light: '#813b3c', pebble: '#efbdb2', wall: '#1b0708', wallLight: '#291112' },
+      { name: 'Plum clay', base: '#662965', dark: '#531b52', light: '#7a3d72', pebble: '#e8bcd5', wall: '#150715', wallLight: '#221121' },
+      { name: 'Grindstone', base: '#702512', dark: '#5b1504', light: '#813b24', pebble: '#ecc0a8', wall: '#180603', wallLight: '#260f0a' },
+    ),
+  },
 };
 
 /** The ground of this map at a row. */

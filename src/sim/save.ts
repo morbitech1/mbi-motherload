@@ -1,4 +1,4 @@
-import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { CUT, DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -14,12 +14,13 @@ import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
-import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side } from './keeper';
+import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side as BackSide } from './keeper';
 import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
+import { isWhole, jawHealth, SIDES, VISE, type Bite, type Jaw, type Move, type Side, type Turn as ViseTurn, type Vise } from './vise';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, wreck, type Charge, type Cut, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
@@ -86,6 +87,7 @@ export function serialize(g: Game): string {
     playTime: g.playTime,
     ...storeBoss(g),
     pitch: g.pitch,
+    cut: g.cut,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
@@ -310,6 +312,9 @@ const records = (source: Record<string, unknown>, key: string): readonly Record<
 function parseAction(g: Game, value: Record<string, unknown>): RigAction {
   const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
   if (kind === 'free') return { kind };
+  if (kind === 'charging' && (dir === 1 || dir === -1)) {
+    return { kind, dir, left: num(value, 'left', 0, CUT.tiles + 0.5), elapsed: num(value, 'elapsed', 0, CUT.tiles / CUT.speed), counts: value['counts'] !== false };
+  }
   if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down')) throw new SaveError('unknown rig action');
   const fromX = num(value, 'fromX');
   const fromY = signed(value, 'fromY');
@@ -333,7 +338,7 @@ const parseCharge = (c: Record<string, unknown>): Charge => ({
 });
 
 /** In older saves, spines have no side. They come out of the whole back then, as they always did. */
-const parseSide = ({ side }: Record<string, unknown>): { side?: Side } => (side === -1 || side === 1 ? { side } : {});
+const parseBackSide = ({ side }: Record<string, unknown>): { side?: BackSide } => (side === -1 || side === 1 ? { side } : {});
 
 function parseAttack(value: Record<string, unknown>): Attack {
   const { kind, next, free } = { kind: value['kind'], next: value['next'], free: value['free'] };
@@ -342,12 +347,12 @@ function parseAttack(value: Record<string, unknown>): Attack {
   const vy = kind === 'slam' || kind === 'leap' ? signed(value, 'vy', 25) : 0;
   switch (kind) {
     case 'stalk': return { kind, left };
-    case 'spines': return { kind, left, ...parseSide(value) };
+    case 'spines': return { kind, left, ...parseBackSide(value) };
     case 'slam': return { kind, vy };
     case 'leap': return { kind, vy, ridden: value['ridden'] === true };
     case 'windup':
       if (next === 'shards' || next === 'slam' || next === 'rockfall' || next === 'leap') return { kind, next, left };
-      if (next === 'spines') return { kind, next, left, ...parseSide(value) };
+      if (next === 'spines') return { kind, next, left, ...parseBackSide(value) };
       if (next === 'rubble') return { kind, next, left, free: free === -1 || free === 1 ? free : 0 };
       break;
     default: break;
@@ -451,11 +456,64 @@ const parseListener = (l: Record<string, unknown>, health: number): Listener => 
   heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
 });
 
+function parseSide(value: unknown): Side {
+  const side = SIDES.find((known) => known === value);
+  if (side === undefined) throw new SaveError('unknown jaw');
+  return side;
+}
+
+const parseSlot = (value: Record<string, unknown>, key: string): number => Math.floor(num(value, key, 0, VISE.slots - 1));
+
+function parseBite(value: Record<string, unknown>): Bite {
+  const { grind, opened } = value;
+  const [gap, crack] = [parseSlot(value, 'gap'), parseSlot(value, 'crack')];
+  const slides = isRecord(grind) ? { at: num(grind, 'at', -WORLD.width, WORLD.width * 2), by: grind['by'] === 1 ? 1 : -1, left: num(grind, 'left', 0, VISE.grindSeconds) } as const : null;
+  const isOff = (slot: number): boolean => slot < 0 || slot >= VISE.slots;
+  if (gap === crack || (slides && [gap, crack].some((slot) => isOff(slot + slides.by)))) throw new SaveError('the teeth do not fit');
+  return {
+    cracked: parseSide(value['cracked']), shows: num(value, 'shows', 0, WORLD.width * 2), guard: value['guard'] === null || value['guard'] === undefined ? null : num(value, 'guard', -WORLD.width, WORLD.width * 2),
+    first: parseSide(value['first']), meet: num(value, 'meet', 0, WORLD.width), gap, crack, lag: num(value, 'lag', 0, WORLD.width), way: num(value, 'way', 0, WORLD.width * 2), crank: num(value, 'crank', 0, VISE.crankTiles[1]), stop: num(value, 'stop'),
+    grind: slides, caught: value['caught'] === true, opened: opened === null || opened === undefined ? null : parseSide(opened),
+  };
+}
+
+function parseViseTurn(value: Record<string, unknown>): ViseTurn {
+  const { kind } = value;
+  switch (kind) {
+    case 'spit': return { kind };
+    case 'wake':
+    case 'rest': return { kind, left: num(value, 'left') };
+    case 'sign':
+    case 'shut': return { kind, left: num(value, 'left'), bite: parseBite(record(value, 'bite')) };
+    case 'close':
+    case 'part': return { kind, bite: parseBite(record(value, 'bite')) };
+    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), last: value['last'] === 'heat' || value['last'] === 'tooth' ? value['last'] : null, heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
+    default: throw new SaveError('unknown turn of the Vise');
+  }
+}
+
+function parseMove(value: unknown): Move {
+  if (value === 'spit' || value === 'bite' || value === 'again' || value === 'burst') return value;
+  throw new SaveError('unknown move of the Vise');
+}
+
+function parseVise(v: Record<string, unknown>, health: number): Vise {
+  const [left, right, ...more] = records(v, 'jaws').map((jaw): Jaw => ({ hp: num(jaw, 'hp', 0, health), out: num(jaw, 'out', VISE.rest, WORLD.width) }));
+  if (!left || !right || more.length > 0 || ![left, right].some(isWhole)) throw new SaveError('the jaws do not fit this version');
+  const [led, volley] = [record(v, 'led'), record(v, 'volley')];
+  return {
+    ...parseBossState(v), kind: 'vise', jaws: [left, right], turn: parseViseTurn(record(v, 'turn')), plan: list(v, 'plan').map(parseMove),
+    shots: records(v, 'shots').map((s) => ({ side: parseSide(s['side']), row: Math.floor(num(s, 'row', CEILING, FLOOR - 1)), x: num(s, 'x', 0, WORLD.width), warn: signed(s, 'warn') })),
+    volley: { left: count(volley['left'], VISE.spitCount[1]), next: num(volley, 'next') }, led: { side: parseSide(led['side']), times: count(led['times']) }, wasDark: v['wasDark'] === true,
+  };
+}
+
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
   switch (boss.kind) {
     case 'keeper': return parseKeeper(fight, keeperHealth(bossNumber, bossKinds));
     case 'choir': return parseChoir(fight, bellHealth(bossNumber, bossKinds));
     case 'listener': return parseListener(fight, listenerHealth(bossNumber, bossKinds));
+    case 'vise': return parseVise(fight, jawHealth(bossNumber, bossKinds));
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -472,12 +530,19 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
 
+/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
+const parseCut = (data: Record<string, unknown>): Cut =>
+  (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
+    const cut = record(data, 'cut');
+    return { wait: num(cut, 'wait', 0, CUT.wait), asked: num(cut, 'asked', 0, CUT.remember) };
+  }) ?? { wait: CUT.wait, asked: 0 });
+
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
-    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false,
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false, bitten: feats['bitten'] !== false,
   };
 }
 
@@ -593,6 +658,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   parseGear(g, data);
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
+  Object.assign(g.cut, parseCut(data));
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

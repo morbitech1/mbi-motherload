@@ -1,6 +1,7 @@
 import { RIG, WORLD } from '../src/config';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
+import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { KEEPER, keeperHealth, LANE, PAST_MIDDLE, type Attack, type Keeper } from '../src/sim/keeper';
 import { climbSpeed, driveSpeed } from '../src/sim/rig';
@@ -36,6 +37,8 @@ export interface Style {
   };
   /** How far past the edge of its back they hang, and how high above it. */
   readonly step?: { readonly aside: number; readonly up: number; readonly isAtWall?: true };
+  /** They answer these signs with Short cut while it is ready: off to the nearest side, or over the back to the far one. */
+  readonly cuts?: { readonly way: 'out' | 'over'; readonly at: readonly ('spines' | 'half' | 'crouch' | 'dust')[] };
   /** What they bring, and use as soon as it helps. */
   readonly items?: { readonly foam: number; readonly cap: number; readonly breach: number };
 }
@@ -183,7 +186,7 @@ function dodge(g: Game, view: View, now: number, keys: Partial<Controls>, to: { 
 }
 
 /** What a driver keeps in mind from one moment to the next. */
-interface Memory { corner: -1 | 1 | null; isInCorner: boolean; edge: -1 | 1 | null; hopped: number; upUntil: number }
+interface Memory { corner: -1 | 1 | null; isInCorner: boolean; edge: -1 | 1 | null; hopped: number; upUntil: number; cut: number }
 
 const isIgnored = ({ ignores }: Style, { kind }: Sign): boolean => ignores === kind || (ignores === 'crouch' && kind === 'leap');
 
@@ -285,6 +288,16 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
   }
 }
 
+/** Presses Short cut if that is how this driver answers what they see, once for each sign. Returns whether they did. */
+function cutAway(g: Game, { cuts }: Style, view: View, memory: Memory): boolean {
+  const sign = view.sign.kind === 'none' && view.free !== null ? 'dust' : view.sign.kind;
+  const dx = g.rig.x - view.x;
+  if (!cuts?.at.some((known) => known === sign) || memory.cut === view.attack || g.cut.wait > 0 || (!g.rig.onBoss && Math.abs(dx) > BACK)) return false;
+  memory.cut = view.attack;
+  askCut(g);
+  return true;
+}
+
 /** Welds the hull as soon as nothing of it is wasted, and sets a charge whenever the Keeper does not brace. */
 function spend(g: Game): void {
   const { rig, items } = g;
@@ -300,7 +313,7 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
   const rng = makeRng(g.seed ^ 0x51f15e);
   const views: View[] = [];
   const hits: Record<number, number> = {};
-  const memory: Memory = { corner: null, isInCorner: false, edge: null, hopped: -1, upUntil: 0 };
+  const memory: Memory = { corner: null, isInCorner: false, edge: null, hopped: -1, upUntil: 0, cut: -1 };
   if (style.items) Object.assign(g.items, style.items);
   let view = lookAt(g, 0);
   let input: Partial<Controls> = {};
@@ -317,6 +330,10 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
         if (rng() < style.slips) slipped = seen;
       }
       input = plan(g, style, view, seconds, slipped === seen, memory);
+      if (slipped !== seen && cutAway(g, style, view, memory)) {
+        const isLeft = (g.rig.x < view.x) === (style.cuts?.way === 'out');
+        input = { left: isLeft, right: !isLeft };
+      }
       if (style.items) spend(g);
     }
     step(g, { ...NO_INPUT, ...input }, DT);
