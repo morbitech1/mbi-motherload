@@ -76,7 +76,7 @@ const LANES: readonly Lane[] = [-1, 0, 1];
 const DUSTY = 0.8;
 const ROCK_GRAVITY = 18;
 /** The spine in the middle belongs to both halves, so half a back is a bit more than half of it. */
-export const PAST_MIDDLE = 0.4;
+export const PAST_MIDDLE = 0.32;
 /** Spines reach a rig that stands with any part of itself over them. */
 const HALF_REACH = PAST_MIDDLE + RIG.halfWidth;
 /** The body itself is a danger to a rig within this many columns of its side. */

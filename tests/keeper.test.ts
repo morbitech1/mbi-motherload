@@ -185,11 +185,11 @@ describe('what the Keeper does to a rig on its back', () => {
   });
 
   it('hits with half the spines a rig that has any part over them', () => {
-    for (const at of [-1.9, -0.5, 0, 0.7]) expect(damage(facing(LEFT_HALF, at), at, 0), `${at}`).toBe(30);
-    for (const at of [0.85, 1.9]) expect(damage(facing(LEFT_HALF, at), at, 0), `${at}`).toBe(0);
+    for (const at of [-1.9, -0.5, 0, 0.6]) expect(damage(facing(LEFT_HALF, at), at, 0), `${at}`).toBe(30);
+    for (const at of [0.75, 1.9]) expect(damage(facing(LEFT_HALF, at), at, 0), `${at}`).toBe(0);
     // The other half is the same the other way around.
-    expect(damage(facing({ ...LEFT_HALF, side: 1 }, -0.85), -0.85, 0)).toBe(0);
-    expect(damage(facing({ ...LEFT_HALF, side: 1 }, -0.7), -0.7, 0)).toBe(30);
+    expect(damage(facing({ ...LEFT_HALF, side: 1 }, -0.75), -0.75, 0)).toBe(0);
+    expect(damage(facing({ ...LEFT_HALF, side: 1 }, -0.6), -0.6, 0)).toBe(30);
   });
 
   it('carries a rig on its back up and down again, and hits one that hovers above it', () => {
