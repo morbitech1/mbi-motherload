@@ -362,7 +362,7 @@ describe('a slam', () => {
     expect(events.filter((e) => e.kind === 'slam')).toMatchObject([{ rows: 1, smashed: false }]);
     expect(events.filter((e) => e.kind === kind)).toEqual([{ kind, x: COLUMN + 0.5, y: GROUND + 0.5 }]);
     expect(events.filter((e) => e.kind === 'hurt')).toMatchObject([{ cause: kind }]);
-    // Without any cooling.
+    // The first shield blocks nothing.
     expect(lostHull(slams)).toBeCloseTo(damage, 1);
     const digs = above(12);
     layer(digs, GROUND, cell);

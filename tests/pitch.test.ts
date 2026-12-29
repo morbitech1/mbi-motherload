@@ -318,7 +318,7 @@ describe('the red arrow in a fight', () => {
   function inFight(bossNumber: number, wins = 2): Game {
     const g = plainGame(3, bossNumber);
     g.bossesBeaten = wins;
-    Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4 });
+    Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4, cooling: 4 });
     Object.assign(g.rig, { x: 20, y: FLOOR - 0.36, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
     for (let row = FLOOR - 6; row < FLOOR; row++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, row, CELL.empty);
     run(g, 0.05);

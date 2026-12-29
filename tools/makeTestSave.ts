@@ -20,7 +20,8 @@ import { formatInt, formatMeters } from '../src/util';
 /** The rig stands at most this deep. The two rows below it are the ceiling of the chamber. */
 const LAST_ROW = WORLD.soilRows - 3;
 const MOST_NOTE = 200;
-const TIERS = PARTS.drill.tiers.length;
+/** The tiers that every part has. */
+const TIERS = Math.min(...PART_IDS.map((id) => PARTS[id].tiers.length));
 
 const HELP = `Makes a test save. It opens next to the player's own game and never touches it.
 
@@ -32,7 +33,7 @@ The run
   --row <1 to ${LAST_ROW}>      Puts the rig in a cave this many rows down, with a shaft up to town. A row is ${WORLD.metersPerRow} m. Default: in town
   --column <0 to ${WORLD.width - 1}>   Default: ${Math.floor(WORLD.spawnX)}
   --tier <1 to ${TIERS}>       Of all parts. Default: 1
-  --drill, --hull ...   The tier of one part: ${PART_IDS.join(', ')}
+  --drill, --hull ...   The tier of one part: ${PART_IDS.join(', ')}. cooling is the shield, which has ${PARTS.cooling.tiers.length} tiers
   --fuel <liters>       Default: a full tank
   --health <points>     What is left of the hull. Default: all of it
   --cash <number>       Default: 20
@@ -135,7 +136,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
 
   const g = createGame(number('seed', 0, 2 ** 31 - 1) ?? 1, perks, boss);
   const tier = number('tier', 1, TIERS) ?? 1;
-  for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, TIERS) ?? tier) - 1;
+  for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, PARTS[id].tiers.length) ?? tier) - 1;
   Object.assign(g.items, amounts('items', o.items, ITEM_IDS, () => MAX_ITEM_STACK));
   g.cash = number('cash', 0, 1e9) ?? g.cash;
   g.echoes = number('echoes', 0, 1e6) ?? 0;

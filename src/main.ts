@@ -2,6 +2,7 @@ import { LOW_FRACTION } from './config';
 import { BOSS_NAMES, bossKind, bossName, bossReward, isReturn, strengthOf, winsToday } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { hasMove, movesFrom } from './data/moves';
+import { PARTS } from './data/parts';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
@@ -20,7 +21,7 @@ import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
-import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
+import { bossEchoes, createGame, keptEchoes, maxFuel, partValue, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
@@ -57,7 +58,7 @@ const PRACTICE_DELAY = 3;
 const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   fuel: 'The tank ran dry. The air pump stopped a minute later.',
   fall: 'You hit the ground too fast. Brake with the thrusters before you land.',
-  magma: 'The magma ate through the hull. Cooling cuts the damage.',
+  magma: 'The magma ate through the hull. A better shield cuts the damage.',
   gas: 'A gas pocket went off against the hull. Watch for faint bubbles in the ground.',
   keeper: 'The Keeper broke the rig apart.',
   choir: 'The Choir shook the rig to pieces.',
@@ -65,6 +66,18 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   hum: 'The Listener came for the hum of your engine. It does that after two silent pauses, and after a miss once it is half beaten. Get away when the ground turns red.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };
+
+/** Every other cause is a boss, and the shield works against that. */
+const NO_BOSS: ReadonlySet<WreckCause> = new Set(['fuel', 'fall', 'magma', 'gas', 'scuttle']);
+
+/** What the shield did in a fight that the driver lost. */
+function shieldText(g: Game, cause: WreckCause): string {
+  if (NO_BOSS.has(cause)) return '';
+  const best = Math.max(...PARTS.cooling.tiers.map(({ value }) => value));
+  const blocked = partValue(g, 'cooling');
+  const percent = (v: number): string => `${Math.round(v * 100)}%`;
+  return ` Your shield blocked ${percent(blocked)} of each hit${blocked < best ? `, and the best one blocks ${percent(best)}` : ''}.`;
+}
 
 const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   turnBack: 'Turn back now. The way home needs this fuel.',
@@ -653,7 +666,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   openMenu(() => ({
     title: 'Rig lost',
     body: [
-      h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
+      h('p', {}, `${WRECK_TEXT[cause]}${shieldText(game, cause)} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,

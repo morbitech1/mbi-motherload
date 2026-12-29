@@ -125,7 +125,7 @@ describe('damage and loss', () => {
     expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
   });
 
-  it('hurts less in magma and gas with better cooling', () => {
+  it('hurts less in magma and gas with a better shield', () => {
     const hurt = (code: number, cooling: number): number => {
       const g = plainGame();
       g.upgrades.hull = 5;

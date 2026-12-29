@@ -28,7 +28,7 @@ const pack = (g: Game): void => { g.world.cells.fill(CELL.loose, CEILING * WORLD
 /** A packed chamber with one long hollow, from column 5 to column 25. The rig stands in it, and the Listener is awake. */
 function inFight(x = 15.5, bossNumber = 2, seed = 1): Game {
   const g = plainGame(seed, bossNumber);
-  Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4, lamp: 4 });
+  Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4, cooling: 4, lamp: 4 });
   pack(g);
   open(g, 5, 25);
   Object.assign(g.rig, { x, y: ON_FLOOR, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
@@ -952,8 +952,12 @@ describe('a save in the fight with the Listener', () => {
 
 describe('a simulated driver', () => {
   const SEEDS = 12;
-  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS): { readonly won: number; readonly lost: number; readonly seconds: number; readonly clean: number } => {
-    const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), STYLES[style], limit));
+  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS, shield = tier): { readonly won: number; readonly lost: number; readonly seconds: number; readonly clean: number } => {
+    const all = Array.from({ length: seeds }, (_, i) => {
+      const g = enterChamber(i + 1, tier);
+      g.upgrades.cooling = shield;
+      return simulate(g, STYLES[style], limit);
+    });
     return {
       won: all.filter(({ won }) => won).length, lost: all.filter(({ lost }) => lost).length,
       seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, clean: all.filter(({ won, hits: times }) => won && times === 0).length,
@@ -993,8 +997,9 @@ describe('a simulated driver', () => {
     expect(seconds).toBeLessThan(60);
   }, 30_000);
 
-  it('who stands and drills loses, also with the best parts', () => {
-    for (const tier of [3, 5]) expect(fights('careless', tier, 300, 8), `tier ${tier}`).toMatchObject({ won: 0, lost: 8 });
+  it('who stands and drills loses, also with the best parts, and does not win behind the best shields', () => {
+    for (const [tier, shield] of [[3, 3], [5, 4]] as const) expect(fights('careless', tier, 300, 8, shield), `tier ${tier}`).toMatchObject({ won: 0, lost: 8 });
+    for (const shield of [5, 6]) expect(fights('careless', 5, 300, 8, shield).won, `shield ${shield}`).toBe(0);
   }, 30_000);
 
   it.each(['silent', 'noisy'] as const)('who is always %s does not win', (style) => {

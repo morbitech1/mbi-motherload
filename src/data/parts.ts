@@ -1,3 +1,4 @@
+/** Saves store these names, so do not change one. `cooling` is the shield. It kept heat out and nothing else until it got to work against bosses too. */
 export const PART_IDS = ['drill', 'hull', 'engine', 'tank', 'cooling', 'bay', 'lamp'] as const;
 export type PartId = (typeof PART_IDS)[number];
 
@@ -69,16 +70,18 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
     ],
   },
   cooling: {
-    label: 'Cooling',
-    blurb: 'Reduces damage from magma and gas.',
-    describe: (v) => `${Math.round(v * 100)}% heat blocked`,
+    label: 'Shield',
+    blurb: 'Blocks damage from magma, gas, and the boss at the bottom, but not from falls. It decides how hard the boss is. With a thin shield, that is a real fight.',
+    describe: (v) => `${Math.round(v * 100)}% of magma, gas, and boss damage blocked`,
     tiers: [
-      { name: 'Open window', price: 0, value: 0 },
-      { name: 'Box fan', price: 1_200, value: 0.14 },
-      { name: 'Fin stack', price: 4_500, value: 0.3 },
-      { name: 'Brine loop', price: 18_000, value: 0.48 },
-      { name: 'Phase sink', price: 80_000, value: 0.66 },
-      { name: 'Glacier core', price: 875_000, value: 0.82 },
+      { name: 'Shower curtain', price: 0, value: 0 },
+      { name: 'Oven door', price: 1_200, value: 0.14 },
+      { name: 'Storm shutter', price: 4_500, value: 0.3 },
+      { name: 'Kiln wall', price: 18_000, value: 0.48 },
+      { name: 'Phase screen', price: 80_000, value: 0.66 },
+      { name: 'Glacier wall', price: 875_000, value: 0.82 },
+      // About eight good trips to the bottom layers with the best of everything else. It is for drivers who want the boss to be easy.
+      { name: 'Last word', price: 6_000_000, value: 0.9 },
     ],
   },
   bay: {

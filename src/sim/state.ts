@@ -330,7 +330,22 @@ export function endFall(rig: Rig): void {
   if (rig.press === 'new') rig.press = 'old';
 }
 
-/** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
+/** What gets through the shield, from 0 to 1. */
+export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g, 'cooling');
+
+/** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
+const USUAL_SHIELD = 4;
+/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
+const HARDEST_HIT = 100;
+
+/** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. */
+export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
+  Math.min(HARDEST_HIT, usual * (pastShield(g) / (1 - pick(PARTS.cooling.tiers, USUAL_SHIELD).value)));
+
+/**
+ * Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. Every hit of a boss goes through
+ * here, so the shield works against all of them. `damage` is for the usual shield.
+ */
 export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
   if (rig.mercy > 0) return false;
@@ -338,7 +353,7 @@ export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: num
   rig.vx = pushX;
   rig.vy = pushY;
   endFall(rig);
-  damageRig(g, damage, by);
+  damageRig(g, bossDamage(g, damage), by);
   return true;
 }
 
