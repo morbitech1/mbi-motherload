@@ -133,6 +133,10 @@ export class Effects {
         this.burst(event.x, event.y - 0.2, 40, ['#8a5a90', '#e08bb5', '#46284e'], 7);
         this.addShake(0.4);
         return;
+      case 'rubble':
+        this.burst(event.x, event.y, 10, ['#734a7c', '#b08a94', '#46284e'], 3.5, { life: 0.5 });
+        this.addShake(0.05);
+        return;
       case 'bellLanded':
         this.burst(event.x, event.y - 0.2, 26, ['#8a5a90', '#ffd0df', '#46284e'], 6);
         this.addShake(0.25);

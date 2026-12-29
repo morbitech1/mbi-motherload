@@ -1,6 +1,6 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
-import { approach, clamp } from '../util';
+import { approach, clamp, pick } from '../util';
 import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game, type Rig } from './state';
 
@@ -11,17 +11,31 @@ export const KEEPER = {
   drillDamagePerSecond: 9,
 } as const;
 
+/** The left or the right half of its back. */
+export type Side = -1 | 1;
+/** Rocks fall on two of the three lanes of its back: left, middle, and right. */
+export type Lane = -1 | 0 | 1;
+
 export type Attack =
   | { kind: 'stalk'; left: number }
-  | { kind: 'windup'; next: 'shards' | 'slam' | 'spines' | 'rockfall'; left: number }
+  | { kind: 'windup'; next: 'shards' | 'slam' | 'rockfall' | 'leap'; left: number }
+  /** Without a side, the spines come out of the whole back. */
+  | { kind: 'windup'; next: 'spines'; left: number; side?: Side }
+  | { kind: 'windup'; next: 'rubble'; left: number; free: Lane }
   | { kind: 'slam'; vy: number }
-  | { kind: 'spines'; left: number };
+  /** `ridden` says that the rig stood on it when it jumped, so it carries the rig up. Anything else that it meets on the way gets hit. */
+  | { kind: 'leap'; vy: number; ridden: boolean }
+  | { kind: 'spines'; left: number; side?: Side };
 
-export type AttackKind = Extract<Attack, { kind: 'windup' }>['next'];
+/** What it does to a rig on its back or right above it. */
+export const BACK_MOVES = ['spines', 'half', 'leap', 'rubble'] as const;
+export type BackMove = (typeof BACK_MOVES)[number];
+export type AttackKind = 'shards' | 'slam' | 'rockfall' | BackMove;
 
 export interface Shard { x: number; y: number; vx: number; vy: number; left: number }
 export interface Wave { x: number; dir: -1 | 1; left: number }
-export interface Rock { x: number; y: number; vy: number; warn: number }
+/** `dusty` ones fall on its own back, and dust falls before them. */
+export interface Rock { x: number; y: number; vy: number; warn: number; dusty?: true }
 
 export interface Keeper extends BossState {
   readonly kind: 'keeper';
@@ -31,6 +45,11 @@ export interface Keeper extends BossState {
   facing: -1 | 1;
   attack: Attack;
   attacksMade: number;
+  /** The last thing it did to a rig on its back, and how often in a row. Null until the first one in this fight. */
+  lastMove: BackMove | null;
+  repeats: number;
+  /** The next attack comes right after the last one, and is the second and last of the two. */
+  paired: boolean;
   shards: Shard[];
   waves: Wave[];
   rocks: Rock[];
@@ -39,6 +58,22 @@ export interface Keeper extends BossState {
 const REST_Y = FLOOR - KEEPER.halfHeight;
 /** Columns a second. */
 const WAVE_SPEED = 9;
+/** How deep it crouches before a leap, and how high it gets: a rig on its back just fits under the ceiling. */
+const CROUCH = 0.5;
+const CROUCH_SPEED = 2.5;
+const LEAP_ROWS = WORLD.chamberRows - 2 * KEEPER.halfHeight - 2 * RIG.halfHeight - 0.1;
+const JUMP_GRAVITY = 26;
+const LEAP_SPEED = Math.sqrt(2 * JUMP_GRAVITY * (LEAP_ROWS + CROUCH));
+/** The middle of each lane is this far from the next one. A rock reaches half of it to each side. */
+export const LANE = 1.42;
+const LANES: readonly Lane[] = [-1, 0, 1];
+/** A rig this close to the middle of a lane with dust is in its way, or nearly. */
+const DUSTY = 0.8;
+const ROCK_GRAVITY = 18;
+/** Seconds until the last rock of a cave-in has fallen on its back. */
+const RUBBLE_SECONDS = 1.5;
+/** Spines reach a rig that stands with this much of itself over their half. */
+const HALF_REACH = 0.2;
 /** The body itself is a danger to a rig within this many columns of its side. */
 const CLOSE_BY = 1.2;
 
@@ -47,7 +82,7 @@ export const keeperHealth = (bossNumber: number, bossKinds?: number): number => 
 export function createKeeper(bossNumber: number, bossKinds?: number): Keeper {
   return {
     kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber, bossKinds), facing: -1,
-    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, saidHalf: false, hurtFlash: 0, braced: 0,
+    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, lastMove: null, repeats: 0, paired: false, saidHalf: false, hurtFlash: 0, braced: 0,
     shards: [], waves: [], rocks: [],
   };
 }
@@ -74,12 +109,21 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   k.hurtFlash = 0.12;
   if (k.hp <= 0) {
     k.mode = 'fallen';
-    k.y = REST_Y;
+    k.y = Math.min(k.y, REST_Y);
     k.shards = [];
     k.waves = [];
     k.rocks = [];
     win(g, k.x, k.y);
   }
+}
+
+/** A Keeper that was beaten in the air falls to the floor. */
+export function dropKeeper(k: Keeper, dt: number): void {
+  if (k.y >= REST_Y) return;
+  const { attack } = k;
+  if (attack.kind !== 'slam' && attack.kind !== 'leap') { k.y = REST_Y; return; }
+  attack.vy = Math.max(0, attack.vy) + JUMP_GRAVITY * dt;
+  k.y = Math.min(REST_Y, k.y + attack.vy * dt);
 }
 
 /** What a blast here does to the Keeper. Null if it does not reach it, which is one tile outside the blast square. */
@@ -100,20 +144,46 @@ export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.
 /** Whether the rig is as high as the body of the Keeper, so that it bumps into it from the side. */
 const isLevel = (rig: Rig, { y }: Keeper): boolean => rig.y + RIG.halfHeight > y - KEEPER.halfHeight + 0.35 && rig.y - RIG.halfHeight < y + KEEPER.halfHeight;
 
+/** Whether the rig is on its back or somewhere right above it. */
+function isOverBack({ rig }: Game, k: Keeper): boolean {
+  return rig.onBoss || (Math.abs(rig.x - k.x) < KEEPER.halfWidth && rig.y + RIG.halfHeight <= k.y - KEEPER.halfHeight + 0.35);
+}
+
+/** Whether spines on this side reach a rig on its back. */
+const reaches = ({ rig }: Game, k: Keeper, side: Side | undefined): boolean => side === undefined || (rig.x - k.x) * side > -HALF_REACH;
+
+/** The lane of its back that is under this column, or the nearest one. */
+const laneAt = (k: Keeper, x: number): Lane => (x < k.x - LANE / 2 ? -1 : x > k.x + LANE / 2 ? 1 : 0);
+/** The columns where rocks fall on its back. */
+export const rubbleAt = (k: Keeper, free: Lane): readonly number[] => LANES.filter((lane) => lane !== free).map((lane) => k.x + lane * LANE);
+
 /** Everything of the Keeper that can still hit the rig: its next attack, what the last ones left behind, and the Keeper itself. */
 export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
   const { rig } = g;
   const { attack, x, y } = k;
   const back = y - KEEPER.halfHeight;
   const beside = Math.abs(rig.x - x) - KEEPER.halfWidth;
-  const isOver = rig.onBoss || (beside < 0 && rig.y + RIG.halfHeight <= back + 0.35);
+  const isOver = isOverBack(g, k);
   const dangers: Danger[] = [];
-  const spines = (soon: number): void => { if (isOver) dangers.push({ x: rig.x, y: back, soon, what: attack }); };
+  const spines = (side: Side | undefined, soon: number): void => { if (isOver && reaches(g, k, side)) dangers.push({ x: rig.x, y: back, soon, what: attack }); };
+  /** It carries a rig on its back, and hits one above it on the way up. The wave comes when it is down again. */
+  const leapDanger = (wait: number, speed: number): void => {
+    if (rig.onBoss) return;
+    if (isOver) { if (speed > 0) dangers.push({ x, y: back, soon: wait + Math.max(0, back - rig.y - RIG.halfHeight) / speed, what: attack }); return; }
+    const isUnder = wait === 0 && beside < CLOSE_BY;
+    dangers.push({ x, y: isUnder ? y : FLOOR, soon: wait + fallSeconds(REST_Y - y, -speed, JUMP_GRAVITY) + Math.max(0, beside) / WAVE_SPEED, what: attack });
+  };
   switch (attack.kind) {
     case 'stalk': break;
     case 'windup': {
       const { next, left } = attack;
-      if (next === 'spines') spines(left);
+      if (next === 'spines') spines(attack.side, left);
+      else if (next === 'leap') leapDanger(left, LEAP_SPEED);
+      else if (next === 'rubble') {
+        for (const column of rubbleAt(k, attack.free)) {
+          if (Math.abs(rig.x - column) < DUSTY) dangers.push({ x: column, y: CEILING, soon: left + fallSeconds(rig.y - CEILING, 0, ROCK_GRAVITY), what: attack });
+        }
+      }
       else if (next === 'rockfall') dangers.push({ x: rig.x, y: CEILING, soon: left + 0.7, what: attack });
       // Shards come from its middle. After a slam, a wave runs out from under it.
       else dangers.push({ x, y, soon: left + (next === 'slam' ? 0.85 : 0) + Math.max(0, beside) / 8, what: attack });
@@ -121,9 +191,10 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
     }
     case 'slam':
       // Its body hits a rig that is under it or close beside it. Further away, only the wave from the floor does.
-      dangers.push({ x, y: beside < CLOSE_BY ? y : FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, 26) + Math.max(0, beside) / WAVE_SPEED, what: attack });
+      dangers.push({ x, y: beside < CLOSE_BY ? y : FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, JUMP_GRAVITY) + Math.max(0, beside) / WAVE_SPEED, what: attack });
       break;
-    case 'spines': spines(rig.onBoss ? 0 : fallSeconds(back - rig.y - RIG.halfHeight, rig.vy, RIG.gravity)); break;
+    case 'leap': leapDanger(0, -attack.vy); break;
+    case 'spines': spines(attack.side, rig.onBoss ? 0 : fallSeconds(back - rig.y - RIG.halfHeight, rig.vy, RIG.gravity)); break;
     default: {
       const _exhaustive: never = attack;
       return _exhaustive;
@@ -138,8 +209,8 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
     if (ahead > -0.7 && soon <= wave.left && isDown) dangers.push({ x: wave.x, y: FLOOR - 0.35, soon, what: wave });
   }
   for (const rock of k.rocks) {
-    if (Math.abs(rock.x - rig.x) > 1.5 || rock.y > rig.y + 0.75) continue;
-    dangers.push({ x: rock.x, y: rock.y, soon: Math.max(0, rock.warn) + fallSeconds(rig.y - rock.y, rock.vy, 18), what: rock });
+    if (Math.abs(rock.x - rig.x) > (rock.dusty ? DUSTY : 1.5) || rock.y > rig.y + 0.75) continue;
+    dangers.push({ x: rock.x, y: rock.y, soon: Math.max(0, rock.warn) + fallSeconds(rig.y - rock.y, rock.vy, ROCK_GRAVITY), what: rock });
   }
   // It walks slowly, so this only counts for a rig right beside it.
   if (!isOver && beside < CLOSE_BY && isLevel(rig, k)) dangers.push({ x, y, soon: Math.max(0, beside - 0.2) / 2, what: k });
@@ -149,23 +220,88 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
 /** Seconds until the next attack. A Keeper that comes back is faster. */
 const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber, g.bossKinds).pace });
 
+/**
+ * Seconds that each of these shows before it can hit, calm and below half health. A rig with parts of tier 4 gets
+ * away from each of them in half a second, wherever it is.
+ */
+const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
+  spines: [0.9, 0.75],
+  half: [0.85, 0.75],
+  leap: [0.9, 0.8],
+  rubble: [0.8, 0.75],
+};
+/** Seconds of rest after an attack on its back. It varies by this share, so nobody can count it. */
+const REST: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
+  spines: [1.4, 0.9],
+  half: [1, 0.6],
+  leap: [0.6, 0.4],
+  rubble: [1.2, 0.8],
+};
+const REST_VARIES = 0.4;
+/** Below half health, this share of the attacks on its back brings another one after a short pause. */
+const PAIR_SHARE = 0.4;
+const PAIR_PAUSE = 0.35;
+
+/** The first one in a fight is the lesson. After that it is any of them, but never the same three times in a row. */
+function chooseBackMove(g: Game, k: Keeper): BackMove {
+  if (k.lastMove === null) return 'spines';
+  const moves = BACK_MOVES.filter((move) => move !== k.lastMove || k.repeats < 2);
+  return pick(moves, Math.floor(g.rng() * moves.length));
+}
+
+function chooseBackAttack(g: Game, k: Keeper): Attack {
+  const { rig } = g;
+  const move = chooseBackMove(g, k);
+  k.repeats = move === k.lastMove ? k.repeats + 1 : 1;
+  k.lastMove = move;
+  const left = SIGN[move][isEnraged(g, k) ? 1 : 0];
+  switch (move) {
+    case 'spines':
+    case 'leap': return { kind: 'windup', next: move, left };
+    case 'half': {
+      const under: Side = rig.x < k.x ? -1 : 1;
+      // Now and then it is the other half, so a driver has to look.
+      return { kind: 'windup', next: 'spines', left, side: g.rng() < 0.75 ? under : under === 1 ? -1 : 1 };
+    }
+    case 'rubble': {
+      const free = LANES.filter((lane) => lane !== laneAt(k, rig.x));
+      return { kind: 'windup', next: 'rubble', left, free: pick(free, Math.floor(g.rng() * free.length)) };
+    }
+    default: {
+      const _exhaustive: never = move;
+      return _exhaustive;
+    }
+  }
+}
+
+function restAfter(g: Game, k: Keeper, move: BackMove): Attack {
+  const isAngry = isEnraged(g, k);
+  if (isAngry && !k.paired && g.rng() < PAIR_SHARE) {
+    k.paired = true;
+    return { kind: 'stalk', left: PAIR_PAUSE + (move === 'rubble' ? RUBBLE_SECONDS : 0) };
+  }
+  k.paired = false;
+  return rest(g, REST[move][isAngry ? 1 : 0] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
+}
+
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
 function chooseAttack(g: Game, k: Keeper): Attack {
   const enraged = isEnraged(g, k);
   const pace = enraged ? 0.75 : 1;
   k.attacksMade += 1;
-  if (g.rig.onBoss) return { kind: 'windup', next: 'spines', left: 1.0 * pace };
+  if (g.rig.onBoss || (k.lastMove !== null && isOverBack(g, k))) return chooseBackAttack(g, k);
+  k.paired = false;
   const roll = g.rng();
   if (enraged && roll < 0.3) return { kind: 'windup', next: 'rockfall', left: 0.7 };
   if (roll < 0.65) return { kind: 'windup', next: 'shards', left: 0.8 * pace };
   return { kind: 'windup', next: 'slam', left: 0.7 * pace };
 }
 
-function release(g: Game, k: Keeper, next: 'shards' | 'slam' | 'spines' | 'rockfall'): Attack {
+function release(g: Game, k: Keeper, attack: Extract<Attack, { kind: 'windup' }>): Attack {
   const { rig } = g;
   const enraged = isEnraged(g, k);
   const pause = rest(g, enraged ? 1.1 : 1.7);
-  switch (next) {
+  switch (attack.next) {
     case 'shards': {
       const count = enraged ? 7 : 5;
       const aim = Math.atan2(rig.y - (k.y - 0.6), rig.x - k.x);
@@ -177,8 +313,18 @@ function release(g: Game, k: Keeper, next: 'shards' | 'slam' | 'spines' | 'rockf
     }
     case 'slam':
       return { kind: 'slam', vy: -11 };
+    case 'leap': {
+      // A rig that is about to touch down counts as one that stands there.
+      const gap = k.y - KEEPER.halfHeight - rig.y - RIG.halfHeight;
+      return { kind: 'leap', vy: -LEAP_SPEED, ridden: rig.onBoss || (isOverBack(g, k) && gap < 0.4 && rig.vy >= 0) };
+    }
     case 'spines':
-      return { kind: 'spines', left: 0.8 };
+      return { kind: 'spines', left: 0.8, ...(attack.side && { side: attack.side }) };
+    case 'rubble':
+      for (const x of rubbleAt(k, attack.free)) {
+        for (const warn of [0, 0.35]) k.rocks.push({ x, y: CEILING + 0.4, vy: 0, warn, dusty: true });
+      }
+      return restAfter(g, k, 'rubble');
     case 'rockfall':
       for (let i = 0; i < 7; i++) {
         const near = i < 3 ? rig.x + (i - 1) * 2.4 : g.rng() * WORLD.width;
@@ -186,10 +332,32 @@ function release(g: Game, k: Keeper, next: 'shards' | 'slam' | 'spines' | 'rockf
       }
       return pause;
     default: {
-      const _exhaustive: never = next;
+      const _exhaustive: never = attack;
       return _exhaustive;
     }
   }
+}
+
+/** Moves the body up or down, with the rig that stands on it. */
+function lift(g: Game, k: Keeper, y: number): void {
+  if (g.rig.onBoss) g.rig.y += y - k.y;
+  k.y = y;
+}
+
+/** It lands on the floor, and a shock runs out to both sides. */
+function touchDown(g: Game, k: Keeper): void {
+  k.waves.push({ x: k.x - KEEPER.halfWidth, dir: -1, left: 3 }, { x: k.x + KEEPER.halfWidth, dir: 1, left: 3 });
+  g.events.push({ kind: 'keeperSlam', x: k.x, y: FLOOR });
+}
+
+/** On the way up, its back carries the rig that stood there and hits any other one. `from` is where its back was a step ago. */
+function meetRig(g: Game, k: Keeper, ridden: boolean, from: number): void {
+  const { rig } = g;
+  const back = k.y - KEEPER.halfHeight;
+  const feet = rig.y + RIG.halfHeight;
+  if (Math.abs(rig.x - k.x) >= KEEPER.halfWidth || feet < back || feet > from + 0.35) return;
+  if (ridden) Object.assign(rig, { y: back - RIG.halfHeight, vy: Math.min(0, rig.vy), grounded: true, onBoss: true });
+  else hitRig(g, 'keeper', 25, (rig.x < k.x ? -1 : 1) * 8, -9);
 }
 
 function stepAttack(g: Game, k: Keeper, dt: number): void {
@@ -205,32 +373,40 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
         k.x = clamp(k.x + dx, KEEPER.halfWidth + 0.2, WORLD.width - KEEPER.halfWidth - 0.2);
       }
       if (attack.left <= 0) {
-        k.attack = chooseAttack(g, k);
-        if (k.attack.kind === 'windup') events.push({ kind: 'bossWindup', attack: k.attack.next });
+        const next = chooseAttack(g, k);
+        k.attack = next;
+        if (next.kind === 'windup') events.push({ kind: 'bossWindup', attack: next.next === 'spines' && next.side ? 'half' : next.next });
       }
       return;
     }
     case 'windup':
       attack.left -= dt;
-      if (attack.left <= 0) k.attack = release(g, k, attack.next);
+      if (attack.next === 'leap') lift(g, k, approach(k.y, REST_Y + CROUCH, CROUCH_SPEED * dt));
+      if (attack.left <= 0) k.attack = release(g, k, attack);
       return;
-    case 'slam': {
-      attack.vy += 26 * dt;
-      const before = k.y;
-      k.y += attack.vy * dt;
+    case 'slam':
+      attack.vy += JUMP_GRAVITY * dt;
+      lift(g, k, Math.min(REST_Y, k.y + attack.vy * dt));
       if (k.y >= REST_Y) {
-        k.y = REST_Y;
-        k.waves.push({ x: k.x - KEEPER.halfWidth, dir: -1, left: 3 }, { x: k.x + KEEPER.halfWidth, dir: 1, left: 3 });
-        events.push({ kind: 'keeperSlam', x: k.x, y: FLOOR });
+        touchDown(g, k);
         k.attack = rest(g, isEnraged(g, k) ? 1 : 1.6);
       }
-      if (rig.onBoss) rig.y += k.y - before;
+      return;
+    case 'leap': {
+      const from = k.y - KEEPER.halfHeight;
+      attack.vy += JUMP_GRAVITY * dt;
+      const y = k.y + attack.vy * dt;
+      lift(g, k, attack.vy > 0 ? Math.min(REST_Y, y) : y);
+      if (attack.vy <= 0) { meetRig(g, k, attack.ridden, from); return; }
+      if (k.y < REST_Y) return;
+      touchDown(g, k);
+      k.attack = restAfter(g, k, 'leap');
       return;
     }
     case 'spines':
       attack.left -= dt;
-      if (rig.onBoss) hitRig(g, 'keeper', 30, (rig.x < k.x ? -1 : 1) * 4, -8);
-      if (attack.left <= 0) k.attack = rest(g, isEnraged(g, k) ? 1.6 : 2.4);
+      if (rig.onBoss && reaches(g, k, attack.side)) hitRig(g, 'keeper', 30, (rig.x < k.x ? -1 : 1) * 4, -8);
+      if (attack.left <= 0) k.attack = restAfter(g, k, attack.side ? 'half' : 'spines');
       return;
     default: {
       const _exhaustive: never = attack;
@@ -258,9 +434,13 @@ function stepHazards(g: Game, k: Keeper, dt: number): void {
 
   for (const r of k.rocks) {
     if (r.warn > 0) { r.warn -= dt; continue; }
-    r.vy = Math.min(13, r.vy + 18 * dt);
+    r.vy = Math.min(13, r.vy + ROCK_GRAVITY * dt);
     r.y += r.vy * dt;
     if (touches(g, r.x, r.y, 0.35)) { hitRig(g, 'keeper', 26, 0, 4); r.y = FLOOR + 1; }
+    else if (r.dusty && shellAt(k, r.x).some(({ left, right, top }) => r.x > left && r.x < right && r.y > top)) {
+      g.events.push({ kind: 'rubble', x: r.x, y: r.y });
+      r.y = FLOOR + 1;
+    }
   }
   k.rocks = k.rocks.filter((r) => r.y < FLOOR - 0.2);
 }

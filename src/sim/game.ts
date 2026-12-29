@@ -11,6 +11,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
+import { dropKeeper } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { stepPitch } from './pitch';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
@@ -142,6 +143,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     stepRig(g, input, dt);
     look(g);
     stepCharges(g, dt);
+    if (g.boss.kind === 'keeper') dropKeeper(g.boss, dt);
     return;
   }
   g.playTime += dt;
