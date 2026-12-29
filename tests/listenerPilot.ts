@@ -1,8 +1,9 @@
-import { RIG, WORLD } from '../src/config';
+import { CUT, RIG, WORLD } from '../src/config';
 import { ITEMS, type ItemId } from '../src/data/items';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
+import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { listenerHealth, LISTENER, mouthAt, pathOf, throatOf, type Act, type Listener, type Side, type Spot } from '../src/sim/listener';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
@@ -39,6 +40,11 @@ export interface Style {
   readonly home?: readonly [from: number, to: number];
   /** Lives in the bottom row, under a roof of ground, and only goes to the side there. Does nothing about an attack from the left or right. */
   readonly hides?: boolean;
+  /**
+   * Presses the key of Short cut at every sign, or only where it helps: out of an attack on the rig from below or above,
+   * into the throat, and out of that at the last moment. The driver has the move then.
+   */
+  readonly cuts?: 'signs' | 'helps';
 }
 
 /** What practice puts into the bay. */
@@ -222,6 +228,31 @@ export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
 /** On which side the wall was at the last noise, and where the rig was when the driver saw the last sign. */
 interface Step { x: number; y: number; wall: number; opened: number }
 
+/** So many seconds before the throat snaps shut, a driver who can shoot out of it does that. */
+const LAST = 0.35;
+/** Whether the driver presses the key of Short cut now. It goes where they steer, so this may change that. */
+function wantsCut(g: Game, { cuts }: Style, { looks, act, slip }: Sight, sign: Spot | null, input: Partial<Controls>, isNew: boolean): Partial<Controls> | null {
+  if (!cuts || g.cut.wait > 0 || slip) return null;
+  const isSign = looks === 'feint' || looks === 'rise' || looks === 'gape closing';
+  if (cuts === 'signs') return isSign && isNew ? input : null;
+  const { rig } = g;
+  const to = (dir: number): Partial<Controls> => ({ left: dir < 0, right: dir > 0 });
+  const isIn = (x: number): boolean => x > 0.5 && x < WORLD.width - 0.5;
+  const way = input.left ? -1 : input.right ? 1 : rig.facing;
+  if (sign && looks !== 'burst') {
+    // After a noise, the throat opens next to the rig, so it is better to stay close.
+    if ((act.kind === 'rise' || act.kind === 'feint') && !act.blind) return null;
+    if (sign.side === 'left' || sign.side === 'right' || isSafe(sign, Math.floor(rig.x), Math.floor(rig.y))) return null;
+    const dir = [way, -way].find((side) => isIn(rig.x + side * CUT.tiles));
+    return dir ? to(dir) : null;
+  }
+  if (act.kind !== 'gape') return null;
+  const { side, column, floor } = act.spot;
+  const aside = column + 0.5 - rig.x;
+  if (looks === 'gape closing') return act.left < LAST && Math.abs(aside) < 1.6 && Math.floor(rig.y) === floor - 1 ? to(side === 'left' ? 1 : side === 'right' ? -1 : isIn(rig.x + way * CUT.tiles) ? way : -way) : null;
+  return looks === 'gape open' && !rig.onBoss && Math.floor(rig.y) === floor - 1 && Math.abs(aside) > 2.7 && Math.abs(aside) < CUT.tiles + 1.2 ? to(aside) : null;
+}
+
 const BAIT = ['breach', 'cap'] as const satisfies readonly ItemId[];
 const FOAM = ITEMS.foam.effect.kind === 'repair' ? ITEMS.foam.effect.points : Infinity;
 
@@ -240,14 +271,16 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
     return id !== undefined && g.charges.length === 0 && l.braced <= 0 && useItem(g, id);
   };
   const isBaiter = style.charges !== 'throat';
+  if (style.cuts) g.bossesBeaten = Math.max(g.bossesBeaten, 3);
   const from: Step = { x: rig.x, y: rig.y, wall: 1, opened: 0 };
-  let planIn = 0;
+  let [planIn, isNew] = [0, false];
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
     const { act } = l;
     if (rig.action.kind === 'digging' && act.kind === 'roam') from.wall = rig.action.dir === 'left' ? -1 : 1;
     const before = seen;
     seen = look(seconds);
     if (seen !== before) {
+      isNew = true;
       if (seen.act.kind === 'gape' && before.act.kind !== 'gape') { gapes++; from.opened = g.playTime; }
       if (seen.act.kind === 'rise' || seen.act.kind === 'feint') Object.assign(from, { x: rig.x, y: rig.y });
     }
@@ -257,6 +290,9 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
       if (g.items.foam > 0 && maxHull(g) - rig.hull >= FOAM) useItem(g, 'foam');
       if (!isBaiter && rig.onBoss && seen.looks === 'gape open') bomb();
       input = plan(g, style, seen, from, isBaiter ? bomb : () => false);
+      const shot = wantsCut(g, style, seen, signOf(seen, style), input, isNew);
+      if (shot) { input = shot; askCut(g); }
+      isNew = false;
     }
     step(g, { ...NO_INPUT, ...input }, DT);
     onStep(input);
@@ -420,6 +456,7 @@ function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boole
     const middle = act.spot.column;
     const isSign = seen === 'gape shaking' || seen === 'gape closing' || seen === 'gape shakes';
     if (style.near !== undefined && !rig.onBoss && Math.abs(rig.x - middle - 0.5) > style.near) return {};
+    if (style.cuts === 'helps' && g.cut.wait <= 0 && rig.onBoss && act.left > LAST) return { down: true };
     const isTime = isIgnored(style, act) ? false : style.throat === 'reads' ? seen === 'gape closing' && !slip : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : g.playTime - from.opened > style.throat;
     if (!isTime) {
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };

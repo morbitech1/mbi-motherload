@@ -12,6 +12,7 @@ import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
 import { CHOIR, hurtBell } from '../src/sim/choir';
 import { hurtListener, LISTENER } from '../src/sim/listener';
+import { hurtJaw, VISE } from '../src/sim/vise';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
@@ -22,7 +23,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, hurtKeeper } from './helpers';
+import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, viseOf, hurtKeeper } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -113,6 +114,15 @@ function wearListenerDown(d: Driver): void {
   d.look();
 }
 
+/** Leaves the Vise with one jaw, and that with one point. */
+function wearViseDown(d: Driver): void {
+  for (let y = WORLD.soilRows; y < WORLD.soilRows + 5; y++) setCell(d.g.world, 5, y, CELL.empty);
+  wakeBoss(d);
+  hurtJaw(d.g, viseOf(d.g), 0, 1e6);
+  hurtJaw(d.g, viseOf(d.g), 1, viseOf(d.g).jaws[1].hp - 1);
+  d.look();
+}
+const breakLastJaw = (d: Driver): void => { hurtJaw(d.g, viseOf(d.g), 1, 1); d.look(); };
 const endListener = (d: Driver): void => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); };
 const endKeeper = (d: Driver): void => { hurtKeeper(d.g, 1); d.look(); };
 
@@ -121,6 +131,7 @@ const LAST_BLOWS: Readonly<Record<BossKind, readonly [wear: (d: Driver) => void,
   keeper: [wearKeeperDown, endKeeper],
   choir: [wearChoirDown, breakLastBell],
   listener: [wearListenerDown, endListener],
+  vise: [wearViseDown, breakLastJaw],
 };
 
 /** Takes every job on the board and finishes some of them. None is collected yet. */
@@ -246,6 +257,26 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     boss: 2,
     almost: wearListenerDown,
     now: endListener,
+  },
+  jaws: {
+    boss: 3,
+    almost: (d) => d.visit(10, WORLD.soilRows - 1),
+    now: wakeBoss,
+  },
+  vise: {
+    boss: 3,
+    almost: wearViseDown,
+    now: breakLastJaw,
+  },
+  unbitten: {
+    boss: 3,
+    almost: wearViseDown,
+    now: breakLastJaw,
+  },
+  thinVise: {
+    boss: 3,
+    almost: wearViseDown,
+    now: breakLastJaw,
   },
   curtain: {
     almost: wearKeeperDown,
@@ -376,7 +407,7 @@ describe('every achievement', () => {
     expect(later.got.filter((got) => got === id)).toEqual([id]);
   });
 
-  const THIN = { keeper: 'thinKeeper', choir: 'thinChoir', listener: 'thinListener' } as const satisfies Record<BossKind, AchievementId>;
+  const THIN = { keeper: 'thinKeeper', choir: 'thinChoir', listener: 'thinListener', vise: 'thinVise' } as const satisfies Record<BossKind, AchievementId>;
   /** The achievements about the shield that a win over a boss brings. */
   const shieldWins = (bossNumber: number, cooling: number): readonly AchievementId[] => {
     const d = new Driver(makeStore(), plainGame(1, bossNumber));
@@ -449,6 +480,7 @@ describe('the text of an achievement', () => {
     charge: [`let no ${ITEM_IDS.filter((id) => ITEMS[id].effect.kind === 'blast').map((id) => ITEMS[id].name.toLowerCase()).join(' or ')} go off`, 'in the whole fight'],
     shock: ['never let the shock from the floor hit you', 'in the whole fight'],
     hit: ['never let it hit the rig', 'in the whole fight'],
+    bite: ['never get bitten', 'in the whole fight', 'Short cut into a wrong tooth counts'],
   } as const satisfies Record<NonNullable<Extract<Goal, { kind: 'bossBeaten' }>['without']>, readonly string[]>;
 
   /** What the text has to say for the rule to be true. */
@@ -456,7 +488,7 @@ describe('the text of an achievement', () => {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
       case 'bossAwake': return [meters(WORLD.soilRows), `wake the ${BOSS_NAMES[goal.boss]}`];
-      case 'bossBeaten': return [`Beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without ? NEVER[goal.without] : goal.boss === 'choir' ? [`all ${word(CHOIR.bells)} bells`] : [])];
+      case 'bossBeaten': return [`Beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without ? NEVER[goal.without] : goal.boss === 'choir' ? [`all ${word(CHOIR.bells)} bells`] : goal.boss === 'vise' ? ['both of its jaws'] : [])];
       case 'thinShield': return goal.boss
         ? [`Beat the ${BOSS_NAMES[goal.boss]} with a shield of tier ${goal.tier + 1} or lower.`]
         : ['any boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
@@ -493,7 +525,7 @@ describe('the text of an achievement', () => {
   it.each(ACHIEVEMENT_IDS)('says for %s what its rule asks for, and no other number', (id) => {
     const { how, goal } = ACHIEVEMENTS[id];
     const wanted = facts(goal);
-    for (const fact of wanted) expect(how).toContain(fact);
+    for (const fact of wanted) expect(how.toLowerCase()).toContain(fact.toLowerCase());
     for (const [number] of how.matchAll(/\d[\d,.]*\d|\d/g)) expect(wanted.join(' ')).toContain(number);
   });
 });
@@ -717,6 +749,42 @@ describe('beating the Listener before it finds you', () => {
   });
 });
 
+describe('beating the Vise without a bite', () => {
+  /** Hangs in front of a jaw that closes, away from its gap. */
+  function getBitten(d: Driver): void {
+    const v = viseOf(d.g);
+    Object.assign(d.g.rig, { hull: 1e6, fuel: 1e6, x: 8, y: WORLD.soilRows + 9, vx: 0, vy: 0, mercy: 0, action: { kind: 'free' } });
+    v.jaws[0].out = 6;
+    v.turn = { kind: 'close', bite: { first: 0, meet: 20, gap: 0, cracked: 0, crack: 6, shows: 0, guard: null, lag: 0, way: 6 - VISE.rest, crank: 20, stop: 0, grind: null, caught: false, opened: null } };
+    d.drive(0.3);
+  }
+
+  it('does not count when it bit the rig once, also after the page was closed', () => {
+    const d = new Driver(makeStore(), plainGame(1, 3));
+    wakeBoss(d);
+    expect(d.g.feats.bitten).toBe(false);
+    getBitten(d);
+    expect(d.g.feats.bitten).toBe(true);
+    const later = reopen(d);
+    expect(later.g.feats.bitten).toBe(true);
+    for (const side of [0, 1] as const) hurtJaw(later.g, viseOf(later.g), side, 1e6);
+    later.look();
+    expect([later.has('vise'), later.has('unbitten')]).toEqual([true, false]);
+  });
+
+  it('counts when that was in an earlier fight', () => {
+    const d = new Driver(makeStore(), plainGame(1, 3));
+    wakeBoss(d);
+    getBitten(d);
+    d.visit(5, WORLD.soilRows - 40);
+    expect(d.g.boss.mode).toBe('asleep');
+    wakeBoss(d);
+    for (const side of [0, 1] as const) hurtJaw(d.g, viseOf(d.g), side, 1e6);
+    d.look();
+    expect(d.has('unbitten')).toBe(true);
+  });
+});
+
 describe('a page that closes in the middle', () => {
   const useCap = (d: Driver): void => { d.g.items.cap = 1; useItem(d.g, 'cap'); d.drive(2); };
   const finish = (d: Driver): void => {
@@ -779,7 +847,7 @@ describe('a page that closes in the middle', () => {
     wakeBoss(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
     expect(d.g.boss.mode).toBe('fighting');
-    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true });
     finish(d);
     expect(d.has('quiet')).toBe(false);
   });
@@ -1082,7 +1150,7 @@ describe('the job board', () => {
     const d = reopen(start, (data) => { data['feats'] = note(start); });
     expect(d.g.jobs).toEqual(start.g.jobs);
     expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
-    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true });
     expect(d.has('payday')).toBe(false);
     finishJobs(d.g);
     d.visit(WORLD.width - 1, 40);

@@ -10,7 +10,7 @@ import type { SaveStore } from '../src/sim/save';
 import { createGame, maxFuel, maxHull } from '../src/sim/state';
 import { collectSave, placeSave, readSave, sealSave } from '../src/sim/transfer';
 import { testStore } from '../src/ui/slot';
-import { makeStore, until } from './helpers';
+import { bossAt, makeStore, until } from './helpers';
 
 const KEY = 'gravelheart.profile';
 const driver = (change: Partial<ReturnType<typeof loadProfile>> = {}): SaveStore => {
@@ -85,6 +85,8 @@ describe('the bosses that a driver has met', () => {
     expect(old.boss.kind).toBe('choir');
     noteMeeting(store, old);
     expect(strengths(store)).toEqual({ choir: 3 });
+    noteMeeting(store, createGame(3, NO_PERKS, 3, 4));
+    expect(strengths(store)).toEqual({ choir: 3, vise: 1 });
   });
 
   it('stay when the profile is stored again, also by a version that does not know them', () => {
@@ -97,10 +99,10 @@ describe('the bosses that a driver has met', () => {
   });
 
   it('keep what a newer version has added', () => {
-    const vise = { strength: 2, upgrades: { drill: 9 } };
-    const store = withMet({ vise, keeper: { strength: 3, crew: 'Quill' } });
+    const later = { strength: 2, upgrades: { drill: 9 } };
+    const store = withMet({ later, keeper: { strength: 3, crew: 'Quill' } });
     noteMeeting(store, rigFor(0, 1));
-    expect(JSON.parse(store.getItem(KEY) ?? '')).toMatchObject({ met: { vise, keeper: { strength: 3, crew: 'Quill', upgrades: { drill: 1 } } } });
+    expect(JSON.parse(store.getItem(KEY) ?? '')).toMatchObject({ met: { later, keeper: { strength: 3, crew: 'Quill', upgrades: { drill: 1 } } } });
   });
 
   it('survive damage one by one, and it never makes a rig or a boss stronger than there is', () => {
@@ -123,7 +125,7 @@ describe('the bosses that a driver has met', () => {
 
   it('go along to another device', async () => {
     const [here, there] = [driver({ echoes: 9 }), driver()];
-    noteMeeting(here, rigFor(4, 3));
+    noteMeeting(here, rigFor(bossAt('choir', 1), 3));
     const read = await readSave(await sealSave(collectSave(here, false)));
     if (read.kind !== 'read') throw new Error(`the save is ${read.kind}`);
     expect(placeSave(there, read.save, 'page')).toBeNull();

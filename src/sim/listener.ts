@@ -1,7 +1,7 @@
-import { DIG, RIG, WORLD } from '../config';
+import { CUT, DIG, RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
-import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Mouth, type Platform } from './arena';
+import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Mouth, type Platform } from './arena';
 import { driveSpeed, soilSeconds } from './rig';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
@@ -216,6 +216,25 @@ export function neckOf(spot: Spot): Area {
   }
 }
 
+/** What of it stops Short cut: all of it while it bursts out, and its neck while it hangs there. The way in and out between its jaws is free. */
+export function listenerBody({ act }: Listener): readonly Body[] {
+  if (act.kind !== 'burst' && act.kind !== 'gape') return [];
+  const { spot } = act;
+  const neck = neckOf(spot);
+  if (act.kind === 'burst') return [neck];
+  switch (spot.side) {
+    case 'below': return [{ ...neck, top: spot.floor }];
+    // Its jaws are the last two rows, and the rig stands between them.
+    case 'above': return [{ ...neck, bottom: spot.floor - 2 }];
+    case 'left': return [{ ...neck, right: middleOf(spot) - LISTENER.throat }];
+    case 'right': return [{ ...neck, left: middleOf(spot) + LISTENER.throat }];
+    default: {
+      const _exhaustive: never = spot.side;
+      return _exhaustive;
+    }
+  }
+}
+
 /** Its open throat is level with the floor of the hollow, and the rig can stand in it. A slam hits it from the jaws on. */
 export function listenerPlatforms({ act }: Listener, isSlamming: boolean): readonly Platform[] {
   if (act.kind !== 'gape') return [];
@@ -345,12 +364,20 @@ function spotAt(side: Side, x: number, floor: number): Spot {
   return { side, column, floor: row, top: Math.max(CEILING, row - rows) };
 }
 
-/** Where the rig is, also if it flies. */
-function spotOfRig({ rig, world }: Game, side: Side): Spot {
-  const floor = floorUnder(world, rig.x, rig.y + RIG.halfHeight);
-  if (isAcross(side)) return spotAt(side, rig.x, Math.min(floor, Math.floor(rig.y) + 2));
-  const spot = spotAt(side, rig.x, floor);
-  return { ...spot, top: clamp(Math.floor(rig.y) - 1, CEILING, spot.top) };
+/** Where the rig is, or where Short cut takes it, because that is over before the driver sees anything. */
+function placeOf({ rig, world }: Game): Point {
+  const { action } = rig;
+  if (action.kind !== 'charging') return rig;
+  return { x: clamp(rig.x + action.dir * action.left, RIG.halfWidth, world.width - RIG.halfWidth), y: Math.floor(rig.y) + 1 - RIG.halfHeight };
+}
+
+/** The place around the rig, also if it flies. */
+function spotOfRig(g: Game, side: Side): Spot {
+  const { x, y } = placeOf(g);
+  const floor = floorUnder(g.world, x, y + RIG.halfHeight);
+  if (isAcross(side)) return spotAt(side, x, Math.min(floor, Math.floor(y) + 2));
+  const spot = spotAt(side, x, floor);
+  return { ...spot, top: clamp(Math.floor(y) - 1, CEILING, spot.top) };
 }
 
 function countOpen(world: World, { left, right, top, bottom }: Area): number {
@@ -411,9 +438,10 @@ const oneOf = <T>(g: Game, list: readonly T[]): T => pick(list, Math.floor(g.rng
 
 /**
  * Something is loud here. The ground above the chamber keeps it out, so nobody can call it from where it cannot hit back.
- * A dig is loud in every step, and `isNew` marks its first one.
+ * `since` is how many seconds ago the driver began with it. A dig and Short cut cannot stop halfway. So what began before the
+ * driver could know better does not count, however slow the drill is. A dig is loud in every step, and `isNew` marks its first one.
  */
-export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, isNew = true): void {
+export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, since = 0, isNew = true): void {
   if (l.mode !== 'fighting' || y <= CEILING) return;
   const { act } = l;
   // It still comes for the rig, and nothing draws it away from that.
@@ -437,7 +465,7 @@ export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, is
     case 'listen':
       // A blast, from a charge that a rig in the shaft had set before it left.
       if (!isInArena(g)) { l.act = comeTo(g); break; }
-      if (act.of - act.left < LISTENER.settleSeconds) return;
+      if (act.of - act.left - since < LISTENER.settleSeconds) return;
       l.act = attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.minSign, blind: false });
       return;
     // It is deaf, it has made up its mind, or it is busy.
@@ -572,10 +600,6 @@ function caveIn(g: Game, { column, floor, top }: Spot): void {
   g.events.push({ kind: 'caveIn', x: column + 0.5, y: floor });
 }
 
-/** A dig cannot stop halfway. So one that began before the driver could know better does not count, however slow the drill is. */
-const isForgiven = ({ act }: Listener, elapsed: number): boolean =>
-  act.kind === 'listen' && act.of - act.left - elapsed < LISTENER.settleSeconds;
-
 const between = (g: Game, [least, most]: readonly [number, number]): number => least + g.rng() * (most - least);
 
 function roam(g: Game, l: Listener): Act {
@@ -611,8 +635,8 @@ function wallTo(world: World, from: number, to: number, y: number, half = 0): nu
 }
 
 /**
- * The rig at the moment when its driver sees the sign. Until then it goes on with its dig, its drive, or its fall. If it
- * drives into a wall, it starts another dig there, and that cannot stop either.
+ * The rig at the moment when its driver sees the sign. Until then it goes on with its dig, its drive, its fall, or Short
+ * cut. If it drives into a wall, it starts another dig there, and that cannot stop either.
  */
 function whenSeen(g: Game): Start {
   const { rig, world } = g;
@@ -624,6 +648,14 @@ function whenSeen(g: Game): Start {
     const down = action.dir === 'down';
     const goesOn = left < late && getCell(world, action.tx + (down ? 0 : facing), action.ty + (down ? 1 : 0)) === CELL.loose;
     return { x: action.tx + (goesOn && !down ? facing : 0) + 0.5, y: action.ty + (goesOn && down ? 2 : 1) - RIG.halfHeight, vx: 0, vy: 0, rest: Math.max(0, left + (goesOn ? tile : 0) - late) };
+  }
+  if (action.kind === 'charging') {
+    const { x, y } = placeOf(g);
+    const feet = y + RIG.halfHeight;
+    const ground = floorUnder(world, x, feet);
+    // It falls from the moment that Short cut ends, so in the air it never stands still.
+    const fall = Math.max(0.01, late - action.left / CUT.speed);
+    return { x, y: Math.min(ground, feet + (RIG.gravity * fall ** 2) / 2) - RIG.halfHeight, vx: 0, vy: ground - feet > 0.01 ? RIG.gravity * fall : 0, rest: 0 };
   }
   // With its wheels in a narrow hole, it cannot go to the side either. The ground that it stands on is no wall.
   const wall = rig.driving ? wallTo(world, rig.x, rig.x + facing * (RIG.halfWidth + driveSpeed(g) * late), rig.y, RIG.halfHeight - 0.01) : null;
@@ -725,7 +757,7 @@ function stepThroat(g: Game, act: Extract<Act, { kind: 'gape' }>, before: Throat
   const now = throatOf(act);
   if (now === 'shakes') for (const area of shakeOf(act.spot)) strike(g, { ...act.spot, side: 'below' }, area, false);
   if (now === before) return;
-  if (now === 'shaking' || now === 'closing') g.events.push({ kind: 'bossWindup', attack: now === 'shaking' ? 'shake' : 'bite' });
+  if (now === 'shaking' || now === 'closing') g.events.push({ kind: 'bossWindup', attack: now === 'shaking' ? 'shake' : 'close' });
   if (now === 'shakes') g.events.push({ kind: 'thrash', x: middleOf(act.spot), y: act.spot.floor });
 }
 
@@ -816,10 +848,10 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
 
 function hearDrill(g: Game, l: Listener): void {
   const { action } = g.rig;
-  if (action.kind !== 'digging' || isForgiven(l, action.elapsed)) return;
+  if (action.kind !== 'digging') return;
   // The hole that the drill makes in the floor counts, or the rig would be safe in it.
   const [x, y] = action.dir === 'down' ? [action.tx + 0.5, action.ty + 1] : [action.fromX, action.fromY + RIG.halfHeight];
-  hear(g, l, 'drill', x, y, action.elapsed === 0);
+  hear(g, l, 'drill', x, y, action.elapsed, action.elapsed === 0);
 }
 
 export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number): void {

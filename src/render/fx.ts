@@ -116,6 +116,11 @@ export class Effects {
         this.burst(event.x, event.y, 16, ['#ffffff', '#ffe9a8', '#ffb3cb'], 6, { gravity: 4, life: 0.5 });
         this.addShake(0.2);
         return;
+      case 'cut':
+        // Exhaust, on the side that the rig comes from.
+        for (let i = 0; i < 16; i++) this.burst(event.x - event.dir * 0.4, event.y + 0.1, 1, ['#fffaf0', '#ffe9a8', '#c9b9cf'], 1.5, { gravity: 0, drag: 3, life: 0.45, vx: -event.dir * (2 + Math.random() * 6) });
+        this.addShake(0.12);
+        return;
       case 'songBroken': this.label(event.x, event.y - 0.8, 'Song broken', '#ffffff', 1.6); return;
       case 'tremor': this.addShake(0.3); return;
       case 'bossHurt': this.burst(event.x, event.y, 6, ['#ff4f86', '#ffd0df', '#ffb04a'], 5); return;
@@ -160,6 +165,20 @@ export class Effects {
         this.label(event.x, event.y - 1.2, event.isBait ? 'Swallowed, so its throat stays shut' : 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
         this.addShake(0.3);
         return;
+      case 'jawsShut':
+        this.burst(event.x, event.y, 40, ['#f1ead6', '#9aa3ad', '#5c6672'], 7, { gravity: 5 });
+        this.addShake(0.4);
+        return;
+      case 'toothSpat': this.burst(event.x, event.y, 6, ['#f1ead6', '#9aa3ad'], 3); return;
+      case 'toothBroke':
+        this.burst(event.x, event.y, 60, ['#ffb04a', '#fff0c0', '#f1ead6'], 8, { gravity: 5, size: 0.11 });
+        this.label(event.x, event.y - 1.3, 'Drill the hinge', '#ffd98a', 2);
+        this.addShake(0.3);
+        return;
+      case 'jawBroke':
+        this.burst(event.x, event.y, 110, ['#ffb04a', '#9aa3ad', '#5c6672', '#f1ead6'], 9, { gravity: 6, life: 1.4, size: 0.13 });
+        this.addShake(0.5);
+        return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
@@ -184,7 +203,10 @@ export class Effects {
       case 'bossWindup':
       case 'shocked':
       case 'caught':
+      case 'bitten':
       case 'pitch':
+      case 'cutStopped':
+      case 'cutReady':
         return;
       default: {
         const _exhaustive: never = event;
@@ -216,6 +238,9 @@ export class Effects {
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
       this.hintWait = 1.6;
+    } else if (event.kind === 'cutStopped') {
+      this.label(x, y - 0.7, event.why, '#ffd27a', 1.6);
+      this.hintWait = 1.6;
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
@@ -233,6 +258,10 @@ export class Effects {
     if (rig.thrusting && Math.random() < dt * 28) {
       const side = Math.random() < 0.5 ? -0.24 : 0.22;
       this.burst(rig.x + side * rig.facing, rig.y + 0.36, 1, ['rgba(200,190,215,0.4)'], 0.5, { gravity: -0.5, drag: 1, size: 0.06, grow: 0.22, life: 0.6, vy: 2.4 });
+    }
+    if (rig.action.kind === 'charging') {
+      const { dir } = rig.action;
+      this.burst(rig.x - dir * 0.4, rig.y + (Math.random() - 0.5) * 0.6, 2, ['#fffaf0', '#ffe9a8'], 0.6, { gravity: 0, drag: 2, size: 0.05, life: 0.35, vx: -dir * 2 });
     }
     if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
       const s = layerAt(g.boss.kind, rig.action.ty);

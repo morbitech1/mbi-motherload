@@ -873,7 +873,7 @@ describe('the places of the controls', () => {
   beforeEach(start);
   afterEach(() => {
     Object.assign(window, { innerWidth: size.width, innerHeight: size.height });
-    document.body.classList.remove('lefty');
+    document.body.classList.remove('lefty', 'moves-out');
     holdPhone('sideways');
   });
 
@@ -1043,6 +1043,17 @@ describe('the places of the controls', () => {
     ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
   ]).filter((problem) => problem && problem !== '.stick and .stick-label');
 
+  /** Shows the buttons for a move, which only a driver who has beaten the Listener has, and only below ground. */
+  function showMove(): void {
+    for (const selector of ['.hotbar .move', '.moves', '.moves .move']) find(selector).hidden = false;
+    document.body.classList.add('moves-out');
+  }
+  /** The width of the one above the joypad. The camera and the stylesheet have to mean the same. */
+  const moveWidth = (width: number): number => {
+    const [, most, share] = /\.touch \.move \{ width: min\((\d+)px, (\d+)vw\)/.exec(css) ?? [];
+    return Math.min(Number(most), Number(share) / 100 * width);
+  };
+
   const jobRows = (): number => document.querySelectorAll('.job').length;
   /** Everything on the screen, with the jobs on the page, all items, and $999,999,999. */
   function layout(screen: Size): Map<string, Box> {
@@ -1061,6 +1072,7 @@ describe('the places of the controls', () => {
       ['.stick', stick],
       ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
       ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
+      ['.moves', box('.moves', screen, px('.moves .move', 'height'), moveWidth(width))],
       ['.jobs', box('.jobs', screen, lines(jobRows(), '.jobs') + (jobRows() - 1) * px('.jobs', 'gap'))],
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
@@ -1198,8 +1210,10 @@ describe('the places of the controls', () => {
     const fight = { left: 0, right: width, top: (CHOIR.hangY - CHOIR.height - first) * tile, bottom: (floor - first) * tile };
 
     const small = getComputedStyle(find('.echoes')).display === 'none';
-    const slots = document.querySelectorAll('.slot').length - 1; // The outpost kit and the tuning fork share a place.
-    for (const text of ['wake', 'half', 'fall', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam', 'roof'].flatMap((id) => MEETINGS.map((number) => `Quill ${radioFor(number).find((message) => message.id === id)?.text}`))) {
+    showMove();
+    const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1; // The outpost kit and the tuning fork share a place.
+    const messages = ['wake', 'half', 'last', 'fall', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam', 'roof'];
+    for (const text of messages.flatMap((id) => MEETINGS.flatMap((number) => radioFor(number).filter((message) => message.id === id).map((message) => `Quill ${message.text}`)))) {
       find('#radio').textContent = text;
       const wide = (selector: string): number => { const { left, right } = box(selector, screen, 0); return right - left; };
       const boxes = new Map([
@@ -1244,7 +1258,8 @@ describe('the places of the controls', () => {
     play(0.1);
     fitWindow(width, height);
     const screen: Size = [width, height];
-    const slots = document.querySelectorAll('.slot').length - 1;
+    showMove();
+    const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1;
     for (const text of LAST_WORDS) {
       expect(text).not.toBe('');
       const signs = winSigns(screen, text);
@@ -1263,6 +1278,7 @@ describe('the places of the controls', () => {
     game.echoes = 123;
     play(0.1);
     holdPhone(way);
+    showMove();
     find('#toast').hidden = true;
     for (const [width, height] of SCREENS[way]) {
       Object.assign(window, { innerWidth: width, innerHeight: height });
@@ -1297,6 +1313,7 @@ describe('the places of the controls', () => {
       game.echoes = 123;
       refuseOutpost();
       offerLongestName();
+      showMove();
       document.body.classList.toggle('lefty', side === 'left');
       document.body.classList.toggle('joypad-away', control === 'small joypad');
       const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
@@ -1314,8 +1331,9 @@ describe('the places of the controls', () => {
           const boxes = [...layout([width, height])];
           const names = boxes.map(([name]) => name);
           const seen = `at ${width} x ${height} with ${more.join(' and ') || 'nothing more'}`;
-          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', ...steering, '.hotbar', '#toast', ...more]));
+          expect(names, seen).toEqual(expect.arrayContaining(['.gauges', '.purse', ...steering, '.moves', '.hotbar', '#toast', ...more]));
           expect(names, seen).not.toContain(control === 'joypad' ? '.enter' : '.stick');
+          if (way === 'upright') expect(coveredByControls().sides, seen).toBeCloseTo(moveWidth(width));
 
           const tile = tileSize(width, height);
           const ring = (3 + RIG.halfWidth) * tile;

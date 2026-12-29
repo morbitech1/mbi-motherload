@@ -24,6 +24,8 @@ export interface BossState {
 
 /** A place on a boss where the rig can stand and drill. */
 export interface Platform { readonly left: number; readonly right: number; readonly top: number }
+/** All of something solid, seen from the side. */
+export interface Body extends Platform { readonly bottom: number }
 
 /** The open throat of a boss next to the rig. With Down held, the rig goes into it and does not dig, but not while it closes. */
 export interface Mouth { readonly x: number; readonly half: number; readonly top: number; readonly isClosing: boolean }
@@ -70,7 +72,7 @@ export const fallSeconds = (rows: number, vy: number, gravity: number): number =
   rows <= 0 ? 0 : (Math.sqrt(vy ** 2 + 2 * gravity * rows) - vy) / gravity;
 
 /** How far a blast is outside of something this large, by the longer side of the way. */
-export function blastGap(x: number, y: number, at: Platform & { readonly bottom: number }): number {
+export function blastGap(x: number, y: number, at: Body): number {
   const dx = Math.max(0, at.left - x, x - at.right);
   const dy = Math.max(0, at.top - y, y - at.bottom);
   return Math.max(dx, dy);

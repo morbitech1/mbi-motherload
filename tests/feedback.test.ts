@@ -11,7 +11,7 @@ import { homeOf } from '../src/ui/feedback';
 import { openPage as openTo, slotFor } from '../src/ui/slot';
 import worker from '../worker/main';
 import { previewHost } from '../worker/redirect';
-import { makeStore } from './helpers';
+import { bossAt, makeStore } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
 const { begin, button, currentGame, down, menuTitle, mouseClick, newGame, place, play, reload, tap, up } = await import('./page');
@@ -229,6 +229,22 @@ A lot more.
   const WITHOUT = 'The last run has ended, and it is not in the save.';
   const LOST = 'Rig lost. The tank ran dry. The air pump stopped a minute later.';
 
+  it('says whole which hit of the Vise ended the run', async () => {
+    const hits = { vise: 'The jaws of the Vise closed on the rig.', tooth: 'A tooth that the Vise spat out went through the hull.', hinge: 'The hinge of the Vise burned through the hull.' } as const;
+    for (const [i, cause] of (['vise', 'tooth', 'hinge'] as const).entries()) {
+      begin(createGame(16 + i, undefined, bossAt('vise')));
+      wreck(currentGame(), cause);
+      play(3);
+      const page = text();
+      await openPage();
+      const { place } = await report();
+      expect(place).toMatch(ABOUT_RUN);
+      const said = place.replace(ABOUT_RUN, '').replace('Rig lost. ', '');
+      expect(said.startsWith(hits[cause])).toBe(true);
+      expect(page).toContain(said);
+    }
+  });
+
   it('after a lost run has that run from just before its end, on every menu until another run begins', async () => {
     begin(Object.assign(createGame(11), { cash: 60, echoes: 5 }));
     play(1.2);
@@ -397,7 +413,7 @@ A lot more.
   });
 
   it.each([['a run that waits', false], ['a lost run', true]])('from practice in the page of the real game names boss and strength, holds %s, and leads back', async (_, isLost) => {
-    noteMeeting(localStorage, createGame(3, undefined, 4));
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     begin(Object.assign(createGame(11), { cash: 60 }));
     play(1.2);
     if (isLost) { wreck(currentGame(), 'fuel'); play(3); } else tap('Escape');

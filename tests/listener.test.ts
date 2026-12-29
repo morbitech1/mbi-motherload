@@ -6,10 +6,11 @@ import { PARTS } from '../src/data/parts';
 import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
+import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
-import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
+import { boxOf, hurtListener, isRumbling, LISTENER, listenerBody, listenerHealth, listenerPlatforms, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
-import { driveSpeed } from '../src/sim/rig';
+import { driveSpeed, isInGround } from '../src/sim/rig';
 import { lightOf, look, sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, partValue, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
@@ -388,7 +389,7 @@ describe('its throat', () => {
     const g = hang(8.5);
     expect(kindOf(g)).toBe('gape');
     expect(LISTENER.gapeSeconds).toBe(4);
-    expect(until(g, () => kindOf(g) !== 'gape')).toBeCloseTo(4, 1);
+    expect(until(g, () => kindOf(g) !== 'gape')).toBeCloseTo(LISTENER.gapeSeconds, 1);
     const packed = inFight(8.5);
     act(packed, { kind: 'rise', left: DT, spot: spot(32), blind: false });
     expect(run(packed, LISTENER.burstSeconds + 0.05)).toContainEqual({ kind: 'burst', x: 32.5, y: FLOOR_ROW, stuck: false, isNew: true });
@@ -1584,6 +1585,70 @@ describe('a sign for a rig that has to drill its way out', () => {
     expect(hasWayOut(g, { right: true })).toBe(true);
   });
 
+  describe('or that is in the middle of Short cut', () => {
+    /** The rig shoots to the right, and has so many tiles left when it hears that. */
+    const shooting = (g: Game, left: number): Game => {
+      g.bossesBeaten = 3;
+      askCut(g);
+      until(g, () => g.rig.action.kind === 'charging' && g.rig.action.left < left, { right: true });
+      return g;
+    };
+
+    it.each(['below', 'left', 'right', 'above'] as const)('comes where Short cut ends, and leaves a way out there: from %s', (side) => {
+      for (let seed = 1; seed < 40; seed++) {
+        const g = small(inFight(16.5));
+        shooting(g, 3);
+        act(g, { kind: 'sink', left: DT / 2, spot: spot(32) });
+        Object.assign(listenerOf(g), { more: 1, sides: [side === 'above' ? 'below' : 'above'] });
+        Object.assign(g.rng, { state: seed * 7919 });
+        run(g, DT);
+        if (spotOf(g).side !== side) continue;
+        expect(spotOf(g).column).toBe(20);
+        expect(hasWayOut(g, {})).toBe(true);
+        until(g, () => g.rig.action.kind === 'free');
+        expect(g.rig.x).toBe(20.5);
+        return;
+      }
+      throw new Error(`it never came from ${side}`);
+    });
+
+    it('does not come from a side if that ends under a low roof at the bottom, because the rig has no time to get out from there', () => {
+      const sideOf = (shoots: boolean): Side => {
+        const g = inFight();
+        pack(g);
+        open(g, 5, 16, FLOOR - 6, FLOOR - 1);
+        Object.assign(g.rig, { x: 16.5, y: FLOOR - RIG.halfHeight });
+        if (shoots) shooting(g, 3);
+        act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(shoots ? 20 : 16, FLOOR, 'left'), blind: true });
+        run(g, DT);
+        expect(kindOf(g)).toBe('rise');
+        expect(hasWayOut(g, {})).toBe(true);
+        return spotOf(g).side;
+      };
+      expect([sideOf(false), sideOf(true)]).toEqual(['left', 'below']);
+    });
+
+    it('counts the fall if that ends in the air', () => {
+      const signOf = (floor: number): number => {
+        const g = inFight(12.5);
+        pack(g);
+        open(g, 10, 18, CEILING + 1, floor - 1);
+        Object.assign(g.rig, { y: CEILING + 4.5, vy: 0 });
+        // With a slow engine, no sign is as short as it can be.
+        g.upgrades.engine = 0;
+        shooting(g, 1);
+        Object.assign(listenerOf(g), { more: 1 });
+        act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: { ...spot(16, floor), top: CEILING + 3 }, blind: true });
+        run(g, DT);
+        expect(kindOf(g)).toBe('rise');
+        expect(hasWayOut(g, {})).toBe(true);
+        return listenerOf(g).act.left;
+      };
+      // In the air, a rig needs longer to get to the side than on the ground.
+      expect(signOf(CEILING + 9)).toBeGreaterThan(signOf(CEILING + 5) + 0.05);
+    });
+  });
+
   it('lasts longer the farther a rig has to drive out from under a low roof, and always long enough', () => {
     const signOf = (far: number, held: Partial<Controls>): number => {
       const g = inFight();
@@ -2066,14 +2131,14 @@ describe('a simulated driver', () => {
   interface Fights { readonly won: number; readonly lost: number; readonly seconds: number; readonly hits: number; readonly clean: number }
   const known = new Map<string, Fights>();
   /** Some tests compare with the same driver. Their fights only have to run once. */
-  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS): Fights => {
-    const key = [style, tier, limit, seeds].join();
-    const found = known.get(key) ?? fightAll(style, tier, limit, seeds);
+  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS, cuts?: Style['cuts']): Fights => {
+    const key = [style, tier, limit, seeds, cuts].join();
+    const found = known.get(key) ?? fightAll({ ...STYLES[style], cuts }, tier, limit, seeds);
     known.set(key, found);
     return found;
   };
-  const fightAll = (style: keyof typeof STYLES, tier: number, limit: number, seeds: number): Fights => {
-    const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), STYLES[style], limit));
+  const fightAll = (style: Style, tier: number, limit: number, seeds: number): Fights => {
+    const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), style, limit));
     return {
       won: all.filter(({ won }) => won).length, lost: all.filter(({ lost }) => lost).length,
       seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, hits: all.reduce((sum, { hits: times }) => sum + times, 0) / seeds,
@@ -2202,4 +2267,41 @@ describe('a simulated driver', () => {
     // Over 96 fights with the best parts, the noisy one won 9.
     expect(fights(style, 5, 300, 24).won).toBeLessThanOrEqual(5);
   }, 60_000);
+
+  describe('who meets it again with Short cut', () => {
+    it('wins no more often by pressing that key at every sign', () => {
+      expect(fights('steady', 4, 300, 24, 'signs').won).toBeLessThanOrEqual(fights('steady', 4, 300, 24).won);
+    }, 60_000);
+
+    it('is hit less by using it only where it helps, but can still lose', () => {
+      const [cuts, none] = [fights('steady', 4, 300, 24, 'helps'), fights('steady', 4, 300, 24)];
+      expect(cuts.hits).toBeLessThan(none.hits);
+      expect(cuts.won).toBeGreaterThanOrEqual(none.won);
+      expect(cuts.won).toBeLessThanOrEqual(23);
+    }, 60_000);
+
+    it.each(['loopOut', 'loopClock', 'careless', 'hider'] as const)('does not win with that key alone: %s', (style) => {
+      expect(fights(style, 4, 300, 8, 'signs')).toMatchObject({ won: 0, lost: 8 });
+    }, 30_000);
+
+    it.each(['signs', 'helps'] as const)('never ends up inside the ground or the neck: %s', (cuts) => {
+      let shots = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const g = enterChamber(seed, 4);
+        const { rig } = g;
+        const isInNeck = (): boolean => listenerBody(listenerOf(g)).some(({ left, right, top, bottom }) =>
+          rig.x > left && rig.x < right && rig.y > top && rig.y < bottom);
+        let wasShooting = false;
+        simulate(g, { ...STYLES.careful, cuts }, 120, () => {
+          const isShooting = rig.action.kind === 'charging';
+          if (wasShooting && !isShooting) {
+            shots++;
+            expect([isInGround(g, rig.x, rig.y), listenerOf(g).act.kind === 'gape' && isInNeck()], `seed ${seed}`).toEqual([false, false]);
+          }
+          wasShooting = isShooting;
+        });
+      }
+      expect(shots).toBeGreaterThan(20);
+    }, 30_000);
+  });
 });

@@ -77,6 +77,14 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
     + '<path d="M16 2.5c2.8.2 4.3 2 4 5.5H8.5C8.3 4.2 10.2 2.2 13 2.2c1 0 2 .1 3 .3z" fill="#3fae9f"/><path d="M1.5 4h4M3 7h3" fill="none" stroke="#f2b14a" stroke-width="1.8"/>',
   thinListener: '<path d="M1.5 21.5V9C1.5 4 4 2 6.5 1.5L7.5 6v15.5zM22.5 21.5V9c0-5-2.5-7-5-7.5L16.5 6v15.5z" fill="#c9bfae"/>'
     + `<path d="M7.5 4.5l3.5 1.7-3.5 1.7zM16.5 4.5 13 6.2l3.5 1.7z" fill="#fffaf0" stroke-width="0.8"/>${thinShield(12, 10.6)}`,
+  jaws: '<path d="M1.5 2h5v20h-5zM17.5 2h5v20h-5z" fill="#5c6672"/>'
+    + '<path d="M6.5 3l4 2.3-4 2.3zM6.5 9l4 2.3-4 2.3zM6.5 16.4l4 2.3-4 2.3zM17.5 3l-4 2.3 4 2.3zM17.5 9l-4 2.3 4 2.3zM17.5 16.4l-4 2.3 4 2.3z" fill="#fffaf0" stroke-width="0.8"/>',
+  vise: '<path d="M1.5 2h5v20h-5zM17.5 2h5v20h-5z" fill="#5c6672"/><path d="M6.5 3l4 2.3-4 2.3zM17.5 16.4l-4 2.3 4 2.3z" fill="#fffaf0" stroke-width="0.8"/>'
+    + '<circle cx="6.5" cy="14.5" r="3" fill="#f2b14a"/><circle cx="17.5" cy="8.5" r="3" fill="#f2b14a"/><path class="cut" d="M4.6 12.6l3.8 3.8M15.6 6.6l3.8 3.8" fill="none" stroke-width="1.5"/>',
+  unbitten: '<path d="M1.5 1.5h21V5l-3 3.5L16.5 5l-3 3.5h-3L7.5 5l-3 3.5L1.5 5zM1.5 22.5h21V20l-3-3-3 3-3-3h-3l-3 3-3-3-3 3z" fill="#fffaf0"/>'
+    + '<path d="M6 15.5c-.3-4 1.8-5.5 5-5.5s5.2 1.5 5 5.5z" fill="#3fae9f"/><circle class="hole" cx="12.8" cy="12.6" r="1.3" fill="#ffe3a1"/>',
+  thinVise: '<path d="M1.5 2h4v20h-4zM18.5 2h4v20h-4z" fill="#5c6672"/>'
+    + `<path d="M5.5 2.8l4.5 2.4-4.5 2.4zM18.5 2.8 14 5.2l4.5 2.4z" fill="#fffaf0" stroke-width="0.8"/>${thinShield(12, 10.6)}`,
   curtain: '<path d="M1.5 3h21" fill="none" stroke-width="2"/><path d="M3 4.5h18v14.8l-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2L3 19.3z" fill="#cfe9ec"/>'
     + '<path class="cut" d="M6.2 6.5v11M17.8 6.5v11" fill="none"/><path class="hole" d="M12 6.5l3.2 4.8L12 17.5l-3.2-6.2z" fill="#d93a72"/>',
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'

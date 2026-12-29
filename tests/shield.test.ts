@@ -40,7 +40,7 @@ describe('the shield', () => {
 
   it('decides what the hit of a boss costs, and tier 5 leaves the numbers of the bosses as they are', () => {
     expect(TIERS.map((tier) => Math.round(taken(30, tier)))).toEqual([88, 76, 62, 46, 30, 16, 9]);
-    for (const usual of [12, 14, 18, 25, 26, 28, 30, 32]) expect(260 - taken(usual, 4), `${usual}`).toBe(260 - usual);
+    for (const usual of [12, 14, 16, 18, 20, 25, 26, 28, 30, 32, 40]) expect(260 - taken(usual, 4), `${usual}`).toBe(260 - usual);
     for (const by of [...BOSS_KINDS, 'hum'] as const) expect(taken(30, 0, by), by).toBeCloseTo(30 / 0.34, 6);
   });
 
@@ -92,13 +92,17 @@ function minuteWith(bossNumber: number, cooling: number, round: number): readonl
   Object.assign(g.upgrades, { drill: 4, hull: 5, tank: 4, engine: 4, cooling });
   Object.assign(g.rig, { x: 14, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
   for (let row = FLOOR - 6; row < FLOOR; row++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, row, CELL.empty);
+  // The wake of the Vise is long, and hurts nobody.
+  if (g.boss.kind === 'vise' && g.boss.turn.kind === 'wake') g.boss.turn.left = 1;
   const hurt: { cause: string; amount: number }[] = [];
   for (let t = 0; t < 60; t += DT) {
     Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
     // Only the Listener cares about that, and without it, it waits. It can let the noise of a drill pass, but not this one.
     if (t % 5 < DT) makeNoise(g, 'slam', g.rig.x, FLOOR);
     // Below half of their health, bosses have more ways to hurt.
-    if (t > 30 && g.boss.kind !== 'choir') g.boss.hp = Math.min(g.boss.hp, 400);
+    const { boss } = g;
+    if (t > 30 && boss.kind === 'vise') boss.jaws[0].hp = Math.min(boss.jaws[0].hp, 300);
+    else if (t > 30 && boss.kind !== 'vise' && boss.kind !== 'choir') boss.hp = Math.min(boss.hp, 400);
     step(g, { ...NO_INPUT, left: t % 8 > 4 && t % 8 < 5, right: t % 8 > 1 && t % 8 < 2, up: t % 8 > 6 }, DT);
     for (const event of g.events.splice(0)) if (event.kind === 'hurt') hurt.push({ cause: event.cause, amount: event.amount });
   }
@@ -115,7 +119,7 @@ describe('every way a boss hurts the rig', () => {
         const other = minuteWith(number, tier, round);
         expect(other.map(({ cause }) => cause)).toEqual(usual.map(({ cause }) => cause));
         for (const [i, { cause, amount }] of other.entries()) {
-          expect(amount, `${kind}, round ${round}, tier ${tier + 1}, ${cause}`).toBeCloseTo(usual[i]!.amount * (cause === 'fall' ? 1 : share), 6);
+          expect(amount, `${kind}, round ${round}, tier ${tier + 1}, ${cause}`).toBeCloseTo(cause === 'fall' ? usual[i]!.amount : Math.min(100, usual[i]!.amount * share), 6);
         }
       }
     }
@@ -131,12 +135,12 @@ describe('what the Works says about a hard hit', () => {
     let hardest = 0;
     for (let i = 0; i < 40 / DT; i++) {
       Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
-      // The driver goes where it hurts most: on the back of the Keeper, under a bell that shakes, and at every noise.
+      // The driver goes where it hurts most: on the back of the Keeper, under a bell that shakes, and at every noise. The Vise bites whoever stays where they are.
       if (i % Math.round(1.5 / DT) === 0) {
         const { boss } = g;
         if (boss.kind === 'keeper') Object.assign(g.rig, { x: boss.x, y: boss.y - 3, vx: 0, vy: 0 });
         else if (boss.kind === 'choir') Object.assign(g.rig, { x: (boss.bells.find(({ place }) => place.kind === 'shake') ?? boss.bells[0]!).x, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0 });
-        else makeNoise(g, 'drill', g.rig.x, FLOOR);
+        else if (boss.kind === 'listener') makeNoise(g, 'drill', g.rig.x, FLOOR);
       }
       step(g, NO_INPUT, DT);
       for (const event of g.events.splice(0)) if (event.kind === 'hurt' && event.cause !== 'fall') hardest = Math.max(hardest, event.amount);

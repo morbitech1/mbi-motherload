@@ -36,6 +36,7 @@ const CONTROL_PATHS = {
   cargo: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7z" fill="#9cc4ff" fill-opacity="0.35"/><path d="M3 7l9 4.5L21 7M12 11.5v10" fill="none"/>',
   pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/><rect x="14" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/>',
   joypad: '<circle cx="12" cy="12" r="9.5" fill="#f2e6cf" fill-opacity="0.12"/><circle cx="12" cy="12" r="3.4" fill="#f2e6cf"/><path d="M10.3 5.6 12 4l1.7 1.6M10.3 18.4 12 20l1.7-1.6M5.6 10.3 4 12l1.6 1.7M18.4 10.3 20 12l-1.6 1.7" fill="none"/>',
+  cut: '<path d="M9 5c6 .5 10.5 3 12.5 7-2 4-6.5 6.5-12.5 7 2.5-4.5 2.5-9.5 0-14z" fill="#fff3d6"/><path d="M5.5 7.5H2M6.5 12H1.5M5.5 16.5H2" fill="none" stroke-width="2"/>',
   // These three stand on the yellow knob of the joypad, or on the yellow button in its corner.
   door: '<path d="M6 21V3h12v18M3 21h18M14.5 12v1.5" fill="none" stroke="#1b1424" stroke-width="2.4"/>',
   up: '<path d="M12 21V4M5 11l7-7 7 7" fill="none" stroke="#1b1424" stroke-width="3"/>',
