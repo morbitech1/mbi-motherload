@@ -134,7 +134,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
 - As soon as a boss has fought you in a run, you can practice against it, whether you won, lost, or left. **Practice** is on the title, and also in the summary after a fight. You start right above the chamber with a full tank and full hull, your moves, your permanent upgrades of today, and a few jerrycans, cans of weld foam, and charges. Against the Choir you also get tuning forks. The rig has the parts from your last fight with that boss. The menu shows their tiers, and lets you take tier 5 of every part instead. You can pick each strength that you have met.
 - Nothing counts in practice. It brings no echoes and no achievements, and a loss takes nothing. A run that waits in the save stays as it is.
-- Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
+- Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. Point at an icon or tap it to see its name and how to get it. A dark icon is not unlocked yet. They pay nothing.
 
 ## Transfer progress
 
@@ -192,7 +192,7 @@ To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type ch
 
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
-To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
+To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. The board shows its text before and after, so write what to do ("Reach 100 m."), name every condition of its rule, and give nothing of the story away. `tests/achievements.test.ts` compares the text with the rule. A new boss also gets one for beating it with a shield of tier 3 or lower. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 
 A boss hurts the rig with `hitRig` in `src/sim/state.ts`, which takes the shield into account. The damage you give it is what the hit costs with tier 5 of the shield. In the code and in saves, the shield is called `cooling`, because older versions read those saves too.
 
