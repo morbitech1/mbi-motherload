@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest';
+import { MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
+import { CAP_DAMAGE, ITEMS } from '../src/data/items';
+import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
+import { BLAST_FADE } from '../src/sim/blasts';
+import { blastBoss, bossHealth, makeNoise, slamBoss } from '../src/sim/boss';
+import { CHOIR, type Bell } from '../src/sim/choir';
+import { step, useItem } from '../src/sim/game';
+import { KEEPER } from '../src/sim/keeper';
+import { loadGame, serialize } from '../src/sim/save';
+import { createGame, maxFuel, NO_INPUT, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
+import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until } from './helpers';
+import { enterKeeper, simulateKeeper, STYLES, type Style } from './keeperPilot';
+
+const BREACH_DAMAGE = ITEMS.breach.effect.kind === 'blast' ? ITEMS.breach.effect.bossDamage : NaN;
+const EMPTY = { foam: 0, cap: 0, breach: 0 };
+/** As many as fit into the bay of a rig. */
+const FULL = { foam: MAX_ITEM_STACK, cap: MAX_ITEM_STACK, breach: MAX_ITEM_STACK } as const;
+const HARDER = { kind: 'hitWasted', why: 'It braces harder after every charge' };
+const health = (g: Game): number => bossHealth(g).reduce((sum, share) => sum + share, 0) / bossHealth(g).length;
+
+/** A fight in an empty chamber, with a rig that nothing hurts. */
+function inFight(bossNumber = 0): Game {
+  const g = plainGame(1, bossNumber);
+  for (let y = CEILING; y < FLOOR; y++) for (let x = 0; x < WORLD.width; x++) setCell(g.world, x, y, CELL.empty);
+  Object.assign(g.rig, { x: 8.5, y: FLOOR - RIG.halfHeight, mercy: 1e9 });
+  run(g, 0.1);
+  expect(g.boss.mode).toBe('fighting');
+  return g;
+}
+
+/** What a charge that goes off in the middle of the Keeper takes off it. */
+function blast(g: Game, damage: number, seenBelow?: number): number {
+  const k = keeperOf(g);
+  k.braced = 0;
+  const { hp } = k;
+  blastBoss(g, k.x, k.y, 1, damage, seenBelow);
+  return hp - k.hp;
+}
+
+describe('a boss braces harder after every charge', () => {
+  it('so each one does 65% of what the one before would have done, whichever kind it is', () => {
+    const g = inFight();
+    expect(BLAST_FADE).toBe(0.65);
+    expect([CAP_DAMAGE, BREACH_DAMAGE]).toEqual([50, 140]);
+    expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140);
+    expect(blast(g, CAP_DAMAGE)).toBeCloseTo(50 * 0.65);
+    expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140 * 0.65 ** 2);
+    expect(blast(g, CAP_DAMAGE)).toBeCloseTo(50 * 0.65 ** 3);
+  });
+
+  it('but not after one that missed, that it saw coming, or that hit it while it was braced', () => {
+    const g = inFight();
+    const k = keeperOf(g);
+    blastBoss(g, k.x, k.y - KEEPER.halfHeight - 2.1, 1, 50);
+    expect(blast(g, 140, CEILING)).toBe(0);
+    expect(g.events).toContainEqual({ kind: 'blastSeen' });
+    k.braced = BRACE_SECONDS;
+    blastBoss(g, k.x, k.y, 1, 140);
+    expect(k.hp).toBe(KEEPER.maxHp);
+    expect(blast(g, 140)).toBeCloseTo(140);
+  });
+
+  it('and not after one that only shook a bell of the Choir loose', () => {
+    const g = inFight(bossAt('choir'));
+    const c = choirOf(g);
+    const [first] = c.bells;
+    if (!first) throw new Error('no bells');
+    blastBoss(g, first.x, first.y, 1, 140);
+    expect(first.place.kind).toBe('shake');
+    const hit = (bell: Bell): number => {
+      Object.assign(bell, { y: FLOOR - 1, place: { kind: 'stuck', left: 9, forked: false, slammed: false } });
+      const { hp } = bell;
+      c.braced = 0;
+      blastBoss(g, bell.x, FLOOR - 1, 1, 140);
+      return hp - bell.hp;
+    };
+    expect(hit(first)).toBeCloseTo(140 * CHOIR.blastShare);
+    // All the bells brace, so it does not help to go to another one.
+    first.place = { kind: 'hang' };
+    const last = c.bells.at(-1);
+    if (last) expect(hit(last)).toBeCloseTo(140 * 0.65 * CHOIR.blastShare);
+  });
+
+  it('and not after a slam, which is no charge and never gets weaker', () => {
+    const g = inFight();
+    const k = keeperOf(g);
+    const slam = (): number => {
+      k.braced = 0;
+      const { hp } = k;
+      g.rig.x = k.x;
+      slamBoss(g, k.y - KEEPER.halfHeight);
+      return hp - k.hp;
+    };
+    expect([slam(), slam()]).toEqual([50, 50]);
+    expect(blast(g, 140)).toBeCloseTo(140);
+    expect(blast(g, 140)).toBeCloseTo(140 * 0.65);
+    expect(slam()).toBeCloseTo(50);
+  });
+
+  it('also if the Listener swallows it', () => {
+    const g = inFight(bossAt('listener'));
+    const l = listenerOf(g);
+    g.items.cap = 3;
+    const swallowed = [1, 2, 3].map(() => {
+      until(g, () => l.braced === 0 && l.act.kind === 'roam');
+      Object.assign(g.rig, { x: 20.5, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0, fuel: maxFuel(g) });
+      expect(useItem(g, 'cap')).toBe(true);
+      // The rig is quiet and out of the way, so the charge is all that the Listener hears.
+      g.rig.x = 2.5;
+      const { hp } = l;
+      g.events.length = 0;
+      until(g, () => g.charges.length === 0);
+      expect(g.events.map(({ kind }) => kind)).toContain('swallowed');
+      return hp - l.hp;
+    });
+    const [first = 0, ...others] = swallowed;
+    expect(first).toBeGreaterThanOrEqual(50);
+    expect(others).toEqual([expect.closeTo(first * 0.65), expect.closeTo(first * 0.65 ** 2)]);
+  });
+
+  it('until a new fight begins', () => {
+    const g = inFight();
+    blast(g, 140);
+    g.rig.y = CEILING - 40;
+    run(g, 0.1);
+    expect(g.boss).toMatchObject({ mode: 'asleep', blasts: 0 });
+    expect(createGame(2).boss.blasts).toBe(0);
+  });
+
+  it('and says so once in a fight, at the first charge that did less', () => {
+    const g = inFight();
+    const said = (hit: () => unknown): number => {
+      g.events.length = 0;
+      hit();
+      return g.events.filter((e) => e.kind === 'hitWasted' && e.why === HARDER.why).length;
+    };
+    expect([1, 2, 3, 4].map(() => said(() => blast(g, 50)))).toEqual([0, 1, 0, 0]);
+  });
+
+  it('but does not say so when that charge beats it', () => {
+    const g = inFight();
+    blast(g, 50);
+    keeperOf(g).hp = 1;
+    blast(g, 50);
+    expect(g.boss.mode).not.toBe('fighting');
+    expect(g.events).not.toContainEqual(HARDER);
+  });
+});
+
+describe('a save in the middle of a fight', () => {
+  function reload(g: Game, blasts: unknown): Game {
+    const data = JSON.parse(serialize(g));
+    if (blasts !== 'as it is') data.fight.blasts = blasts;
+    const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
+    if (loaded.kind !== 'loaded') throw new Error('the save did not load');
+    return loaded.game;
+  }
+
+  it.each(['keeper', 'choir', 'listener'] as const)('knows how many charges hurt the boss: %s', (kind) => {
+    const g = inFight(bossAt(kind));
+    g.boss.blasts = 3;
+    expect(reload(g, 'as it is').boss).toMatchObject({ mode: 'fighting', kind, blasts: 3 });
+  });
+
+  it('from before the game counted them starts at none', () => {
+    const g = inFight();
+    g.boss.blasts = 3;
+    keeperOf(g).hp = 700;
+    // JSON leaves out what is undefined.
+    expect(reload(g, undefined).boss).toMatchObject({ mode: 'fighting', hp: 700, blasts: 0 });
+  });
+
+  it('with a broken count never makes a charge stronger', () => {
+    const g = inFight();
+    expect(reload(g, -5).boss.blasts).toBe(0);
+    expect(reload(g, 1.5).boss.blasts).toBe(1);
+    // Only the trip is lost.
+    for (const broken of ['three', null, []]) expect(reload(g, broken)).toMatchObject({ boss: { mode: 'asleep', blasts: 0 }, rig: { x: WORLD.spawnX } });
+  });
+});
+
+type Place = readonly [x: number, y: number];
+
+/**
+ * Sets every charge of a full bay on the boss, one after the other, and never drills. `placeOf` says where the next one
+ * hits, or null while none would. Nothing hurts this rig, so no driver gets more out of the charges.
+ */
+function bombard(g: Game, placeOf: () => Place | null): { readonly hits: number; readonly left: number } {
+  Object.assign(g.items, FULL);
+  Object.assign(g.rig, { x: WORLD.width / 2, y: FLOOR - RIG.halfHeight });
+  let [hits, left] = [0, health(g)];
+  for (let t = 0; t < 600 && g.status.kind === 'active' && g.items.breach + g.items.cap + g.charges.length > 0; t += DT) {
+    const place = g.charges.length === 0 && g.boss.braced === 0 ? placeOf() : null;
+    const [x, y] = place ?? [WORLD.width / 2, FLOOR - RIG.halfHeight];
+    Object.assign(g.rig, { x, y, vx: 0, vy: 0, mercy: 1, fuel: maxFuel(g) });
+    if (place) useItem(g, g.items.breach > 0 ? 'breach' : 'cap');
+    step(g, NO_INPUT, DT);
+    g.events.length = 0;
+    if (health(g) < left) hits += 1;
+    left = health(g);
+  }
+  expect(g.items).toMatchObject({ ...EMPTY, foam: FULL.foam });
+  return { hits, left };
+}
+
+describe('ten breaching charges and ten blast caps that all hit', () => {
+  const ALL = 2 * MAX_ITEM_STACK;
+
+  it('leave more than three quarters of the Keeper', () => {
+    const g = createGame(1);
+    const k = keeperOf(g);
+    const { hits, left } = bombard(g, () => (k.mode === 'fighting' ? [k.x, k.y - KEEPER.halfHeight - RIG.halfHeight] : null));
+    expect(hits).toBe(ALL);
+    expect(left).toBeGreaterThan(3 / 4);
+    expect((1 - left) * KEEPER.maxHp).toBeCloseTo(396.5, 0);
+  });
+
+  it('leave more than half of the Choir', () => {
+    const g = createGame(1, undefined, bossAt('choir'));
+    const { hits, left } = bombard(g, () => {
+      // One that has only just come down, so it is still there when the charge goes off.
+      const bell = choirOf(g).bells.find(({ hp, place }) => hp > 0 && place.kind === 'stuck' && place.left > 1);
+      return bell ? [bell.x, bell.y - CHOIR.height - RIG.halfHeight] : null;
+    });
+    expect(hits).toBe(ALL);
+    expect(left).toBeGreaterThan(1 / 2);
+  });
+
+  it('leave more than three fifths of the Listener, also if each one goes off in its throat', () => {
+    const g = createGame(1, undefined, bossAt('listener'));
+    const l = listenerOf(g);
+    const { hits, left } = bombard(g, () => {
+      if (l.act.kind === 'gape') return l.act.left > 1 ? [l.act.spot.column + 0.5, l.act.spot.floor - RIG.halfHeight] : null;
+      // A hollow that never falls in, and a noise in it.
+      for (let x = 5; x < WORLD.width - 5; x++) for (let y = CEILING + 4; y < CEILING + 10; y++) setCell(g.world, x, y, CELL.empty);
+      if (l.act.kind === 'roam') makeNoise(g, 'slam', WORLD.width / 2, CEILING + 10);
+      return null;
+    });
+    expect(hits).toBe(ALL);
+    expect(left).toBeGreaterThan(3 / 5);
+  });
+});
+
+describe('ten cans of weld foam and all of these charges against the Keeper', () => {
+  it.each([
+    ['stays on its back whatever happens', STYLES.careless], ['only hops when spines glow', STYLES.lowHop],
+  ] as const satisfies readonly (readonly [string, Style])[])('win at most one fight in four for a driver who %s', (_, style) => {
+    const fights = Array.from({ length: 48 }, (__, i) => simulateKeeper(enterKeeper(i + 1, 4), { ...style, items: FULL }));
+    expect(fights.filter(({ won }) => won).length).toBeLessThanOrEqual(48 / 4);
+  }, 60_000);
+});

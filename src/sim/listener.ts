@@ -2,6 +2,7 @@ import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { countBlast, fadedDamage } from './blasts';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
@@ -94,7 +95,7 @@ export const listenerHealth = (bossNumber: number, bossKinds?: number): number =
 
 export function createListener(bossNumber: number, bossKinds?: number): Listener {
   return {
-    kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
+    kind: 'listener', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasts: 0,
     x: WORLD.width / 2, hp: listenerHealth(bossNumber, bossKinds), act: { kind: 'wake', left: LISTENER.wakeSeconds }, heard: null, quiet: 0, goal: WORLD.width / 2,
   };
 }
@@ -268,7 +269,8 @@ function swallow(g: Game, l: Listener, spot: Spot): void {
     if (spot.floor > charge.seenBelow) { g.events.push({ kind: 'blastSeen' }); continue; }
     g.events.push({ kind: 'swallowed', x: charge.x, y: spot.floor });
     l.braced = BRACE_SECONDS;
-    hurtListener(g, l, charge.bossDamage * LISTENER.inside);
+    hurtListener(g, l, fadedDamage(l, charge.bossDamage) * LISTENER.inside);
+    countBlast(g, l);
   }
 }
 

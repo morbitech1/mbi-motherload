@@ -6,6 +6,7 @@ import { PART_IDS, PARTS } from '../src/data/parts';
 import { radioFor } from '../src/data/radio';
 import { ROCKS, SHELF_ROWS } from '../src/data/rocks';
 import { buyFuel, buyItem, buyPart, buyRepair, sellAll, step, takeCharity, tremor, useItem } from '../src/sim/game';
+import { BLAST_FADE } from '../src/sim/blasts';
 import { blastBoss } from '../src/sim/boss';
 import { KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
@@ -454,7 +455,7 @@ describe('the Keeper', () => {
     const used = 10 - g.items.breach;
     expect(hits).toHaveLength(4);
     expect(used - g.charges.length).toBe(4);
-    expect(keeperOf(g).hp).toBe(KEEPER.maxHp - 4 * 140);
+    expect(keeperOf(g).hp).toBeCloseTo(KEEPER.maxHp - 140 * (1 + BLAST_FADE + BLAST_FADE ** 2 + BLAST_FADE ** 3));
     expect(refused).toBe(12 * 120 - used);
     hits.slice(1).forEach((at, i) => expect(at - (hits[i] ?? 0)).toBeGreaterThan(3));
   });
@@ -538,7 +539,7 @@ describe('the Keeper', () => {
     run(g, 2.9);
     expect(blast()).toBe(0);
     run(g, 0.2);
-    expect(blast()).toBe(50);
+    expect(blast()).toBe(50 * BLAST_FADE);
     const before = keeperOf(g).hp;
     climbOn(g);
     run(g, 0.5, { down: true });

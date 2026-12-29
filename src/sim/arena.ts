@@ -20,6 +20,8 @@ export interface BossState {
   hurtFlash: number;
   /** Seconds left in which blasts do nothing. */
   braced: number;
+  /** How many charges have hurt it in this fight. */
+  blasts: number;
 }
 
 /** A place on a boss where the rig can stand and drill. */

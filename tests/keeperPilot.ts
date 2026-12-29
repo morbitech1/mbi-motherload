@@ -325,17 +325,3 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
   }
   return { won: g.status.kind === 'won', lost: g.status.kind === 'wrecked', seconds, hits, hull: g.rig.hull / maxHull(g), left: k.hp / keeperHealth(g.bossNumber, g.bossKinds) };
 }
-
-/** A driver who never drills. They stay on its back, or this high above it, and set one charge after the other. */
-export function bombKeeper(g: Game, charges: number, up = 0): Fight {
-  g.items.breach = charges;
-  const k = keeperOf(g);
-  let seconds = 0;
-  for (; seconds < 120 && g.status.kind === 'active' && (g.items.breach > 0 || g.charges.length > 0); seconds += DT) {
-    const isThere = g.rig.onBoss || Math.abs(g.rig.y - k.y + KEEPER.halfHeight + up) < 0.5;
-    if (isThere && Math.abs(g.rig.x - k.x) < 1.5 && g.charges.length === 0) useItem(g, 'breach');
-    step(g, { ...NO_INPUT, ...toward(g, k.x, k.y - KEEPER.halfHeight - Math.max(0.3, up)), down: false }, DT);
-    g.events.length = 0;
-  }
-  return { won: g.status.kind === 'won', lost: g.status.kind === 'wrecked', seconds, hits: {}, hull: g.rig.hull / maxHull(g), left: k.hp / keeperHealth(g.bossNumber, g.bossKinds) };
-}

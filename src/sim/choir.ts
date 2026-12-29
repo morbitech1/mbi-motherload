@@ -109,7 +109,7 @@ const HALF = (CHOIR.bells - 1) / 2;
 export function createChoir(bossNumber: number, bossKinds?: number): Choir {
   const center = WORLD.width / 2;
   return {
-    kind: 'choir', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
+    kind: 'choir', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasts: 0,
     center, turn: { kind: 'rest', left: 2.2 }, attacksMade: 0, dropsLeft: 2, ringing: 0, notes: [],
     bells: Array.from({ length: CHOIR.bells }, (_, i): Bell => (
       { x: center + (i - HALF) * CHOIR.spacing, y: CHOIR.hangY, hp: bellHealth(bossNumber, bossKinds), place: { kind: 'hang' } })),

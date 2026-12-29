@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { WORLD } from '../src/config';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RIG, WORLD } from '../src/config';
+import { Effects } from '../src/render/fx';
+import { FLOOR } from '../src/sim/arena';
 import { CHOIR, hurtBell } from '../src/sim/choir';
 import { KEEPER } from '../src/sim/keeper';
 import { createGame, wreck, type Game } from '../src/sim/state';
@@ -37,6 +39,23 @@ describe('the health bar of the Keeper', () => {
     expect(gray()).toBe(true);
     play(0.5);
     expect(gray()).toBe(false);
+  });
+
+  it('comes with a word at the rig when a charge first does less than the one before', () => {
+    const words = vi.spyOn(Effects.prototype, 'label');
+    const harder = (): number => words.mock.calls.filter(([, , text]) => text === 'It braces harder after every charge').length;
+    const said: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const k = keeperOf(game);
+      const { hp } = k;
+      k.braced = 0;
+      game.charges.push({ x: k.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
+      play(0.1);
+      expect(k.hp).toBeLessThan(hp);
+      said.push(harder());
+    }
+    words.mockRestore();
+    expect(said).toEqual([0, 1, 1]);
   });
 
   it('comes with a message when you try again too early', () => {

@@ -106,7 +106,7 @@ export const keeperHealth = (bossNumber: number, bossKinds?: number): number => 
 export function createKeeper(bossNumber: number, bossKinds?: number): Keeper {
   return {
     kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber, bossKinds), facing: -1,
-    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, lastMove: null, repeats: 0, paired: false, isNew: false, reading: 0, saidHalf: false, hurtFlash: 0, braced: 0,
+    attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, lastMove: null, repeats: 0, paired: false, isNew: false, reading: 0, saidHalf: false, hurtFlash: 0, braced: 0, blasts: 0,
     shards: [], waves: [], rocks: [],
   };
 }
