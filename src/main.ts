@@ -785,6 +785,7 @@ function drainEvents(): boolean {
     fx.onRigEvent(game, event);
     sound.onEvent(event, game);
     switch (event.kind) {
+      case 'bossWindup': radio.dropSign(); break;
       case 'radio': radio.push(event.message); break;
       case 'itemRefused': toast.show(event.reason); break;
       case 'digRefused':

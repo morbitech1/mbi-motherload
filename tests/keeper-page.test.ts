@@ -9,7 +9,7 @@ import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, signOf, type Attack, type Attac
 import type { Game } from '../src/sim/state';
 import { keeperOf } from './helpers';
 import { enterKeeper } from './keeperPilot';
-import { begin, play, playUntil } from './page';
+import { begin, currentGame, play, playUntil } from './page';
 import { makeContext, type Call } from './recorder';
 
 const SIGNS = {
@@ -162,6 +162,41 @@ describe('the words of Quill on the page', () => {
     ['leap', /get aside\.$/, (g: Game) => keeperOf(g).attack.kind === 'leap'],
     ['rubble', /Stand where none falls\.$/, (g: Game) => keeperOf(g).rocks.length > 0],
   ] as const)('about the first %s are all there before it hits', (sign, words, isOut) => { expect(readBefore(sign, isOut)).toMatch(words); });
+
+  it.each(['half', 'leap', 'rubble'] as const)('about the first %s go when the next sign starts, and not before', (sign) => {
+    readBefore(sign, (g) => { const { attack } = keeperOf(g); return attack.kind === 'windup' && signOf(attack) === sign; });
+    const g = currentGame();
+    const k = keeperOf(g);
+    const isShown = (): boolean => document.querySelector('#radio')?.hasAttribute('hidden') === false;
+    play(0.1);
+    expect(isShown()).toBe(true);
+    const { attacksMade } = k;
+    let shown = 0;
+    playUntil(() => {
+      Object.assign(g.rig, { hull: 1e9, fuel: 1e9, mercy: 1 });
+      if (k.attacksMade === attacksMade && isShown()) shown += 1;
+      return k.attacksMade > attacksMade;
+    });
+    play(0.05);
+    expect(shown).toBeGreaterThan(20);
+    expect(isShown()).toBe(false);
+  });
+
+  it('about anything else stay when a sign starts', () => {
+    const g = begin(facing(REST));
+    g.radioLog.push('wake', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam');
+    const k = keeperOf(g);
+    k.lastMove = 'spines';
+    k.hp *= 0.49;
+    play(0.5);
+    const said = words();
+    expect(said.length).toBeGreaterThan(10);
+    const { attacksMade } = k;
+    playUntil(() => { Object.assign(g.rig, { hull: 1e9, fuel: 1e9, mercy: 1 }); return k.attacksMade > attacksMade; });
+    play(0.05);
+    expect(words().startsWith(said)).toBe(true);
+    expect(document.querySelector('#radio')?.hasAttribute('hidden')).toBe(false);
+  });
 });
 
 it('stone breaks on the back where a rock falls on it', () => {

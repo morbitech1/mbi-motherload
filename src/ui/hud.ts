@@ -245,6 +245,9 @@ export class RadioPanel {
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
 
+  /** The boss shows its next sign, so what was said about the last one is wrong by now. */
+  dropSign(): void { if (this.current?.message.trigger.kind === 'bossSign') this.clear(); }
+
   update(dt: number): void {
     if (!this.current) {
       const message = this.queue.shift();
