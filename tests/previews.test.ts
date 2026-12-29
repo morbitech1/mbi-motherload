@@ -122,6 +122,13 @@ const onlyNodeVersion = [
   ['actions/setup-node', { 'node-version-file': '.nvmrc' }],
 ];
 
+describe('the checks', () => {
+  it('run the tests on both processors, because one at a time takes too long', () => {
+    const { log } = runJob('checks', push('a'), 'npm() { echo "npm $*"; }; npx() { :; }');
+    expect(log).toContain('npm test -- --maxWorkers=100%');
+  });
+});
+
 describe('the built files', () => {
   const check = (github: Run, npm = ':'): ReturnType<typeof runJob> => runJob('checks', github, `npm() { ${npm}; }; npx() { :; }`);
   const files = { name: 'game', path: 'dist', 'if-no-files-found': 'error', 'retention-days': '7', overwrite: 'true' };
