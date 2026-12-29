@@ -394,7 +394,7 @@ const boardButton = (back: () => void): HTMLElement =>
 
 const TEST_TEXT = 'This is a test. Your own game is untouched.';
 
-const moveButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Move a save');
+const transferButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Transfer progress');
 
 function showTitle(): void {
   if (practice !== null) { showPractice(practice); return; }
@@ -417,7 +417,7 @@ function showTitle(): void {
         : null,
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
-      moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
+      transferButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
     ],
   }));
 }
@@ -523,7 +523,7 @@ function showPause(): void {
         saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       boardButton(showPause),
       ...settings(),
-      moveButton(() => {
+      transferButton(() => {
         if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
         else void showExport(transfer, { isTest, back: showPause });
       }),

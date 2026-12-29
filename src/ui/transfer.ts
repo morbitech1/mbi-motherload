@@ -118,7 +118,7 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(code);
-      said = 'Copied. On the other device, paste it at Move a save, Open a save.';
+      said = 'Copied. On the other device, select Transfer progress, then Load from another device, and paste it.';
     } catch {
       byHand = true;
       said = 'The browser did not copy it. Select the code and copy it yourself.';
@@ -127,15 +127,15 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
     if (byHand) input.select();
   };
   k.openMenu(() => ({
-    title: 'Move a save', onClose: back,
+    title: 'Transfer progress', onClose: back,
     body: [
-      h('p', { class: 'dim' }, `This makes a copy of your ${list(parts)}. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`),
+      h('p', { class: 'dim' }, `Take your ${list(parts)} to another device or browser. What you have here stays. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`),
       aboutUnreadable(unreadable, 'That stays behind.'),
       said ? h('p', { class: byHand ? 'bad' : 'good' }, said) : null,
       byHand ? row : null,
       h('button', { class: 'wide primary', key: 'file', onClick: download }, 'Download a file'),
       h('button', { class: 'wide', key: 'copy', onClick: () => void copy() }, h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} characters`)),
-      canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Open a save') : null,
+      canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Load from another device') : null,
       h('button', { class: 'wide', key: 'back', onClick: back }, 'Back'),
     ],
   }));
@@ -158,9 +158,9 @@ function showImport(k: TransferHooks, back: () => void): void {
     void openSave(k, input.value, again);
   });
   k.openMenu(() => ({
-    title: 'Open a save', onClose: back,
+    title: 'Load from another device', onClose: back,
     body: [
-      h('p', { class: 'dim' }, 'Nothing changes before you have seen what is in it.'),
+      h('p', { class: 'dim' }, 'On the other device or browser, select Transfer progress to get a file or a code. Nothing changes here before you have seen what is in it.'),
       picker,
       h('button', { class: 'wide primary', key: 'pick', onClick: () => picker.click() }, 'Choose a file'),
       form,

@@ -46,9 +46,9 @@ function elsewhere(seed: number, change: Partial<Game> = {}, echoes = 90, isTest
 /** Opens the menu that reads a save, from the title. */
 async function goToOpen(): Promise<void> {
   button('move').click();
-  await vi.waitFor(() => { expect(menuTitle()).toMatch(/^(Move|Open) a save$/); });
-  if (menuTitle() === 'Move a save') button('open').click();
-  expect(menuTitle()).toBe('Open a save');
+  await vi.waitFor(() => { expect(menuTitle()).toMatch(/^(Transfer progress|Load from another device)$/); });
+  if (menuTitle() === 'Transfer progress') button('open').click();
+  expect(menuTitle()).toBe('Load from another device');
 }
 
 async function paste(code: string): Promise<void> {
@@ -100,28 +100,34 @@ beforeEach(() => {
 describe('the menu that exports', () => {
   it('is one button on the title and one in the pause menu, and a new player goes right to the menu that opens a save', async () => {
     expect(keys()).toEqual(['continue', 'new', 'perks', 'achievements', 'controls', 'move']);
+    expect(button('move').textContent).toBe('Transfer progress');
     expect(text()).toMatch(/^The moon hums/);
     button('continue').click();
     play(0.1);
     tap('Escape');
     expect(keys().slice(0, 2)).toEqual(['resume', 'title']);
     expect(keys().filter((key) => key === 'move')).toHaveLength(1);
+    expect(button('move').textContent).toBe('Transfer progress');
     localStorage.clear();
     reload('kill');
     button('move').click();
-    await until('Open a save');
+    await until('Load from another device');
+    expect(text()).toContain('On the other device or browser, select Transfer progress to get a file or a code.');
     button('close').click();
     expect(menuTitle()).toBe('Gravelheart');
   });
 
   it('copies a code and downloads a file with the same text, which holds everything that is stored', async () => {
     button('move').click();
-    await until('Move a save');
-    expect(text()).toContain('This makes a copy of your run, echoes, upgrades, and achievements. A run that ends on a device never opens there again.');
+    await until('Transfer progress');
+    expect(text()).toContain('Take your run, echoes, upgrades, and achievements to another device or browser. What you have here stays. A run that ends on a device never opens there again.');
     // The code and what a button did come only once they are needed.
     expect(document.querySelectorAll('#screen .menu-body p, #screen input')).toHaveLength(1);
     button('copy').click();
     await vi.waitFor(() => { expect(text('.good')).toContain('Copied'); });
+    // The same words as on the buttons of the other device.
+    expect(button('open').textContent).toBe('Load from another device');
+    expect(text('.good')).toContain(`select ${menuTitle()}, then ${button('open').textContent}, and paste it.`);
     const code = copied.mock.calls[0]?.[0] ?? '';
     expect(button('copy').textContent).toBe(`Copy a code${code.length.toLocaleString('en-US')} characters`);
     button('file').click();
@@ -139,7 +145,7 @@ describe('the menu that exports', () => {
   it('shows the code if the browser does not copy it', async () => {
     copied.mockRejectedValue(new Error('denied'));
     button('move').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(text('.bad')).toContain('Select the code and copy it yourself'); });
     expect(field().labels?.[0]?.textContent).toBe('Code');
@@ -155,7 +161,7 @@ describe('the menu that exports', () => {
     tap('Escape');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     button('move').click();
-    await until('Move a save');
+    await until('Transfer progress');
     vi.restoreAllMocks();
     // Another save would take the place of the run that is going on.
     expect(keys()).not.toContain('open');
@@ -181,9 +187,9 @@ describe('the menu that exports', () => {
       refuse();
       tap('Escape');
       button('move').click();
-      await until('Move a save');
+      await until('Transfer progress');
       expect([...document.querySelectorAll('#screen .bad')].map((p) => p.textContent)).toEqual(says);
-      expect(text()).toContain(`This makes a copy of your run${says.length > 0 ? '' : ', echoes, upgrades, and achievements'}.`);
+      expect(text()).toContain(`Take your run${says.length > 0 ? '' : ', echoes, upgrades, and achievements'} to another device or browser.`);
       tap('Escape', 2);
     }
     vi.restoreAllMocks();
@@ -248,7 +254,7 @@ describe('the menu that opens a save', () => {
     expect(button('place').textContent).toBe('Replace it');
     expect(stored()).toEqual(before);
     button('back').click();
-    expect(menuTitle()).toBe('Open a save');
+    expect(menuTitle()).toBe('Load from another device');
     expect(stored()).toEqual(before);
   });
 
@@ -278,7 +284,7 @@ describe('the menu that opens a save', () => {
     await paste(await sealSave(elsewhere(21)));
     await until('Open this save?');
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     expect(keys()).toEqual(['file', 'copy', 'back']);
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
@@ -430,7 +436,7 @@ describe('the menu that opens a save', () => {
     await paste(await sealSave(elsewhere(11, { playTime: 301 })));
     await until('Open this save?');
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     playElsewhere(Object.assign(createGame(11), { playTime: 400 }));
     button('back').click();
     expect(menuTitle()).toBe('Save not opened');
@@ -441,7 +447,7 @@ describe('the menu that opens a save', () => {
     await paste(await sealSave(elsewhere(21)));
     await until('Open this save?');
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     playElsewhere(Object.assign(createGame(77), { playTime: 7_200 }));
     button('back').click();
     expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', '2 h 0 min']);
@@ -458,8 +464,8 @@ describe('the menu that opens a save', () => {
     expect(text('.bad')).toBe('This version of the game cannot read the run here. If you replace it, a copy stays in this browser.');
     expect(rows()[5]).toEqual(['Time in the run', '0 h 10 min', 'Not readable']);
     button('export').click();
-    await until('Move a save');
-    expect(text()).toContain('This makes a copy of your echoes, upgrades, and achievements.');
+    await until('Transfer progress');
+    expect(text()).toContain('Take your echoes, upgrades, and achievements to another device or browser.');
     expect(text('.bad')).toBe('This version of the game cannot read the run here. That stays behind.');
     button('back').click();
     button('place').click();
@@ -525,14 +531,14 @@ describe('the menu that opens a save', () => {
 
   it('waits on if the player picks no file, and shows only its own button for that', async () => {
     await goToOpen();
-    expect(text()).toContain('Nothing changes before you have seen what is in it.');
+    expect(text()).toContain('Nothing changes here before you have seen what is in it.');
     expect(picking().hidden).toBe(true);
     const failed = vi.fn();
     window.addEventListener('error', failed);
     picking().dispatchEvent(new Event('change'));
     window.removeEventListener('error', failed);
     expect(failed).not.toHaveBeenCalled();
-    expect(menuTitle()).toBe('Open a save');
+    expect(menuTitle()).toBe('Load from another device');
   });
 
   it('says so if the browser cannot read the file', async () => {
@@ -541,7 +547,7 @@ describe('the menu that opens a save', () => {
     await until('Save not opened');
     expect(text()).toContain('The browser could not read this file. Choose it again. Nothing on this device has changed.');
     button('back').click();
-    expect(menuTitle()).toBe('Open a save');
+    expect(menuTitle()).toBe('Load from another device');
   });
 
   it('lets Up and Down leave the line with the code', async () => {
@@ -576,7 +582,7 @@ describe('the menu that opens a save', () => {
     expect(text()).toContain(says);
     expect(text()).toContain('Nothing on this device has changed.');
     button('back').click();
-    expect(menuTitle()).toBe('Open a save');
+    expect(menuTitle()).toBe('Load from another device');
     pick(code);
     await until('Save not opened');
     expect(text()).toContain(says);
@@ -598,7 +604,7 @@ describe('the menu that opens a save', () => {
     play(0.1);
     tap('Escape');
     button('move').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     tap('Escape');
@@ -672,7 +678,7 @@ describe('the menu that opens a save', () => {
     // These close a menu or go to another button elsewhere.
     for (const code of ['KeyE', 'KeyP', 'ArrowLeft', 'ArrowRight', 'Space']) {
       down(code);
-      expect(menuTitle(), code).toBe('Open a save');
+      expect(menuTitle(), code).toBe('Load from another device');
       expect(document.activeElement, code).toBe(field());
       up(code);
     }
@@ -686,7 +692,7 @@ describe('the menu that opens a save', () => {
     expect(submit.defaultPrevented).toBe(true); // Or the page would load again.
     await until('Open this save?');
     tap('Escape');
-    expect(menuTitle()).toBe('Open a save');
+    expect(menuTitle()).toBe('Load from another device');
     field().focus();
     tap('Escape');
     expect(menuTitle()).toBe('Gravelheart');
@@ -798,7 +804,7 @@ describe('a link with a save', () => {
     expect(text('.bad')).toMatch(/^You lose your run \(2 h 30 min, 490 m deep\), 40 echoes in it, and . achievements\. To keep that, export/);
     expect([rowOf('Time'), rowOf('Echoes in')]).toEqual(['Time in the run0 h 10 min2 h 30 min', 'Echoes in the run040']);
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     button('back').click();
@@ -854,7 +860,7 @@ describe('a link with a save', () => {
     button('look').click();
     await until('Open this save?');
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     button('back').click();
