@@ -62,7 +62,7 @@ export interface Issue {
 function firstWords(text: string): string {
   const letters = [...text.replace(/[`@#]/g, '').replace(/\s+/g, ' ').trim()];
   if (letters.length <= MOST_TITLE) return letters.join('');
-  return `${letters.slice(0, MOST_TITLE).join('').replace(/ [^ ]*$/, '')}...`;
+  return `${letters.slice(0, MOST_TITLE).join('').replace(/ [^ ]*$/, '').replace(/[.,:;]+$/, '')}...`;
 }
 
 /**
