@@ -493,20 +493,30 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .touch:has(.boss.won):has(#banner:not([hidden])) #radio { top: 194px; }
 }
 /* The Understudy is always on the other side of the chamber, so nothing may cover the floor or the ceiling. In a wide window,
-   messages go below the gauges. The camera keeps the rig out from under them. See room.ts. */
+   messages go to the side, one below the other. The camera keeps the rig out from under them. See room.ts. */
 @media (orientation: landscape) {
   body:not(.touch):has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) {
     top: 122px; bottom: auto; left: 16px; right: auto; width: 290px; max-width: none; margin: 0; padding: 7px 12px 9px;
   }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #toast { top: auto; bottom: 8px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #banner { left: auto; right: 16px; }
   body:not(.touch):has(.boss.two-sided:not([hidden])) .hotbar { z-index: 1; }
-  .touch:has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) {
+  .touch:has(.boss.two-sided:not([hidden])):has(#hud) :is(#radio, #toast, #banner) {
     top: 62px; bottom: auto; left: auto; right: auto; inset-inline-start: 4px; width: 154px; max-width: none; padding: 4px 7px 5px; font-size: 12px; text-align: start;
   }
-  .touch.lefty:has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) { top: 90px; left: auto; right: 4px; }
+  .touch.lefty:has(.boss.two-sided:not([hidden])):has(#hud) :is(#radio, #toast, #banner) { top: 90px; left: auto; right: 4px; }
+  .touch:is(.lefty, *):has(.boss.two-sided:not([hidden])):has(#hud) #toast { top: auto; bottom: 58px; }
+  .touch:has(.boss.two-sided:not([hidden])):has(#radio:not([hidden])) #banner { margin-top: 131px; }
   .touch:has(.boss.two-sided:not([hidden])) #radio :is(p, .radio-from) { font-size: 12px; }
+}
+@media (orientation: portrait) {
+  .touch:has(.boss.two-sided:not([hidden])):has(#hud) #toast { top: auto; bottom: 62px; left: 12px; right: auto; width: 210px; transform: none; font-size: 13px; text-align: start; }
+  .touch.lefty:has(.boss.two-sided:not([hidden])):has(#hud) #toast { left: auto; right: 12px; }
 }
 @media (max-height: 600px) and (orientation: landscape) {
   body:not(.touch):has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) { top: 66px; left: 8px; width: 200px; padding: 4px 9px 5px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #toast { top: auto; bottom: 62px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #banner { left: auto; right: 8px; width: 170px; }
 }
 /* Steering without the joypad. A ring shows the finger and fills up before the rig digs down, and an arrow shows where the rig goes. */
 .steer-mark, .steer-arrow { position: absolute; top: 0; left: 0; width: 0; height: 0; }

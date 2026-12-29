@@ -11,7 +11,7 @@ import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, typ
  * knock it onto its back.
  */
 export const UNDERSTUDY = {
-  hp: 1_280,
+  hp: 1_220,
   halfWidth: 1.4,
   halfHeight: 1,
   /** On its back, it is lower. */
@@ -53,7 +53,7 @@ export const UNDERSTUDY = {
   throwDamage: 44,
   /** After a charge, it lies on the other side, and the driver has to come over first. */
   mineSeconds: 1.2,
-  drillDamagePerSecond: 9,
+  drillDamagePerSecond: 9.6,
   /** Each time that it falls for a charge, it gets up sooner. */
   fooledShare: 0.88,
   leastDown: 1.8,

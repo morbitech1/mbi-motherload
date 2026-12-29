@@ -113,7 +113,14 @@ function drawGuard(ctx: Ctx, u: Understudy, time: number): void {
   ctx.restore();
 }
 
-/** The Understudy in the middle of its own box, with its feet to the side to which it falls. */
+/** Where its feet point. They turn to the rig as soon as they show something, also while it still holds on to its side. */
+export function feetOf(u: Understudy): 1 | -1 {
+  const { act, way } = u;
+  const isEarly = act.kind === 'cross' && !act.falls && act.age >= act.shows;
+  return isEarly || isLying(u) ? (way > 0 ? -1 : 1) : way;
+}
+
+/** The Understudy in the middle of its own box. */
 export function drawUnderstudy(ctx: Ctx, g: Game, u: Understudy, time: number): void {
   if (u.mode === 'fallen') return;
   const { act } = u;
@@ -125,7 +132,7 @@ export function drawUnderstudy(ctx: Ctx, g: Game, u: Understudy, time: number): 
   const y = lies ? standsAt(u.way) + u.way * (UNDERSTUDY.halfHeight - UNDERSTUDY.lyingHeight * 0.5 - 0.1) : u.y - u.way * hop;
   ctx.save();
   ctx.translate(u.x + (shakes ? Math.sin(time * 70) * 0.05 : 0), y);
-  ctx.scale(1, u.way * (lies ? -1 : 1));
+  ctx.scale(1, feetOf(u));
   if (act.kind === 'dash' || act.kind === 'charge' || act.kind === 'rev' || (act.kind === 'sign' && act.trick === 'dash')) {
     ctx.save();
     ctx.scale(u.facing, 1);
