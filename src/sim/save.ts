@@ -357,8 +357,8 @@ function parseAttack(value: Record<string, unknown>): Attack {
 
 const parseBossState = (b: Record<string, unknown>): BossState => ({
   mode: 'fighting', saidHalf: b['saidHalf'] === true, hurtFlash: num(b, 'hurtFlash'), braced: num(b, 'braced', 0, BRACE_SECONDS),
-  // Older saves did not count them.
-  blasts: b['blasts'] === undefined ? 0 : Math.floor(num(b, 'blasts')),
+  // Older saves do not have it.
+  blasted: count(b['blasted']),
 });
 
 /** The Keeper began with this much health when saves did not say how much. */

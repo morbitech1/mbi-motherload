@@ -43,9 +43,9 @@ export class Effects {
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
 
   label(x: number, y: number, text: string, color: string, life = 1.3): void {
-    // Stack labels that would start on top of each other.
-    const line = this.labels.filter((l) => Math.abs(l.x - x) < 1.5 && l.age < 0.45).length;
-    this.labels.push({ x, y, line, text, color, age: 0, life });
+    // Labels that start close to each other stack, or one would cover the other. The longer they are, the further they reach.
+    const near = this.labels.filter((l) => l.age < 0.45 && Math.abs(l.y - y) < 1.5 && Math.abs(l.x - x) < Math.max(1.5, (l.text.length + text.length) * 0.1));
+    this.labels.push({ x, y: Math.min(y, ...near.map((l) => l.y)), line: Math.max(0, ...near.map((l) => l.line + 1)), text, color, age: 0, life });
   }
 
   burst(x: number, y: number, count: number, colors: readonly string[], speed: number, options: Partial<Particle> = {}): void {
@@ -167,6 +167,7 @@ export class Effects {
       case 'digStart':
       case 'digRefused':
       case 'chargeSet':
+      case 'firstBlast':
       case 'blastSeen':
       case 'hitWasted':
       case 'rockHeld':
@@ -211,6 +212,8 @@ export class Effects {
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
       this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
+    } else if (event.kind === 'firstBlast') {
+      this.label(x, y - 0.7, 'The next charge will hurt it less', '#ffd27a', 2.6);
     } else if (event.kind === 'traveled' || (event.kind === 'itemUsed' && ['slingshot', 'recall', 'outpost'].includes(event.id))) {
       this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
     } else if (event.kind === 'wrecked') {

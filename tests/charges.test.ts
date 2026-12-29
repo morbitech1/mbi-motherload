@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
-import { CAP_DAMAGE, ITEMS } from '../src/data/items';
+import { BREACH_DAMAGE, CAP_DAMAGE, ITEMS } from '../src/data/items';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
 import { BLAST_FADE } from '../src/sim/blasts';
 import { blastBoss, bossHealth, makeNoise, slamBoss } from '../src/sim/boss';
@@ -14,11 +15,9 @@ import { setCell } from '../src/sim/world';
 import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until } from './helpers';
 import { enterKeeper, simulateKeeper, STYLES, type Style } from './keeperPilot';
 
-const BREACH_DAMAGE = ITEMS.breach.effect.kind === 'blast' ? ITEMS.breach.effect.bossDamage : NaN;
 const EMPTY = { foam: 0, cap: 0, breach: 0 };
 /** As many as fit into the bay of a rig. */
 const FULL = { foam: MAX_ITEM_STACK, cap: MAX_ITEM_STACK, breach: MAX_ITEM_STACK } as const;
-const HARDER = { kind: 'hitWasted', why: 'It braces harder after every charge' };
 const health = (g: Game): number => bossHealth(g).reduce((sum, share) => sum + share, 0) / bossHealth(g).length;
 
 /** A fight in an empty chamber, with a rig that nothing hurts. */
@@ -40,18 +39,33 @@ function blast(g: Game, damage: number, seenBelow?: number): number {
   return hp - k.hp;
 }
 
-describe('a boss braces harder after every charge', () => {
-  it('so each one does 65% of what the one before would have done, whichever kind it is', () => {
+describe('each charge that hurts a boss makes the next ones weaker', () => {
+  it('by 35% after a breaching charge, and less after a blast cap, which is weaker itself', () => {
     const g = inFight();
     expect(BLAST_FADE).toBe(0.65);
     expect([CAP_DAMAGE, BREACH_DAMAGE]).toEqual([50, 140]);
+    expect(ITEMS).toMatchObject({ cap: { effect: { bossDamage: CAP_DAMAGE } }, breach: { effect: { bossDamage: BREACH_DAMAGE } } });
     expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140);
-    expect(blast(g, CAP_DAMAGE)).toBeCloseTo(50 * 0.65);
-    expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140 * 0.65 ** 2);
-    expect(blast(g, CAP_DAMAGE)).toBeCloseTo(50 * 0.65 ** 3);
+    expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140 * 0.65);
+    expect(blast(g, CAP_DAMAGE)).toBeCloseTo(50 * 0.65 ** 2);
+    expect(blast(g, BREACH_DAMAGE)).toBeCloseTo(140 * 0.65 ** 2 * 0.857, 0);
   });
 
-  it('but not after one that missed, that it saw coming, or that hit it while it was braced', () => {
+  it('so a driver who sets the blast caps first gets nearly as much out of a stock', () => {
+    const all = (order: readonly number[]): number => {
+      const g = inFight();
+      return order.reduce((sum, damage) => sum + blast(g, damage), 0);
+    };
+    const stock = (caps: number, breaching: number): readonly [readonly number[], readonly number[]] => [Array(caps).fill(CAP_DAMAGE), Array(breaching).fill(BREACH_DAMAGE)];
+    for (const [caps, breaching] of [[5, 2], [10, 10]] as const) {
+      const [cap, breach] = stock(caps, breaching);
+      const [capsFirst, capsLast] = [all([...cap, ...breach]), all([...breach, ...cap])];
+      expect(capsFirst / capsLast).toBeGreaterThan(0.9);
+      expect(capsFirst / capsLast).toBeLessThan(1);
+    }
+  });
+
+  it('but not if it missed, if the boss saw it coming, or if it was braced', () => {
     const g = inFight();
     const k = keeperOf(g);
     blastBoss(g, k.x, k.y - KEEPER.halfHeight - 2.1, 1, 50);
@@ -63,7 +77,7 @@ describe('a boss braces harder after every charge', () => {
     expect(blast(g, 140)).toBeCloseTo(140);
   });
 
-  it('and not after one that only shook a bell of the Choir loose', () => {
+  it('and not if it only shook a bell of the Choir loose', () => {
     const g = inFight(bossAt('choir'));
     const c = choirOf(g);
     const [first] = c.bells;
@@ -84,7 +98,7 @@ describe('a boss braces harder after every charge', () => {
     if (last) expect(hit(last)).toBeCloseTo(140 * 0.65 * CHOIR.blastShare);
   });
 
-  it('and not after a slam, which is no charge and never gets weaker', () => {
+  it('but a slam does not, and never gets weaker', () => {
     const g = inFight();
     const k = keeperOf(g);
     const slam = (): number => {
@@ -104,7 +118,7 @@ describe('a boss braces harder after every charge', () => {
     const g = inFight(bossAt('listener'));
     const l = listenerOf(g);
     g.items.cap = 3;
-    const swallowed = [1, 2, 3].map(() => {
+    const swallowed = [0, 1, 2].map(() => {
       until(g, () => l.braced === 0 && l.act.kind === 'roam');
       Object.assign(g.rig, { x: 20.5, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0, fuel: maxFuel(g) });
       expect(useItem(g, 'cap')).toBe(true);
@@ -118,67 +132,62 @@ describe('a boss braces harder after every charge', () => {
     });
     const [first = 0, ...others] = swallowed;
     expect(first).toBeGreaterThanOrEqual(50);
-    expect(others).toEqual([expect.closeTo(first * 0.65), expect.closeTo(first * 0.65 ** 2)]);
+    expect(others).toEqual([1, 2].map((before) => expect.closeTo(first * 0.65 ** (before * 50 / 140))));
   });
 
-  it('until a new fight begins', () => {
-    const g = inFight();
-    blast(g, 140);
+  it.each(BOSS_KINDS)('until a new fight begins: %s', (kind) => {
+    const g = inFight(bossAt(kind));
+    g.boss.blasted = 190;
     g.rig.y = CEILING - 40;
     run(g, 0.1);
-    expect(g.boss).toMatchObject({ mode: 'asleep', blasts: 0 });
-    expect(createGame(2).boss.blasts).toBe(0);
+    expect(g.boss).toMatchObject({ mode: 'asleep', blasted: 0 });
+    expect(createGame(2, undefined, bossAt(kind)).boss.blasted).toBe(0);
   });
 
-  it('and says so once in a fight, at the first charge that did less', () => {
+  it('and the game says so once in a fight, before the second one', () => {
     const g = inFight();
     const said = (hit: () => unknown): number => {
       g.events.length = 0;
       hit();
-      return g.events.filter((e) => e.kind === 'hitWasted' && e.why === HARDER.why).length;
+      return g.events.filter(({ kind }) => kind === 'firstBlast').length;
     };
-    expect([1, 2, 3, 4].map(() => said(() => blast(g, 50)))).toEqual([0, 1, 0, 0]);
+    expect(said(() => blast(g, 50, CEILING))).toBe(0);
+    expect([1, 2, 3].map(() => said(() => blast(g, 50)))).toEqual([1, 0, 0]);
   });
 
-  it('but does not say so when that charge beats it', () => {
+  it('but does not say so when the first one beats it', () => {
     const g = inFight();
-    blast(g, 50);
     keeperOf(g).hp = 1;
     blast(g, 50);
     expect(g.boss.mode).not.toBe('fighting');
-    expect(g.events).not.toContainEqual(HARDER);
+    expect(g.events.map(({ kind }) => kind)).not.toContain('firstBlast');
   });
 });
 
 describe('a save in the middle of a fight', () => {
-  function reload(g: Game, blasts: unknown): Game {
+  function reload(g: Game, edit: (fight: Record<string, unknown>) => void = () => {}): Game {
     const data = JSON.parse(serialize(g));
-    if (blasts !== 'as it is') data.fight.blasts = blasts;
+    edit(data.fight);
     const loaded = loadGame({ getItem: () => JSON.stringify(data), setItem: () => {}, removeItem: () => {} });
     if (loaded.kind !== 'loaded') throw new Error('the save did not load');
     return loaded.game;
   }
 
-  it.each(['keeper', 'choir', 'listener'] as const)('knows how many charges hurt the boss: %s', (kind) => {
+  it.each(BOSS_KINDS)('knows how much the charges have hurt the boss: %s', (kind) => {
     const g = inFight(bossAt(kind));
-    g.boss.blasts = 3;
-    expect(reload(g, 'as it is').boss).toMatchObject({ mode: 'fighting', kind, blasts: 3 });
+    g.boss.blasted = 190;
+    expect(reload(g).boss).toMatchObject({ mode: 'fighting', kind, blasted: 190 });
   });
 
-  it('from before the game counted them starts at none', () => {
+  it('from before the game counted this starts at zero', () => {
     const g = inFight();
-    g.boss.blasts = 3;
-    keeperOf(g).hp = 700;
-    // JSON leaves out what is undefined.
-    expect(reload(g, undefined).boss).toMatchObject({ mode: 'fighting', hp: 700, blasts: 0 });
+    Object.assign(keeperOf(g), { hp: 700, blasted: 190 });
+    expect(reload(g, (fight) => { delete fight['blasted']; }).boss).toMatchObject({ mode: 'fighting', hp: 700, blasted: 0 });
   });
 
-  it('with a broken count never makes a charge stronger', () => {
+  it('goes on if the number is broken, and no charge is stronger than the first one', () => {
     const g = inFight();
-    expect(reload(g, -5).boss.blasts).toBe(0);
-    expect(reload(g, 1.5).boss.blasts).toBe(1);
-    // Only the trip is lost.
-    for (const broken of ['three', null, []]) expect(reload(g, broken)).toMatchObject({ boss: { mode: 'asleep', blasts: 0 }, rig: { x: WORLD.spawnX } });
+    for (const broken of [-500, 'much', null, []]) expect(reload(g, (fight) => { fight['blasted'] = broken; }).boss).toMatchObject({ mode: 'fighting', blasted: 0 });
   });
 });
 
@@ -215,7 +224,7 @@ describe('ten breaching charges and ten blast caps that all hit', () => {
     const { hits, left } = bombard(g, () => (k.mode === 'fighting' ? [k.x, k.y - KEEPER.halfHeight - RIG.halfHeight] : null));
     expect(hits).toBe(ALL);
     expect(left).toBeGreaterThan(3 / 4);
-    expect((1 - left) * KEEPER.maxHp).toBeCloseTo(396.5, 0);
+    expect((1 - left) * KEEPER.maxHp).toBeCloseTo(398.3, 0);
   });
 
   it('leave more than half of the Choir', () => {

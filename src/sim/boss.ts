@@ -1,9 +1,9 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
+import { countBlast, fadedDamage } from './blasts';
 import { CAP_DAMAGE } from '../data/items';
 import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
-import { countBlast, fadedDamage } from './blasts';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, Game } from './state';
@@ -182,7 +182,7 @@ export function blastBoss(g: Game, x: number, y: number, radius: number, damage:
   const before = healthLeft(g);
   hitBoss(g, x, y, radius, fadedDamage(g.boss, damage), seenBelow);
   // One that missed, that the boss saw coming, or that only shook a bell loose does not count.
-  if (healthLeft(g) < before) countBlast(g, g.boss);
+  if (healthLeft(g) < before) countBlast(g, g.boss, damage);
 }
 
 /** What the weight of the rig does to the boss that it landed on. The top of what it hit is at this row. */

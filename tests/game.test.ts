@@ -539,7 +539,7 @@ describe('the Keeper', () => {
     run(g, 2.9);
     expect(blast()).toBe(0);
     run(g, 0.2);
-    expect(blast()).toBe(50 * BLAST_FADE);
+    expect(blast()).toBeCloseTo(50 * BLAST_FADE ** (50 / 140));
     const before = keeperOf(g).hp;
     climbOn(g);
     run(g, 0.5, { down: true });

@@ -261,6 +261,7 @@ export class Sound {
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
       case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
       case 'caught': // The damage has a sound.
+      case 'firstBlast':
       case 'shocked': return;
       case 'bossHurt': this.tone(700 + Math.random() * 300, 300, 0.07, 0.1, 'square'); return;
       case 'bossFell': [0, 5, 9, 12, 17].forEach((s, i) => this.tone(196 * 2 ** (s / 12), 196 * 2 ** (s / 12), 1.4, 0.2, 'triangle', i * 0.2)); return;

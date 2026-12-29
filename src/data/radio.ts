@@ -53,7 +53,7 @@ const FIRST = [
   { id: 'd255', from: 'Quill', trigger: { kind: 'depth', row: 255 }, text: 'Quill here. Gas pockets start at this depth. They look like plain ground until your drill lights them. Watch for thin bubbles in the rock.' },
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Put it into the shield. Whatever is down there hits hard, and behind a thin one that is a real fight.' },
-  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
+  { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. The first one hurts it the most. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
   { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
@@ -173,7 +173,7 @@ const RETURNS = {
   keeper: {
     d80: unknown('...it is building itself again. It does not know how to stop.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
-    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. There is nobody in it. I looked, and I am here. Set charges one by one, from close up. My ballast hurts its back like a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. Nobody is in it. I looked, and I am here. Set charges from close up. The first hurts most. My ballast hurts its back like a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill('That is the Keeper again. Land on its back and drill, and fly up when the spines glow.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),

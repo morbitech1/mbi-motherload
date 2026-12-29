@@ -441,6 +441,23 @@ describe('the scene', () => {
       expect(texts(fx)).toContain('Ironstone needs Twin-cone bore');
     });
 
+    // The Listener swallows a charge near the rig, breaks out, and hits it, all in the same moment.
+    it.each([
+      ['in the hole', 0, 0], ['beside it', 2.5, 0], ['on the other side, a bit higher', -4, -0.6], ['a bit lower', 3, 0.7], ['just below it', 1, 1],
+    ])('and keeps words apart that come at the same time, with the rig %s', (_, dx, dy) => {
+      const g = gameAt(10, 60);
+      const { x, y } = g.rig;
+      const [swallowed, first, hurt] = [{ kind: 'swallowed', x: x - dx, y: y + 0.5 - dy }, { kind: 'firstBlast' }, { kind: 'hurt', amount: 30, cause: 'listener' }] as const satisfies readonly GameEvent[];
+      for (const events of [[swallowed, first, hurt], [hurt, swallowed, first]]) for (const scale of [1, 1.6]) {
+        const fx = play(g, events);
+        const ctx = makeContext(100, 100);
+        fx.drawLabels(ctx, scale);
+        const rows = ctx.calls.filter(({ name }) => name === 'translate').map(({ args }) => Number(args[1])).sort((a, b) => a - b);
+        expect(rows).toHaveLength(3);
+        for (const [i, row] of rows.slice(1).entries()) expect(row - (rows[i] ?? 0)).toBeGreaterThan(0.3 * scale);
+      }
+    });
+
     it('and names what a slam has lost', () => {
       expect(texts(play(gameAt(10, 60), [{ kind: 'lost', what: 'Cobalt', x: 10.5, y: 61.5 }, { kind: 'lost', what: 'Echo', x: 10.5, y: 62.5 }]))).toEqual(['Cobalt lost', 'Echo lost']);
     });
