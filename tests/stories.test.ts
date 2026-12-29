@@ -20,6 +20,10 @@ const say = (number: number, id: string): string => radioFor(number).find((messa
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
 describe('the radio in every run', () => {
+  it('never says that a boss gets stronger by itself', () => {
+    for (const number of NUMBERS) expect(all(number)).not.toMatch(/stronger|than the last time|always does|each time/i);
+  });
+
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));

@@ -145,7 +145,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   d100: quill('500 meters. Bonus sent. The form comes with your name printed on it now.'),
   d195: bellwether('Magma below. Steer around it, or bring good cooling and a thick hull. Bonus sent.'),
   d320: bellwether('1,600 meters. Bonus sent. The record was yours already.'),
-  d400: quill('It hums louder than the last time. It always does. Here is the advance from head office. Armor up.'),
+  d400: quill('That hum again. My coffee makes rings before I even hear it. Here is the advance from head office. Armor up.'),
   echo: unknown('...another one. Keep it. When this run is over, echoes buy upgrades that last.'),
   tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
   doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
