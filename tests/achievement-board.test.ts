@@ -8,8 +8,8 @@ import { ITEM_IDS } from '../src/data/items';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { finishGear, finishJob, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, newGame, place, play, reload, tap, up } from './page';
+import { finishGear, finishJob, hurtKeeper, putInCell } from './helpers';
+import { begin, button, currentGame, down, fitWindow, menuTitle, newGame, place, play, reload, tap, up } from './page';
 
 let game: Game;
 const ring = vi.spyOn(Sound.prototype, 'unlock');
@@ -55,35 +55,64 @@ beforeEach(() => {
 });
 afterEach(() => { document.querySelectorAll('#radio, #banner, #toast, #hud *').forEach((el) => { Reflect.deleteProperty(el, 'getBoundingClientRect'); }); });
 
-describe('a locked achievement', () => {
-  /** Every word that would give one away. */
-  const spoilers = (id: AchievementId): string[] => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how, `"${id}"`];
+/** The three ways to look at an achievement. A tap ends in a click. */
+const LOOKS = [
+  ['the mouse', hover],
+  ['the keyboard', (id: AchievementId) => { badge(id).focus(); }],
+  ['a tap', (id: AchievementId) => { badge(id).click(); }],
+] as const;
 
-  it('gives nothing away in the page, whatever you do with its icon', () => {
+describe('an achievement', () => {
+  it.each(LOOKS)('shows its name and how to get it before and after, for %s', (_, look) => {
+    const unlocked: readonly AchievementId[] = ['beat', 'thinChoir', 'lost'];
+    setProfile(Object.fromEntries(unlocked.map((id) => [id, { at: NOON, run: null }])));
     openBoard();
-    expect(document.querySelectorAll('.badge.locked')).toHaveLength(ACHIEVEMENT_IDS.length);
+    expect(detail()).not.toContain('Not unlocked yet');
     for (const id of ACHIEVEMENT_IDS) {
-      for (const look of [() => hover(id), () => badge(id).focus(), () => badge(id).click()]) {
-        look();
-        expect(detail()).toBe('Not unlocked yet');
-      }
-      expect(badge(id).getAttribute('aria-label')).toBe('Not unlocked yet');
-      expect(badge(id).title).toBe('');
-      expect(badge(id).textContent).toBe('');
-      const page = document.documentElement.outerHTML.toLowerCase();
-      for (const word of spoilers(id)) expect(page).not.toContain(word.toLowerCase());
+      look(id);
+      const last = unlocked.includes(id) ? 'From your earlier digging, added on May 3, 2026' : 'Not unlocked yet';
+      expect([...find('.badge-detail').children].map((part) => part.textContent), id).toEqual([ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how, last]);
+      expect(badge(id).classList.contains('shown')).toBe(true);
     }
   });
 
-  it('stays a secret while its neighbors are unlocked', () => {
-    setProfile({ beat: { at: NOON, run: null } });
+  it('is dark while it is locked, and a screen reader says its name and whether it is unlocked', () => {
+    setProfile({ quiet: { at: NOON, run: null } });
     openBoard();
-    hover('beat');
-    expect(document.querySelectorAll('.badge.locked')).toHaveLength(ACHIEVEMENT_IDS.length - 1);
-    const page = document.documentElement.outerHTML;
-    for (const id of ACHIEVEMENT_IDS.filter((other) => other !== 'beat')) {
-      for (const word of spoilers(id)) expect(page).not.toContain(word);
+    for (const id of ACHIEVEMENT_IDS) {
+      expect(badge(id).classList.contains('locked'), id).toBe(id !== 'quiet');
+      expect(badge(id).getAttribute('aria-label')).toBe(`${ACHIEVEMENTS[id].name}, ${id === 'quiet' ? 'unlocked' : 'not unlocked yet'}`);
     }
+    expect(find('.badge-detail').getAttribute('role')).toBe('status');
+  });
+
+  /** For each window, how much room the browser leaves for a line of the text, without the padding. */
+  it.each([[1280, 720, 593], [481, 800, 394], [844, 390, 176], [390, 844, 303], [320, 568, 233]])('fits into the box for its text without scrolling, at %i x %i', (width, height, room) => {
+    setProfile(Object.fromEntries(ACHIEVEMENT_IDS.map((id) => [id, { at: new Date(2026, 8, 23, 12).getTime(), run: null }])));
+    openBoard();
+    fitWindow(width, height);
+    const px = (element: Element, property: string): number => Number.parseFloat(getComputedStyle(element).getPropertyValue(property));
+    /** In a browser, an average letter in a long text is at most 0.48 of the font size wide. */
+    const linesOf = (text: string, size: number): number => {
+      let [count, line] = [1, ''];
+      for (const word of text.split(' ')) {
+        const longer = `${line} ${word}`.trim();
+        if (longer.length * size * 0.48 > room) { count++; line = word; } else line = longer;
+      }
+      return count;
+    };
+    const box = find('.badge-detail');
+    for (const id of ACHIEVEMENT_IDS) {
+      hover(id);
+      const tall = [...box.children].map((part) =>
+        linesOf(part.textContent ?? '', px(part, 'font-size')) * px(part, 'line-height') + px(part, 'margin-bottom'));
+      // A box scrolls by whole pixels.
+      expect(Math.round(tall.reduce((a, b) => a + b, px(box, 'padding-top') + px(box, 'padding-bottom'))), id).toBeLessThanOrEqual(px(box, 'height'));
+    }
+    // Where the text stands above the icons, an icon that comes into view must stop below it.
+    const isBeside = getComputedStyle(find('.board')).display === 'grid';
+    const line = px(find('.menu-body'), 'padding-top') + 23 + px(find('.board-side .balance'), 'margin-bottom') + px(find('.board-side'), 'padding-bottom');
+    if (!isBeside) expect(px(badge('lost'), 'scroll-margin-top')).toBeGreaterThanOrEqual(line + px(box, 'height'));
   });
 
   it('has an icon of its own without any text in it', () => {
@@ -95,15 +124,15 @@ describe('a locked achievement', () => {
 });
 
 describe('the board', () => {
-  it('shows the name, how you got it, and when, for the mouse', () => {
+  it('counts what is unlocked, and says when that was', () => {
     setProfile({ payday: { at: NOON, run: { number: 3, seconds: 4_000 } }, sale: { at: NOON, run: null } });
     openBoard();
-    expect(find('.menu-body').textContent).toContain('2 of 34');
+    expect(find('.balance').textContent).toBe(`2 of ${ACHIEVEMENT_IDS.length}. Practice does not count.`);
+    expect(ACHIEVEMENT_IDS).toHaveLength(37);
     hover('payday');
     expect(detail()).toBe(`${ACHIEVEMENTS.payday.name}${ACHIEVEMENTS.payday.how}Run 3, 1 h 6 min in, on May 3, 2026`);
     hover('sale');
     expect(detail()).toBe(`${ACHIEVEMENTS.sale.name}${ACHIEVEMENTS.sale.how}From your earlier digging, added on May 3, 2026`);
-    expect(badge('sale').getAttribute('aria-label')).toBe(ACHIEVEMENTS.sale.name);
   });
 
   it('follows the arrow keys', () => {
@@ -114,10 +143,10 @@ describe('the board', () => {
     badge('depth100').focus();
     tap('ArrowRight');
     expect(document.activeElement).toBe(badge('depth500'));
-    expect(detail()).toContain('You reached 500 m.');
+    expect(detail()).toContain('Reach 500 m.');
     tap('ArrowDown');
-    expect(document.activeElement).toBe(button('badge-10'));
-    expect(detail()).toBe('Not unlocked yet');
+    expect(document.activeElement).toBe(badge('choir'));
+    expect(detail()).toBe(`${ACHIEVEMENTS.choir.name}${ACHIEVEMENTS.choir.how}Not unlocked yet`);
   });
 
   it('does not draw the menu again or move the focus when the mouse moves over it', () => {
@@ -139,7 +168,7 @@ describe('the board', () => {
     setProfile({ sale: { at: NOON, run: null } });
     open();
     expect(menuTitle()).toBe(title);
-    expect(button('achievements').textContent).toBe('Achievements1 of 34');
+    expect(button('achievements').textContent).toBe('Achievements1 of 37');
     for (const close of [() => tap('Escape'), () => button('close').click()]) {
       button('achievements').click();
       expect(menuTitle()).toBe('Achievements');
@@ -415,6 +444,19 @@ describe('the banner', () => {
     expect(banner()).toBeNull();
     expect(ring).not.toHaveBeenCalled();
     expect(localStorage.getItem('gravelheart.profile')).toBe(before);
+  });
+});
+
+describe('a win with a thin shield', () => {
+  it.each([[2, ['thinKeeper']], [0, ['thinKeeper', 'curtain']], [3, []]] as const)('brings what it is worth with tier %i, counted from 0', (cooling, thin) => {
+    Object.assign(game.rig, { x: 5.5, y: WORLD.soilRows + 3, vy: 0, grounded: false, mercy: 1e6 });
+    game.upgrades.cooling = cooling;
+    play(0.1);
+    hurtKeeper(game, 1e6);
+    play(0.1);
+    const { achievements } = loadProfile(localStorage);
+    expect(achievements.beat).toBeDefined();
+    expect(ACHIEVEMENT_IDS.filter((id) => achievements[id] && ACHIEVEMENTS[id].goal.kind === 'thinShield')).toEqual(thin);
   });
 });
 

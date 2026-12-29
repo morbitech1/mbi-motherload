@@ -17,7 +17,7 @@ const whenText = ({ at, run }: Unlock): string => (run
   ? `Run ${run.number}, ${formatTime(run.seconds)} in, on ${formatDay(at)}`
   : `From your earlier digging, added on ${formatDay(at)}`);
 
-/** Nothing here may tell what a locked achievement is, except for the shape of its icon. That goes for attributes too. */
+/** A locked achievement shows its name and how to get it too, so a driver can play for it. */
 export function achievementsView(store: SaveStore, onClose: () => void): MenuView {
   const { achievements } = loadProfile(store);
   const detail = h('div', { class: 'badge-detail' },
@@ -26,13 +26,12 @@ export function achievementsView(store: SaveStore, onClose: () => void): MenuVie
   const badges = ACHIEVEMENT_IDS.map((id, i) => {
     const unlock = achievements[id];
     const badge = h('button', { class: unlock ? 'badge' : 'badge locked', key: `badge-${i}` }, badgeIcon(id));
-    badge.setAttribute('aria-label', unlock ? ACHIEVEMENTS[id].name : 'Not unlocked yet');
+    const { name, how } = ACHIEVEMENTS[id];
+    badge.setAttribute('aria-label', `${name}, ${unlock ? 'unlocked' : 'not unlocked yet'}`);
     // This changes the text only. Drawing the menu again would move the focus and the scroll position.
     const show = (): void => {
       for (const other of badges) other.classList.toggle('shown', other === badge);
-      detail.replaceChildren(...(unlock
-        ? [h('h3', {}, ACHIEVEMENTS[id].name), h('p', {}, ACHIEVEMENTS[id].how), h('p', { class: 'dim' }, whenText(unlock))]
-        : [h('p', {}, 'Not unlocked yet')]));
+      detail.replaceChildren(h('h3', {}, name), h('p', {}, how), h('p', { class: 'dim' }, unlock ? whenText(unlock) : 'Not unlocked yet'));
     };
     for (const kind of ['pointerenter', 'focus', 'click']) badge.addEventListener(kind, show);
     return badge;
@@ -40,7 +39,7 @@ export function achievementsView(store: SaveStore, onClose: () => void): MenuVie
   return {
     title: 'Achievements', className: 'large', onClose,
     body: [h('div', { class: 'board' },
-      h('div', { class: 'board-side' }, h('p', { class: 'balance' }, h('strong', {}, countText(store))), detail),
+      h('div', { class: 'board-side' }, h('p', { class: 'balance' }, h('strong', {}, countText(store)), '. Practice does not count.'), detail),
       h('div', { class: 'badges' }, ...badges))],
   };
 }

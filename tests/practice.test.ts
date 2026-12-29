@@ -84,6 +84,7 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBeNull();
       const g = currentGame();
       expect(g.bossNumber).toBe(1);
+      g.upgrades.cooling = 0; // A win with this shield would bring achievements in the real game.
       expect(document.querySelector('.purse')?.textContent).toMatch(/^Practice.*Nothing counts/);
       Object.assign(g.rig, { y: WORLD.soilRows + 3, hull: 1e6 });
       play(1);

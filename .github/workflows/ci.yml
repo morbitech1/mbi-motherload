@@ -26,7 +26,8 @@ jobs:
     name: Types, build, and tests
     if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # A run that hits this limit also keeps the game from being published, so it leaves room for more tests.
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -42,7 +43,8 @@ jobs:
         env:
           # The reports that players send name it. For a pull request, github.sha is a merge that is on no branch.
           VITE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      - run: npm test
+      # Vitest leaves one processor free by default, and this machine has only two.
+      - run: npm test -- --maxWorkers=100%
         # A failed build should not hide failed tests.
         if: ${{ !cancelled() }}
       # Finds a broken publishing setup here, before it reaches master. This uploads nothing.

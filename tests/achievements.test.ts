@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
-import { BOSS_NAMES } from '../src/data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, type BossKind } from '../src/data/bosses';
+import { ECHO, echoesAt } from '../src/data/echoes';
+import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { JOB_KINDS, JOB_LEVEL, JOB_OPENS, type JobKind } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERKS } from '../src/data/perks';
 import { checkAchievements, watchGame, type Watch } from '../src/sim/achievements';
-import { hurtBell } from '../src/sim/choir';
+import { CHOIR, hurtBell } from '../src/sim/choir';
 import { hurtListener, LISTENER } from '../src/sim/listener';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
@@ -111,6 +113,16 @@ function wearListenerDown(d: Driver): void {
   d.look();
 }
 
+const endListener = (d: Driver): void => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); };
+const endKeeper = (d: Driver): void => { hurtKeeper(d.g, 1); d.look(); };
+
+/** For each boss, how to leave it with one point and how to take that. */
+const LAST_BLOWS: Readonly<Record<BossKind, readonly [wear: (d: Driver) => void, end: (d: Driver) => void]>> = {
+  keeper: [wearKeeperDown, endKeeper],
+  choir: [wearChoirDown, breakLastBell],
+  listener: [wearListenerDown, endListener],
+};
+
 /** Takes every job on the board and finishes some of them. None is collected yet. */
 function finishJobs(g: Game, kinds: readonly JobKind[] = JOB_KINDS): void {
   for (const job of g.jobs) {
@@ -185,11 +197,15 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   },
   beat: {
     almost: wearKeeperDown,
-    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+    now: endKeeper,
   },
   quiet: {
     almost: wearKeeperDown,
-    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+    now: endKeeper,
+  },
+  thinKeeper: {
+    almost: wearKeeperDown,
+    now: endKeeper,
   },
   hum: {
     boss: 1,
@@ -206,6 +222,11 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     almost: wearChoirDown,
     now: breakLastBell,
   },
+  thinChoir: {
+    boss: 1,
+    almost: wearChoirDown,
+    now: breakLastBell,
+  },
   rumble: {
     boss: 2,
     almost: (d) => d.visit(10, WORLD.soilRows - 1),
@@ -214,16 +235,21 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   listener: {
     boss: 2,
     almost: wearListenerDown,
-    now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
+    now: endListener,
   },
   untouched: {
     boss: 2,
     almost: wearListenerDown,
-    now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
+    now: endListener,
+  },
+  thinListener: {
+    boss: 2,
+    almost: wearListenerDown,
+    now: endListener,
   },
   curtain: {
     almost: wearKeeperDown,
-    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+    now: endKeeper,
   },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
@@ -350,17 +376,42 @@ describe('every achievement', () => {
     expect(later.got.filter((got) => got === id)).toEqual([id]);
   });
 
-  it('is only for the first shield if it is about that, and any boss counts', () => {
-    for (const [bossNumber, wear, end] of [[0, CASES.beat.almost, CASES.beat.now], [1, wearChoirDown, breakLastBell], [2, wearListenerDown, CASES.listener.now]] as const) {
-      for (const cooling of [0, 1, 4, 6]) {
-        const d = new Driver(makeStore(), plainGame(1, bossNumber));
-        d.g.upgrades.cooling = cooling;
-        wear(d);
-        end(d);
-        expect(d.g.boss.mode).toBe('fallen');
-        expect(d.has('curtain'), `boss ${bossNumber}, shield ${cooling + 1}`).toBe(cooling === 0);
-      }
+  const THIN = { keeper: 'thinKeeper', choir: 'thinChoir', listener: 'thinListener' } as const satisfies Record<BossKind, AchievementId>;
+  /** The achievements about the shield that a win over a boss brings. */
+  const shieldWins = (bossNumber: number, cooling: number): readonly AchievementId[] => {
+    const d = new Driver(makeStore(), plainGame(1, bossNumber));
+    d.g.upgrades.cooling = cooling;
+    const [wear, end] = LAST_BLOWS[d.g.boss.kind];
+    wear(d);
+    end(d);
+    expect(d.g.boss.mode).toBe('fallen');
+    return d.got.filter((id) => ACHIEVEMENTS[id].goal.kind === 'thinShield');
+  };
+
+  it.each(BOSS_KINDS)('about a thin shield takes tier 3 or lower and the boss that it names, and Curtain call any boss with tier 1: %s', (kind) => {
+    const first = BOSS_KINDS.indexOf(kind);
+    // At the first strength, and at the last one.
+    for (const bossNumber of [first, first + BOSS_KINDS.length * 3]) {
+      expect(PARTS.cooling.tiers.map((_, cooling) => shieldWins(bossNumber, cooling))).toEqual([[THIN[kind], 'curtain'], [THIN[kind]], [THIN[kind]], [], [], [], []]);
     }
+  });
+
+  it('about a thin shield does not come for a win from before the game looked at the shield', () => {
+    const d = new Driver(makeStore(), plainGame());
+    wearKeeperDown(d);
+    hurtKeeper(d.g, 1);
+    d.store.data.delete(PROFILE);
+    const later = new Driver(d.store, d.g);
+    expect(later.earlier).toContain('beat');
+    d.g.events.length = 0;
+    later.drive(1);
+    expect([later.has('thinKeeper'), later.has('curtain')]).toEqual([false, false]);
+  });
+
+  it('about a thin shield stands next to its boss, and Curtain call after all of them', () => {
+    const about = ACHIEVEMENT_IDS.flatMap((id) => { const { goal } = ACHIEVEMENTS[id]; return goal.kind === 'thinShield' || goal.kind === 'bossAwake' || goal.kind === 'bossBeaten' ? [goal.boss ?? 'any'] : []; });
+    expect(about).toEqual([...BOSS_KINDS.flatMap((kind) => about.filter((boss) => boss === kind)), 'any']);
+    for (const kind of BOSS_KINDS) expect(ACHIEVEMENT_IDS.indexOf(THIN[kind])).toBe(ACHIEVEMENT_IDS.findLastIndex((id) => { const { goal } = ACHIEVEMENTS[id]; return 'boss' in goal && goal.boss === kind; }));
   });
 
   it('about every part does not wait for the seventh tier of the shield', () => {
@@ -377,36 +428,61 @@ describe('every achievement', () => {
   it('has a name and a text of its own', () => {
     const texts = ACHIEVEMENT_IDS.flatMap((id) => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how]);
     expect(new Set(texts).size).toBe(ACHIEVEMENT_IDS.length * 2);
-    for (const id of ACHIEVEMENT_IDS) expect(ACHIEVEMENTS[id].how, id).toMatch(/^You .*\.$/);
+  });
+
+  it('says what to do, so its text reads well before and after, and it leaves the story out', () => {
+    for (const id of ACHIEVEMENT_IDS) {
+      const { name, how } = ACHIEVEMENTS[id];
+      expect(how, id).toMatch(/^(Beat|Break|Collect|Come|Dig|Drill|End|Finish|Fit|Get|Have|Lose|Reach|Sell|Set|Touch|Use) .*\.$/);
+      expect(`${name} ${how}`, id).not.toMatch(/Quill|heartstone/i);
+    }
   });
 });
 
 describe('the text of an achievement', () => {
   const meters = (row: number): string => `${formatInt(row * WORLD.metersPerRow)} m`;
-  const WORDS: Readonly<Record<number, string>> = { 0.1: 'a tenth', 0.5: 'half a liter', 1: 'a job', 4: 'all four', 10: 'ten', 20: 'twenty' };
+  const WORDS: Readonly<Record<number, string>> = { 0.1: 'a tenth', 0.5: 'half a liter', 3: 'three', 4: 'four', 10: 'ten', 20: 'twenty' };
   const word = (n: number): string => WORDS[n] ?? `no word for ${n}`;
+
+  /** What must not happen, in words that leave nothing out. Every item that explodes counts as a charge. */
+  const NEVER = {
+    charge: [`let no ${ITEM_IDS.filter((id) => ITEMS[id].effect.kind === 'blast').map((id) => ITEMS[id].name.toLowerCase()).join(' or ')} go off`, 'in the whole fight'],
+    shock: ['never let the shock from the floor hit you', 'in the whole fight'],
+    hit: ['never let it hit the rig', 'in the whole fight'],
+  } as const satisfies Record<NonNullable<Extract<Goal, { kind: 'bossBeaten' }>['without']>, readonly string[]>;
 
   /** What the text has to say for the rule to be true. */
   function facts(goal: Goal): readonly string[] {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
-      case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSS_NAMES[goal.boss]}`];
-      case 'bossBeaten': return [`beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without === 'charge' ? ['No charge'] : goal.without === 'shock' ? ['never hit you'] : [])];
-      case 'thinShield': return ['a boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
-      case 'edges': return [meters(goal.row)];
-      case 'tiles': return [`${formatInt(goal.count)} tiles`];
-      case 'everyOre': return [word(ORES.length)];
-      case 'everyRelic': return [word(RELICS.length)];
-      case 'jobs': return [word(goal.count)];
+      case 'bossAwake': return [meters(WORLD.soilRows), `wake the ${BOSS_NAMES[goal.boss]}`];
+      case 'bossBeaten': return [`Beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without ? NEVER[goal.without] : goal.boss === 'choir' ? [`all ${word(CHOIR.bells)} bells`] : [])];
+      case 'thinShield': return goal.boss
+        ? [`Beat the ${BOSS_NAMES[goal.boss]} with a shield of tier ${goal.tier + 1} or lower.`]
+        : ['any boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
+      case 'edges': return ['the left and the right edge', 'in one trip', `both at ${meters(goal.row)} or deeper`];
+      // A charge clears tiles without digging them.
+      case 'tiles': return [`${formatInt(goal.count)} tiles with the drill`, 'in one run'];
+      case 'everyOre': return [`each of the ${word(ORES.length)} ores`, 'at the assay office', 'Several runs add up'];
+      case 'everyRelic': return [`all ${word(RELICS.length)} kinds`, 'Several runs add up'];
+      case 'jobs': return ['the pay', ...(goal.count === 1 ? ['a job'] : [`${word(goal.count)} jobs`, 'in one run'])];
       // The board also has equipment jobs, so the text names each kind.
-      case 'everyJobReady': return JOB_KINDS.map((kind) => `the ${kind}`);
-      case 'outposts': return [goal.all ? 'every outpost' : 'first outpost'];
-      case 'bigEcho': return [`${goal.amount} echoes`];
-      case 'topPart': return ['last tier'];
-      case 'everyPart': return ['every part', `tier ${goal.tier + 1}`];
-      case 'lowFuel': return [meters(goal.row), word(goal.liters)];
-      case 'lowHull': return [meters(goal.row), word(goal.share)];
-      case 'sale': case 'echo': case 'runEnded': case 'softLanding': case 'rigLost': return [];
+      case 'everyJobReady': return ['the pay', ...JOB_KINDS.map((kind) => `the ${kind}`), 'waiting at the same time'];
+      case 'outposts': return goal.all ? ['every outpost', 'in one run', `${word(OUTPOST.prices.length)} kits`] : ['an outpost'];
+      case 'echo': return ['an echo, a violet crystal with two rings around it', `from ${meters(ECHO.firstRow)} or deeper`];
+      case 'bigEcho': {
+        const pays = (drill: number): number => Array.from({ length: WORLD.soilRows }, (_, row) => row).findIndex((row) => echoesAt(row, drill) >= goal.amount);
+        const best = PARTS.drill.tiers.length - 1;
+        return [`${goal.amount} echoes`, 'a single crystal', pays(best - 1) < 0 ? 'the last drill' : 'no word for it', `at ${meters(pays(best))} or deeper`];
+      }
+      case 'runEnded': return ['won or lost', 'at least one echo'];
+      case 'topPart': return ['last tier of any part'];
+      case 'everyPart': return ['every part', `tier ${goal.tier + 1} or better`];
+      case 'lowFuel': return ['to town', `from ${meters(goal.row)} or deeper`, `${word(goal.liters)} of fuel or less`];
+      case 'lowHull': return ['to town', `from ${meters(goal.row)} or deeper`, `less than ${word(goal.share)} of your hull`];
+      case 'softLanding': return ['a slingshot', 'no damage until you have landed'];
+      case 'sale': return ['at the assay office'];
+      case 'rigLost': return ['Lose a rig'];
       default: {
         const _exhaustive: never = goal;
         return _exhaustive;

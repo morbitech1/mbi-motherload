@@ -595,9 +595,9 @@ describe('buttons on a touchscreen', () => {
     if (!tiles || !locked) throw new Error('no badges');
     expect(find('.badge-detail').textContent).toContain('Tap an icon');
     lift(tiles);
-    expect(find('.badge-detail').textContent).toContain('You dug 1,000 tiles in one run.');
+    expect(find('.badge-detail').textContent).toContain(ACHIEVEMENTS.tiles.how);
     lift(locked, { alone: false });
-    expect(find('.badge-detail').textContent).toBe('Not unlocked yet');
+    expect(find('.badge-detail').textContent).toBe(`${ACHIEVEMENTS.beat.name}${ACHIEVEMENTS.beat.how}Not unlocked yet`);
     expect(tiles.isConnected).toBe(true);
     lift(find('#screen .close'));
     expect(menuTitle()).toBe('Paused');
