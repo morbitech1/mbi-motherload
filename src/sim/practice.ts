@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { GEAR } from '../data/gear';
 import { PART_IDS } from '../data/parts';
-import { radioFor } from '../data/radio';
+import { radioOf } from '../data/radio';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { CELL } from './tiles';
 import { setCell } from './world';
@@ -29,6 +29,6 @@ export function practiceGame(seed: number, bossNumber: number): Game {
   Object.assign(g.rig, { x, y: WORLD.soilRows - 2.4, fuel: maxFuel(g), hull: maxHull(g) });
   g.deepestRow = WORLD.soilRows - 3;
   // The last message before the chamber tells about the boss. The older ones would only be in its way.
-  for (const { id, trigger } of radioFor(bossNumber)) if (!trigger.kind.startsWith('boss') && id !== 'd470') g.radioLog.push(id);
+  for (const { id, trigger } of radioOf(g)) if (!trigger.kind.startsWith('boss') && id !== 'd470') g.radioLog.push(id);
   return g;
 }

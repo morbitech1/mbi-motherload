@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, SLAM, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
@@ -118,10 +118,15 @@ describe('the bosses in turn', () => {
     expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener']);
     expect(NUMBERS.slice(0, 6).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
-    expect([0, 1, 2, 3, 4, 40].map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000]);
   });
 
-  it('have a quarter more health and are 7% faster each time around, up to the fourth', () => {
+  it('pay a quarter more for each strength, rounded up to fives', () => {
+    expect(BOSS_KINDS.map((kind) => [0, 1, 2, 3].map((strength) => bossPay(kind, strength)))).toEqual([
+      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750],
+    ]);
+  });
+
+  it('have a quarter more health and are 7% faster with each strength, up to the fourth', () => {
     const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => BOSS_KINDS.map(() => round));
     const strengths = expected.map((_, number) => bossStrength(number));
     for (const [i, { health, pace }] of strengths.entries()) {

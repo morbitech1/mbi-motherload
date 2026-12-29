@@ -236,7 +236,7 @@ describe('the menu that opens a save', () => {
       ['Echoes to spend', '90', '34'],
       ['Upgrade levels', '0', '8'],
       ['Achievements', '0', String(earned)],
-      ['Bosses beaten', '1', '0'],
+      ['Boss wins', '1', '0'],
       ['Time in the run', '0 h 10 min', '0 h 5 min'],
       ['Depth of the run', '1,250 m', '150 m'],
       ['Echoes in the run', '0', '17'],

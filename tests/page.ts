@@ -147,7 +147,7 @@ export function button(key: string): HTMLButtonElement {
 /** Begins a new game on the map that is already selected, as Enter does. */
 export function newGame(key = 'new'): void {
   button(key).click();
-  const map = document.querySelector('#screen .map.primary');
+  const map = document.querySelector('#screen .map-card.primary');
   if (!(map instanceof HTMLButtonElement)) throw new Error(`no map is selected in ${menuTitle() ?? 'any menu'}`);
   map.click();
 }

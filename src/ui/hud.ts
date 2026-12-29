@@ -1,6 +1,6 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
-import { bossName } from '../data/bosses';
+import { bossName, bossTitle } from '../data/bosses';
 import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { MAPS } from '../data/maps';
@@ -173,7 +173,7 @@ export class Hud {
     // Without sound, nobody could hear the rumble stop.
     const act = g.boss.kind === 'listener' && g.boss.mode === 'fighting' ? g.boss.act : null;
     const does = act?.kind === 'listen' ? ' is listening' : act?.kind === 'wake' ? ' is waking up' : act?.kind === 'rise' && act.blind ? ' hears your engine' : '';
-    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${bossName(g.bossNumber, g.bossKinds)}${does}`);
+    setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${does ? bossName(g.bossNumber, g.bossKinds) + does : bossTitle(g.bossNumber, g.bossKinds)}`);
     this.boss.classList.toggle('listening', act?.kind === 'listen');
     this.bossTracks.hidden = isWon;
     setText(this.bossPay, isWon && !this.isPractice ? `+${formatEchoes(bossEchoes(g))}` : '');

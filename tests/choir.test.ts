@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
-import { bossReward, ROUNDS } from '../src/data/bosses';
+import { ROUNDS } from '../src/data/bosses';
 import { PARTS } from '../src/data/parts';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { blastBoss, bossHealth } from '../src/sim/boss';
@@ -431,8 +431,7 @@ describe('the Choir', () => {
       expect(g.status.kind).toBe(status);
     }
     expect(g.boss.mode).toBe('fallen');
-    expect(bossEchoes(g)).toBe(bossReward(1));
-    expect(bossReward(1)).toBe(750);
+    expect(bossEchoes(g)).toBe(750);
   });
 
   it('is not beaten by a rig that was lost in the same moment', () => {

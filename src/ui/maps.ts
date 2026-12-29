@@ -1,10 +1,16 @@
-import { BOSS_KINDS, BOSS_NAMES, bossReward, type BossKind } from '../data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, bossPay, ROUNDS, strengthText, type BossKind } from '../data/bosses';
 import { MAPS } from '../data/maps';
 import { MapPictures } from '../render/mapPicture';
-import { isMapOpen, type Profile } from '../sim/profile';
+import { isMapOpen, openStrengths, type Profile } from '../sim/profile';
 import { formatEchoes, formatInt, pick } from '../util';
 import { h } from './dom';
 import type { MenuView } from './menu';
+
+/** What the driver wants to play. */
+export interface MapChoice {
+  readonly map: BossKind;
+  readonly strength: number;
+}
 
 const pictures = new MapPictures();
 
@@ -16,25 +22,39 @@ function howToOpen(profile: Profile, map: BossKind): string {
   return `Beat the ${isMapOpen(profile, before) ? `${BOSS_NAMES[before]} in` : 'boss of'} ${MAPS[before].place}.`;
 }
 
-/** A map as the driver chooses it: a press starts a run on it. A locked one only says how to open it. */
-export function mapCard(profile: Profile, map: BossKind, isMain: boolean, onStart: () => void): HTMLElement {
-  const isOpen = isMapOpen(profile, map);
+/** A button for each strength, and what the chosen one changes. `open` is how many the driver can choose. Practice has the same. */
+export const strengthRow = (key: string, strength: number, open: number, onChoose: (strength: number) => void): HTMLElement =>
+  h('div', { class: 'strengths' },
+    h('div', { class: 'strength-row' }, ...Array.from({ length: ROUNDS }, (_, i) =>
+      h('button', { class: i === strength ? 'chosen' : '', key: `${key}-${i + 1}`, disabled: i >= open, title: `Strength ${i + 1}`, onClick: () => onChoose(i) }, String(i + 1)))),
+    h('p', { class: 'dim' }, `Strength ${strength + 1}: ${strengthText(strength)}.${open < ROUNDS ? ` Beat strength ${open} to open ${open + 1}.` : ''}`));
+
+/** A press starts a run on this map. */
+export function openCard(profile: Profile, { map, strength }: MapChoice, isMain: boolean, onStart: () => void): HTMLElement {
   const { name, line } = MAPS[map];
-  const picture = h('span', { class: 'map-picture' }, pictures.of(map, isOpen));
-  if (!isOpen) {
-    return h('div', { class: 'map locked' }, picture,
-      h('span', { class: 'map-text' }, h('strong', {}, name), h('span', { class: 'dim' }, 'Locked'), h('span', {}, howToOpen(profile, map))));
-  }
-  const { wins } = profile.bosses[map];
-  return h('button', { class: isMain ? 'map primary' : 'map', key: `map-${map}`, onClick: onStart }, picture,
-    h('span', { class: 'map-text' }, h('strong', {}, name), h('span', { class: 'dim' }, line),
-      h('span', {}, `The ${BOSS_NAMES[map]} waits here. ${timesBeaten(wins)}.`),
-      h('span', { class: 'price' }, `A win pays ${formatEchoes(bossReward(BOSS_KINDS.indexOf(map)))}.`)));
+  return h('button', { class: isMain ? 'map-card primary' : 'map-card', key: `map-${map}`, onClick: onStart },
+    h('span', { class: 'map-picture' }, pictures.of(map, true)),
+    h('span', { class: 'map-text' }, h('strong', {}, name), h('span', { class: 'map-line dim' }, line),
+      h('span', {}, `The ${BOSS_NAMES[map]} waits here. ${timesBeaten(profile.bosses[map].wins)}.`),
+      h('span', { class: 'price' }, `A win pays ${formatEchoes(bossPay(map, strength))}.`)));
 }
 
-export function mapsView(profile: Profile, selected: BossKind, onStart: (map: BossKind) => void, onClose: () => void): MenuView {
+const lockedCard = (profile: Profile, map: BossKind): HTMLElement =>
+  h('div', { class: 'map locked' }, h('div', { class: 'map-card' },
+    h('span', { class: 'map-picture' }, pictures.of(map, false)),
+    h('span', { class: 'map-text' }, h('strong', {}, MAPS[map].name), h('span', { class: 'dim' }, 'Locked'), h('span', {}, howToOpen(profile, map)))));
+
+/** `choices` are the open maps, each with the strength that a press on its card starts with. */
+export function mapsView(profile: Profile, choices: readonly MapChoice[], selected: BossKind, onStart: (choice: MapChoice) => void, onStrength: (choice: MapChoice) => void, onClose: () => void): MenuView {
+  const cards = choices.map((choice) => {
+    const { map, strength } = choice;
+    const open = openStrengths(profile.bosses[map]);
+    const isMain = map === selected;
+    return h('div', { class: isMain ? 'map selected' : 'map' }, openCard(profile, choice, isMain, () => onStart(choice)),
+      open === 1 ? null : strengthRow(map, strength, open, (next) => onStrength({ map, strength: next })));
+  });
   return {
     title: 'Choose a map', className: 'maps', onClose,
-    body: [h('div', { class: 'map-list' }, ...BOSS_KINDS.map((map) => mapCard(profile, map, map === selected, () => onStart(map))))],
+    body: [h('div', { class: 'map-list' }, ...cards, ...BOSS_KINDS.slice(choices.length).map((map) => lockedCard(profile, map)))],
   };
 }

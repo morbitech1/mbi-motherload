@@ -58,9 +58,9 @@ describe('the page with ?practice=choir', () => {
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
     // The Keeper only comes back after the others.
-    button('round').click();
+    button('strength-2').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', true]);
-    for (let i = 1; i < ROUNDS; i++) button('round').click();
+    button('strength-1').click();
     expect(tells()).toBe(false);
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
@@ -108,9 +108,11 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
-      for (const meeting of ['second', 'third', 'fourth']) {
-        button('round').click();
-        expect(button('round').textContent).toBe(`StrengthAs at the ${meeting} meeting`);
+      const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];
+      for (const [i, line] of says.entries()) {
+        button(`strength-${i + 1}`).click();
+        expect(document.querySelector('.strengths p')?.textContent).toBe(`Strength ${i + 1}: ${line}.`);
+        expect(document.querySelector('.strength-row .chosen')?.textContent).toBe(String(i + 1));
       }
       button('start').click();
       play(0.1);
@@ -118,10 +120,12 @@ describe('the page with ?practice=choir', () => {
       tap('Escape');
       expect(screen()).toContain('This is practice. Nothing counts, and nothing is saved.');
       button('title').click();
-      button('round').click();
-      expect(screen()).toContain('As at the first meeting');
+      button('strength-1').click();
+      expect(screen()).toContain('Strength 1: ');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Choir');
+      // Its map is behind the menu already.
+      expect(currentGame()).toMatchObject({ bossNumber: 1, boss: { kind: 'choir' } });
     });
 
     it('has nothing to export, and a link with a save shows what is in the real game', async () => {
