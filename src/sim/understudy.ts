@@ -43,7 +43,7 @@ export const UNDERSTUDY = {
   lateSeconds: [0.9, 1.02],
   duelDamage: 34,
   /** A slam onto its plate throws the weight of the rig back, and a leap onto the rig has all of its own. */
-  weightDamage: 50,
+  weightDamage: 56,
   /** Its body hurts less than its weight. */
   bumpDamage: 20,
 
@@ -131,7 +131,8 @@ export type Act =
     }
   /** It is about to turn over by itself, or pretends to. */
   | { kind: 'whirl'; left: number; readonly isFalse: boolean }
-  | { kind: 'leap' }
+  /** Once it has hit the rig, it goes home from where it lands. */
+  | { kind: 'leap'; hasHit?: boolean }
   /** On the side of the rig. */
   | { kind: 'rev'; left: number; readonly dir: -1 | 1 }
   | { kind: 'charge'; left: number; readonly dir: -1 | 1 }
@@ -357,7 +358,8 @@ function meet(g: Game, u: Understudy, damage: number): void {
   const isCalm = isHomeward || isLeaving || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
   if (isCalm) return;
   const isOnPlate = rig.slamming && isAhead && u.act.kind === 'cross' && u.act.guard === 'plate';
-  hitRig(g, 'understudy', isOnPlate ? U.weightDamage : damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
+  const isHit = hitRig(g, 'understudy', isOnPlate ? U.weightDamage : damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
+  if (isHit && u.act.kind === 'leap') u.act.hasHit = true;
 }
 
 /** It stands on its side, and does something from there. */
@@ -396,6 +398,8 @@ function touchDown(g: Game, u: Understudy): void {
     return;
   }
   if (u.way !== g.flip.pull) { rest(g, u); return; }
+  // It got what it came for. Its roof is only there for a driver who got out of its way.
+  if (u.act.kind === 'leap' && u.act.hasHit) { goHome(g, u); return; }
   // It is on the side of the rig now.
   const dir = g.rig.x < u.x ? -1 : 1;
   Object.assign(u, { facing: dir, vx: 0, act: { kind: 'rev', left: revSeconds(g), dir } });
@@ -607,12 +611,19 @@ function noticeTurn(g: Game, u: Understudy): void {
 
 // ---- What flies --------------------------------------------------------------
 
+/** Falls as the rig does. What still flies up when gravity turns over stops at the glass. */
+function drop(thing: { y: number; vy: number }, pull: Pull, dt: number): void {
+  thing.vy = clamp(thing.vy + pull * RIG.gravity * dt, -RIG.terminalFall, RIG.terminalFall);
+  thing.y += thing.vy * dt;
+  const roof = pull > 0 ? CEILING + 0.3 : FLOOR - 0.3;
+  if ((thing.y - roof) * pull < 0) Object.assign(thing, { y: roof, vy: 0 });
+}
+
 function stepRocks(g: Game, u: Understudy, dt: number): void {
   const { pull } = g.flip;
   u.rocks = u.rocks.filter((rock) => {
-    if (rock.dust > 0) { rock.dust -= dt; return true; }
-    rock.vy = clamp(rock.vy + pull * RIG.gravity * dt, -RIG.terminalFall, RIG.terminalFall);
-    rock.y += rock.vy * dt;
+    if (rock.dust > 0) { rock.dust = Math.max(0, rock.dust - dt); return true; }
+    drop(rock, pull, dt);
     if (touches(g, rock.x, rock.y, U.rockRadius - 0.06)) {
       hitRig(g, 'rocks', U.rockDamage, (Math.sign(g.rig.x - rock.x) || 1) * 3, pull * 2);
       return false;
@@ -628,8 +639,7 @@ function stepBombs(g: Game, u: Understudy, dt: number): void {
   const { pull } = g.flip;
   u.bombs = u.bombs.filter((bomb) => {
     if (bomb.on === null) {
-      bomb.vy = clamp(bomb.vy + pull * RIG.gravity * dt, -RIG.terminalFall, RIG.terminalFall);
-      bomb.y += bomb.vy * dt;
+      drop(bomb, pull, dt);
       const ground = pull > 0 ? FLOOR - RIG.halfHeight : CEILING + RIG.halfHeight;
       if ((ground - bomb.y) * pull <= 0) Object.assign(bomb, { y: ground, vy: 0, on: pull });
       return true;

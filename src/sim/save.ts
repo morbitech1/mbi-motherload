@@ -545,7 +545,7 @@ function parseHabit<T extends string>(u: Record<string, unknown>, key: string, k
 function parseDoing(value: Record<string, unknown>): Doing {
   const { kind } = value;
   switch (kind) {
-    case 'leap':
+    case 'leap': return { kind, hasHit: value['hasHit'] === true };
     case 'flung': return { kind };
     case 'wake':
     case 'mirror':

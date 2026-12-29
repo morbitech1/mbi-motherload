@@ -1,0 +1,645 @@
+import { describe, expect, it } from 'vitest';
+import { FLIP, RIG, WORLD } from '../src/config';
+import { CEILING, FLOOR } from '../src/sim/arena';
+import { blastBoss, dangerAt, isBossBait } from '../src/sim/boss';
+import { askFlip } from '../src/sim/flip';
+import { step, useItem } from '../src/sim/game';
+import { loadGame, serialize } from '../src/sim/save';
+import { HARDEST_HITS, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { guardOf, isLying, standsAt, UNDERSTUDY, understudyBody, understudyHealth, type Act, type Bomb, type Guard, type Understudy } from '../src/sim/understudy';
+import { bossAt, DT, plainGame, run, understudyOf, until } from './helpers';
+import { enterUnderstudy, simulate, STYLES } from './understudyPilot';
+
+const U = UNDERSTUDY;
+/** Where the middle of the rig is while it stands on the floor, or on the ceiling after a turn. */
+const DOWN = FLOOR - RIG.halfHeight;
+const UP = CEILING + RIG.halfHeight;
+
+/** The rig on the floor with the move ready, and the Understudy right above it, where it does nothing until a test says so. */
+function meet(over: Partial<Understudy> = {}, x = 20, seed = 1): { readonly g: Game; readonly u: Understudy } {
+  const g = enterUnderstudy(seed, 4);
+  const u = understudyOf(g);
+  Object.assign(g.rig, { x, y: DOWN, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
+  Object.assign(u, { mode: 'fighting', x, act: { kind: 'mirror', left: 1e9 }, ...over });
+  return { g, u };
+}
+
+/** It never shows the same feet three times in a row, so after two times it shows the others. */
+const nextGuard = (guard: Guard): Partial<Understudy> => ({ guard: { what: guard === 'claws' ? 'plate' : 'claws', times: 2 } });
+
+/** The driver turns over, and the Understudy lets go to meet them. */
+function cross(guard: Guard, over: Partial<Understudy> = {}, x = 20): { readonly g: Game; readonly u: Understudy; readonly act: Extract<Act, { kind: 'cross' }> } {
+  const { g, u } = meet({ ...nextGuard(guard), ...over }, x);
+  askFlip(g);
+  // Down has to be pressed anew after a turn.
+  run(g, 2 * DT);
+  if (u.act.kind !== 'cross') throw new Error('it did not turn over');
+  return { g, u, act: u.act };
+}
+
+/** Plays until something is so, with keys that change, and returns all events. */
+function play(g: Game, keys: () => Partial<Controls>, isDone: () => boolean, limit = 30): GameEvent[] {
+  const seen: GameEvent[] = [];
+  for (let t = 0; !isDone(); t += DT) {
+    if (t > limit) throw new Error('it never came to that');
+    step(g, { ...NO_INPUT, ...keys() }, DT);
+    seen.push(...g.events.splice(0));
+  }
+  return seen;
+}
+const toward = (g: Game, x: number): Partial<Controls> => ({ left: g.rig.x > x + 0.2, right: g.rig.x < x - 0.2 });
+const hurts = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hurt' ? [`${e.cause} ${Math.round(e.amount)}`] : []));
+const knocks = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'knockedOver' ? [e.how] : []));
+const wasted = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hitWasted' ? [e.why] : []));
+const mineAt = (x: number, over: Partial<Charge> = {}): Charge => ({ x, y: DOWN, vy: 0, item: 'cap', fuse: 1.5, on: 1, ...over }) as Charge;
+
+describe('the Understudy wakes up', () => {
+  it('when the rig comes in, and hangs still from the ceiling for as long as the driver reads', () => {
+    const g = enterUnderstudy(1, 4);
+    const u = understudyOf(g);
+    Object.assign(u, { act: { kind: 'wake', left: U.wakeSeconds } });
+    expect(u.mode).toBe('asleep');
+    until(g, () => u.mode === 'fighting', { down: true });
+    expect([u.way, u.y]).toEqual([-1, standsAt(-1)]);
+    const events = play(g, () => ({}), () => u.act.kind === 'sign');
+    expect(g.playTime).toBeGreaterThan(U.wakeSeconds);
+    expect(hurts(events)).toEqual([]);
+  });
+
+  it('starts again with a short wait and its whole health if the rig leaves', () => {
+    const { g, u } = meet({ hp: 300, fooled: 3, rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0 }] });
+    Object.assign(g.rig, { y: CEILING - 30 });
+    run(g, DT);
+    expect(u).toMatchObject({ mode: 'asleep', hp: understudyHealth(g.bossNumber), fooled: 0, rocks: [], act: { kind: 'wake', left: U.againSeconds } });
+  });
+});
+
+describe('on its side of the chamber', () => {
+  it('it stands where the rig was a moment ago, on both sides', () => {
+    const { g, u } = meet({}, 10);
+    run(g, 2, { right: true });
+    const behind = g.rig.x - u.x;
+    expect(behind).toBeGreaterThan(1);
+    expect(behind).toBeLessThan(3.5);
+    run(g, 2);
+    expect(Math.abs(g.rig.x - u.x)).toBeLessThan(0.3);
+    expect(u.y).toBe(standsAt(-1));
+  });
+
+  it('it turns over whenever the rig does, and is on the other side again after that', () => {
+    const { g, u } = meet();
+    for (const pull of [-1, 1] as const) {
+      Object.assign(g.flip, { wait: 0 });
+      askFlip(g);
+      run(g, DT);
+      play(g, () => (u.act.kind === 'cross' ? toward(g, u.x < 20 ? 30 : 10) : {}), () => u.act.kind === 'mirror' && g.rig.grounded);
+      expect([g.flip.pull, u.way, u.y]).toEqual([pull, -pull, standsAt(pull > 0 ? -1 : 1)]);
+      Object.assign(u.act, { left: 1e9 });
+    }
+  });
+
+  it('nothing hurts it on its feet, and it says so', () => {
+    const { g, u } = meet();
+    blastBoss(g, u.x, u.y, 2, 140);
+    expect(wasted(g.events)).toEqual(['Nothing hurts it while it is on its feet']);
+    expect(u.hp).toBe(understudyHealth(g.bossNumber));
+    expect(u.blasted).toBe(0);
+  });
+
+  it('it is in the way of a rig that flies up to it, which costs less than its weight', () => {
+    const { g } = meet();
+    const events = play(g, () => ({ up: true }), () => g.rig.mercy > 0);
+    expect(hurts(events)).toEqual([`understudy ${U.bumpDamage}`]);
+  });
+
+  it('it keeps away from the shaft while the rig is up there', () => {
+    const { g, u } = meet({}, 20);
+    Object.assign(g.rig, { y: CEILING - 1 });
+    for (let t = 0; t < 1.5; t += DT) { Object.assign(g.rig, { y: CEILING - 1, vy: 0 }); step(g, NO_INPUT, DT); }
+    expect(Math.abs(u.x - 20)).toBeGreaterThan(4);
+  });
+});
+
+describe('the move in this fight', () => {
+  it('is ready again after a short wait, and nowhere else', () => {
+    const { g, u } = meet();
+    askFlip(g);
+    run(g, DT);
+    expect(g.flip.wait).toBeCloseTo(U.flipWait, 1);
+    const other = plainGame(1, bossAt('understudy'));
+    Object.assign(other, { bossesBeaten: 4 });
+    Object.assign(other.rig, { y: 100 });
+    askFlip(other);
+    run(other, DT);
+    expect(other.flip.wait).toBeCloseTo(FLIP.wait, 1);
+    expect(u.mode).toBe('fighting');
+  });
+});
+
+describe('when they meet in the air', () => {
+  it('its feet show what comes, early enough for a driver who needs 0.3 seconds, and it says so', () => {
+    for (const guard of ['claws', 'plate'] as const) {
+      const { g, u, act } = cross(guard);
+      expect(guardOf(u)).toBeNull();
+      const events = play(g, () => ({}), () => guardOf(u) !== null);
+      expect(guardOf(u)).toBe(guard);
+      expect(act.age).toBeLessThanOrEqual(U.showSeconds[1] + DT);
+      expect(events).toContainEqual({ kind: 'bossWindup', attack: guard });
+      expect(act.meets - act.age).toBeGreaterThan(0.75);
+    }
+  });
+
+  it('claws slide aside, so a driver who only falls does not touch it, and gets nothing', () => {
+    const { g, u } = cross('claws');
+    const events = play(g, () => ({ down: true }), () => u.act.kind !== 'cross');
+    expect([hurts(events), knocks(events)]).toEqual([[], []]);
+  });
+
+  it('claws give way to the weight of a rig that comes down on them', () => {
+    const { g, u } = cross('claws');
+    const events = play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: true }), () => isLying(u));
+    expect([hurts(events), knocks(events)]).toEqual([[], ['duel']]);
+    // It lies where the rig falls to.
+    expect([u.way, g.flip.pull]).toEqual([-1, -1]);
+    expect(u.act).toMatchObject({ kind: 'down' });
+    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds, 1);
+  });
+
+  it('a driver who is late meets its plate instead', () => {
+    const { g, u, act } = cross('claws');
+    const events = play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: act.age > U.lateSeconds[1] }), () => u.act.kind !== 'cross' || g.rig.mercy > 0);
+    expect(knocks(events)).toEqual([]);
+    expect(hurts(events)).toEqual([`understudy ${U.duelDamage}`]);
+  });
+
+  it('but one who came first does not lose to a plate that comes after', () => {
+    const { g, u, act } = cross('claws');
+    play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: true }), () => act.outdone);
+    act.age = act.late + 0.01;
+    expect(guardOf(u)).toBe('claws');
+  });
+
+  it('a slam onto its plate costs more than any other hit of it', () => {
+    const { g, u } = cross('plate');
+    const events = play(g, () => ({ down: true }), () => g.rig.mercy > 0);
+    expect(hurts(events)).toEqual([`understudy ${U.weightDamage}`]);
+    expect(knocks(events)).toEqual([]);
+    expect(HARDEST_HITS.understudy).toBe(U.weightDamage);
+    for (const other of [U.duelDamage, U.bumpDamage, U.throwDamage, U.rockDamage, U.bombDamage, U.chargeDamage]) expect(other).toBeLessThan(U.weightDamage);
+    expect(u.hp).toBe(understudyHealth(g.bossNumber));
+  });
+
+  it('its plate hits a rig that only falls, and misses one that gets out of its way', () => {
+    const still = cross('plate');
+    expect(hurts(play(still.g, () => ({}), () => still.u.act.kind !== 'cross'))).toEqual([`understudy ${U.duelDamage}`]);
+    for (const x of [4, 20, 36]) {
+      const { g, u } = cross('plate', {}, x);
+      const events = play(g, () => toward(g, x < 20 ? 39 : 1), () => u.act.kind !== 'cross');
+      expect(hurts(events), `from column ${x}`).toEqual([]);
+    }
+  });
+
+  it('stays where it is if the driver turns back before it has let go', () => {
+    const { g, u } = cross('plate');
+    run(g, 0.05);
+    askFlip(g);
+    run(g, DT);
+    expect([g.flip.pull, u.way, u.act.kind]).toEqual([1, -1, 'mirror']);
+  });
+
+  it('never shows the same feet three times in a row', () => {
+    const { g, u } = meet();
+    const shown: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      Object.assign(u, { act: { kind: 'mirror', left: 1e9 }, way: g.flip.pull > 0 ? -1 : 1, rocks: [], bombs: [] });
+      Object.assign(g.flip, { wait: 0 });
+      askFlip(g);
+      run(g, DT);
+      if (u.act.kind === 'cross') shown.push(u.act.guard === 'claws' ? 'c' : 'p');
+    }
+    expect(shown.length).toBe(40);
+    expect(shown.join('')).not.toMatch(/ccc|ppp/);
+    expect(shown.join('')).toMatch(/cc/);
+    expect(shown.join('')).toMatch(/pp/);
+  });
+});
+
+describe('a charge that the driver leaves behind', () => {
+  it('waits for it, goes off when it lands there, and knocks it over', () => {
+    const { g, u } = cross('plate');
+    const charge = mineAt(20.5);
+    g.charges.push(charge);
+    run(g, 0.2, { right: true });
+    // Its fuse does not burn meanwhile.
+    expect(isBossBait(g, charge)).toBe(true);
+    expect(charge.fuse).toBe(1.5);
+    const events = play(g, () => ({ right: true }), () => isLying(u));
+    expect(knocks(events)).toEqual(['mine']);
+    expect([u.way, u.y]).toEqual([1, standsAt(1)]);
+    // The rig is on the other side, so it lies for longer.
+    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds + U.mineSeconds, 1);
+    run(g, 0.1);
+    expect(g.charges).toEqual([]);
+  });
+
+  it('does nothing if it lies too far from where it lands', () => {
+    const { g, u } = cross('plate');
+    g.charges.push(mineAt(20 + U.mineReach + U.slideTiles[1] + 2));
+    expect(knocks(play(g, () => ({ right: true }), () => u.act.kind !== 'cross'))).toEqual([]);
+  });
+
+  it('works for a shorter time each time, but never for less than there is time to drill', () => {
+    const times: number[] = [];
+    for (let fooled = 0; fooled < 9; fooled++) {
+      const { g, u } = cross('plate', { fooled });
+      g.charges.push(mineAt(20));
+      play(g, () => ({ right: true }), () => isLying(u));
+      expect(u.fooled).toBe(fooled + 1);
+      if (u.act.kind === 'down') times.push(u.act.left - U.mineSeconds);
+    }
+    expect(times[0]).toBeCloseTo(U.downSeconds, 1);
+    expect(times[1]).toBeCloseTo(U.downSeconds * U.fooledShare, 1);
+    expect(times.at(-1)).toBeCloseTo(U.leastDown, 1);
+  });
+
+  it('can be one of its own too', () => {
+    const own: Bomb = { x: 20.3, y: DOWN, vy: 0, on: 1, fuse: 5 };
+    const { g, u } = cross('plate', { bombs: [own] });
+    expect(knocks(play(g, () => ({ right: true }), () => isLying(u)))).toEqual(['own']);
+    expect(u.bombs).toEqual([]);
+  });
+
+  it('burns as usual on the side where it stands already, and does nothing to it there', () => {
+    const { g, u } = meet({ way: -1 });
+    const charge = mineAt(20, { on: -1, y: UP });
+    expect(isBossBait(g, charge)).toBe(false);
+    expect(isBossBait(g, mineAt(20))).toBe(true);
+    expect(u.hp).toBe(understudyHealth(g.bossNumber));
+  });
+});
+
+/** It lies on its back under the rig, for so many seconds. */
+function lying(left: number = U.downSeconds, over: Partial<Understudy> = {}): { readonly g: Game; readonly u: Understudy } {
+  const { g, u } = meet({ way: 1, y: standsAt(1), act: { kind: 'down', left }, ...over });
+  Object.assign(g.rig, { y: FLOOR - U.lyingHeight - RIG.halfHeight, grounded: true });
+  run(g, DT);
+  return { g, u };
+}
+
+describe('on its back', () => {
+  it('the drill hurts it, on the floor and on the ceiling', () => {
+    const { g, u } = lying();
+    expect(g.rig.onBoss).toBe(true);
+    run(g, 1, { down: true });
+    const lost = understudyHealth(g.bossNumber) - u.hp;
+    expect(lost).toBeGreaterThan(50);
+
+    const other = lying(U.downSeconds, { way: -1, y: standsAt(-1), rigWay: -1 });
+    Object.assign(other.g.flip, { pull: -1, left: 4, by: 'driver' });
+    Object.assign(other.g.rig, { y: CEILING + U.lyingHeight + RIG.halfHeight, vy: 0 });
+    run(other.g, DT);
+    expect(other.g.rig.onBoss).toBe(true);
+    run(other.g, 1, { down: true });
+    expect(understudyHealth(g.bossNumber) - other.u.hp).toBeCloseTo(lost, -1);
+  });
+
+  it('a charge hurts it, once every three seconds', () => {
+    const { g, u } = lying();
+    blastBoss(g, u.x, u.y, 2, 140);
+    blastBoss(g, u.x, u.y, 2, 140);
+    expect(understudyHealth(g.bossNumber) - u.hp).toBeCloseTo(140, 6);
+  });
+
+  it('it throws off a rig that is still there at the end, and rattles long enough before', () => {
+    const { g, u } = lying(1.5);
+    const events = play(g, () => ({ down: true }), () => u.act.kind !== 'down');
+    expect(hurts(events)).toEqual([`understudy ${U.throwDamage}`]);
+    expect(U.rattleSeconds).toBeGreaterThanOrEqual(0.75);
+    // The arrow points at it for as long as it rattles, and not before.
+    const early = lying(U.rattleSeconds + 0.1);
+    expect(dangerAt(early.g)).toBeNull();
+    const late = lying(U.rattleSeconds - 0.1);
+    expect(dangerAt(late.g)).toMatchObject({ x: late.u.x });
+  });
+
+  it('a rig that goes when it rattles gets away, and then it goes home', () => {
+    const { g, u } = lying(U.rattleSeconds);
+    const events = [...run(g, 0.3), ...play(g, () => ({ right: true, up: g.rig.onBoss }), () => u.act.kind === 'mirror', 5)];
+    expect(hurts(events)).toEqual([]);
+    expect(events).toContainEqual({ kind: 'bossWindup', attack: 'whirl' });
+    expect([u.way, u.y]).toEqual([-1, standsAt(-1)]);
+  });
+
+  it('takes its rocks and charges out of the way', () => {
+    const { g, u } = cross('plate', { rocks: [{ x: 33, y: CEILING + 1, vy: 0, dust: 0.4 }], bombs: [{ x: 35, y: CEILING + 1, vy: 0, on: null, fuse: 1 }] });
+    Object.assign(u, { rocks: [{ x: 33, y: FLOOR - 1, vy: 0, dust: 3 }], bombs: [{ x: 35, y: DOWN, vy: 0, on: 1, fuse: 9 }] });
+    g.charges.push(mineAt(20));
+    play(g, () => ({ right: true }), () => isLying(u));
+    expect([u.rocks, u.bombs]).toEqual([[], []]);
+  });
+
+  it('its end is the win, but not for a rig that was lost in the same moment', () => {
+    const { g, u } = lying(4, { hp: 5 });
+    run(g, 0.3, { down: true });
+    expect([u.mode, g.status.kind]).toEqual(['fallen', 'won']);
+    const lost = lying(4, { hp: 5 });
+    lost.g.status = { kind: 'wrecked', cause: 'rocks' };
+    blastBoss(lost.g, lost.u.x, lost.u.y, 2, 140);
+    expect([lost.u.mode, lost.g.status.kind]).toEqual(['fighting', 'wrecked']);
+  });
+});
+
+/** Everything that it starts in so many seconds, while the rig drives around without being hurt. */
+function story(seed: number, seconds: number, hp?: number): { readonly kinds: readonly string[]; readonly g: Game } {
+  const { g, u } = meet({ act: { kind: 'mirror', left: 0.5 }, ...(hp !== undefined && { hp }) }, 20, seed);
+  const kinds: string[] = [];
+  let last: Act | null = null;
+  for (let t = 0; t < seconds; t += DT) {
+    Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g), mercy: 1 });
+    step(g, { ...NO_INPUT, right: t % 12 < 3, left: t % 12 > 6 && t % 12 < 9 }, DT);
+    g.events.length = 0;
+    if (u.act === last) continue;
+    last = u.act;
+    if (u.act.kind === 'sign') kinds.push(u.act.trick);
+    if (u.act.kind === 'whirl' && u.way !== g.flip.pull) kinds.push(u.act.isFalse ? 'false' : 'real');
+  }
+  return { kinds, g };
+}
+
+describe('what it does from its own side', () => {
+  it('changes, and it never does the same more than twice in a row', () => {
+    const { kinds } = story(3, 150);
+    expect(new Set(kinds)).toEqual(new Set(['rocks', 'bombs', 'dash']));
+    expect(kinds.join(' ')).not.toMatch(/(\w+) \1 \1/);
+    expect(kinds.join(' ')).toMatch(/(\w+) \1/);
+  });
+
+  it('has a sign of at least 0.75 seconds each', () => {
+    for (const seconds of [...Object.values(U.signSeconds), U.whirlSeconds[0], U.revSeconds, U.rattleSeconds]) expect(seconds).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it('shakes rocks loose over the whole width, except for gaps, one of them close to the rig', () => {
+    const { g, u } = meet({ act: { kind: 'sign', trick: 'rocks', left: DT / 2, dir: 1 } });
+    for (let i = 0; i < 30; i++) {
+      Object.assign(u, { rocks: [], act: { kind: 'sign', trick: 'rocks', left: DT / 2, dir: 1 } });
+      Object.assign(g.rig, { x: 1 + (i / 29) * (WORLD.width - 2) });
+      run(g, DT);
+      expect(u.rocks.length).toBeGreaterThan(12);
+      const isFree = (x: number): boolean => u.rocks.every((rock) => Math.abs(rock.x - x) > U.rockRadius + RIG.halfWidth);
+      const near = Array.from({ length: 101 }, (_, k) => (k - 50) / 10).filter((off) => g.rig.x + off > 0.4 && g.rig.x + off < WORLD.width - 0.4 && isFree(g.rig.x + off));
+      expect(near.length, `at column ${g.rig.x.toFixed(1)}`).toBeGreaterThan(0);
+      // Dust comes first, so the driver sees where they fall.
+      for (const { dust } of u.rocks) expect(dust).toBeGreaterThanOrEqual(U.rockDust - DT);
+    }
+  });
+
+  it('a rock hurts a rig under it once, and is gone', () => {
+    const { g, u } = meet({ rocks: [{ x: 20, y: CEILING + 1, vy: 0, dust: 0.2 }] });
+    const events = run(g, 2);
+    expect(hurts(events)).toEqual([`rocks ${U.rockDamage}`]);
+    expect(u.rocks).toEqual([]);
+  });
+
+  it('its charges fall to the side of the rig, and go off after 0.9 seconds there', () => {
+    for (const off of [0, U.bombReach + RIG.halfWidth + 0.1]) {
+      const { g, u } = meet({ bombs: [{ x: 20 + off, y: CEILING + 2, vy: 0, on: null, fuse: U.bombLies }] });
+      until(g, () => u.bombs[0]?.on === 1);
+      const start = g.playTime;
+      const events = play(g, () => ({}), () => u.bombs.length === 0);
+      expect(g.playTime - start).toBeCloseTo(U.bombLies, 1);
+      expect(events.some((e) => e.kind === 'bombBurst')).toBe(true);
+      expect(hurts(events)).toEqual(off === 0 ? [`bomb ${U.bombDamage}`] : []);
+    }
+  });
+
+  it('drops two charges, and three once it is half beaten', () => {
+    for (const [hp, count] of [[1_000, 2], [200, 3]] as const) {
+      const { g, u } = meet({ hp, act: { kind: 'sign', trick: 'bombs', left: DT / 2, dir: 1 } });
+      const seen = new Set<Bomb>();
+      Object.assign(g.rig, { mercy: 9 });
+      play(g, () => ({}), () => { for (const bomb of u.bombs) seen.add(bomb); return u.act.kind === 'mirror'; });
+      expect(seen.size).toBe(count);
+    }
+  });
+
+  it('shoots along its side, and rocks fall behind it', () => {
+    const { g, u } = meet({ act: { kind: 'sign', trick: 'dash', left: DT / 2, dir: 1 } }, 10);
+    let most = 0;
+    const from = u.x;
+    play(g, () => ({}), () => { most = Math.max(most, u.rocks.length); return u.act.kind === 'mirror'; });
+    expect(u.x - from).toBeGreaterThan(U.dashTiles[0] - 0.5);
+    expect(most).toBeGreaterThan(4);
+  });
+
+  it('starts nothing that the end of a turn would cut short', () => {
+    const { g, u } = meet({ way: 1, y: standsAt(1), rigWay: -1, act: { kind: 'mirror', left: DT / 2 } });
+    Object.assign(g.flip, { pull: -1, left: 1.5, by: 'driver' });
+    Object.assign(g.rig, { y: UP });
+    run(g, 0.5);
+    expect(u.act.kind).toBe('mirror');
+  });
+
+  it('keeps what flies between the floor and the ceiling, also if gravity turns over while it is fast', () => {
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.6, vy: -9, dust: 0 }], bombs: [{ x: 9, y: CEILING + 0.6, vy: -9, on: null, fuse: 9 }] });
+    for (let t = 0; t < 0.5; t += DT) {
+      run(g, DT);
+      for (const { y } of [...u.rocks, ...u.bombs]) expect(y).toBeGreaterThanOrEqual(CEILING);
+    }
+    expect([...u.rocks, ...u.bombs].map(({ vy }) => vy > 0)).toEqual([true, true]);
+  });
+
+  it('drops what has not come loose yet when the rig turns over', () => {
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 0.3, vy: 0, dust: 0.5 }, { x: 8, y: CEILING + 5, vy: 3, dust: 0 }] });
+    askFlip(g);
+    run(g, DT);
+    expect(u.rocks.map(({ x }) => x)).toEqual([8]);
+  });
+});
+
+describe('half beaten', () => {
+  const HALF = U.hp * U.halfShare;
+
+  it('it turns over by itself or pretends to, and does not before', () => {
+    expect(story(2, 80, U.hp).kinds.filter((kind) => kind === 'real' || kind === 'false')).toEqual([]);
+    const { kinds } = story(2, 150, HALF - 1);
+    expect(new Set(kinds)).toEqual(new Set(['rocks', 'bombs', 'dash', 'real', 'false']));
+  });
+
+  it('does that after every other attack, sometimes twice in a row, and never three times', () => {
+    const signs = [2, 3, 4].map((seed) => story(seed, 120, HALF - 1).kinds.map((kind) => (kind === 'real' || kind === 'false' ? 'w' : 'a')).join(''));
+    for (const text of signs) expect(text).not.toMatch(/aa|www/);
+    expect(signs.join(' ')).toMatch(/ww/);
+  });
+
+  it('rests for less time', () => {
+    const rest = (hp: number): number => {
+      const { g, u } = meet({ hp, act: { kind: 'dash', left: 0, dir: 1, toRock: 1 } });
+      run(g, DT);
+      return u.act.kind === 'mirror' ? u.act.left : NaN;
+    };
+    expect(rest(HALF - 1)).toBeCloseTo(rest(HALF + 1) * U.hastyShare, 1);
+  });
+
+  it('a real one brings it down on the rig, for as much as a slam onto its plate', () => {
+    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.3, isFalse: false } });
+    const events = play(g, () => ({}), () => u.way === 1 && u.act.kind !== 'leap');
+    expect(hurts(events)).toEqual([`understudy ${U.weightDamage}`]);
+    // It got what it came for, so it goes home, and its roof is not open.
+    expect(u.act).toMatchObject({ kind: 'whirl', isFalse: false });
+    play(g, () => ({}), () => u.act.kind === 'mirror');
+    expect(u.way).toBe(-1);
+  });
+
+  it('a false one only shakes rocks loose, and the red arrow does not fall for it', () => {
+    const aims = [false, true].map((isFalse) => {
+      const { g } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.6, isFalse } });
+      return dangerAt(g);
+    });
+    expect(aims[0]).not.toBeNull();
+    expect(aims[1]).toBeNull();
+    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: true } });
+    run(g, DT);
+    expect([u.way, u.rocks.length > 12]).toEqual([-1, true]);
+  });
+
+  /** It came down beside the rig, which got out of its way. */
+  function visit(): { readonly g: Game; readonly u: Understudy; readonly events: readonly GameEvent[] } {
+    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.6, isFalse: false } });
+    const events = play(g, () => ({ right: true }), () => u.act.kind === 'rev');
+    return { g, u, events };
+  }
+
+  it('revs up on the side of the rig, and shoots through where the rig is', () => {
+    const { g, u, events } = visit();
+    expect(hurts(events)).toEqual([]);
+    expect(u.act.kind === 'rev' && u.act.left).toBeGreaterThanOrEqual(U.revSeconds);
+    expect(hurts(play(g, () => ({}), () => u.act.kind === 'spent'))).toEqual([`understudy ${U.chargeDamage}`]);
+  });
+
+  it('revs up for longer if this rig needs more time to fly over it', () => {
+    const slow = meet({ hp: HALF - 1, x: 12, way: 1, y: standsAt(1) - 0.02, act: { kind: 'leap' } });
+    Object.assign(slow.g.upgrades, { engine: 0 });
+    slow.g.cargo[0] = 60;
+    until(slow.g, () => slow.u.act.kind === 'rev');
+    expect(slow.u.act.kind === 'rev' && slow.u.act.left).toBeGreaterThan(U.revSeconds + 0.2);
+    const events = play(slow.g, () => ({ up: slow.g.rig.y > FLOOR - 4 }), () => slow.u.act.kind === 'spent');
+    expect(hurts(events)).toEqual([]);
+  });
+
+  it('is out of breath after that, and a slam onto its roof knocks it over. Without one, it goes home', () => {
+    const { g, u } = visit();
+    play(g, () => ({ up: g.rig.y > FLOOR - 6 }), () => u.act.kind === 'spent');
+    Object.assign(g.rig, { x: u.x, y: FLOOR - 7, vx: 0, vy: 0 });
+    const events = play(g, () => ({ down: true }), () => u.act.kind !== 'spent');
+    expect([hurts(events), knocks(events)]).toEqual([[], ['roof']]);
+    expect([u.way, isLying(u)]).toEqual([1, true]);
+
+    const other = visit();
+    play(other.g, () => ({ up: other.g.rig.y > FLOOR - 6 }), () => other.u.act.kind === 'mirror');
+    expect(other.u.way).toBe(-1);
+  });
+
+  it('shows its plate on its roof before it is out of breath, and a slam there hurts the rig', () => {
+    const { g, u } = visit();
+    expect(guardOf(u)).toBe('plate');
+    Object.assign(g.rig, { x: u.x, y: FLOOR - 7, vx: 0, vy: 0 });
+    expect(hurts(play(g, () => ({ down: true }), () => g.rig.mercy > 0))).toEqual([`understudy ${U.chargeDamage}`]);
+  });
+});
+
+describe('the chamber of the Understudy', () => {
+  it('has a floor and a ceiling of glass while it fights: no drill gets in, and no fall hurts', () => {
+    const { g } = meet({}, 8);
+    run(g, 1.5, { down: true });
+    expect(g.rig.y).toBeCloseTo(DOWN, 1);
+    Object.assign(g.rig, { y: CEILING + 2, vy: 12 });
+    expect(hurts(run(g, 1.5))).toEqual([]);
+  });
+
+  it('turns a cap that the driver sets into something it can land on, also with the real item', () => {
+    const { g, u } = meet(nextGuard('plate'));
+    g.items.cap = 1;
+    useItem(g, 'cap');
+    run(g, 0.2);
+    askFlip(g);
+    expect(knocks(play(g, () => ({ right: true }), () => isLying(u)))).toEqual(['mine']);
+  });
+});
+
+describe('a save in the fight with the Understudy', () => {
+  function load(text: string): Game {
+    const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+    if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
+    return loaded.game;
+  }
+
+  it('goes on exactly as it was, from every moment', () => {
+    const seen = new Set<string>();
+    for (const [seed, style, hp] of [[1, STYLES.quick, 600], [2, { ...STYLES.quick, hasKit: true }, 1_000], [3, STYLES.ordinary, 600], [4, { ...STYLES.quick, misses: ['whirl'] }, 600]] as const) {
+      const g = enterUnderstudy(seed, 4);
+      const u = understudyOf(g);
+      u.hp = hp;
+      simulate(g, style, 60, () => {
+        Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+        u.hp = Math.max(u.hp, 300);
+        const { act } = u;
+        const names = [
+          act.kind, ...(act.kind === 'sign' ? [act.trick] : []), ...(act.kind === 'whirl' ? [act.isFalse ? 'false' : 'real'] : []),
+          ...(act.kind === 'cross' ? [act.guard, ...(act.falls ? ['falls'] : []), ...(act.outdone ? ['outdone'] : [])] : []),
+          ...(act.kind === 'leap' && act.hasHit ? ['has hit'] : []),
+          ...u.rocks.map(({ dust }) => (dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
+          ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
+        ];
+        const fresh = names.filter((name) => !seen.has(name));
+        if (fresh.length === 0) return;
+        for (const name of fresh) seen.add(name);
+        const [one, two] = [load(serialize(g)), load(serialize(g))];
+        // A leap that has not hit says so in a save.
+        expect(two.boss, fresh.join()).toEqual(act.kind === 'leap' ? { ...u, act: { hasHit: false, ...act } } : u);
+        // The wait of a turn that still goes on is set anew in each step.
+        expect(two.flip, fresh.join()).toEqual({ ...g.flip, wait: g.flip.pull < 0 ? FLIP.wait : g.flip.wait });
+        run(one, 0.7, { right: true });
+        run(two, 0.7, { right: true });
+        const three = load(serialize(two));
+        run(one, 0.7, { left: true });
+        run(three, 0.7, { left: true });
+        expect(JSON.parse(serialize(three)).fight, fresh.join()).toEqual(JSON.parse(serialize(one)).fight);
+        expect(three.rig, fresh.join()).toEqual(one.rig);
+        expect(three.flip, fresh.join()).toEqual(one.flip);
+      });
+    }
+    for (const name of [
+      'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'has hit', 'rev', 'charge', 'spent', 'flung', 'down',
+      'dust', 'rock', 'in the air', 'on the ground', 'twice', 'fooled', 'turned',
+    ]) expect(seen, name).toContain(name);
+  });
+
+  it('loses the trip, but not the run, if something in it is damaged', () => {
+    const { g, u } = meet({ rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0 }], bombs: [{ x: 8, y: DOWN, vy: 0, on: 1, fuse: 0.4 }] });
+    u.act = { kind: 'mirror', left: 1 };
+    const text = serialize(g);
+    expect(load(text).boss.mode).toBe('fighting');
+    const broken: readonly ((fight: Record<string, unknown>) => void)[] = [
+      (f) => { f['act'] = { kind: 'dance', left: 1 }; }, (f) => { f['act'] = { kind: 'sign', trick: 'none', left: 1, dir: 1 }; }, (f) => { f['x'] = 1e9; }, (f) => { f['hp'] = -4; },
+      (f) => { f['rocks'] = 'many'; }, (f) => { f['guard'] = { what: 'socks', times: 1 }; }, (f) => { delete f['act']; },
+    ];
+    for (const [i, damage] of broken.entries()) {
+      const data = JSON.parse(text);
+      damage(data.fight);
+      const loaded = load(JSON.stringify(data));
+      expect(loaded.boss.kind, `case ${i}`).toBe('understudy');
+      expect(['asleep', 'fighting'], `case ${i}`).toContain(loaded.boss.mode);
+      // Whatever it was, the game goes on.
+      run(loaded, 1);
+      expect(Number.isFinite(loaded.rig.y) && Number.isFinite(understudyOf(loaded).x), `case ${i}`).toBe(true);
+    }
+  });
+});
+
+it('its box is as wide on its back, and lower, on the side where it lies', () => {
+  const { u } = lying();
+  const body = understudyBody(u);
+  expect(body.right - body.left).toBeCloseTo(U.halfWidth * 2, 6);
+  expect(body.bottom).toBe(FLOOR);
+  expect(body.bottom - body.top).toBeCloseTo(U.lyingHeight, 6);
+});
