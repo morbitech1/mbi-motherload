@@ -5,7 +5,7 @@ import { FLIP, RIG, SLAM } from '../src/config';
 import { radioFor } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
 import { drawFaintArrow, drawTurnClock } from '../src/render/rigArt';
-import { CEILING } from '../src/sim/arena';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
@@ -438,21 +438,99 @@ describe('Dead weight toward the ceiling on a phone', () => {
     thumb('pointerup', 0, -0.9);
   });
 
-  it('comes with two presses of a finger right above the rig, and not with one', () => {
-    document.body.classList.add('joypad-away');
+  it.each(['touch', 'mouse'])('comes with two presses right above the rig, and not with one: %s', (pointerType) => {
+    document.body.classList.toggle('touch', pointerType === 'touch');
+    document.body.classList.toggle('joypad-away', pointerType === 'touch');
     play(1);
     press();
     play(0.3);
-    point('pointerdown', 0, -3);
+    point('pointerdown', 0, -3, pointerType);
     play(0.4);
     expect(game.rig.slamming).toBe(false);
-    point('pointerup', 0, -3);
+    point('pointerup', 0, -3, pointerType);
     play(0.1);
-    point('pointerdown', 0, -3);
+    point('pointerdown', 0, -3, pointerType);
     play(0.4);
     expect(game.rig.slamming).toBe(true);
-    point('pointerup', 0, -3);
+    point('pointerup', 0, -3, pointerType);
     playUntil(() => isOpen(ROOF - 2));
+  });
+
+  it('comes with one press of Down on a keyboard, and no arrow asks for more', () => {
+    document.body.classList.remove('touch');
+    press();
+    play(0.3);
+    vi.mocked(drawFaintArrow).mockClear();
+    down('ArrowDown');
+    play(0.05);
+    up('ArrowDown');
+    playUntil(() => game.rig.slamming);
+    playUntil(() => isOpen(ROOF - 2));
+    expect(drawFaintArrow).not.toHaveBeenCalled();
+  });
+
+  it('comes with one press of Down while a thumb holds the joypad up, but not with one from before the turn', () => {
+    thumb('pointerdown', 0, -0.9);
+    press();
+    play(0.8);
+    expect(game.rig.slamming).toBe(false);
+    down('ArrowDown');
+    play(0.1);
+    expect(game.rig.slamming).toBe(true);
+    up('ArrowDown');
+    thumb('pointerup', 0, -0.9);
+    start();
+    openUp(20);
+    // In the air, or it would dig.
+    placeRig(game, COLUMN + 0.5, ROW - 1);
+    down('ArrowDown');
+    tap('KeyQ');
+    play(0.9);
+    expect([game.flip.pull, fallen(game) > SLAM.minFall, game.rig.slamming]).toEqual([-1, true, false]);
+    up('ArrowDown');
+  });
+});
+
+describe('Dead weight toward the ceiling of a chamber', () => {
+  beforeEach(() => {
+    document.body.classList.add('touch');
+    placeRig(game, COLUMN + 0.5, FLOOR - RIG.halfHeight);
+    play(0.1);
+    vi.mocked(drawFaintArrow).mockClear();
+  });
+
+  it('comes with one push of the joypad, and no arrow asks for more', () => {
+    press();
+    play(0.2);
+    thumb('pointerdown', 0, -0.9);
+    play(0.1);
+    thumb('pointerup', 0, -0.9);
+    play(0.6);
+    expect([game.flip.pull, game.rig.slamming]).toEqual([-1, true]);
+    expect(drawFaintArrow).not.toHaveBeenCalled();
+  });
+
+  it('comes with one press of a finger right above the rig', () => {
+    document.body.classList.add('joypad-away');
+    play(1);
+    press();
+    play(0.2);
+    point('pointerdown', 0, -3);
+    play(0.6);
+    expect([game.flip.pull, game.rig.slamming]).toEqual([-1, true]);
+    point('pointerup', 0, -3);
+  });
+
+  it.each(['the joypad', 'a finger'])('does not come with a push that goes on through the turn: %s', (from) => {
+    const isFinger = from === 'a finger';
+    if (isFinger) { document.body.classList.add('joypad-away'); play(1); }
+    const hold = (kind: 'pointerdown' | 'pointerup'): void => { if (isFinger) point(kind, 0, -4); else thumb(kind, 0, -0.9); };
+    hold('pointerdown');
+    play(0.1);
+    press();
+    playUntil(() => game.flip.pull < 0 && fallen(game) > SLAM.minFall + 0.2);
+    expect(game.rig.slamming).toBe(false);
+    hold('pointerup');
   });
 });
 
@@ -708,9 +786,9 @@ describe('the words about Wrong way up', () => {
   };
 
   it.each([
-    ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space', 'Press down for Dead weight, or press it twice in a row while you fall up.'],
-    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice in a row while you fall up.'],
-    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice in a row while you fall up.'],
+    ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space', 'Press down for Dead weight, also while you fall up. After a fall'],
+    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice in a row while you fall up. In the chamber of a boss, once is enough. After a fall'],
+    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice in a row while you fall up. In the chamber of a boss, once is enough. After a fall'],
   ])('stand on the Controls page for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly, slam) => {
     for (const count of [0, 3, 4]) {
       localStorage.clear();

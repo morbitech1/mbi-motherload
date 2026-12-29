@@ -439,10 +439,13 @@ function confirmNew(choice: MapChoice): void {
   }));
 }
 
+/** How often a thumb has to push for a slam toward the ceiling. */
+const TWICE = 'twice in a row while you fall up. In the chamber of a boss, once is enough';
+
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
   const [canSlam, canFlip] = [hasMove(wins(), 'slam'), hasMove(wins(), 'flip')];
-  const slam = (how: string, up: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight${canFlip ? `, or ${up} twice in a row while you fall up` : ''}. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
+  const slam = (how: string, up: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight${canFlip ? `, ${up}` : ''}. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
   const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
   const flip = (key: string, how: string): HTMLElement[] => canFlip ? row(key, `Wrong way up. Below ground, you fall up for ${FLIP.seconds} seconds, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to stop early. After that, it needs ${FLIP.wait} seconds`) : [];
   const fly = canFlip ? 'Fly. You only dig upward with Wrong way up' : 'Fly. You cannot dig upward';
@@ -455,7 +458,7 @@ function controlsView(onClose: () => void): MenuView {
           ...(joypadIsAway() ? [
             ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
             ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
-            ...slam('Hold below the rig', 'above it'),
+            ...slam('Hold below the rig', `or above it ${TWICE}`),
             ...row('Tap the game', 'Move about one tile, or dig one'),
             ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
             ...row('Small joypad', 'Tap it to get the joypad back'),
@@ -463,7 +466,7 @@ function controlsView(onClose: () => void): MenuView {
             ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
             ...row('Joypad up', fly),
             ...row('Joypad down', 'Dig down'),
-            ...slam('Push down', 'up'),
+            ...slam('Push down', `or up ${TWICE}`),
             ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
@@ -476,7 +479,7 @@ function controlsView(onClose: () => void): MenuView {
           ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
           ...row('Up or Space', fly),
           ...row('Down', 'Dig down'),
-          ...slam('Press down', 'press it'),
+          ...slam('Press down', 'also while you fall up'),
           ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
           ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
           ...cut('E elsewhere', 'At an outpost, E travels'),
