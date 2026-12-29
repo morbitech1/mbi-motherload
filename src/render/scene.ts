@@ -98,6 +98,8 @@ export class Scene {
   private camX: number = WORLD.spawnX;
   private camY = -2;
   private tilt = 0;
+  /** How the rig looks. The driver can change it between two runs. */
+  finish: 'paint' | 'stone' = 'paint';
 
   /** `zoom` is 1 for the standard view, and more when the camera is closer. */
   constructor(private readonly canvas: HTMLCanvasElement, public zoom = 1) {
@@ -388,7 +390,7 @@ export class Scene {
       tilt: this.tilt,
       tooth: hasMove(g.bossesBeaten, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
       charging,
-      finish: 'paint',
+      finish: this.finish,
     });
     ctx.restore();
   }

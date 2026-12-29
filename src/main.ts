@@ -2,6 +2,7 @@ import { LOW_FRACTION } from './config';
 import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, ROUNDS, strengthOf } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
+import { bringsFinish, STONE_FINISH } from './data/finish';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { Effects } from './render/fx';
@@ -19,7 +20,7 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
+import { cashIn, dropEndedSave, finishOf, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { lastStored, leaveRun, noteOf } from './sim/transfer';
@@ -209,6 +210,7 @@ function begin(next: Game): void {
     banner.addEarlier(watched.earlier.length);
   }
   game.bossesBeaten = wins();
+  scene.finish = finishOf(loadProfile(realStore));
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -766,6 +768,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', win.bossPay),
       ...movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
+      bringsFinish(win.bossNumber, win.bossKinds, win.beatenBefore) ? h('p', {}, h('strong', {}, `You got the ${STONE_FINISH.name.toLowerCase()}. `), STONE_FINISH.does) : null,
       ...whatOpened(win),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: () => chooseMap() }, 'Start a new run'),
