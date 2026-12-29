@@ -6,8 +6,8 @@ import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
-import type { Platform } from './arena';
-import { bossPlatforms } from './boss';
+import type { Mouth, Platform } from './arena';
+import { bossMouth, bossPlatforms } from './boss';
 import { readyCut, stepCut } from './cut';
 import { armSlam, slam, watchPress } from './slam';
 import {
@@ -124,6 +124,33 @@ function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile
 
 const rockOf = (tile: Tile): Rock | null => (tile.kind === 'rock' ? tile.rock : null);
 
+/** How fast an open throat takes the rig in, in tiles a second. */
+const TAKES_IN = 6;
+
+/** Whether the controls bring the rig into this throat. A driver who holds Down and steers away wants to get away. */
+function wantsIn({ rig }: Game, { x, isClosing }: Mouth, { down, up, left, right }: Controls): boolean {
+  const steer = Number(right) - Number(left);
+  return down && !up && !isClosing && (steer === 0 || steer === Math.sign(x - rig.x));
+}
+
+/** Takes the rig into an open throat, from beside it or from a hole in front of it. In the throat, it stands on its own. */
+function goIn(g: Game, input: Controls, dt: number): boolean {
+  const { rig } = g;
+  const mouth = g.status.kind === 'active' ? bossMouth(g) : null;
+  if (!mouth || !wantsIn(g, mouth, input)) return false;
+  const low = rig.y + HH - mouth.top;
+  const isOver = Math.abs(rig.x - mouth.x) < mouth.half;
+  if (low < -SKIN || (isOver && low < SKIN)) return false;
+  if (low > SKIN) {
+    const y = rig.y - Math.min(low, TAKES_IN * dt);
+    // It hangs over an edge. Then it slides off that first.
+    if (isInGround(g, rig.x, y)) return false;
+    rig.y = y;
+  } else moveX(g, clamp(mouth.x - rig.x, -TAKES_IN * dt, TAKES_IN * dt));
+  Object.assign(rig, { vx: 0, vy: 0, grounded: true, onBoss: false, thrusting: false, driving: false });
+  return true;
+}
+
 /** Starts a dig if the controls ask for one and the ground allows it. */
 function tryDig(g: Game, input: Controls, dt: number): void {
   const { rig, world } = g;
@@ -132,6 +159,12 @@ function tryDig(g: Game, input: Controls, dt: number): void {
   const cy = Math.floor(rig.y);
 
   if (input.down) {
+    const mouth = bossMouth(g);
+    if (mouth) {
+      // From a ledge, the rig slides over and drops in.
+      if (wantsIn(g, mouth, input)) rig.vx = clamp((mouth.x - rig.x) * 8, -TAKES_IN, TAKES_IN);
+      return;
+    }
     const ty = Math.floor(rig.y + HH + SKIN);
     const tile = tileOf(getCell(world, cx, ty));
     if (tile.kind === 'empty') {
@@ -299,7 +332,7 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
   switch (rig.action.kind) {
     case 'digging': stepDig(g, dt); break;
     case 'charging': stepCut(g, dt); break;
-    case 'free': stepFlight(g, input, dt); break;
+    case 'free': if (!goIn(g, input, dt)) stepFlight(g, input, dt); break;
     default: {
       const _exhaustive: never = rig.action;
       return _exhaustive;

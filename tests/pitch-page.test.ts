@@ -79,7 +79,7 @@ describe('the sign of the Listener', () => {
     expect(text('.boss > span')).toBe('The Listener is waking up');
     play(LISTENER.wakeSeconds);
     expect(text('.boss > span')).toBe('The Listener');
-    listenerOf(game).act = { kind: 'listen', left: 1 };
+    listenerOf(game).act = { kind: 'listen', left: 1, of: 2 };
     play(0.1);
     expect(text('.boss > span')).toBe('The Listener is listening');
     expect(document.querySelector('.boss')?.classList.contains('listening')).toBe(true);
@@ -89,11 +89,11 @@ describe('the sign of the Listener', () => {
   });
 
   it.each([
-    ['the engine', true, 'The Listener hears your engine', /came for the hum of your engine.*two silent pauses/],
+    ['the engine', true, 'The Listener comes for your engine', /came for the hum of your engine.*two silent pauses/],
     ['a noise', false, 'The Listener', /heard you/],
   ] as const)('says that it comes for %s, before it does and after it broke the rig', (_, blind, name, end) => {
     const game = meet();
-    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
     listenerOf(game).act = { kind: 'rise', left: 0.5, spot, blind };
     Object.assign(game.rig, { y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });
     play(0.1);
@@ -101,6 +101,22 @@ describe('the sign of the Listener', () => {
     Object.assign(game.rig, { mercy: 0, hull: 1 });
     play(4);
     expect(text('#screen')).toMatch(end);
+  });
+
+  it('says that it heard something from the first noise that it lets pass, and nothing while it lies', () => {
+    const game = meet();
+    const says = (act: Act, passed = 0): string => {
+      Object.assign(listenerOf(game), { act, passed });
+      play(0.05);
+      return text('.boss > span');
+    };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    expect(says({ kind: 'roam', left: 3 })).toBe('The Listener');
+    expect(says({ kind: 'roam', left: 3 }, 1)).toBe('The Listener heard something');
+    listenerOf(game).more = 2;
+    expect(says({ kind: 'roam', left: 3 })).toBe('The Listener waits for you');
+    expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: false })).toBe('The Listener');
+    expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: true })).toBe('The Listener comes for your engine');
   });
 
   it('calls a hole "New hollow" only if it is one now and was none before', () => {
@@ -163,7 +179,7 @@ describe('the sign of the Listener', () => {
     Object.assign(listenerOf(game), { act: { kind: 'roam', left: 9 }, x: 20.5 });
     play(2);
     expect(signs()).toEqual([true, true, true]);
-    listenerOf(game).act = { kind: 'listen', left: 1.9 };
+    listenerOf(game).act = { kind: 'listen', left: 1.9, of: 2 };
     play(0.1);
     expect(levelOf(130)).toBe(0);
     play(1.5);
@@ -173,9 +189,40 @@ describe('the sign of the Listener', () => {
     vi.unstubAllGlobals();
   });
 
+  it('rumbles louder after each noise that it lets pass, and each one has a higher sound', () => {
+    const { levelOf } = silentAudio();
+    const sound = new Sound();
+    sound.start();
+    const game = meet();
+    Object.assign(game.rig, { y: CEILING + 14 - RIG.halfHeight, vy: 0, grounded: true });
+    const loud = [0, 1, 2].map((passed) => {
+      Object.assign(listenerOf(game), { act: { kind: 'roam', left: 9 }, x: 20.5, passed });
+      sound.update(game, false);
+      return levelOf(130);
+    });
+    expect(loud[0]).toBeGreaterThan(0);
+    expect(loud[1]).toBeGreaterThan(loud[0]!);
+    expect(loud[2]).toBeGreaterThan(loud[1]!);
+    vi.unstubAllGlobals();
+  });
+
+  it('throws up more dust at each noise that it lets pass, and shakes the screen when it shakes its head', () => {
+    const drawn = (event: Parameters<Effects['onEvent']>[0]): { readonly specks: number; readonly shake: number } => {
+      const fx = new Effects();
+      fx.onEvent(event);
+      const ctx = makeContext(100, 100);
+      fx.draw(ctx);
+      return { specks: ctx.calls.filter(({ name }) => name === 'arc').length, shake: fx.shake };
+    };
+    const [one, two] = [1, 2].map((times) => drawn({ kind: 'stirred', x: 20, y: CEILING + 8, times }));
+    expect(one?.specks).toBeGreaterThan(0);
+    expect(two?.specks).toBeGreaterThan(one?.specks ?? 0);
+    expect(drawn({ kind: 'thrash', x: 20, y: CEILING + 8 }).shake).toBeGreaterThan(0.1);
+  });
+
   describe('on the screen', () => {
     afterEach(() => { vi.restoreAllMocks(); });
-    const spot = { column: 20, floor: CEILING + 8, top: CEILING + 4 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 8, top: CEILING + 4 };
     const shakeIn = (act: Act, x = 20): number => {
       const game = meet();
       Object.assign(listenerOf(game), { act, x });
@@ -190,7 +237,7 @@ describe('the sign of the Listener', () => {
       expect(near).toBeLessThan(0.15);
       expect(shakeIn({ kind: 'roam', left: 3 }, 2)).toBeLessThan(near);
       expect(shakeIn({ kind: 'rise', left: 1, spot, blind: false })).toBeGreaterThan(0);
-      expect(shakeIn({ kind: 'listen', left: 1 })).toBe(0);
+      expect(shakeIn({ kind: 'listen', left: 1, of: 2 })).toBe(0);
     });
 
     it('looks different when it comes for the engine: another color, and teeth that are shut', () => {
@@ -219,7 +266,7 @@ describe('the sign of the Listener', () => {
   });
 
   it('is saved at once when it breaks out, when it swallows a charge, and when a hollow falls in', () => {
-    const spot = { column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
     const saved = (): Game => {
       const loaded = loadGame(localStorage);
       if (loaded.kind !== 'loaded') throw new Error('the save did not load');
@@ -229,7 +276,7 @@ describe('the sign of the Listener', () => {
     for (const [name, act, charges, after] of [
       ['a burst', { kind: 'rise', left: 0.02, spot, blind: false }, [], 'burst'],
       ['a charge', { kind: 'rise', left: 0.02, spot, blind: false }, [charge], 'burst'],
-      ['a cave-in', { kind: 'gape', left: 0.02, spot }, [], 'sink'],
+      ['a cave-in', { kind: 'gape', left: 0.02, spot, shakeAt: 0 }, [], 'sink'],
     ] as const) {
       const game = meet();
       Object.assign(game.rig, { x: 5.5, y: spot.floor - RIG.halfHeight, vy: 0, grounded: true });

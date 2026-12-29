@@ -70,7 +70,8 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
  * to where the finger is now, and y grows downward. `moved` is how many pixels the finger is from where it landed.
  * So only the finger itself starts or ends a dig, and not a rig that comes to it or falls past it.
  * On a boss there is no ground to dig by accident, so any finger on the rig or below it drills at once. There, x and y
- * are the tiles from where the rig is now.
+ * are the tiles from where the rig is now. A finger that digs or drills and rests goes on with that there, because the
+ * throat of the Listener takes in a rig from beside it.
  */
 export function nextDig(
   dig: Dig, x: number, y: number, dt: number,
@@ -80,6 +81,7 @@ export function nextDig(
   const isAway = Math.hypot(x, y) >= NEAR;
   const isLeaving = moved > DIG_REST && fromDown > DIG_OUT;
   if (isOnBoss && dig.kind === 'slam' && moved <= DIG_REST) return { kind: 'slam', phase: 'press' };
+  if (isOnBoss && (dig.kind === 'down' || dig.kind === 'boss') && moved <= DIG_REST) return { kind: 'boss' };
   if (isOnBoss) return !isAway || fromDown <= (dig.kind === 'boss' ? DIG_OUT : BESIDE) ? { kind: 'boss' } : OFF;
   switch (dig.kind) {
     case 'new': return isAway && fromDown <= DIG_IN ? { kind: 'waiting', left: DIG_WAIT, inAir: 0 } : OFF;

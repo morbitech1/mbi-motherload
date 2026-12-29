@@ -30,6 +30,8 @@ export type RadioTrigger =
   /** The Keeper is about to do this for the first time in a run. */
   | { readonly kind: 'bossSign'; readonly sign: KeeperSign }
   | { readonly kind: 'bossHalf' }
+  /** The Listener hit the rig under a low roof for the first time in a run. */
+  | { readonly kind: 'bossRoof' }
   /** Only the Vise has this one: one of its jaws is broken. */
   | { readonly kind: 'bossLast' }
   | { readonly kind: 'bossFalls' };
@@ -112,7 +114,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
-const LISTENER_WAKES = 'That is the Listener. Make a noise and move away. The red arrow shows where it comes up. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
+const LISTENER_WAKES = 'Make noise, and the Listener comes from any side. Get out of the red: sideways, up, or down with the drill. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long.';
 
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {
@@ -127,7 +129,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And keep a few charges for the bottom. Whatever is down there likes loud things.'),
   d320: bellwether('1,600 meters. Bonus sent. The hum is gone from your microphone. Now it is more of a chewing.'),
   d400: quill('It moves when you dig, and it stops when you stop. So it hears you. Here is an advance from head office. Put it into the drill and the shield.'),
-  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open. Drill it then. It swallows charges too, and they hurt it a fifth more. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  d470: quill('It is blind, and your lamp shows only 3 tiles. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open, unless it came for a charge. Drill it then. A charge does a fifth more in there. If you are quiet for too long, it goes for your engine. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
@@ -141,7 +143,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
   doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
   wake: quill(LISTENER_WAKES),
-  half: quill('Half of it is gone, and so is its patience. When it misses, it comes again at once, right under you.'),
+  half: quill('Half of it is gone, and now it lies. It shows itself on one side and comes from another. The red arrow knows. And it comes after you more often now.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
 };
 
@@ -233,10 +235,10 @@ const RETURNS = {
   },
   listener: {
     d80: unknown('...it sleeps badly now. Walk softly.'),
-    d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
-    d470: quill('The Listener is below you again. Make a noise in a hollow, move away, and drill its throat. It hears your tooth cut ground. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges for the bottom.'),
+    d470: quill('The Listener is below you again. Make a noise in a hollow, move away, and drill its throat. The more you hurt it, the more often it comes after you. It hears your tooth cut ground. As bait, a charge keeps its throat shut. In the open throat, it does a fifth more. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
-    half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
+    half: quill('Half of it is gone. Now it lies, so trust the red arrow.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
   vise: {
@@ -277,6 +279,8 @@ const KEEPER_SIGNS = {
 export const signId = (sign: KeeperSign): string => `sign.${sign}`;
 const SIGN_MESSAGES: readonly RadioMessage[] = KEEPER_SIGN_IDS.map((sign) => ({ id: signId(sign), trigger: { kind: 'bossSign', sign }, ...quill(KEEPER_SIGNS[sign]) }));
 
+const LOW_ROOF: RadioMessage = { id: 'roof', trigger: { kind: 'bossRoof' }, ...quill('Drive out from under the roof first, then fly up.') };
+
 export const SHIELD_NEWS: RadioMessage = {
   id: 'shield', trigger: { kind: 'shield' },
   ...bellwether('Memo from the Works. Your cooling is a shield now, and it blocks the hits of the boss at the bottom too. But that boss hits harder now. With a shield below tier 5, each hit costs you more than before. They sell better ones. I only read these out.'),
@@ -290,7 +294,7 @@ const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly Rad
     const told = { ...message, ...lines[message.id] };
     return message.id === 'd470' ? { ...told, text: `${told.text} ${THIN_SHIELD}` } : told;
   }),
-  ...MOVE_MESSAGES, ...SIGN_MESSAGES, SHIELD_NEWS,
+  ...MOVE_MESSAGES, ...SIGN_MESSAGES, LOW_ROOF, SHIELD_NEWS,
 ];
 
 const withLastJaw = (messages: readonly RadioMessage[]): readonly RadioMessage[] => messages.flatMap((message) => (message.id === 'half' ? [message, LAST_JAW] : [message]));

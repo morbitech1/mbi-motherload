@@ -7,7 +7,7 @@ import { CHOIR } from '../src/sim/choir';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { KEEPER } from '../src/sim/keeper';
-import { LISTENER, type Act } from '../src/sim/listener';
+import { LISTENER, SIDES, type Act, type Side, type Spot } from '../src/sim/listener';
 import { buildOutpost, gateAt } from '../src/sim/outposts';
 import { digFuel, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
@@ -51,6 +51,7 @@ function cut(g: Game, input: Partial<Controls> = { right: true }): GameEvent[] {
 }
 
 const kinds = (events: readonly GameEvent[]): readonly string[] => events.map(({ kind }) => kind);
+const kindOf = (g: Game): string => listenerOf(g).act.kind;
 const reasons = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'cutStopped' ? [e.why] : []));
 /** The columns of this row that are open. */
 const openIn = (g: Game, row = ROW): readonly number[] => [...Array(WORLD.width).keys()].filter((x) => getCell(g.world, x, row) === CELL.empty);
@@ -562,47 +563,105 @@ describe('a charge at a boss', () => {
     }
   });
 
-  it('ends at the Listener while that is out of the ground, and only then', () => {
-    const g = inChamber(bossAt('listener'));
-    run(g, 2 * DT);
-    const l = listenerOf(g);
-    const spot = { column: 12, floor: CEILING + 9, top: CEILING + 5 };
-    const [above, below] = [spot.floor - 0.5, spot.floor + 0.5];
-    const at = (act: Act): readonly unknown[] => { l.act = act; return [above, below].map((y) => chargeBoss(g, 11, y, 1)); };
-    expect(at({ kind: 'burst', left: 0.2, spot, stuck: true, again: false, blind: false })).toEqual(['stop', 'stop']);
-    // The rig can stand in its throat, so the way over it is free.
-    expect(at({ kind: 'gape', left: 3, spot })).toEqual([null, 'stop']);
-    expect(at({ kind: 'rise', left: 1, spot, blind: false })).toEqual([null, null]);
-    expect(at({ kind: 'roam', left: 1 })).toEqual([null, null]);
-  });
+  describe('that is the Listener', () => {
+    const [MIDDLE, GROUND] = [17, CEILING + 9];
+    const spot = (side: Side): Spot => ({ side, column: MIDDLE, floor: GROUND, top: GROUND - (side === 'left' || side === 'right' ? LISTENER.tall : LISTENER.rows) });
+    /** The rig stands in a long hollow, or in a hole under it if that is deep, and the Listener does this. */
+    const meets = (act: Act, x: number, deep = 0): Game => {
+      const g = inChamber(bossAt('listener'));
+      g.world.cells.fill(CELL.loose, CEILING * WORLD.width);
+      for (let y = GROUND - 5; y < GROUND; y++) for (let column = 6; column < 30; column++) setCell(g.world, column, y, CELL.empty);
+      putInCell(g, Math.floor(x), GROUND - 1 + deep);
+      g.rig.x = x;
+      run(g, 2 * DT);
+      Object.assign(listenerOf(g), { act, more: 0 });
+      return g;
+    };
+    const WAYS = [{ left: true }, { right: true }] as const;
 
-  it('is loud for the Listener with each tile that it cuts, and quiet in the air', () => {
-    const start = (act: Act): Game => {
+    it.each([['below', true, true], ['above', true, true], ['left', false, true], ['right', true, false]] as const)('goes out between its jaws, but not into its neck, if that came from %s', (side, toLeft, toRight) => {
+      for (const [i, isFree] of [toLeft, toRight].entries()) {
+        const g = meets({ kind: 'gape', left: 3, spot: spot(side), shakeAt: 0 }, MIDDLE + 0.5);
+        const { hp } = listenerOf(g);
+        expect(reasons(cut(g, WAYS[i]))).toEqual(isFree ? [] : ['The Listener does not give way']);
+        expect(Math.abs(g.rig.x - MIDDLE - 0.5) > CUT.tiles - 0.2).toBe(isFree);
+        expect([listenerOf(g).hp, g.rig.hull]).toEqual([hp, maxHull(g)]);
+      }
+    });
+
+    it.each(['below', 'above'] as const)('goes in at one side of its jaws and out at the other if that came from %s', (side) => {
+      for (const [i, from] of [1, -1].entries()) {
+        const g = meets({ kind: 'gape', left: 3, spot: spot(side), shakeAt: 0 }, MIDDLE + 0.5 + from * 2);
+        expect(reasons(cut(g, WAYS[i]))).toEqual([]);
+        expect(g.rig.x).toBe(MIDDLE + 0.5 - from * 2);
+      }
+    });
+
+    it.each([['left', 1], ['right', -1]] as const)('ends in its open throat if the rig comes from the front of one from %s', (side, from) => {
+      const g = meets({ kind: 'gape', left: 3, spot: spot(side), shakeAt: 0 }, MIDDLE + 0.5 + from * 2.5);
+      expect(reasons(cut(g, WAYS[from > 0 ? 0 : 1]))).toEqual(['The Listener does not give way']);
+      expect(Math.abs(g.rig.x - MIDDLE - 0.5)).toBeLessThan(LISTENER.throat);
+      const { hp } = listenerOf(g);
+      run(g, 0.3, { down: true });
+      expect(g.rig.onBoss).toBe(true);
+      expect(listenerOf(g).hp).toBeLessThan(hp);
+    });
+
+    it('ends at a neck in the ground, also while the rig stands beside it in a hole', () => {
+      const act: Act = { kind: 'gape', left: 3, spot: spot('below'), shakeAt: 0 };
+      const g = meets(act, MIDDLE - 2.5, 1);
+      expect(reasons(cut(g))).toEqual(['The Listener does not give way']);
+      expect(g.rig.x + RIG.halfWidth).toBeLessThanOrEqual(MIDDLE - LISTENER.side);
+      // Without the neck, the ground there gives way.
+      expect(reasons(cut(meets({ ...act, spot: spot('left') }, MIDDLE - 2.5, 1)))).toEqual([]);
+    });
+
+    it.each(SIDES)('ends at all of it while it bursts out from %s, and goes through the red before that', (side) => {
+      const [mouth, behind] = [GROUND - 0.5, side === 'above' ? CEILING + 1.5 : side === 'below' ? FLOOR - 0.5 : GROUND - 0.5];
+      const g = meets({ kind: 'roam', left: 9 }, 8);
+      const at = (act: Act): readonly unknown[] => {
+        listenerOf(g).act = act;
+        const [left, right] = [MIDDLE - (side === 'left' ? 12 : 1.2), MIDDLE + 1 + (side === 'right' ? 12 : 1.2)];
+        return [chargeBoss(g, left, behind, 1), chargeBoss(g, right, mouth, -1)];
+      };
+      expect(at({ kind: 'burst', left: 0.2, spot: spot(side), stuck: true, blind: false })).toEqual(['stop', 'stop']);
+      expect(at({ kind: 'rise', left: 1, spot: spot(side), blind: false })).toEqual([null, null]);
+      expect(at({ kind: 'sink', left: 0.1, spot: spot(side) })).toEqual([null, null]);
+    });
+
+    const start = (act: Act, dice = 0): Game => {
       const g = inChamber(bossAt('listener'));
       g.world.cells.fill(CELL.loose, CEILING * WORLD.width);
       putInCell(g, 10, CEILING + 6);
       run(g, 2 * DT);
+      Object.assign(g, { rng: Object.assign(() => dice, { state: 1 }) });
       listenerOf(g).act = act;
       return g;
     };
-    const roams = start({ kind: 'roam', left: 1e6 });
-    askCut(roams);
-    until(roams, () => roams.stats.tilesDug === 1, { right: true });
-    expect(listenerOf(roams)).toMatchObject({ act: { kind: 'come' }, heard: { x: 11.5, floor: CEILING + 7, what: 'drill' } });
-    until(roams, () => roams.stats.tilesDug === 3, { right: true });
-    expect(listenerOf(roams).heard?.x).toBe(13.5);
 
-    const air = start({ kind: 'roam', left: 1e6 });
-    for (let x = 11; x < 16; x++) setCell(air.world, x, CEILING + 6, CELL.empty);
-    cut(air);
-    expect([air.rig.x, listenerOf(air).act.kind]).toEqual([14.5, 'roam']);
+    it.each([[0, 1], [0.99, 3]])('hears each tile that it cuts as it hears the drill, so it comes at the third one at the latest: dice at %d', (dice, tiles) => {
+      const g = start({ kind: 'roam', left: 1e6 }, dice);
+      askCut(g);
+      until(g, () => kindOf(g) === 'come', { right: true });
+      expect(g.stats.tilesDug).toBe(tiles);
+      expect(listenerOf(g).heard).toEqual({ x: 10.5 + tiles, floor: CEILING + 7, what: 'drill' });
+      // The last tile is the last loud thing, and that is where the rig stops.
+      finish(g, { right: true });
+      expect([listenerOf(g).heard?.x, g.rig.x]).toEqual([14.5, 14.5]);
+    });
 
-    // It listens. A charge from before the driver could know that is forgiven to its end, as a dig is.
-    for (const [listened, comes] of [[0.45, false], [0.55, true]] as const) {
-      const g = start({ kind: 'listen', left: LISTENER.listenSeconds - listened });
+    it('hears nothing on a way through open air', () => {
+      const g = start({ kind: 'roam', left: 1e6 });
+      for (let x = 11; x < 16; x++) setCell(g.world, x, CEILING + 6, CELL.empty);
       cut(g);
-      expect([g.stats.tilesDug, listenerOf(g).act.kind], `${listened}`).toEqual([4, comes ? 'rise' : 'listen']);
-    }
+      expect([g.rig.x, kindOf(g)]).toEqual([14.5, 'roam']);
+    });
+
+    it.each([[0.45, 'listen'], [0.55, 'rise']])('forgives it to its end if it began before the driver could know that it listens: after %d s, it goes on to %s', (listened, next) => {
+      const g = start({ kind: 'listen', left: 2 - listened, of: 2 });
+      cut(g);
+      expect([g.stats.tilesDug, kindOf(g)]).toEqual([CUT.tiles, next]);
+    });
   });
 });
 

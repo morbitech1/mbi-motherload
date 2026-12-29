@@ -63,6 +63,12 @@ it('gives each sign and each blow of the Vise a sound of its own', () => {
   expect(new Set(sounds).size).toBe(events.length);
 });
 
+it('gives each sign of the Listener a sound that no sign of the Vise has', () => {
+  const sounds = (['rise', 'feint', 'shake', 'close', 'bite', 'spit', 'grind', 'heat'] as const).map((attack) => soundOf({ kind: 'bossWindup', attack }));
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(sounds.length);
+});
+
 it('gives every sign of the Keeper a sound of its own, and one to the rocks that break on its back', () => {
   const signs = (['spines', 'half', 'leap', 'rubble', 'slam'] as const).map((attack) => soundOf({ kind: 'bossWindup', attack }));
   const sounds = [...signs, soundOf({ kind: 'rubble', x: 10, y: 60 })];

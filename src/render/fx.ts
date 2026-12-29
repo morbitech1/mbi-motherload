@@ -141,11 +141,19 @@ export class Effects {
         this.addShake(0.35);
         return;
       case 'shock': this.addShake(0.3); return;
+      case 'stirred':
+        this.burst(event.x, event.y - 0.3, 10 * event.times, ['#b58aa0', '#d8c3b0'], 2 + event.times, { life: 0.5 });
+        this.addShake(0.08 * event.times);
+        return;
       case 'burst':
         this.burst(event.x, event.y - 1, 50, ['#b58aa0', '#8a5a90', '#efe6d2'], 7);
         // A driver who finds no hollow can call it to the same place again.
         if (event.isNew) this.label(event.x, event.y - 1.5, 'New hollow', '#efe6d2', 1.8);
         this.addShake(0.35);
+        return;
+      case 'thrash':
+        for (const side of [-1, 1]) this.burst(event.x + side * 2.6, event.y - 0.6, 16, ['#b58aa0', '#efe6d2'], 6);
+        this.addShake(0.3);
         return;
       case 'snap':
         this.burst(event.x, event.y - 0.5, 18, ['#fffaf0', '#efe6d2'], 5, { gravity: 5 });
@@ -154,7 +162,7 @@ export class Effects {
       case 'caveIn': this.smoke(event.x, event.y - 1, 14, 'rgba(150,120,140,0.5)'); return;
       case 'swallowed':
         this.burst(event.x, event.y, 40, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7, { gravity: 2, drag: 3 });
-        this.label(event.x, event.y - 1.2, 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
+        this.label(event.x, event.y - 1.2, event.isBait ? 'Swallowed, so its throat stays shut' : 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
         this.addShake(0.3);
         return;
       case 'jawsShut':
@@ -303,14 +311,15 @@ export class Effects {
   }
 
   /** `scale` is 1 at the usual size. */
-  drawLabels(ctx: Ctx, scale: number): void {
+  /** `from` and `to` are the first and the last column on the screen. */
+  drawLabels(ctx: Ctx, scale: number, from = 0, to: number = WORLD.width): void {
     for (const l of this.labels) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, (l.life - l.age) * 2.5);
       ctx.font = '600 28px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
-      // The camera stops at the edges of the map, so a label there moves inward to stay whole.
+      // A label at the edge of the map or of the screen moves inward to stay whole.
       const half = (ctx.measureText(l.text).width / 200) * scale + 0.1;
-      ctx.translate(clamp(l.x, half, WORLD.width - half), l.y - l.line * 0.34 * scale);
+      ctx.translate(clamp(l.x, Math.max(0, from) + half, Math.min(WORLD.width, to) - half), l.y - l.line * 0.34 * scale);
       ctx.scale(0.01 * scale, 0.01 * scale);
       ctx.textAlign = 'center';
       ctx.lineJoin = 'round';

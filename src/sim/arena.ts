@@ -27,6 +27,9 @@ export interface Platform { readonly left: number; readonly right: number; reado
 /** All of something solid, seen from the side. */
 export interface Body extends Platform { readonly bottom: number }
 
+/** The open throat of a boss next to the rig. With Down held, the rig goes into it and does not dig, but not while it closes. */
+export interface Mouth { readonly x: number; readonly half: number; readonly top: number; readonly isClosing: boolean }
+
 export const isInArena = (g: Game): boolean => g.rig.y > CEILING + 0.2;
 export const hasLeft = (g: Game): boolean => g.rig.y < CEILING - LEASH_ROWS;
 

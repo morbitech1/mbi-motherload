@@ -97,8 +97,8 @@ function minuteWith(bossNumber: number, cooling: number, round: number): readonl
   const hurt: { cause: string; amount: number }[] = [];
   for (let t = 0; t < 60; t += DT) {
     Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g) });
-    // Only the Listener cares about that, and without it, it waits.
-    if (t % 5 < DT) makeNoise(g, 'drill', g.rig.x, FLOOR);
+    // Only the Listener cares about that, and without it, it waits. It can let the noise of a drill pass, but not this one.
+    if (t % 5 < DT) makeNoise(g, 'slam', g.rig.x, FLOOR);
     // Below half of their health, bosses have more ways to hurt.
     const { boss } = g;
     if (t > 30 && boss.kind === 'vise') boss.jaws[0].hp = Math.min(boss.jaws[0].hp, 300);

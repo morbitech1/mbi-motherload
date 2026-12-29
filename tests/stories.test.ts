@@ -15,7 +15,7 @@ const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 40, 41, 42, 43] as const;
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*drill.*fly up.*spines/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
-  listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
+  listener: /noise.*any side.*get out of the red.*sideways, up, or down with the drill.*hollow.*drill its throat.*quiet when the rumble stops.*not for long/is,
   vise: /jaws close.*white light.*safe.*orange tooth.*Short cut.*close.*drill the hinge/is,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
@@ -61,8 +61,9 @@ describe('the radio in every run', () => {
     for (const number of [2, bossAt('listener', 1)]) {
       expect(say(number, 'd255')).toMatch(/keep a few charges/i);
       expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*a fifth more/is);
+      expect(say(number, 'half')).toMatch(/lies.*red arrow/is);
     }
-    expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet/);
+    expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet.*quiet for too long, it goes for your engine/);
   });
 
   it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
@@ -140,9 +141,9 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    // The ones about the moves and the shield only come to a run from before them, and those about a sign only come with the Keeper.
+    // The ones about the moves and the shield only come to a run from before them, those about a sign only come with the Keeper, and the one about a roof only after a hit there.
     const length = (number: number): number => radioFor(number)
-      .filter(({ trigger: { kind } }) => kind !== 'move' && kind !== 'shield' && (kind !== 'bossSign' || bossKind(number) === 'keeper'))
+      .filter(({ trigger: { kind } }) => kind !== 'move' && kind !== 'shield' && kind !== 'bossRoof' && (kind !== 'bossSign' || bossKind(number) === 'keeper'))
       .reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(4)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });

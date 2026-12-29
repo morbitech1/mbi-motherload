@@ -721,7 +721,7 @@ describe('beating the Listener before it finds you', () => {
     d.g.rig.hull = 1e6;
     d.visit(10, WORLD.soilRows + 8);
     d.g.rig.mercy = 0;
-    listenerOf(d.g).act = { kind: 'rise', left: 0.02, spot: { column: 10, floor: WORLD.soilRows + 9, top: WORLD.soilRows + 5 }, blind: true };
+    listenerOf(d.g).act = { kind: 'rise', left: 0.02, spot: { side: 'below', column: 10, floor: WORLD.soilRows + 9, top: WORLD.soilRows + 5 }, blind: true };
     d.drive(LISTENER.burstSeconds);
     expect(d.g.feats.caught).toBe(true);
   };
