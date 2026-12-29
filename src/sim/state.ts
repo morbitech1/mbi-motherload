@@ -93,8 +93,8 @@ export interface Charge {
   readonly seenBelow: number;
 }
 
-/** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth`. */
-export type BossHit = BossKind | 'hum' | 'tooth';
+/** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth` or burns the rig at its `hinge`. */
+export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge';
 /** What broke the rig. */
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossHit;
 
@@ -171,7 +171,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'bite' | 'spit' | 'grind' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'bite' | 'spit' | 'grind' | 'heat' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }

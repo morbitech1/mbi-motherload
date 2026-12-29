@@ -25,8 +25,14 @@ export interface Style {
   readonly trust: number;
   /** Drives toward a jaw that stops out of reach. */
   readonly closesIn: boolean;
-  /** Gets into the gap, and out of the way of teeth. */
+  /** Gets into the gap or to the crack. */
   readonly dodges: boolean;
+  /** Gets out of the way of teeth. */
+  readonly avoids: boolean;
+  /** Goes to the crack even if Short cut is not ready. */
+  readonly always: boolean;
+  /** Reacts to what happens at the hinge. */
+  readonly answers: boolean;
   /** How often they do not see a sign at all. */
   readonly slips: number;
   /** Drills the hinge. */
@@ -36,7 +42,7 @@ export interface Style {
   readonly waits: 'floor' | 'air';
 }
 
-const careful: Style = { reaction: 0.3, screen: SCREENS.flat, attacks: true, trust: 0.5, closesIn: true, dodges: true, slips: 0.03, drills: true, charges: 0, waits: 'air' };
+const careful: Style = { reaction: 0.3, screen: SCREENS.flat, attacks: true, trust: 0.5, closesIn: true, dodges: true, avoids: true, always: false, answers: true, slips: 0.03, drills: true, charges: 0, waits: 'air' };
 export const STYLES = {
   careful,
   quick: { ...careful, reaction: 0.2, slips: 0 },
@@ -44,7 +50,9 @@ export const STYLES = {
   bomber: { ...careful, charges: 6 },
   onlyCharges: { ...careful, drills: false, charges: 99 },
   hider: { ...careful, attacks: false },
-  still: { ...careful, attacks: false, dodges: false, waits: 'floor' },
+  still: { ...careful, attacks: false, dodges: false, avoids: false, waits: 'floor' },
+  /** One answer to every sign: to the crack, charge as soon as a jaw is near, hold on to the hinge. */
+  loop: { ...careful, trust: 0, answers: false, avoids: false, always: true },
   grounded: { ...careful, waits: 'floor' },
 } as const satisfies Record<string, Style>;
 
@@ -55,6 +63,7 @@ interface View {
   readonly tips: readonly (number | null)[];
   readonly isStopped: boolean;
   readonly isInside: boolean;
+  readonly isHot: boolean;
   readonly rows: readonly number[];
 }
 
@@ -74,6 +83,7 @@ function look(g: Game, v: Vise, { screen }: Style): View {
     tips: SIDES.map((side) => (wholeSides(v).includes(side) && Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : null)),
     isStopped: (bite?.stop ?? 0) > 0 || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
     isInside: v.turn.kind === 'hinge',
+    isHot: v.turn.kind === 'hinge' && v.turn.heat > 0,
     rows: v.shots.filter(({ row }) => Math.abs(row + 0.5 - middle) < screen.upDown).map(({ row }) => row + 0.5),
   };
 }
@@ -160,12 +170,20 @@ function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean): Partia
     if (!style.drills) return {};
     const isLeft = turn.side === 0;
     const isIn = across(turn.side, rig.x) < v.jaws[turn.side].out;
-    return isIn ? { left: isLeft, right: !isLeft } : {};
+    // A tooth comes through the lower half of the hole, so they press against the top of it.
+    const top = slotTop(turn.bite, turn.bite.crack);
+    if (!isIn) return {};
+    if (view.isHot && style.answers) {
+      const far = across(turn.side, rig.x) - RIG.halfWidth - (v.jaws[turn.side].out - VISE.roomDepth);
+      const back = far < VISE.heatReach + 0.25;
+      return { left: back && !isLeft, right: back && isLeft };
+    }
+    return { left: isLeft, right: !isLeft, up: style.answers && view.rows.some((row) => row > top + 1 && row < top + 2) };
   }
   if (rig.action.kind === 'charging') return rig.action.dir < 0 ? { left: true } : { right: true };
   const { light } = view;
   if (light && !slip && style.dodges) {
-    const canAttack = style.attacks && light.crack !== null && g.cut.wait < 1;
+    const canAttack = style.attacks && light.crack !== null && (g.cut.wait < 1 || style.always);
     const goal = canAttack ? light.crack : light.gap;
     if (goal === null) return flyTo(g, clearHeight(view.rows, rig.y));
     if (canAttack) {
@@ -183,7 +201,7 @@ function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean): Partia
     }
     return { ...flyTo(g, goal), ...inward(g, style) };
   }
-  if (style.dodges && view.rows.length > 0) return flyTo(g, clearHeight(view.rows, rig.y));
+  if (style.avoids && view.rows.length > 0) return flyTo(g, clearHeight(view.rows, rig.y));
   return { ...(wait >= FLOOR - 1 ? {} : flyTo(g, wait)), ...inward(g, style) };
 }
 

@@ -242,8 +242,8 @@ export class Scene {
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
     const chamberVisible = top + canvas.height > WORLD.soilRows * tile;
-    // The ground is packed around the Listener, so no crystal shows there.
-    if (chamberVisible && g.boss.kind !== 'listener') drawHeart(ctx, time);
+    // The ground is packed around the Listener, and the Vise has bitten the crystal off.
+    if (chamberVisible && g.boss.kind !== 'listener' && g.boss.kind !== 'vise') drawHeart(ctx, time);
     if (top < tile) {
       const from = Math.max(0, Math.floor(left / tile));
       const to = Math.min(WORLD.width - 1, Math.floor((left + canvas.width) / tile));

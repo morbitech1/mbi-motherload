@@ -55,6 +55,7 @@ export const VISE = {
   /** The teeth that it spits fly along one row. The sign shows that row for so long before. */
   spitSeconds: 0.95,
   minSpit: 0.8,
+  /** So many at least, and fewer than this. */
   spitCount: [3, 6],
   spitEvery: 0.5,
   /** How often a tooth flies in the row where the rig is. */
@@ -62,8 +63,16 @@ export const VISE = {
   spitSpeed: 17,
   spitDamage: 16,
   toothRadius: 0.27,
-  /** A rig needs this long to notice the light. Gaps are never further than it can fly after that. */
-  reaction: 0.35,
+  /** A rig at the hinge gets an answer after so many seconds, and the next one so long after that. It is a tooth through the hole, or the hinge gets hot. */
+  answerSeconds: [0.7, 1.4],
+  answerEvery: [1.7, 2.2],
+  /** The hinge glows for so long, and then burns a rig that is closer than `heatReach` to it. */
+  heatSign: 0.8,
+  hotSeconds: 0.8,
+  heatReach: 0.5,
+  heatDamage: 18,
+  /** A driver needs this long to notice the light. Gaps are never further than the rig can fly after that. */
+  reaction: 0.4,
   /** And never further than this many rows, which is what the smallest screen shows. */
   farthest: 5.2,
   /** This close if the driver cannot use Short cut yet. */
@@ -117,7 +126,11 @@ export type Turn =
   | { kind: 'close'; readonly bite: Bite }
   | { kind: 'shut'; left: number; readonly bite: Bite }
   /** The rig broke through the cracked tooth of this jaw. Both stop. */
-  | { kind: 'hinge'; left: number; readonly side: Side; readonly bite: Bite }
+  | {
+      kind: 'hinge'; left: number; readonly side: Side; readonly bite: Bite;
+      /** Seconds until it answers the drill, and what is left of the glow and the heat of the hinge. */
+      next: number; heat: number;
+    }
   /** The jaws go back to their walls. */
   | { kind: 'part'; readonly bite: Bite };
 
@@ -238,6 +251,7 @@ export function hurtJaw(g: Game, v: Vise, side: Side, amount: number): void {
   if (bite) v.turn = { kind: 'part', bite };
   // The last jaw does not bite again at once.
   v.plan = [];
+  v.volley.left = 0;
   if (wholeSides(v).length > 0) return;
   v.mode = 'fallen';
   v.shots = [];
@@ -275,9 +289,19 @@ export function isInReach({ rig }: Game, v: Vise, side: Side): boolean {
   return v.turn.kind === 'close' && isWhole(v.jaws[side]) && tiles > 0 && tiles < CUT.tiles - 0.15;
 }
 
+type Hinge = Extract<Turn, { kind: 'hinge' }>;
+/** Whether it burns now. Before that, it glows. */
+export const isHot = ({ heat }: Hinge): boolean => heat > 0 && heat <= VISE.hotSeconds;
+/** Whether the heat of the hinge gets to the rig. */
+const isNearHinge = ({ rig }: Game, v: Vise): boolean => v.turn.kind === 'hinge' && isAtCrack(v.turn.bite, rig.y)
+  && across(v.turn.side, rig.x) - RIG.halfWidth < v.jaws[v.turn.side].out - VISE.roomDepth + VISE.heatReach;
+
 function breakIn(g: Game, v: Vise, side: Side, bite: Bite): void {
+  const { action } = g.rig;
   bite.opened = side;
-  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite };
+  // It goes on until the hinge stops it.
+  if (action.kind === 'charging') action.left = VISE.roomDepth + 1;
+  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite, next: between(g, VISE.answerSeconds), heat: 0 };
   g.events.push({ kind: 'toothBroke', x: tipsOf(v, side), y: slotTop(bite, bite.crack) + 1 });
 }
 
@@ -303,13 +327,15 @@ export function chargeVise(g: Game, v: Vise, x: number, y: number, dir: -1 | 1):
 
 // ---- What it does next -------------------------------------------------------
 
-/** How many rows the rig gets up or down in so many seconds, from the speed that it has. */
+/** How many rows the rig gets up or down in so many seconds, if it has to hang still at the end. */
 function reach(g: Game, seconds: number, isUp: boolean): number {
-  if (seconds <= 0) return 0;
-  const [force, top] = isUp ? [RIG.climbAccel * (1 - 0.7 * loadRatio(g)), climbSpeed(g)] : [RIG.gravity, RIG.terminalFall];
-  const now = Math.min(top, isUp ? -g.rig.vy : g.rig.vy);
-  const until = Math.min(seconds, (top - now) / force);
-  return now * until + (force * until ** 2) / 2 + top * (seconds - until);
+  const climb = RIG.climbAccel * (1 - 0.7 * loadRatio(g));
+  const brake = climb + RIG.gravity * 0.6;
+  const [start, stop, top] = isUp ? [climb, RIG.gravity, climbSpeed(g)] : [RIG.gravity, brake, RIG.terminalFall];
+  // First it has to lose the speed that it has in the other direction.
+  const left = Math.max(0, seconds - Math.max(0, isUp ? g.rig.vy / brake : -g.rig.vy / RIG.gravity));
+  const fastest = Math.min(top, left / (1 / start + 1 / stop));
+  return (fastest ** 2 / 2) * (1 / start + 1 / stop) + fastest * (left - fastest / start - fastest / stop);
 }
 
 /** About how many seconds from now the teeth of a jaw are at the rig, or null if they do not come so far. `isLeast` is for the least that this can take. */
@@ -381,20 +407,28 @@ function startBite(g: Game, v: Vise, isQuick: boolean): void {
   g.events.push({ kind: 'bossWindup', attack: 'bite' });
 }
 
-/** Marks the row for the next tooth. That is the row of the rig, or one close to it. Between two rows there is always room for the rig. */
+/**
+ * Marks the row for the next tooth. That is the row of the rig, or one close to it. Between two rows there is always
+ * room for the rig. While the rig is at a hinge, a tooth flies through the hole, in the upper or the lower half of it.
+ * It comes from the other jaw, or from behind the hinge of the last one.
+ */
 function aimTooth(g: Game, v: Vise): void {
+  const { turn } = v;
   const here = clamp(Math.floor(g.rig.y), CEILING, FLOOR - 1);
+  const hole = turn.kind === 'hinge' ? slotTop(turn.bite, turn.bite.crack) : null;
   const isFree = (row: number): boolean => v.shots.every((shot) => Math.abs(shot.row - row) >= 2);
-  const free = Array.from({ length: WORLD.chamberRows }, (_, i) => CEILING + i).filter((row) => Math.abs(row - here) <= 4 && isFree(row));
+  const free = Array.from({ length: WORLD.chamberRows }, (_, i) => CEILING + i)
+    .filter((row) => (hole === null ? Math.abs(row - here) <= 4 : row >= hole && row < hole + VISE.slotRows) && isFree(row));
   if (free.length === 0) return;
-  const row = isFree(here) && g.rng() < VISE.spitAimed ? here : pick(free, Math.floor(g.rng() * free.length));
+  const row = free.includes(here) && g.rng() < VISE.spitAimed ? here : pick(free, Math.floor(g.rng() * free.length));
   const whole = wholeSides(v);
-  const side = pick(whole, Math.floor(g.rng() * whole.length));
-  v.shots.push({ side, row, x: across(side, VISE.rest), warn: Math.max(VISE.minSpit, VISE.spitSeconds * pace(g)) });
+  const side = whole.length > 1 && turn.kind === 'hinge' ? otherOf(turn.side) : pick(whole, Math.floor(g.rng() * whole.length));
+  const from = turn.kind === 'hinge' && turn.side === side ? across(side, v.jaws[side].out - VISE.roomDepth) : tipsOf(v, side);
+  v.shots.push({ side, row, x: from, warn: Math.max(VISE.minSpit, VISE.spitSeconds * pace(g)) });
   g.events.push({ kind: 'bossWindup', attack: 'spit' });
 }
 
-const spit = (g: Game, v: Vise): void => { v.volley = { left: Math.round(between(g, VISE.spitCount)), next: 0 }; };
+const spit = (g: Game, v: Vise): void => { v.volley = { left: Math.floor(between(g, VISE.spitCount)), next: 0 }; };
 
 const PLANS: readonly (readonly [chance: number, plan: readonly Move[]])[] = [
   [0.3, ['spit', 'bite']], [0.16, ['bite']], [0.16, ['spit', 'spit', 'bite']], [0.2, ['spit', 'bite', 'again']], [0.18, ['bite', 'burst']],
@@ -435,6 +469,10 @@ function nextTurn(g: Game, v: Vise): void {
 
 // ---- Each step ---------------------------------------------------------------
 
+/** Teeth that stand still are only a wall. */
+const isMoving = ({ turn }: Vise, { stop, grind }: Bite): boolean =>
+  turn.kind === 'close' && stop <= 0 && !(grind && grind.left < VISE.grindSeconds);
+
 /** Keeps the rig out of a jaw. One that closes hurts it, unless the rig is in the gap. */
 function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
   const { rig } = g;
@@ -451,7 +489,7 @@ function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
   if (v.turn.kind === 'close' && action.kind === 'charging' && isAtCrack(bite, rig.y) && sideOf(action.dir) === side) breakIn(g, v, side, bite);
   const room = roomAt(v, side, rig.y);
   if (!room) {
-    if (v.turn.kind === 'close' && !bite.caught) {
+    if (isMoving(v, bite) && !bite.caught) {
       bite.caught = true;
       if (hitRig(g, 'vise', VISE.biteDamage, 0, 0)) g.events.push({ kind: 'bitten' });
     }
@@ -535,6 +573,16 @@ function stepTurn(g: Game, v: Vise, dt: number): void {
       return;
     case 'hinge':
       turn.left -= dt;
+      turn.heat = Math.max(0, turn.heat - dt);
+      turn.next -= dt;
+      if (turn.next <= 0 && turn.left > VISE.heatSign + VISE.trembleSeconds) {
+        turn.next = between(g, VISE.answerEvery);
+        if (g.rng() < 0.5) aimTooth(g, v);
+        else {
+          turn.heat = VISE.heatSign + VISE.hotSeconds;
+          g.events.push({ kind: 'bossWindup', attack: 'heat' });
+        }
+      }
       if (turn.left > 0) return;
       // A driver who was at the hinge gets a rest.
       if (v.plan[0] === 'again') v.plan.shift();
@@ -576,6 +624,9 @@ function stepShots(g: Game, v: Vise, dt: number): void {
       hitRig(g, 'tooth', VISE.spitDamage, dir * 5, -3);
       return false;
     }
+    // The hinge stops a tooth that flies into the hole.
+    const { turn } = v;
+    if (turn.kind === 'hinge' && turn.side !== shot.side && across(turn.side, shot.x) < v.jaws[turn.side].out - VISE.roomDepth) return false;
     return shot.x > 0 && shot.x < WORLD.width;
   });
 }
@@ -598,7 +649,9 @@ export function stepVise(g: Game, v: Vise, dt: number): void {
   for (const side of wholeSides(v)) meetJaw(g, v, side, bite);
 
   const { turn } = v;
-  if (turn.kind !== 'hinge' || !isAtHinge(g, v)) return;
+  if (turn.kind !== 'hinge') return;
+  if (isHot(turn) && isNearHinge(g, v)) hitRig(g, 'hinge', VISE.heatDamage, turn.side === 0 ? 6 : -6, -2);
+  if (!isAtHinge(g, v)) return;
   const hinge = hingeOf(v);
   hurtJaw(g, v, turn.side, VISE.drillDamagePerSecond * partValue(g, 'drill') * dt);
   if (hinge && g.rng() < dt * 14) g.events.push({ kind: 'bossHurt', x: turn.side === 0 ? hinge.right : hinge.left, y: g.rig.y });
@@ -616,6 +669,10 @@ export function viseDangers(g: Game, v: Vise): readonly Danger[] {
     const past = Math.max(0, Math.abs(shot.row + 0.5 - rig.y) - RIG.halfHeight - VISE.toothRadius);
     // What it cannot reach in time cannot hit it.
     if (past <= 6 * soon) dangers.push({ x: shot.x, y: shot.row + 0.5, soon: soon + past / 2, what: shot });
+  }
+  if (turn.kind === 'hinge' && turn.heat > 0) {
+    const hinge = hingeOf(v);
+    if (hinge) dangers.push({ x: (hinge.left + hinge.right) / 2, y: hinge.top + VISE.slotRows / 2, soon: Math.max(0, turn.heat - VISE.hotSeconds), what: turn });
   }
   if ((turn.kind !== 'sign' && turn.kind !== 'close') || turn.bite.caught) return dangers;
   for (const side of wholeSides(v)) {

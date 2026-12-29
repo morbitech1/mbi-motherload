@@ -2,7 +2,7 @@ import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
 import { biteOf, isWhole, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
-import { clamp, hash2 } from '../util';
+import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
 const INK = '#14131c';
@@ -59,7 +59,7 @@ function drawCracks(ctx: Ctx, gum: number, top: number, glow: number): void {
 }
 
 /** The room behind the cracked tooth, with the hinge at its back. */
-function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boolean): void {
+function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boolean, heat: number): void {
   const back = out - VISE.roomDepth;
   const gum = out - TOOTH_LENGTH;
   ctx.fillStyle = '#2a1c18';
@@ -75,8 +75,18 @@ function drawRoom(ctx: Ctx, out: number, top: number, time: number, flash: boole
   glow.addColorStop(1, 'rgba(255,176,74,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(back - 0.9, top, gum - back + 1.6, 2);
+  const isHot = heat > 0 && heat <= VISE.hotSeconds;
+  if (heat > 0) {
+    // It glows, and a red edge comes out of it as far as it will burn.
+    const grown = isHot ? 1 : 1 - (heat - VISE.hotSeconds) / VISE.heatSign;
+    const reach = VISE.heatReach + 0.2;
+    ctx.fillStyle = `rgba(239,74,74,${isHot ? 0.75 + 0.2 * Math.sin(time * 40) : 0.25 + grown * 0.3})`;
+    ctx.fillRect(back - 0.2, top, 0.2 + reach * grown, 2);
+    ctx.fillStyle = DANGER;
+    ctx.fillRect(back + reach - 0.05, top, 0.1, 2);
+  }
   disc(ctx, back - 0.42, top + 1, 0.66);
-  ctx.fillStyle = flash ? '#ffffff' : BRASS;
+  ctx.fillStyle = flash ? '#ffffff' : isHot ? '#fff0c0' : heat > 0 ? DANGER : BRASS;
   ctx.fill();
   ctx.lineWidth = 0.1;
   ctx.strokeStyle = INK;
@@ -140,7 +150,7 @@ function drawJaw(ctx: Ctx, v: Vise, side: Side, time: number): void {
       glow.addColorStop(1, 'rgba(234,252,255,0.25)');
       ctx.fillStyle = glow;
       ctx.fillRect(back, y, out - back, VISE.slotRows);
-    } else if (look === 'broken') drawRoom(ctx, out, y, time, v.hurtFlash > 0);
+    } else if (look === 'broken') drawRoom(ctx, out, y, time, v.hurtFlash > 0, turn.kind === 'hinge' ? turn.heat : 0);
     else {
       ctx.save();
       if (isDead) { ctx.translate(gum, y + 1); ctx.rotate((hash2(slot, side) - 0.3) * 0.7); ctx.translate(-gum, -y - 1); }
@@ -176,6 +186,17 @@ function openColumns(v: Vise): readonly [left: number, right: number] {
   return [whole.includes(0) ? tipsOf(v, 0) : 0, whole.includes(1) ? tipsOf(v, 1) : WORLD.width];
 }
 
+/** Arrowheads in the light that show which way the teeth slide. */
+function drawSlide(ctx: Ctx, left: number, right: number, y: number, by: -1 | 1, time: number): void {
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = LIGHT;
+  for (let x = Math.ceil(left) + 0.5; x < right - 0.3; x += 1.5) {
+    const at = y + by * ((time * 2.4) % 0.6 - 0.3);
+    poly(ctx, [[x - 0.32, at - by * 0.2], [x, at + by * 0.26], [x + 0.32, at - by * 0.2], [x, at + by * 0.02]]);
+    ctx.fill();
+  }
+}
+
 /** Light through the gap and through the crack. It goes across the whole chamber, so a driver finds the rows on any screen. */
 function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
   const [left, right] = openColumns(v);
@@ -195,6 +216,8 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
   ctx.globalAlpha = flicker * 0.75;
   ctx.fillRect(left, gap, right - left, 0.06);
   ctx.fillRect(left, gap + VISE.slotRows - 0.06, right - left, 0.06);
+
+  if (grind && grind.left < VISE.grindSeconds) drawSlide(ctx, left, right, gap + VISE.slotRows / 2, grind.by, time);
 
   const crack = slotTop(bite, bite.crack);
   for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
@@ -252,9 +275,7 @@ export function drawViseSigns(ctx: Ctx, _g: Game, v: Vise, time: number): void {
   ctx.rect(0, CEILING, WORLD.width, FLOOR - CEILING);
   ctx.clip();
   const bite = biteOf(v);
-  if (bite && v.turn.kind !== 'part') drawLight(ctx, v, bite, time);
+  if (bite && v.turn.kind !== 'part' && v.turn.kind !== 'hinge') drawLight(ctx, v, bite, time);
   for (const shot of v.shots) drawShot(ctx, shot, time);
   ctx.restore();
 }
-
-export const lightStrength = (v: Vise): number => (v.turn.kind === 'sign' ? clamp(1 - v.turn.left / VISE.signSeconds, 0.2, 1) : 1);

@@ -442,7 +442,7 @@ function parseViseTurn(value: Record<string, unknown>): ViseTurn {
     case 'shut': return { kind, left: num(value, 'left'), bite: parseBite(record(value, 'bite')) };
     case 'close':
     case 'part': return { kind, bite: parseBite(record(value, 'bite')) };
-    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')) };
+    case 'hinge': return { kind, left: num(value, 'left', 0, VISE.hingeSeconds), side: parseSide(value['side']), bite: parseBite(record(value, 'bite')), next: num(value, 'next', -1), heat: num(value, 'heat', 0, VISE.heatSign + VISE.hotSeconds) };
     default: throw new SaveError('unknown turn of the Vise');
   }
 }
