@@ -1,5 +1,5 @@
 import { WORLD } from '../config';
-import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, rubbleAt, shellAt, type Keeper } from '../sim/keeper';
+import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, rubbleAt, shellAt, SIDE_OUT, SIDE_UP, type Keeper } from '../sim/keeper';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -34,9 +34,31 @@ function glowBack(ctx: Ctx, side: number, time: number): void {
   ctx.restore();
 }
 
-/** Dust that falls in a lane, down to the shell. The rocks come after it. */
+/** Where the outermost spines begin, seen from the middle of the Keeper. */
+const RIM = { x: 1.95, y: -0.75 } as const;
+/** Angles over the horizon at which they stick out. */
+const FAN = [0.1, 0.42, 0.75, 1.05] as const;
+
+/** The spines at the edges of its back. They stick out as far and as high as they reach, so they fill the space beside it. */
+function drawFan(ctx: Ctx, isOut: boolean, time: number): void {
+  const [out, up] = [KEEPER.halfWidth + SIDE_OUT - RIM.x, KEEPER.halfHeight + SIDE_UP + RIM.y];
+  // Pale ones show how far they get, before they are there.
+  if (!isOut) ctx.globalAlpha = 0.55 + 0.2 * Math.sin(time * 26);
+  for (const side of [-1, 1] as const) {
+    for (const angle of FAN) {
+      ctx.save();
+      ctx.translate(side * RIM.x, RIM.y);
+      ctx.rotate(side * (Math.PI / 2 - angle));
+      crystal(ctx, 0, 0, Math.min(out / Math.cos(angle), up / Math.sin(angle)), 0.17, 0, true);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Dust that falls in a lane, down to the shell or past it to the floor. The rocks come after it. */
 function drawDust(ctx: Ctx, k: Keeper, x: number, top: number, time: number): void {
-  const bottom = shellAt(k, x)[0]?.top ?? FLOOR;
+  const bottom = shellAt(k, x).find(({ left, right }) => x > left && x < right)?.top ?? FLOOR;
   if (top >= bottom) return;
   const half = LANE / 2 - 0.12;
   ctx.fillStyle = 'rgba(226,196,150,0.2)';
@@ -182,6 +204,7 @@ export function drawKeeper(ctx: Ctx, k: Keeper, time: number): void {
   if (!fallen) {
     const isGlowing = winding === 'spines' || spinesOut;
     if (isGlowing) glowBack(ctx, side, time);
+    if (isGlowing && side === 0) drawFan(ctx, spinesOut, time);
     for (let i = 0; i < 9; i++) {
       const t = (i - 4) / 4.4;
       const x = t * hw * 0.88;
@@ -210,7 +233,7 @@ export function drawKeeperAttacks(ctx: Ctx, k: Keeper, time: number): void {
     if (k.attack.next === 'leap') drawLeapPath(ctx, k, time);
     if (k.attack.next === 'rubble') for (const x of rubbleAt(k, k.attack.free)) drawDust(ctx, k, x, WORLD.soilRows, time);
   }
-  // Two rocks fall in each lane. The dust goes on until the last one has.
+  // Up to two rocks fall in each lane. The dust goes on until the last one has.
   const last = new Map(k.rocks.filter(({ dusty }) => dusty).map(({ x, y }) => [x, y]));
   for (const [x, y] of last) drawDust(ctx, k, x, y, time);
   for (const s of k.shards) {

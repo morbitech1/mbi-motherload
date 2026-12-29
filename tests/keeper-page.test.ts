@@ -5,7 +5,7 @@ import { RIG } from '../src/config';
 import { Effects } from '../src/render/fx';
 import { drawKeeper, drawKeeperAttacks } from '../src/render/keeperArt';
 import { FLOOR } from '../src/sim/arena';
-import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, signOf, type Attack, type AttackKind } from '../src/sim/keeper';
+import { KEEPER, LANE, LONG_SPINES, PAST_MIDDLE, SIDE_OUT, SIDE_UP, signOf, type Attack, type AttackKind } from '../src/sim/keeper';
 import type { Game } from '../src/sim/state';
 import { keeperOf } from './helpers';
 import { enterKeeper } from './keeperPilot';
@@ -39,6 +39,23 @@ function drawn(attack: Attack, time = 1): readonly Call[] {
   return ctx.calls;
 }
 const named = (calls: readonly Call[], name: string): readonly (readonly number[])[] => calls.filter((call) => call.name === name).map(({ args }) => args.map(Number));
+
+/** Every corner of what is drawn, in tiles from the middle of the Keeper, however the canvas was moved and turned. */
+function corners(calls: readonly Call[]): readonly (readonly [number, number])[] {
+  let [a, b, c, d, x, y] = [1, 0, 0, 1, 0, 0];
+  const saved: (readonly number[])[] = [];
+  const list: (readonly [number, number])[] = [];
+  for (const { name, args } of calls) {
+    const [p = 0, q = 0] = args.map(Number);
+    if (name === 'save') saved.push([a, b, c, d, x, y]);
+    else if (name === 'restore') [a = 1, b = 0, c = 0, d = 1, x = 0, y = 0] = saved.pop() ?? [];
+    else if (name === 'translate') [x, y] = [x + a * p + c * q, y + b * p + d * q];
+    else if (name === 'rotate') { const [cos, sin] = [Math.cos(p), Math.sin(p)]; [a, b, c, d] = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin]; }
+    else if (name === 'scale') [a, b, c, d] = [a * p, b * p, c * q, d * q];
+    else if (name === 'moveTo' || name === 'lineTo') list.push([x + a * p + c * q - 20, y + b * p + d * q - (FLOOR - KEEPER.halfHeight)]);
+  }
+  return list;
+}
 
 describe('the signs of the Keeper', () => {
   it('differ in shape and not only in color', () => {
@@ -86,6 +103,22 @@ describe('the signs of the Keeper', () => {
     expect(top(SIGNS.spines)).toBeGreaterThan(-LONG_SPINES + 1);
   });
 
+  it('show the spines at the edges of the whole back as far and as high as they reach, from the first moment', () => {
+    /** How far what is drawn sticks out past the back on this side, and how high it gets out there. */
+    const reach = (attack: Attack, side: number): readonly [number, number] => {
+      const beside = corners(drawn(attack)).filter(([x]) => x * side > KEEPER.halfWidth);
+      return [Math.max(0, ...beside.map(([x]) => x * side - KEEPER.halfWidth)), Math.max(0, ...beside.map(([, y]) => -y - KEEPER.halfHeight))];
+    };
+    for (const side of [-1, 1]) {
+      for (const attack of [{ ...SIGNS.spines, left: 0.75 }, { ...SIGNS.spines, left: 0.01 }, { kind: 'spines', left: 0.4 }] as const) {
+        const [out, up] = reach(attack, side);
+        expect(out).toBeCloseTo(SIDE_OUT, 1);
+        expect(up).toBeCloseTo(SIDE_UP, 1);
+      }
+      for (const attack of [REST, SIGNS.half, SIGNS.leap]) expect(reach(attack, side)[1]).toBe(0);
+    }
+  });
+
   it('show the way of the leap with arcs that rise over the back', () => {
     const arcs = (time: number): readonly number[] => named(drawn(SIGNS.leap, time), 'ellipse').filter(([x, y]) => x === 20 && Number(y) < FLOOR - KEEPER.halfHeight).map(([, y]) => Number(y));
     expect(arcs(1).length).toBeGreaterThan(5);
@@ -96,16 +129,20 @@ describe('the signs of the Keeper', () => {
     expect(named(drawn(REST), 'ellipse').filter(([x]) => x === 20)).toEqual([]);
   });
 
-  it('show dust in the two lanes where rocks will fall, until they have', () => {
-    const lanes = (calls: readonly Call[]): readonly number[] => [-1, 0, 1].filter((lane) => named(calls, 'fillRect').filter(([x, , width]) => Math.abs(Number(x) + Number(width) / 2 - 20 - lane * LANE) < 0.6).length > 10);
-    expect(lanes(drawn(SIGNS.rubble))).toEqual([-1, 0]);
-    expect(lanes(drawn({ ...SIGNS.rubble, free: 0 }))).toEqual([-1, 1]);
+  it('show dust where rocks will fall, until they have: in two lanes, and beside its back on both sides', () => {
+    const lanes = (calls: readonly Call[]): readonly number[] => [-2, -1, 0, 1, 2].filter((lane) => named(calls, 'fillRect').filter(([x, , width]) => Math.abs(Number(x) + Number(width) / 2 - 20 - lane * LANE) < 0.6).length > 10);
+    expect(lanes(drawn(SIGNS.rubble))).toEqual([-2, -1, 0, 2]);
+    expect(lanes(drawn({ ...SIGNS.rubble, free: 0 }))).toEqual([-2, -1, 1, 2]);
     expect(lanes(drawn(REST))).toEqual([]);
     const k = keeperOf(facing(REST));
     k.rocks = [{ x: 20 - LANE, y: FLOOR - 9, vy: 3, warn: 0, dusty: true }];
     const ctx = makeContext(400, 400);
     drawKeeperAttacks(ctx, k, 1);
     expect(lanes(ctx.calls)).toEqual([-1]);
+    // Beside its back the dust goes on to the floor, and over it only to the shell.
+    const lowest = (lane: number): number => Math.max(...named(drawn(SIGNS.rubble), 'fillRect').filter(([x, , width]) => Math.abs(Number(x) + Number(width) / 2 - 20 - lane * LANE) < 0.6).map(([, y, , height]) => Number(y) + Number(height)));
+    expect(lowest(2)).toBeGreaterThan(FLOOR - 0.3);
+    expect(lowest(0)).toBeLessThan(FLOOR - 2 * KEEPER.halfHeight + 0.3);
   });
 
   it('come up on the real page, each with the event that brings its sound', () => {
