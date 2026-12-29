@@ -220,7 +220,7 @@ const RETURNS = {
   keeper: {
     d80: unknown('...it is building itself again. It does not know how to stop.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
-    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. Nobody is in it. I looked, and I am here. Set charges from close up. The first hurts most. My ballast hurts its back like a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. Nobody is in it. I looked, and I am here. Set charges one by one, from close up. The first hurts most. My ballast hurts its back like a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill('That is the Keeper again. Land on its back and drill, and fly up when the spines glow.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),

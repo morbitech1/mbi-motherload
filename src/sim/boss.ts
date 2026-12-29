@@ -1,9 +1,9 @@
 import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
-import { countBlast, fadedDamage } from './blasts';
 import { CAP_DAMAGE } from '../data/items';
 import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
 import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Mouth, type Platform } from './arena';
+import { countBlast, fadedDamage } from './blasts';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, mouthAt, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, DigDirection, Game } from './state';

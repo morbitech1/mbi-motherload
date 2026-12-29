@@ -2,9 +2,9 @@ import { CUT, DIG, RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Mouth, type Platform } from './arena';
+import { countBlast, fadedDamage } from './blasts';
 import { driveSpeed, soilSeconds } from './rig';
 import { hitRig, partValue, win, type Charge, type Game } from './state';
-import { countBlast, fadedDamage } from './blasts';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
 
@@ -35,7 +35,7 @@ export const LISTENER = {
   throat: 1.3,
   /** So many columns beside the middle of its throat, and all along its neck, Down takes the rig into the throat. Its jaws reach nearly this far. */
   beside: 2.5,
-  /** A charge that goes off in its open throat does this many times its damage. With more, a few of them would beat it without the drill. */
+  /** A charge that goes off in its open throat does this many times its damage. On their own, all the charges that a driver can bring do not beat it. */
   inside: 1.2,
   /** How fast it gets to a noise under the ground, in columns a second, and the least that this takes. */
   speed: 16,

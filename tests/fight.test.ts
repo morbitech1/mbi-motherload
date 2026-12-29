@@ -42,7 +42,7 @@ describe('the health bar of the Keeper', () => {
     expect(gray()).toBe(false);
   });
 
-  it('says at the rig after the first charge that the next one does less, long enough to read it', () => {
+  it('says at the rig after the first charge that the next ones do less, long enough to read it', () => {
     const drawn = vi.spyOn(Effects.prototype, 'drawLabels');
     /** The words over the ground right now. */
     const words = (): readonly unknown[] => {
@@ -60,7 +60,7 @@ describe('the health bar of the Keeper', () => {
       play(0.1);
       expect(k.hp).toBeLessThan(hp);
     };
-    const WEAKER = 'The next charge will hurt it less';
+    const WEAKER = 'Charges hurt it less from now on';
     charge();
     expect(words()).toContain(WEAKER);
     play(2.3);

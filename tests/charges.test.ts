@@ -15,10 +15,9 @@ import { across, backOf, HINGE, slotTop, VISE, type Bite, type Side } from '../s
 import { setCell } from '../src/sim/world';
 import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until, viseOf } from './helpers';
 import { enterKeeper, simulateKeeper, STYLES, type Style } from './keeperPilot';
+import { FULL } from './listenerPilot';
 
 const EMPTY = { foam: 0, cap: 0, breach: 0 };
-/** As many as fit into the bay of a rig. */
-const FULL = { foam: MAX_ITEM_STACK, cap: MAX_ITEM_STACK, breach: MAX_ITEM_STACK } as const;
 const health = (g: Game): number => bossHealth(g).reduce((sum, share) => sum + share, 0) / bossHealth(g).length;
 
 type Place = readonly [x: number, y: number];

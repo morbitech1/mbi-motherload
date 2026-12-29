@@ -5,6 +5,7 @@ import { CAP_DAMAGE, ITEMS, type ItemId } from '../src/data/items';
 import { PARTS } from '../src/data/parts';
 import { radioFor } from '../src/data/radio';
 import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
+import { BLAST_FADE } from '../src/sim/blasts';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
@@ -16,7 +17,7 @@ import { maxFuel, maxHull, NO_INPUT, partValue, type Controls, type Game, type G
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bossAt, DT, listenerOf, plainGame, putInCell, run, until } from './helpers';
-import { enterChamber, hasWayOut, simulate, simulateHiding, simulateRunning, STYLES, type Style } from './listenerPilot';
+import { enterChamber, FULL, hasWayOut, simulate, simulateHiding, simulateRunning, STYLES, type Style } from './listenerPilot';
 
 /** The rows of the hollow in most of these tests, and the floor under it. */
 const [TOP, FLOOR_ROW] = [CEILING + 4, CEILING + 9];
@@ -1011,10 +1012,11 @@ describe('a charge as bait', () => {
     expect(listenerOf(g).more).toBe(1);
   });
 
-  it('is not enough to win on its own: that takes at least 8 breaching charges, and the four that a rig carries leave work for the drill', () => {
+  it('is not enough to win on its own: however many a driver sets, they leave more than half of it for the drill', () => {
     const { effect } = ITEMS.breach;
     const damage = effect.kind === 'blast' ? effect.bossDamage * LISTENER.inside : 0;
-    expect(Math.ceil(LISTENER.hp / damage)).toBeGreaterThanOrEqual(8);
+    // Each one does so much of the one before. This is what they add up to without an end.
+    expect(damage / (1 - BLAST_FADE)).toBeLessThan(LISTENER.hp / 2);
     // It is worth the most in there.
     expect(LISTENER.inside).toBeGreaterThan(1);
   });
@@ -2320,12 +2322,30 @@ describe('a simulated driver', () => {
     expect(items.seconds).toBeGreaterThan(none.seconds * 0.75);
   }, 60_000);
 
-  it('who drives to and fro in a tunnel without a stop, and never looks at a sign, does not win with ten breaching charges', () => {
-    const all = Array.from({ length: 8 }, (_, i) => simulateRunning(enterChamber(i + 1, 4)));
-    expect(all.filter(({ won }) => won)).toEqual([]);
-  }, 30_000);
+  // Each charge makes the next ones weaker. If they all did full damage, each of these tests would fail.
+  describe('with ten breaching charges', () => {
+    const meanLeft = (all: readonly { readonly left: number }[]): number => all.reduce((sum, { left }) => sum + left, 0) / all.length;
 
-  it.each([['only the ballast', {}], ['the items of practice', STYLES.hider.items]] as const)('who hides under a roof in the bottom row and makes a noise there loses nearly always, with %s', (_, items) => {
+    it.each([3, 10])('and %d cans of weld foam, who drives to and fro in a tunnel without a stop and never looks at a sign, does not win', (foam) => {
+      const all = Array.from({ length: 8 }, (_, i) => simulateRunning(enterChamber(i + 1, 4), foam));
+      expect(all.filter(({ won }) => won)).toEqual([]);
+      expect(meanLeft(all)).toBeGreaterThan(1 / 2);
+    }, 30_000);
+
+    it('and all the rest that fits into the bay, who stands still and only sets bait, does not even get half of its health', () => {
+      const all = Array.from({ length: 8 }, (_, i) => simulate(enterChamber(i + 1, 4), { ...STYLES.careless, noise: 'bait', items: FULL }));
+      expect(all.filter(({ won }) => won)).toEqual([]);
+      expect(meanLeft(all)).toBeGreaterThan(1 / 2);
+    }, 30_000);
+
+    // With charges that all do full damage, they won 48 of 48 fights and 38 of 48. Now they win 11 and none.
+    it.each([['misses one sign in ten', 'ordinary', 0.6], ['is slow and misses three signs in ten', 'clumsy', 0.1]] as const)('and all the rest that fits, who has a charge make each noise and %s, still often loses', (_, style, most) => {
+      const all = Array.from({ length: 8 }, (__, i) => simulate(enterChamber(i + 1, 4), { ...STYLES[style], items: FULL }, 300));
+      expect(all.filter(({ won }) => won).length).toBeLessThanOrEqual(8 * most);
+    }, 30_000);
+  });
+
+  it.each([['only the ballast', {}], ['the items of practice', STYLES.hider.items], ['a full bay', FULL]] as const)('who hides under a roof in the bottom row and makes a noise there loses nearly always, with %s', (_, items) => {
     const all = Array.from({ length: SEEDS }, (__, i) => simulate(Object.assign(enterChamber(i + 1, 4), { bossesBeaten: 2 }), { ...STYLES.hider, items }, 200));
     expect(all.filter(({ won }) => won).length).toBeLessThanOrEqual(1);
     // It is no place to wait either.
