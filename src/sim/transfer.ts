@@ -1,3 +1,4 @@
+import { BOSS_KINDS } from '../data/bosses';
 import { PERK_IDS, PERKS } from '../data/perks';
 import { base64ToBytes, bytesToBase64 } from '../util';
 import { cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
@@ -215,7 +216,7 @@ export interface Loss {
   readonly echoes: number;
   readonly levels: number;
   readonly achievements: number;
-  /** Each boss that fell can have brought a move. */
+  /** They bring moves, maps, and strengths. */
   readonly wins: number;
   /** Of the run here. */
   readonly runEchoes: number;
@@ -234,7 +235,10 @@ export function lossFrom(store: SaveStore, save: Save): Loss {
     echoes: Math.max(0, -gain),
     levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
     achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,
-    wins: Math.max(0, here.bossesBeaten - there.bossesBeaten),
+    wins: BOSS_KINDS.reduce((sum, kind) => {
+      const [mine, other] = [here.bosses[kind], there.bosses[kind]];
+      return sum + Math.max(0, mine.wins - other.wins, mine.strengths - other.strengths);
+    }, 0),
     runEchoes: run ? Math.max(0, keptEchoes(run) - kept) : 0,
   };
 }

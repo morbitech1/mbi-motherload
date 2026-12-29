@@ -1,4 +1,5 @@
 import { WORLD } from '../config';
+import { BOSS_KINDS } from '../data/bosses';
 import { PERK_IDS } from '../data/perks';
 import { loadProfile } from '../sim/profile';
 import { loadGame, type SaveStore } from '../sim/save';
@@ -254,16 +255,16 @@ function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss,
   return said.length === 0 ? null : h('p', { class: lost.length > 0 ? 'bad' : '' }, said.join(' '));
 }
 
-const CONTENTS = ['Echoes to spend', 'Upgrade levels', 'Achievements', 'Bosses beaten', 'Time in the run', 'Depth of the run', 'Echoes in the run'];
+const CONTENTS = ['Echoes to spend', 'Upgrade levels', 'Achievements', 'Boss wins', 'Time in the run', 'Depth of the run', 'Echoes in the run'];
 
 /** What is in each of these, side by side. */
 function contents(sides: readonly (readonly [name: string, store: SaveStore])[]): HTMLElement {
   const columns = sides.map(([, store]) => {
-    const { echoes, perks, achievements, bossesBeaten } = loadProfile(store);
+    const { echoes, perks, achievements, bosses } = loadProfile(store);
     const run = loadGame(store);
     return [
       ...(unreadableIn(store).includes('profile') ? ['Not readable', '', '', '']
-        : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, bossesBeaten].map(formatInt)),
+        : [echoes, PERK_IDS.reduce((sum, id) => sum + perks[id], 0), Object.keys(achievements).length, BOSS_KINDS.reduce((sum, kind) => sum + bosses[kind].wins, 0)].map(formatInt)),
       ...(run.kind === 'loaded' ? [formatTime(run.game.playTime), depthOf(run.game), formatInt(keptEchoes(run.game))]
         : [run.kind === 'broken' ? 'Not readable' : 'No run', '', '']),
     ];

@@ -1,8 +1,12 @@
+import type { BossKind } from '../data/bosses';
+import { MAPS } from '../data/maps';
 import { ORES, RELICS } from '../data/ores';
 import { ROCKS } from '../data/rocks';
 import { STRATA, type Stratum } from '../data/strata';
 import { makeRng, pick } from '../util';
 import { disc, makeCanvas, poly, type Ctx } from './canvas';
+import { LOOKS, type Look } from './looks';
+import { blots, type Patch } from './looks/look';
 import { ORE_VARIANTS, paintEcho, paintOreTile, paintRelic } from './ores';
 
 /** Ground textures repeat every this many tiles. */
@@ -10,12 +14,33 @@ export const PATCH = 6;
 /** Size of a rounded tunnel corner, as a share of a tile. */
 export const CORNER = 0.3;
 
-export interface GroundSprites {
-  readonly tile: number;
-  readonly soil: readonly HTMLCanvasElement[];
-  readonly wall: readonly HTMLCanvasElement[];
-  /** Rounded inside corners for tunnels, per stratum: top-left, top-right, bottom-right, bottom-left. */
-  readonly corners: readonly (readonly HTMLCanvasElement[])[];
+/** How many pictures there are of each trim of a tunnel. */
+const TRIMS = 5;
+
+/** Where the wall of the chamber is in its sheets. */
+export const CHAMBER = STRATA.length;
+
+/** Pictures for each layer of ground. Each one is painted when somebody first asks for it, so a new map is there at once. */
+export class Sheets<T> {
+  private readonly painted: T[] = [];
+  constructor(private readonly paint: (index: number) => T) {}
+  at(index: number): T { return (this.painted[index] ??= this.paint(index)); }
+}
+
+/** What depends on the map. */
+interface LayerSprites {
+  readonly map: BossKind;
+  readonly soil: Sheets<HTMLCanvasElement>;
+  /** With one more for the chamber, where nothing may look like a part of the boss. */
+  readonly wall: Sheets<HTMLCanvasElement>;
+  /** Rounded inside corners for tunnels: top-left, top-right, bottom-right, bottom-left. */
+  readonly corners: Sheets<readonly HTMLCanvasElement[]>;
+  readonly floor: Sheets<readonly HTMLCanvasElement[]>;
+  readonly ceiling: Sheets<readonly HTMLCanvasElement[]>;
+}
+
+/** What looks the same on every map, so that players know it again. */
+interface ThingSprites {
   readonly ores: readonly (readonly HTMLCanvasElement[])[];
   readonly relics: readonly HTMLCanvasElement[];
   readonly echo: HTMLCanvasElement;
@@ -24,6 +49,8 @@ export interface GroundSprites {
   readonly magma: HTMLCanvasElement;
   readonly glow: HTMLCanvasElement;
 }
+
+export interface GroundSprites extends LayerSprites, ThingSprites { readonly tile: number }
 
 /** Runs a painter at every wrapped offset, so shapes that cross an edge continue on the other side. */
 function wrapped(ctx: Ctx, size: number, x: number, y: number, r: number, paint: (x: number, y: number) => void): void {
@@ -37,54 +64,36 @@ function wrapped(ctx: Ctx, size: number, x: number, y: number, r: number, paint:
   }
 }
 
-function paintPatch(s: Stratum, tile: number, seed: number, wall: boolean): HTMLCanvasElement {
+function paintPatch(layer: Stratum, tile: number, seed: number, wall: 'plain' | 'marked' | null, look: Look): HTMLCanvasElement {
   const size = PATCH * tile;
   const { canvas, ctx } = makeCanvas(size, size);
-  const rng = makeRng(seed);
-  ctx.fillStyle = wall ? s.wall : s.base;
+  ctx.fillStyle = wall ? layer.wall : layer.base;
   ctx.fillRect(0, 0, size, size);
-
-  const blot = (color: string, count: number, lo: number, hi: number, alpha: number): void => {
-    for (let i = 0; i < count; i++) {
-      const r = (lo + rng() * (hi - lo)) * tile;
-      const points = Array.from({ length: 9 }, (_, k): [number, number] => {
-        const a = (k / 9) * Math.PI * 2;
-        const d = r * (0.65 + rng() * 0.35);
-        return [Math.cos(a) * d * 1.5, Math.sin(a) * d * 0.7];
-      });
-      const tilt = (rng() - 0.5) * 0.5;
-      wrapped(ctx, size, rng() * size, rng() * size, r * 1.6, (x, y) => {
-        ctx.translate(x, y);
-        ctx.rotate(tilt);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = color;
-        poly(ctx, points);
-        ctx.fill();
-      });
-    }
+  const patch: Patch = {
+    ctx, side: PATCH, layer, rng: makeRng(seed),
+    stamp: (x, y, reach, paint) => wrapped(ctx, size, x * tile, y * tile, reach * tile, (px, py) => {
+      ctx.translate(px, py);
+      ctx.scale(tile, tile);
+      paint();
+    }),
   };
-
   if (wall) {
-    blot(s.wallLight, 60, 0.14, 0.5, 0.5);
-    blot('#000000', 40, 0.12, 0.4, 0.16);
-    return canvas;
-  }
-  blot(s.dark, 70, 0.16, 0.6, 0.55);
-  blot(s.light, 48, 0.12, 0.42, 0.42);
-  blot(s.dark, 90, 0.04, 0.12, 0.8);
-  for (let i = 0; i < 46; i++) {
-    const r = (0.025 + rng() * 0.05) * tile;
-    wrapped(ctx, size, rng() * size, rng() * size, r * 2, (x, y) => {
-      ctx.globalAlpha = 0.7;
-      disc(ctx, x, y + r * 0.35, r * 1.1);
-      ctx.fillStyle = s.dark;
-      ctx.fill();
-      disc(ctx, x, y, r);
-      ctx.fillStyle = s.pebble;
-      ctx.fill();
-    });
-  }
+    blots(patch, layer.wallLight, 60, 0.14, 0.5, 0.5);
+    blots(patch, '#000000', 40, 0.12, 0.4, 0.16);
+    if (wall === 'marked') look.wallMarks(patch);
+  } else look.soil(patch);
   return canvas;
+}
+
+/** A few pictures of what lies on the floor of a tunnel or hangs from its ceiling, each for one open tile. */
+function paintTrim(layer: Stratum, tile: number, seed: number, paint: Look['floor']): readonly HTMLCanvasElement[] {
+  if (!paint) return [];
+  return Array.from({ length: TRIMS }, (_, i) => {
+    const { canvas, ctx } = makeCanvas(tile, tile);
+    ctx.scale(tile, tile);
+    paint(ctx, makeRng(seed + i), layer);
+    return canvas;
+  });
 }
 
 function paintCorners(s: Stratum, tile: number): HTMLCanvasElement[] {
@@ -297,13 +306,36 @@ function* paintEach<T, R>(items: readonly T[], paint: (item: T, index: number) =
   return painted;
 }
 
-/** Painting everything takes long enough to stop the game for a moment, so this does it in small parts. */
-export function* paintGroundSprites(tile: number): Generator<void, GroundSprites, void> {
+function layerSprites(map: BossKind, tile: number): LayerSprites {
+  const look = LOOKS[map];
+  const layer = (index: number): Stratum => pick(MAPS[map].layers, index);
   return {
-    tile,
-    soil: yield* paintEach(STRATA, (s, i) => paintPatch(s, tile, 100 + i, false)),
-    wall: yield* paintEach(STRATA, (s, i) => paintPatch(s, tile, 200 + i, true)),
-    corners: yield* paintEach(STRATA, (s) => paintCorners(s, tile)),
+    map,
+    soil: new Sheets((i) => paintPatch(layer(i), tile, 100 + i, null, look)),
+    wall: new Sheets((i) => paintPatch(layer(i), tile, 200 + i, i === CHAMBER ? 'plain' : 'marked', look)),
+    corners: new Sheets((i) => paintCorners(layer(i), tile)),
+    floor: new Sheets((i) => paintTrim(layer(i), tile, 300 + i * TRIMS, look.floor)),
+    ceiling: new Sheets((i) => paintTrim(layer(i), tile, 400 + i * TRIMS, look.ceiling)),
+  };
+}
+
+/** The same sprites with the ground of another map. */
+export const withMap = (sprites: GroundSprites, map: BossKind): GroundSprites => ({ ...sprites, ...layerSprites(map, sprites.tile) });
+
+/** Paints the layers that nobody has asked for yet, so that the game never stops for one on the way down. */
+export function* paintLayers(sprites: GroundSprites): Generator<void, GroundSprites, void> {
+  for (let i = 0; i < STRATA.length; i++) {
+    for (const sheets of [sprites.soil, sprites.wall, sprites.corners, sprites.floor, sprites.ceiling]) {
+      sheets.at(i);
+      yield;
+    }
+  }
+  sprites.wall.at(CHAMBER);
+  return sprites;
+}
+
+function* paintThings(tile: number): Generator<void, ThingSprites, void> {
+  return {
     ores: yield* paintEach(ORES, (ore) => Array.from({ length: ORE_VARIANTS }, (_, v) => paintOreTile(ore, tile, v))),
     relics: yield* paintEach(RELICS, (_, i) => paintRelic(i, tile)),
     echo: paintEcho(tile),
@@ -313,11 +345,17 @@ export function* paintGroundSprites(tile: number): Generator<void, GroundSprites
   };
 }
 
-export function buildGroundSprites(tile: number): GroundSprites {
-  const painting = paintGroundSprites(tile);
+/** Painting everything takes long enough to stop the game for a moment, so this does it in small parts. */
+export function* paintGroundSprites(tile: number, map: BossKind): Generator<void, GroundSprites, void> {
+  return yield* paintLayers({ tile, ...layerSprites(map, tile), ...(yield* paintThings(tile)) });
+}
+
+/** Sprites that are ready at once, apart from the layers that nobody has asked for. */
+export function buildGroundSprites(tile: number, map: BossKind = 'keeper'): GroundSprites {
+  const painting = paintThings(tile);
   for (;;) {
     const step = painting.next();
-    if (step.done) return step.value;
+    if (step.done) return { tile, ...layerSprites(map, tile), ...step.value };
   }
 }
 

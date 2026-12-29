@@ -12,7 +12,7 @@ import { createGame, maxFuel, maxHull, wreck, type Game, type WreckCause } from 
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { oldWin, plainGame } from './helpers';
-import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
+import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
@@ -246,7 +246,7 @@ describe('a run from when the cooling did nothing against a boss', () => {
   it('is an old one: a new run hears nothing about it, and does not list it in the bunkhouse', () => {
     localStorage.clear();
     reload('kill');
-    button('new').click();
+    newGame();
     game = currentGame();
     expect(game.radioLog).toContain('shield');
     play(15);

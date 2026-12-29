@@ -1,9 +1,9 @@
 import { LOW_FRACTION } from './config';
-import { BOSS_NAMES, bossKind, bossName, bossReward, isReturn, strengthOf, winsToday } from './data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, ROUNDS, strengthOf } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
+import { layerAt, MAPS } from './data/maps';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
-import { STRATA, stratumIndexAt } from './data/strata';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
 import { Input, type Command } from './input';
@@ -18,7 +18,7 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, hasEnded, loadProfile, PROFILE_KEY } from './sim/profile';
+import { cashIn, dropEndedSave, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { lastStored, leaveRun, noteOf } from './sim/transfer';
@@ -27,9 +27,10 @@ import { AchievementBanner, achievementsButton, achievementsView, noticesView, t
 import { byId, h, isField } from './ui/dom';
 import { showFeedback, type EndedRun } from './ui/feedback';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
+import { mapsView, openCard, type MapChoice } from './ui/maps';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
-import { everyBoss, firstToPractice, metAs, numberOf, practiceBoss, practiceStore, practiceView, type Practice } from './ui/practice';
+import { everyBoss, firstToPractice, metAs, metNumber, practiceBoss, practiceStore, practiceView, type Practice } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { shieldText } from './ui/shield';
@@ -39,7 +40,7 @@ import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
-import { formatEchoes, formatInt, formatMeters, formatTime, pick } from './util';
+import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
 const STEP = 1 / 120;
 
@@ -185,9 +186,9 @@ function closeMenu(): void {
   sound.click();
 }
 
-/** How many bosses the driver has beaten. A run also knows of the ones before it, if the profile is gone. */
+/** How many bosses the driver has beaten. A run also knows of its own and of the ones before it, if the profile is gone. */
 const wins = (): number =>
-  (practice === null ? Math.max(loadProfile(store).bossesBeaten, winsToday(game.bossNumber, game.bossKinds)) : winsInPractice(practice));
+  (practice === null ? Math.max(withWin(loadProfile(store), game).bossesBeaten, game.beatenBefore) : winsInPractice(practice));
 
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
@@ -199,7 +200,7 @@ function begin(next: Game): void {
     watch = watched.watch;
     banner.addEarlier(watched.earlier.length);
   }
-  game.bossesBeaten = wins(); // After the achievements, because an old run can still prove a win.
+  game.bossesBeaten = wins();
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -240,27 +241,36 @@ function autosave(): void {
 }
 
 /** A new game erases the save. If the boss of that run has fallen, its echoes count first. */
-function startNew(): void {
+function startNew(choice: MapChoice): void {
   sound.start();
   const saved = loadGame(store);
   if (saved.kind === 'loaded' && bossEchoes(saved.game) > 0) {
     takeSave(store, page);
     watchGame(store, saved.game, page); // The run also proves achievements that nobody has counted yet.
-    if (!cashIn(store, saved.game)) { showNotStored(saved.game, startNew, showTitle); return; }
+    if (!cashIn(store, saved.game)) { showNotStored(saved.game, () => startNew(choice), showTitle); return; }
   }
-  const { perks, bossesBeaten } = loadProfile(store);
-  begin(createGame(newSeed(), perks, bossesBeaten));
+  const profile = loadProfile(store);
+  const { map, strength } = choice;
+  saveProfile(store, { ...profile, lastMap: map, lastStrengths: { ...profile.lastStrengths, [map]: strength } });
+  begin(newRun(newSeed(), profile, map, strength));
   replaces = true;
   startRadio(game);
   autosave();
 }
 
 /** The address also shows bosses that the driver has not met. It gives at least the moves that come before them. */
-const winsInPractice = (p: Practice): number => (asked === null ? p.wins : Math.max(p.wins, p.number));
+const winsInPractice = (p: Practice): number => (asked === null ? p.wins : Math.max(p.wins, fallenBefore(bossKind(p.number), strengthOf(p.number))));
 
 function toPractice(): readonly Met[] {
   const met = metBosses(realStore);
   return asked === null ? met : everyBoss(met);
+}
+
+/** Puts another game behind the menu. */
+function showBehind(next: Game): void {
+  game = next;
+  fx.clear();
+  scene.snapTo(game);
 }
 
 /**
@@ -275,10 +285,8 @@ function enterPractice(number: number, back: () => void): void {
     leave: () => {
       practice = null;
       store = realStore;
-      game = before;
       banner.putBack(notices);
-      fx.clear();
-      scene.snapTo(game);
+      showBehind(before);
       back();
     },
   };
@@ -294,18 +302,22 @@ function startPractice(p: Practice): void {
   begin(practiceGame(newSeed(), p.number, own ?? undefined, loadProfile(realStore).perks));
 }
 
-/** Takes the place of the title in practice. */
+/** Takes the place of the title in practice, with the map of the boss behind it. */
 function showPractice(p: Practice, note?: string): void {
   let said = note;
-  practice = p;
+  let chosen = p;
+  const choose = (next: Practice): void => {
+    practice = chosen = next;
+    if (game.boss.kind !== bossKind(next.number)) showBehind(createGame(newSeed(), undefined, next.number));
+  };
   phase = 'title';
   hud.show(false);
   radio.clear();
-  let chosen = p;
+  choose(p);
   openMenu(() => practiceView({
     practice: chosen, met: toPractice(), note: said,
     choose: (next) => {
-      practice = chosen = next;
+      choose(next);
       said = undefined;
       menu.refresh();
     },
@@ -321,7 +333,7 @@ function showPractice(p: Practice, note?: string): void {
 function practiceButton({ bossNumber, bossKinds }: Win, isLost: boolean, back: () => void): HTMLElement | null {
   const boss = metBosses(store).find(({ kind }) => kind === bossKind(bossNumber, bossKinds));
   if (!boss) return null;
-  return h('button', { class: isLost ? 'wide practice' : 'wide', key: 'practice', onClick: () => enterPractice(numberOf(boss, strengthOf(bossNumber, bossKinds)), back) },
+  return h('button', { class: isLost ? 'wide practice' : 'wide', key: 'practice', onClick: () => enterPractice(metNumber(boss, strengthOf(bossNumber, bossKinds)), back) },
     h('span', {}, `Practice against the ${BOSS_NAMES[boss.kind]}`, h('small', {}, 'It costs nothing, and nothing in it counts.')));
 }
 
@@ -346,7 +358,7 @@ function continueSaved(): void {
         title: 'Save not readable',
         body: [
           h('p', {}, `The saved game could not be opened (${result.reason}). Starting a new game will replace it.`),
-          h('button', { class: 'wide', key: 'new', onClick: startNew }, 'Start a new game'),
+          h('button', { class: 'wide', key: 'new', onClick: () => chooseMap(startNew) }, 'Start a new game'),
           h('button', { class: 'wide primary', key: 'back', onClick: showTitle }, 'Back to the title'),
         ],
       }));
@@ -381,19 +393,37 @@ function showEndedElsewhere(): void {
   }));
 }
 
-function confirmNew(): void {
-  if (!hasSave(store)) { startNew(); return; }
+/** Every new game begins here. Nothing happens to a run that waits before the player has chosen. */
+function chooseMap(then: (choice: MapChoice) => void = confirmNew, wanted?: MapChoice): void {
+  // The boss of the run that waits can have fallen in an older version, and counts once that run ends.
+  const saved = loadGame(store);
+  const profile = saved.kind === 'loaded' ? withWin(loadProfile(store), saved.game) : loadProfile(store);
+  phase = 'title';
+  hud.show(false);
+  let selected = wanted?.map ?? nextMap(profile);
+  let choices = BOSS_KINDS.filter((map) => isMapOpen(profile, map)).map((map): MapChoice => ({ map, strength: profile.lastStrengths[map] }));
+  const choose = (choice: MapChoice): void => {
+    selected = choice.map;
+    choices = choices.map((old) => (old.map === choice.map ? choice : old));
+  };
+  if (wanted) choose(wanted);
+  openMenu(() => mapsView(profile, choices, selected, then, (choice) => { choose(choice); menu.refresh(); }, showTitle));
+}
+
+function confirmNew(choice: MapChoice): void {
+  if (!hasSave(store)) { startNew(choice); return; }
   const saved = loadGame(store);
   const echoes = saved.kind === 'loaded' ? saved.game.echoes : 0;
   const hasBoss = saved.kind === 'loaded' && bossEchoes(saved.game) > 0;
   openMenu(() => ({
-    title: 'Replace your save?', onClose: showTitle,
+    title: 'Replace your save?', onClose: () => chooseMap(confirmNew, choice),
     body: [
       h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
       hasBoss ? h('p', {}, `That run has beaten the ${bossName(saved.game.bossNumber, saved.game.bossKinds)}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
         : echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
-      h('button', { class: 'wide', key: 'replace', onClick: startNew }, 'Start over'),
+      h('button', { class: 'wide', key: 'replace', onClick: () => startNew(choice) }, `Start over in ${MAPS[choice.map].place}`),
+      h('button', { class: 'wide', key: 'maps', onClick: () => chooseMap(confirmNew, choice) }, 'Back to the maps'),
     ],
   }));
 }
@@ -469,13 +499,13 @@ function showTitle(): void {
   dropEndedSave(store);
   const saved = hasSave(store);
   const profile = loadProfile(store);
-  const toMeetAgain = firstToPractice(metBosses(store), profile.bossesBeaten);
+  const toMeetAgain = firstToPractice(metBosses(store), nextMap(profile));
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
       isTest ? h('p', { class: 'note' }, `${noteOf(store)} ${TEST_TEXT}`) : h('p', {}, 'The moon hums at night. Your job is to dig.'),
       saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
-      h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'New game'),
+      h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: () => chooseMap() }, 'New game'),
       // Early, because a phone held sideways does not show the last buttons.
       isTest ? h('button', { class: 'wide', key: 'leave', onClick: () => openPage(false) }, 'Back to your own game') : null,
       profile.echoes > 0 || profile.runsEnded > 0
@@ -516,9 +546,9 @@ function showStart(): void {
   const win = practice === null ? loadWin(store) : null;
   if (!win) return;
   openMenu(() => ({
-    title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
+    title: `You beat the ${bossTitle(win.bossNumber, win.bossKinds)}`,
     body: [
-      h('p', {}, `You have not seen the end of that run yet. Its ${formatEchoes(win.echoes + bossReward(win.bossNumber))} are stored.`),
+      h('p', {}, `You have not seen the end of that run yet. Its ${formatEchoes(win.echoes + win.bossPay)} are stored.`),
       h('button', { class: 'wide primary', key: 'story', onClick: () => showStory(win) }, 'See how it ended'),
       h('button', { class: 'wide', key: 'summary', onClick: () => showWin(win) }, 'Go to the summary'),
     ],
@@ -671,7 +701,7 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
     h('dt', {}, 'Deepest point'), h('dd', {}, `${formatInt(run.deepestRow * 5)} m`),
     h('dt', {}, 'Time played'), h('dd', {}, formatTime(run.playTime)),
     h('dt', {}, found), h('dd', {}, formatInt(run.echoes)),
-    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossName(run.bossNumber, run.bossKinds)}`) : null,
+    forBoss > 0 ? h('dt', {}, `Echoes for the ${bossTitle(run.bossNumber, run.bossKinds)}`) : null,
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
@@ -688,13 +718,27 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
-      h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: () => chooseMap() }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showWreck(cause, unseen), true),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
       noticesView(unseen),
     ],
   }));
+}
+
+/** What this win opened: the next map, and the next strength of this boss. */
+function whatOpened(win: Win): (Node | null)[] {
+  const profile = loadProfile(store);
+  const [kind, strength] = [bossKind(win.bossNumber, win.bossKinds), strengthOf(win.bossNumber, win.bossKinds)];
+  const map = isReturn(win.bossNumber, win.bossKinds, win.beatenBefore) ? undefined : BOSS_KINDS[BOSS_KINDS.indexOf(kind) + 1];
+  const next = strength + 1;
+  return [
+    map ? h('h3', {}, `You opened ${MAPS[map].place}`) : null,
+    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap())) : null,
+    next < ROUNDS && profile.bosses[kind].strengths === next
+      ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${next + 1}. A win over it pays ${formatEchoes(bossPay(kind, next))}.`) : null,
+  ];
 }
 
 /**
@@ -705,16 +749,15 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
   if (win === game && !settle()) { showNotStored(game, () => showWin(win)); return; }
   forgetWin(store, win);
   const unseen = seen ?? banner.empty();
-  const next = loadProfile(store).bossesBeaten;
   openMenu(() => ({
-    title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
+    title: `You beat the ${bossTitle(win.bossNumber, win.bossKinds)}`, startsAtTop: true,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
-      runStats(win, 'Echoes found', bossReward(win.bossNumber)),
-      ...movesFrom(win.bossNumber, win.bossKinds).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
-      h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
+      runStats(win, 'Echoes found', win.bossPay),
+      ...movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
+      ...whatOpened(win),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
-      h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      h('button', { class: 'wide', key: 'new', onClick: () => chooseMap() }, 'Start a new run'),
       practiceButton(win, false, () => showWin(win, unseen)),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       feedbackButton(`Won against the ${bossName(win.bossNumber, win.bossKinds)}.`, () => showWin(win, unseen), true),
@@ -739,11 +782,11 @@ function confirmScuttle(): void {
 function showPerks(): void {
   phase = 'title';
   hud.show(false);
-  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: confirmNew, close: showTitle }));
+  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: () => chooseMap(), close: showTitle }));
 }
 
 function showStory(win: Win, page = 0): void {
-  const story = bossStory(win.bossNumber, win.bossKinds);
+  const story = bossStory(win.bossNumber, win.bossKinds, win.beatenBefore);
   const last = page >= story.length - 1;
   // Only the run on this page can go on, if it is from before a win ended it.
   const goesOn = win === game && game.status.kind === 'active';
@@ -779,7 +822,7 @@ function gateView(): MenuView {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
       h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
-        h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${pick(STRATA, stratumIndexAt(o.row)).name}, ${outpostSide(o)}`))),
+        h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${layerAt(game.boss.kind, o.row).name}, ${outpostSide(o)}`))),
   };
 }
 

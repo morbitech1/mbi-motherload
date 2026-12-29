@@ -4,7 +4,7 @@ import { GEAR } from '../data/gear';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
 import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../data/parts';
-import { radioFor } from '../data/radio';
+import { radioOf } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
@@ -352,7 +352,7 @@ function supply(k: ShopHooks): MenuView {
 function bunk(k: ShopHooks): MenuView {
   const { game: g } = k;
   const saved = k.save();
-  const log = radioFor(g.bossNumber, g.bossKinds).filter((m) => m.trigger.kind !== 'shield' && g.radioLog.includes(m.id));
+  const log = radioOf(g).filter((m) => m.trigger.kind !== 'shield' && g.radioLog.includes(m.id));
   return {
     title: 'Bunkhouse', className: 'large', onClose: k.close,
     body: [

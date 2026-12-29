@@ -12,7 +12,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { pick } from '../src/util';
 import { choirOf, plainGame } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, newGame, play, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 const COLUMN = 20;
 const GROUND = 60;
@@ -402,7 +402,8 @@ describe('the words about Dead weight', () => {
 
   /** Plays for some seconds after a click on this button, and says what comes over the radio. */
   function heard(key: string, seconds: number): readonly string[] {
-    button(key).click();
+    if (key === 'new') newGame();
+    else button(key).click();
     const seen = new Set<string>();
     for (let t = 0; t < seconds; t += 0.5) {
       shown('resume')?.click();
