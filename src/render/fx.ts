@@ -1,8 +1,8 @@
 import { WORLD } from '../config';
+import { layerAt } from '../data/maps';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
-import { STRATA, stratumIndexAt } from '../data/strata';
 import { isRumbling } from '../sim/listener';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
@@ -68,11 +68,6 @@ export class Effects {
 
   onEvent(event: GameEvent): void {
     switch (event.kind) {
-      case 'dug': {
-        const s = pick(STRATA, stratumIndexAt(event.y));
-        this.burst(event.x, event.y + 0.2, 9, [s.light, s.pebble, s.dark], 3);
-        return;
-      }
       case 'ore': {
         const ore = pick(ORES, event.index);
         this.burst(event.x, event.y, 12, [ore.color, ore.light], 3.4, { gravity: 3 });
@@ -113,15 +108,10 @@ export class Effects {
         this.flash = 1;
         this.addShake(Math.min(0.3, event.amount * 0.012));
         return;
-      case 'slam': {
-        for (let y = event.y; y < event.y + event.rows; y++) {
-          const s = pick(STRATA, stratumIndexAt(y));
-          this.burst(event.x, y + 0.5, 12, [s.light, s.pebble, s.dark], 5);
-        }
+      case 'slam':
         this.burst(event.x, event.y, event.smashed ? 26 : 12, ['#ffffff', '#ffe9a8', '#c9b9cf'], 6, { gravity: 4, life: 0.5 });
         this.addShake(event.smashed ? 0.35 : 0.08 + event.rows * 0.05);
         return;
-      }
       case 'bossSlammed':
         this.burst(event.x, event.y, 16, ['#ffffff', '#ffe9a8', '#ffb3cb'], 6, { gravity: 4, life: 0.5 });
         this.addShake(0.2);
@@ -182,6 +172,7 @@ export class Effects {
         this.addShake(0.6);
         return;
       // onRigEvent shows some of these. The rest have nothing to show.
+      case 'dug':
       case 'job':
       case 'traveled':
       case 'sold':
@@ -212,10 +203,18 @@ export class Effects {
     }
   }
 
-  /** Effects that need the rig's position. */
+  /** Effects that need the rig's position, or the ground of the map for the color of its dust. */
   onRigEvent(g: Game, event: GameEvent): void {
     const { x, y } = g.rig;
-    if (event.kind === 'landed' && event.speed > 5) {
+    if (event.kind === 'dug') {
+      const { light, pebble, dark } = layerAt(g.boss.kind, event.y);
+      this.burst(event.x, event.y + 0.2, 9, [light, pebble, dark], 3);
+    } else if (event.kind === 'slam') {
+      for (let row = event.y; row < event.y + event.rows; row++) {
+        const { light, pebble, dark } = layerAt(g.boss.kind, row);
+        this.burst(event.x, row + 0.5, 12, [light, pebble, dark], 5);
+      }
+    } else if (event.kind === 'landed' && event.speed > 5) {
       this.burst(x, y + 0.36, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
       this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
@@ -253,7 +252,7 @@ export class Effects {
       this.burst(rig.x - dir * 0.4, rig.y + (Math.random() - 0.5) * 0.6, 2, ['#fffaf0', '#ffe9a8'], 0.6, { gravity: 0, drag: 2, size: 0.05, life: 0.35, vx: -dir * 2 });
     }
     if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
-      const s = pick(STRATA, stratumIndexAt(rig.action.ty));
+      const s = layerAt(g.boss.kind, rig.action.ty);
       const dx = rig.action.dir === 'left' ? -0.42 : rig.action.dir === 'right' ? 0.42 : 0;
       const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
       this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });

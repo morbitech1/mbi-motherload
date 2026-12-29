@@ -31,7 +31,7 @@ const until = (title: string): Promise<void> => vi.waitFor(() => { expect(menuTi
 
 function testCode(seed: number, note = '', change: Partial<Game> = {}): Promise<string> {
   const store = makeStore();
-  saveProfile(store, { ...loadProfile(store), echoes: 50, bossesBeaten: 0 });
+  saveProfile(store, { ...loadProfile(store), echoes: 50 });
   saveGame(store, Object.assign(createGame(seed), change));
   return sealSave({ ...collectSave(store, true), note });
 }
@@ -147,7 +147,7 @@ describe('a test save on its own page', () => {
   it('is still a test save after an export', async () => {
     await open(await testCode(43, 'Try the fork.'));
     button('move').click();
-    await until('Move a save');
+    await until('Transfer progress');
     // A test save does open again after its run has ended.
     expect(text()).toContain('It is a test save on the other device as well.');
     expect(text()).not.toContain('never opens');
@@ -169,7 +169,7 @@ describe('a test save on its own page', () => {
     play(0.1);
     tap('Escape');
     button('move').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     const result = await readSave(copied.mock.calls[0]?.[0] ?? '');
@@ -200,7 +200,7 @@ describe('a test save on its own page', () => {
     expect(text()).toContain('You lose your run (0 s, 0\u00a0m deep), 12 echoes in it, and 34 echoes to spend.');
     // The question is about the player's own game, so that is what it exports.
     button('export').click();
-    await until('Move a save');
+    await until('Transfer progress');
     button('copy').click();
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     const mine = await readSave(copied.mock.lastCall?.[0] ?? '');

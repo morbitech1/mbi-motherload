@@ -33,6 +33,8 @@ function humLevel(g: Game): number {
 }
 /** So many rows above the chamber the hum starts. */
 const HUM_ROWS = 60;
+/** Seconds between two chimes, and at most twice that. */
+const CHIME_EVERY = 0.5;
 
 /** The Listener in the ground. It is louder when it is close, and silent while it listens. */
 function rumbleLevel({ boss, rig }: Game): number {
@@ -54,6 +56,7 @@ export class Sound {
   private nextNote = 0;
   private nextAlarm = 0;
   private lastClank = 0;
+  private nextChime = 0;
   muted = false;
 
   start(): void {
@@ -177,12 +180,23 @@ export class Sound {
     [1, 2.4, 3.9].forEach((ratio, i) => this.tone(pitch * ratio, pitch * ratio * 0.99, seconds / (i + 1), 0.22 / (i + 1), 'sine'));
   }
 
+  /** The ice of Bell Frost. It is soft, not at every tile, and in tune with the music, because the driver hears it for hours. */
+  private chime(row: number): void {
+    const now = this.ctx?.currentTime ?? 0;
+    if (now < this.nextChime) return;
+    this.nextChime = now + CHIME_EVERY + Math.random() * CHIME_EVERY;
+    const { root, steps } = pick(MOODS, stratumIndexAt(row));
+    const pitch = root * 2 * 2 ** (pick(steps, Math.floor(Math.random() * steps.length)) / 12);
+    this.tone(pitch, pitch, 0.7, 0.05, 'sine');
+    this.tone(pitch * 2.76, pitch * 2.76, 0.25, 0.02, 'sine');
+  }
+
   click(): void { this.tone(520, 660, 0.06, 0.1); }
   sell(): void { [0, 4, 7, 12].forEach((s, i) => this.tone(440 * 2 ** (s / 12), 440 * 2 ** (s / 12), 0.22, 0.16, 'triangle', i * 0.07)); }
   buy(): void { this.tone(300, 600, 0.12, 0.18, 'square'); this.tone(600, 900, 0.16, 0.14, 'triangle', 0.1); }
   unlock(): void { [0, 4, 9, 16].forEach((s, i) => this.tone(587 * 2 ** (s / 12), 587 * 2 ** (s / 12), 0.34, 0.12, 'triangle', i * 0.09)); }
 
-  onEvent(event: GameEvent, { rig }: Game): void {
+  onEvent(event: GameEvent, { rig, boss }: Game): void {
     switch (event.kind) {
       case 'ore': {
         const base = 392 * 2 ** (event.index / 12);
@@ -193,7 +207,11 @@ export class Sound {
       case 'echo': [0, 12, 19].forEach((s, i) => this.tone(520 * 2 ** (s / 12), 520 * 2 ** (s / 12), 0.6, 0.13, 'sine', i * 0.07)); return;
       case 'relic': [0, 7, 12, 19].forEach((s, i) => this.tone(330 * 2 ** (s / 12), 330 * 2 ** (s / 12), 0.5, 0.16, 'sine', i * 0.11)); return;
       case 'bayFull': this.tone(220, 160, 0.16, 0.16, 'square'); return;
-      case 'dug': this.hiss(900, 0.1, 0.16); return;
+      case 'dug':
+        this.hiss(900, 0.1, 0.16);
+        // In the fight, only the bells of the Choir ring.
+        if (boss.kind === 'choir' && boss.mode !== 'fighting') this.chime(rig.y);
+        return;
       case 'blocked':
       case 'digRefused': {
         const now = this.ctx?.currentTime ?? 0;

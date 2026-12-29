@@ -1,6 +1,6 @@
-import { bossKind, isReturn, type BossKind } from './bosses';
+import { bossKind, isReturn, winsToday, type BossKind } from './bosses';
 import type { JobKind } from './jobs';
-import type { MoveId } from './moves';
+import { hasMove, type MoveId } from './moves';
 import type { PartId } from './parts';
 
 export type RadioTrigger =
@@ -140,7 +140,7 @@ const VISE_WAKES = 'That is the Vise. Its jaws close on you. In the white light,
 
 /** The run after the Listener let go, with the Vise at the bottom. */
 const VISE: Readonly<Record<MessageId, Line>> = {
-  start: bellwether('Morning, driller. New claim, same rules, same tow truck. One of its teeth is on the front of your rig now, and it wants to go sideways. The ballast and the splinter still work. Press down while you fall in a deep shaft.'),
+  start: bellwether('Morning, driller. New claim, same rules, same tow truck. A tooth of the Listener is on the front of your rig now, and it wants to go sideways. The ballast and the splinter still work. Press down while you fall in a deep shaft.'),
   d20: bellwether('100 meters. Bonus sent. The surveyors measured the chamber a third time. They will not tell me what they got. Buy a better tank.'),
   d45: bellwether('Boulders from here. A Carbide helix cuts them, and blast caps break them. So does your ballast after a fall of 12 tiles, but that costs about 8 hull. Or go around.'),
   dark: quill('You are below the depth of your lamp. The Works sells lamps that reach deeper. I used to count tiles in the dark. I never got the same number twice.'),
@@ -169,7 +169,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   fall: quill('It stopped. I can see both walls, and they stay where they are.'),
 };
 
-/** Every run after that is short on words. */
+/** A run with a boss that had fallen before is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
   start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.'),
   d20: bellwether('100 meters. Bonus sent.'),
@@ -179,7 +179,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   d100: quill('500 meters. Bonus sent. The form comes with your name printed on it now.'),
   d195: bellwether('Magma below. Steer around it, or bring good cooling and a thick hull. Bonus sent.'),
   d320: bellwether('1,600 meters. Bonus sent. The record was yours already.'),
-  d400: quill('It hums louder than the last time. It always does. Here is the advance from head office. Armor up.'),
+  d400: quill('That hum again. My coffee makes rings before I even hear it. Here is the advance from head office. Armor up.'),
   echo: unknown('...another one. Keep it. When this run is over, echoes buy upgrades that last.'),
   tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
   doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
@@ -197,17 +197,17 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
 /** What depends on the boss that comes back. */
 const RETURNS = {
   keeper: {
-    d80: unknown('...it is building itself again. Heavier.'),
+    d80: unknown('...it is building itself again. It does not know how to stop.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock.'),
     d470: quill('The Keeper is below you again. The stone remembers my rig and builds it every time. There is nobody in it. I looked, and I am here. Bring charges. My ballast hurts its back as much as a blast cap. A win ends the run and pays a lot of echoes, so spend your cash first.'),
-    wake: quill('That is the Keeper, and it is in a hurry. Set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
+    wake: quill('That is the Keeper again. Set charges one at a time and from close up. Land on its back and drill, and get off when the spines glow. Jump the shock when it slams.'),
     half: quill('Half of it is gone. It gets faster from here.'),
     fall: quill('There it goes. It is strange to watch that from a chair.'),
   },
   choir: {
     d80: unknown('...three of us again. When we stop, get off the floor.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take a few tuning forks along if you mean to go to the bottom.'),
-    d470: quill('The Choir is below you again, and it sings faster. Let a bell drop beside you, bring one down with a tuning fork, or fall on a white one. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Choir is below you again. Let a bell drop beside you, bring one down with a tuning fork, or fall on a white one. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill('That is the Choir, all three of them. A white bell sings, so look for the gap in its notes. Let a bell drop beside you and drill it. When the hum stops and the floor glows, be in the air.'),
     half: quill('One bell is gone. The others get faster from here.'),
     fall: quill('Quiet again. I give it a week.'),
@@ -215,7 +215,7 @@ const RETURNS = {
   listener: {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
-    d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. It hears your tooth cut ground. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Listener is below you again. Make a noise in a hollow, move away, and drill its throat. It hears your tooth cut ground. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
     half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
@@ -223,7 +223,7 @@ const RETURNS = {
   vise: {
     d80: unknown('...the walls grow back. Do not stand still between them.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Take weld foam along if you mean to go to the bottom.'),
-    d470: quill('The Vise is below you again, and it closes faster. You are safe in the white light. Orange arrows run to the cracked tooth. Use Short cut to break it when that jaw is close, and hold toward the hinge to drill. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Vise is below you again. You are safe in the white light. Orange arrows run to the cracked tooth. Use Short cut to break it when that jaw is close, and hold toward the hinge to drill. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(VISE_WAKES),
     half: quill('One jaw is broken. The other is faster and comes all the way across. When arrows show in the white light, its teeth slide one step that way.'),
     fall: quill('Both walls are walls again. I would not lean on them.'),
@@ -255,6 +255,20 @@ const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
   keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }), vise: retell({ ...LATER, ...RETURNS.vise }),
 };
 
-/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver has done. */
-export const radioFor = (bossNumber: number, bossKinds?: number): readonly RadioMessage[] =>
-  (isReturn(bossNumber, bossKinds) ? LATER_SETS : FIRST_SETS)[bossKind(bossNumber, bossKinds)];
+/** Again on an earlier map, before the boss has fallen that brings the tooth. */
+const NO_TOOTH: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast and your splinter still work. Press down while you fall in a deep shaft.');
+/** The same without the splinter. */
+const ONLY_BALLAST: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.');
+
+/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver had done before. */
+export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = winsToday(bossNumber, bossKinds)): readonly RadioMessage[] {
+  const kind = bossKind(bossNumber, bossKinds);
+  if (!isReturn(bossNumber, bossKinds, beatenBefore)) return FIRST_SETS[kind];
+  if (hasMove(beatenBefore, 'cut')) return LATER_SETS[kind];
+  const start = hasMove(beatenBefore, 'pitch') ? NO_TOOTH : ONLY_BALLAST;
+  return LATER_SETS[kind].map((message) => (message.id === 'start' ? { ...message, ...start } : message));
+}
+
+/** The messages of this run. */
+export const radioOf = (run: { readonly bossNumber: number; readonly bossKinds: number; readonly beatenBefore: number }): readonly RadioMessage[] =>
+  radioFor(run.bossNumber, run.bossKinds, run.beatenBefore);

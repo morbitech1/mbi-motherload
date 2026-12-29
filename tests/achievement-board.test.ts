@@ -9,7 +9,7 @@ import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { finishGear, finishJob, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, place, play, reload, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, newGame, place, play, reload, tap, up } from './page';
 
 let game: Game;
 const ring = vi.spyOn(Sound.prototype, 'unlock');
@@ -98,7 +98,7 @@ describe('the board', () => {
   it('shows the name, how you got it, and when, for the mouse', () => {
     setProfile({ payday: { at: NOON, run: { number: 3, seconds: 4_000 } }, sale: { at: NOON, run: null } });
     openBoard();
-    expect(find('.menu-body').textContent).toContain('2 of 33');
+    expect(find('.menu-body').textContent).toContain('2 of 36');
     hover('payday');
     expect(detail()).toBe(`${ACHIEVEMENTS.payday.name}${ACHIEVEMENTS.payday.how}Run 3, 1 h 6 min in, on May 3, 2026`);
     hover('sale');
@@ -139,7 +139,7 @@ describe('the board', () => {
     setProfile({ sale: { at: NOON, run: null } });
     open();
     expect(menuTitle()).toBe(title);
-    expect(button('achievements').textContent).toBe('Achievements1 of 33');
+    expect(button('achievements').textContent).toBe('Achievements1 of 36');
     for (const close of [() => tap('Escape'), () => button('close').click()]) {
       button('achievements').click();
       expect(menuTitle()).toBe('Achievements');
@@ -448,7 +448,7 @@ describe('a lost rig', () => {
     expect(document.querySelectorAll('.notices > div')).toHaveLength(4);
     ring.mockClear();
     button('perks').click();
-    button('start').click();
+    newGame('start');
     game = currentGame();
     play(1);
     expect(banner()).toBeNull();

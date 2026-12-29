@@ -13,7 +13,7 @@ import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
 import type { Effects } from './fx';
-import { buildGroundSprites, paintGroundSprites, type GroundSprites } from './ground';
+import { buildGroundSprites, paintGroundSprites, paintLayers, withMap, type GroundSprites } from './ground';
 import { drawJobSites } from './jobArt';
 import { drawOutposts } from './outpostArt';
 import type { Area, Places } from './pointerPlaces';
@@ -24,9 +24,9 @@ import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt'
 import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawVise, drawViseSigns } from './viseArt';
-import { drawSky } from './sky';
+import { LOOKS } from './looks';
 import { Terrain } from './terrain';
-import { drawLichen, drawTown } from './town';
+import { drawTown } from './town';
 
 /** Sprites are painted at most this large. A tile that is larger shows them stretched. */
 const MAX_SPRITE = 200;
@@ -76,6 +76,8 @@ export class Scene {
   /** Can be of another size than the tile, until the zoom rests and new ones are painted. */
   private sprites: GroundSprites;
   private painting: ReturnType<typeof paintGroundSprites> | null = null;
+  /** The sprites that have all of their layers. */
+  private complete: GroundSprites | null = null;
   /** Canvas pixels per CSS pixel. */
   private ratio = 1;
   /** The tile size that shows as much as this screen does without a zoom. */
@@ -146,7 +148,7 @@ export class Scene {
     this.zoom = this.lampTile(g) / this.standard;
   }
 
-  /** Moves the tile size toward the player's zoom, and paints new sprites once it rests there. */
+  /** Moves the tile size toward the player's zoom, and paints new sprites once it rests there, or the ones that a new map still needs. */
   private glide(g: Game, dt: number): void {
     const goal = this.wanted(g);
     this.gliding = Math.abs(goal - this.gliding) < 0.5 ? goal : lerp(this.gliding, goal, 1 - Math.exp(-dt * 14));
@@ -154,13 +156,14 @@ export class Scene {
     this.rested = tile === this.tile ? this.rested + dt : 0;
     this.tile = tile;
     const size = Math.min(tile, MAX_SPRITE);
-    if (this.rested < REST || this.sprites.tile === size) { this.painting = null; return; }
-    this.painting ??= paintGroundSprites(size);
+    if (this.rested < REST || (this.sprites.tile === size && this.sprites === this.complete)) { this.painting = null; return; }
+    this.painting ??= this.sprites.tile === size ? paintLayers(this.sprites) : paintGroundSprites(size, this.sprites.map);
     const start = performance.now();
     do {
       const step = this.painting.next();
       if (!step.done) continue;
       this.sprites = step.value;
+      this.complete = step.value;
       this.painting = null;
       return;
     } while (performance.now() - start < PAINT_TIME);
@@ -222,7 +225,12 @@ export class Scene {
   }
 
   draw(g: Game, fx: Effects, time: number, dt: number, near: BuildingId | null, hideRig: boolean): void {
+    if (this.sprites.map !== g.boss.kind) {
+      this.sprites = withMap(this.sprites, g.boss.kind);
+      this.painting = null;
+    }
     this.glide(g, dt);
+    const look = LOOKS[g.boss.kind];
     const { ctx, tile, canvas } = this;
     const [tx, ty] = this.target(g);
     const follow = 1 - Math.exp(-dt * 9);
@@ -237,7 +245,11 @@ export class Scene {
     const text = textScale(tile, this.ratio);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    if (top < 0) drawSky(ctx, canvas.width, canvas.height, -top, this.camX, tile, time);
+    const sky = { w: canvas.width, h: canvas.height, horizon: -top, camX: this.camX, tile, time };
+    if (top < 0) {
+      look.sky(ctx, sky);
+      look.skyline(ctx, sky);
+    }
     this.terrain.draw(ctx, g, corner, this.sprites, time);
 
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
@@ -250,9 +262,12 @@ export class Scene {
       const to = Math.min(WORLD.width - 1, Math.floor((left + canvas.width) / tile));
       for (let x = from; x <= to; x++) {
         const code = getCell(g.world, x, 0);
-        if (code !== CELL.empty && code !== CELL.foundation) drawLichen(ctx, x);
+        if (code !== CELL.empty && code !== CELL.foundation) look.growth(ctx, x, time);
       }
-      drawTown(ctx, time, near, text);
+      drawTown(ctx, time, near, text, look);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      look.air(ctx, sky);
+      toWorld();
     }
     if (chamberVisible) this.drawInSight(g, () => drawBoss(ctx, g, time));
     if (!hideRig) drawJobSites(ctx, g, time);

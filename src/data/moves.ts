@@ -17,9 +17,9 @@ export const MOVES = {
   cut: { name: 'Short cut', from: 'listener', does: 'Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. What the drill would collect goes into your cargo bay, for half the fuel. Rock that your drill does not cut stops you. After that, it needs 8 seconds.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
-/** `wins` is by today's count, see `winsToday`. */
-export const hasMove = (wins: number, id: MoveId): boolean => wins > BOSS_KINDS.indexOf(MOVES[id].from);
+/** The bosses fall in the order of the maps, so their number says which moves the driver has. */
+export const hasMove = (bossesBeaten: number, id: MoveId): boolean => bossesBeaten > BOSS_KINDS.indexOf(MOVES[id].from);
 
-/** The moves that a win over this boss brings. A boss that comes back brings none. */
-export const movesFrom = (bossNumber: number, bossKinds?: number): readonly Move[] =>
-  (isReturn(bossNumber, bossKinds) ? [] : MOVE_IDS.map((id) => MOVES[id]).filter(({ from }) => from === bossKind(bossNumber, bossKinds)));
+/** The moves that a win over this boss brings. A boss that had fallen before brings none. */
+export const movesFrom = (bossNumber: number, bossKinds?: number, beatenBefore?: number): readonly Move[] =>
+  (isReturn(bossNumber, bossKinds, beatenBefore) ? [] : MOVE_IDS.map((id) => MOVES[id]).filter(({ from }) => from === bossKind(bossNumber, bossKinds)));

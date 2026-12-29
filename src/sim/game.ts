@@ -5,7 +5,7 @@ import { hasMove } from '../data/moves';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
-import { radioFor, type RadioMessage, type RadioTrigger } from '../data/radio';
+import { radioOf, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
@@ -22,7 +22,7 @@ import { getCell, openWaysHome, setCell } from './world';
 // ---- Radio -----------------------------------------------------------------
 
 function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
-  for (const message of radioFor(g.bossNumber, g.bossKinds)) {
+  for (const message of radioOf(g)) {
     if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
     g.radioLog.push(message.id);
     g.cash += message.bonus ?? 0;
@@ -32,7 +32,7 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
 
 /** Messages about moves that the driver has and has not heard of in this run. */
 const newMoves = (g: Game): readonly RadioMessage[] =>
-  radioFor(g.bossNumber, g.bossKinds).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
+  radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
 
 /** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
 export function startRadio(g: Game): void {

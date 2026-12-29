@@ -21,7 +21,7 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'Tallow & Finch files the claim as empty. Bellwether has the next one ready before the rig is parked. "It hums," Bellwether says. "I have stopped asking head office about it."',
   ], [
     'The third bell breaks, and the chamber is quiet. You count to ten before you touch the controls.',
-    'Quill has started to write the notes down. "It is the same song every time," they say. "It only gets faster." Your next claim is already on the board.',
+    'Quill has started to write the notes down. "It is the same song every time," they say. "I caught myself humming it at lunch." Your next claim is already on the board.',
   ]],
   listener: [[
     'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber. One of its teeth is now on the front of your rig.',
@@ -47,4 +47,5 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
 /** Stands over every page but the last. */
 export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept', vise: 'What it bit off' };
 
-export const bossStory = (number: number, kinds?: number): readonly string[] => pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds)));
+export const bossStory = (number: number, kinds?: number, beatenBefore?: number): readonly string[] =>
+  pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds, beatenBefore)));

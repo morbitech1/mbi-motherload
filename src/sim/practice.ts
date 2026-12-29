@@ -1,34 +1,39 @@
 import { WORLD } from '../config';
 import { GEAR } from '../data/gear';
 import { PART_IDS } from '../data/parts';
-import { radioFor } from '../data/radio';
+import { NO_PERKS, type PerkLevels } from '../data/perks';
+import { radioOf } from '../data/radio';
+import type { Parts } from './met';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { CELL } from './tiles';
 import { setCell } from './world';
 
-/** The tier of every part, counted from 0. A driver who takes no risks has about this when the chamber is close. */
-const TIER = 4;
+/** Tier 5 of every part. A driver who takes no risks has about this when the chamber is close. */
+export const TIER_FIVE: Parts = { drill: 4, hull: 4, engine: 4, tank: 4, cooling: 4, bay: 4, lamp: 4 };
+
 /** The cave above the chamber, with the way up that a rig needs to get out of a fight. */
 const CAVE = { left: 17, right: 23, top: WORLD.soilRows - 6, shaftTop: WORLD.soilRows - 24 } as const;
 
 /** A run that starts two tiles above the chamber. Nothing in it is worth keeping. */
-export function practiceGame(seed: number, bossNumber: number): Game {
-  const g = createGame(seed, undefined, bossNumber);
+export function practiceGame(seed: number, bossNumber: number, parts: Parts = TIER_FIVE, perks: PerkLevels = NO_PERKS): Game {
+  const g = createGame(seed, perks, bossNumber);
   const x = WORLD.spawnX;
   for (const id of PART_IDS) {
-    g.upgrades[id] = TIER;
+    g.upgrades[id] = parts[id];
     g.gear[id].step = GEAR[id].length; // Or their jobs would count the way down.
   }
-  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, fork: g.boss.kind === 'choir' ? 3 : 0 });
+  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, outpost: 0, fork: g.boss.kind === 'choir' ? 3 : 0 });
   for (let row = CAVE.shaftTop; row < WORLD.soilRows; row++) {
     for (let column = CAVE.left; column <= CAVE.right; column++) {
       const isFloor = row >= WORLD.soilRows - 2;
       if (isFloor || row >= CAVE.top || column === Math.floor(x)) setCell(g.world, column, row, isFloor ? CELL.soil : CELL.empty);
     }
   }
-  Object.assign(g.rig, { x, y: WORLD.soilRows - 2.4, fuel: maxFuel(g), hull: maxHull(g) });
+  const y = WORLD.soilRows - 2.4;
+  // A fall from the surface would count for a slam, and that breaks right through the floor.
+  Object.assign(g.rig, { x, y, fallFrom: y, fuel: maxFuel(g), hull: maxHull(g) });
   g.deepestRow = WORLD.soilRows - 3;
   // The last message before the chamber tells about the boss. The older ones would only be in its way.
-  for (const { id, trigger } of radioFor(bossNumber)) if (!trigger.kind.startsWith('boss') && id !== 'd470') g.radioLog.push(id);
+  for (const { id, trigger } of radioOf(g)) if (!trigger.kind.startsWith('boss') && id !== 'd470') g.radioLog.push(id);
   return g;
 }

@@ -1,17 +1,18 @@
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
-import { bossName } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossTitle, fallenBefore, numberOf, ROUNDS, strengthOf } from '../src/data/bosses';
 import { ITEM_IDS } from '../src/data/items';
+import { MAPS } from '../src/data/maps';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
-import { radioFor } from '../src/data/radio';
+import { radioOf } from '../src/data/radio';
 import { fuelHome } from '../src/sim/home';
 import { refreshBoard } from '../src/sim/jobs';
-import { loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, loadProfile, newRun, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { look } from '../src/sim/sight';
-import { createGame, depthMeters, maxFuel, maxHull, rigRow, type Game } from '../src/sim/state';
+import { depthMeters, maxFuel, maxHull, rigRow, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { collectSave, sealSave, storeOf } from '../src/sim/transfer';
 import { getCell, setCell } from '../src/sim/world';
@@ -28,7 +29,9 @@ const HELP = `Makes a test save. It opens next to the player's own game and neve
 
 The run
   --seed <number>       The world. Default: 1
-  --boss <number>       0 is the first Keeper, 1 the first Choir, 2 the first Listener, 3 the first Vise. Default: as --beaten
+  --map <boss>          The map of ${BOSS_KINDS.join(', ')}. Default: as --boss
+  --strength <1 to ${ROUNDS}>   Of the boss. Default: 1
+  --boss <number>       Map and strength in one: 0 to ${BOSS_KINDS.length - 1} are the maps in order, ${BOSS_KINDS.length} is the first map at strength 2. Default: as --beaten
   --row <1 to ${LAST_ROW}>      Puts the rig in a cave this many rows down, with a shaft up to town. A row is ${WORLD.metersPerRow} m. Default: in town
   --column <0 to ${WORLD.width - 1}>   Default: ${Math.floor(WORLD.spawnX)}
   --tier <1 to ${TIERS}>       Of all parts. Default: 1
@@ -39,7 +42,7 @@ The run
   --echoes <number>     Found in this run. Default: 0
   --items <list>        For example jerrycan=2,cap=5. Up to ${MAX_ITEM_STACK} each: ${ITEM_IDS.join(', ')}
 What the driver has from earlier runs
-  --beaten <number>     Bosses beaten. Default: as --boss
+  --beaten <number>     Wins, one boss after the other and then again from the first. Default: just enough to choose this map and strength
   --kept <number>       Echoes to spend. Default: 0
   --perks <list>        Levels of permanent upgrades, for example dig=3,kit=1: ${PERK_IDS.join(', ')}
 The save
@@ -101,7 +104,7 @@ function parse(args: readonly string[]) {
     return parseArgs({
       args: [...args],
       options: {
-        seed: text, boss: text, row: text, column: text, tier: text, fuel: text, health: text, cash: text, echoes: text, items: text,
+        seed: text, map: text, strength: text, boss: text, row: text, column: text, tier: text, fuel: text, health: text, cash: text, echoes: text, items: text,
         beaten: text, kept: text, perks: text, note: text, out: text, url: text, help: { type: 'boolean' },
         drill: text, hull: text, engine: text, tank: text, cooling: text, bay: text, lamp: text,
       },
@@ -125,15 +128,26 @@ export interface TestSave {
 }
 
 export async function makeTestSave(o: Options): Promise<TestSave> {
-  const number = (name: 'seed' | 'boss' | 'row' | 'column' | 'tier' | 'fuel' | 'health' | 'cash' | 'echoes' | 'beaten' | 'kept' | (typeof PART_IDS)[number], lo: number, hi: number) =>
+  const number = (name: 'seed' | 'strength' | 'boss' | 'row' | 'column' | 'tier' | 'fuel' | 'health' | 'cash' | 'echoes' | 'beaten' | 'kept' | (typeof PART_IDS)[number], lo: number, hi: number) =>
     wholeNumber(name, o[name], lo, hi);
-  const boss = number('boss', 0, 99) ?? number('beaten', 0, 99) ?? 0;
+  if (o.boss !== undefined && (o.map ?? o.strength) !== undefined) throw new WrongOption('--boss already says which map and which strength');
+  const strength = number('strength', 1, ROUNDS);
+  const map = BOSS_KINDS.find((known) => known === (o.map ?? BOSS_KINDS[0]));
+  if (!map) throw new WrongOption(`--map takes ${BOSS_KINDS.join(', ')}, not "${o.map}"`);
+  const chosen = o.map === undefined && strength === null ? null : numberOf(map, (strength ?? 1) - 1);
+  const boss = chosen ?? number('boss', 0, 99) ?? number('beaten', 0, 99) ?? 0;
   const beaten = number('beaten', 0, 99) ?? boss;
   const perks = { ...NO_PERKS, ...amounts('perks', o.perks, PERK_IDS, (id) => PERKS[id].levels.length) };
   const note = o.note?.trim() ?? '';
   if (note.length > MOST_NOTE) throw new WrongOption(`--note has ${note.length} characters, and it can have ${MOST_NOTE}`);
 
-  const g = createGame(number('seed', 0, 2 ** 31 - 1) ?? 1, perks, boss);
+  const store = memory();
+  saveProfile(store, { ...loadProfile(store), echoes: number('kept', 0, 1e9) ?? 0, perks, runsEnded: beaten, bosses: beatenInTurn(beaten) });
+  const profile = loadProfile(store);
+  const kind = bossKind(boss);
+  // With a small --beaten, the run knows of more wins than the profile, as after the loss of a profile.
+  const bossesBeaten = Math.max(profile.bossesBeaten, fallenBefore(kind, strengthOf(boss)));
+  const g = newRun(number('seed', 0, 2 ** 31 - 1) ?? 1, { ...profile, bossesBeaten }, kind, strengthOf(boss));
   const tier = number('tier', 1, TIERS) ?? 1;
   for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, TIERS) ?? tier) - 1;
   Object.assign(g.items, amounts('items', o.items, ITEM_IDS, () => MAX_ITEM_STACK));
@@ -148,12 +162,10 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   // The board has to fit the depth and the parts. And the radio would tell about the whole way down at once, with a bonus each time.
   g.jobs.length = 0;
   refreshBoard(g);
-  for (const { id, trigger } of radioFor(boss)) {
+  for (const { id, trigger } of radioOf(g)) {
     if (trigger.kind === 'start' || (trigger.kind === 'depth' && trigger.row <= g.deepestRow) || (trigger.kind === 'echo' && g.echoes > 0)) g.radioLog.push(id);
   }
 
-  const store = memory();
-  saveProfile(store, { ...loadProfile(store), echoes: number('kept', 0, 1e9) ?? 0, perks, runsEnded: beaten, bossesBeaten: beaten });
   saveGame(store, g);
   const save = { ...collectSave(store, true), note };
   const opened = loadGame(storeOf(save));
@@ -164,7 +176,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   return {
     code, file: o.out ?? 'test-save.txt',
     report: [
-      `Seed ${g.seed}, with the ${bossName(boss)} at the bottom. The rig is ${row === null ? 'in town' : `${formatMeters(depthMeters(g))} down, at column ${Math.floor(g.rig.x)}`}.`,
+      `Seed ${g.seed} in ${MAPS[kind].place}, with the ${bossTitle(boss)} at the bottom. The rig is ${row === null ? 'in town' : `${formatMeters(depthMeters(g))} down, at column ${Math.floor(g.rig.x)}`}.`,
       ...(way > g.rig.fuel ? [`The way home takes about ${Math.ceil(way)} L, and the tank has ${g.rig.fuel} L. The rig cannot get back on its own.`] : []),
       `The code has ${formatInt(code.length)} characters:`,
       code,

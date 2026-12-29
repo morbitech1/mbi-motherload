@@ -1437,6 +1437,8 @@ describe('achievements and presses on the game', () => {
     expect(find('.notices').textContent).toContain(ACHIEVEMENTS.lost.name);
     clock += 1000;
     mouseClick('new');
+    clock += 1000;
+    mouseClick('map-keeper');
     game = currentGame();
     expect(menuTitle()).toBeNull();
     const { x } = game.rig;
@@ -1548,6 +1550,8 @@ describe('a press when a run ends, starts, or goes on', () => {
     expect(menuTitle()).toBe('Rig lost');
     expect(isShown('.steer-mark')).toBe(false);
     mouseClick('new');
+    clock += 1000;
+    mouseClick('map-keeper');
     expect(menuTitle()).toBeNull();
     const { rig } = currentGame();
     const { x } = rig;
@@ -1939,6 +1943,8 @@ describe('the joypad steps back', () => {
     expect(reopen()).toEqual(['away', 'left']);
     clock += 1000;
     mouseClick('new');
+    clock += 1000;
+    mouseClick('map-keeper');
     pass(3);
     expect(reopen()).toEqual(['away', 'left']);
     // The other way around, going back to the joypad leaves the save alone.
