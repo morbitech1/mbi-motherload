@@ -4,7 +4,7 @@ import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { loadRatio, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { MARK_TILES } from '../src/render/viseArt';
-import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
+import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, isHeld, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
@@ -54,9 +54,14 @@ export interface Style {
   readonly stopsWell: boolean;
   /** Looks at the mark at the edge of the screen. */
   readonly seesMark: boolean;
+  /**
+   * Where they go once one jaw is broken. They stay so many tiles away from the wall of the last jaw, or they wait in
+   * the middle, and then flee to the other wall once the light shows or once the jaw is close, or drive at the jaw.
+   */
+  readonly lastAct: number | 'flees' | 'along' | 'toward' | null;
 }
 
-const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, hasKit: false, waits: 'air', column: null, guess: 'first', isLazy: false, stopsWell: false, seesMark: true };
+const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, hasKit: false, waits: 'air', column: null, guess: 'first', isLazy: false, stopsWell: false, seesMark: true, lastAct: null };
 export const STYLES = {
   careful,
   quick: { ...careful, reaction: 0.2, slips: 0 },
@@ -125,7 +130,7 @@ export function look(g: Game, v: Vise, style: Style): View {
     light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack, side: bite.cracked, key: bite } : null,
     tips: SIDES.map((side) => (!wholeSides(v).includes(side) ? null
       : Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : style.seesMark ? marked(v, side, rig.x, screen.across) : null)),
-    isStopped: (bite?.stop ?? 0) > 0 || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
+    isStopped: (bite?.stop ?? 0) > 0 || (bite !== null && isHeld(v, bite)) || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
     isInside: v.turn.kind === 'hinge',
     isHot: v.turn.kind === 'hinge' && v.turn.heat > 0,
     rows: v.shots.filter(({ row }) => Math.abs(row + 0.5 - middle) < screen.upDown).map(({ row }) => row + 0.5),
@@ -267,6 +272,26 @@ function toSide({ rig }: Game, v: Vise, side: Side, home: number): Partial<Contr
   return { left: rig.x > goal + 0.5, right: rig.x < goal - 0.5 };
 }
 
+/** The keys to the left and right of a driver who has their own idea about the last jaw. */
+function inLastAct(g: Game, v: Vise, { lastAct }: Style, { light, tips, isStopped }: View): Partial<Controls> {
+  const [side = 0] = wholeSides(v);
+  const tip = tips[side] ?? null;
+  const far = light && tip !== null ? Math.abs(tip - g.rig.x) : Infinity;
+  const stay = (tiles: number): Partial<Controls> => toColumn(g, across(side, tiles));
+  const [away, toward] = [stay(WORLD.width - RIG.halfWidth), stay(RIG.halfWidth)];
+  if (typeof lastAct === 'number') return stay(lastAct);
+  switch (lastAct) {
+    case 'flees': return light ? away : stay(WORLD.width / 2);
+    case 'along': return far < 12 ? away : light ? {} : stay(WORLD.width / 2);
+    case 'toward': return far < 12 && !isStopped ? toward : light ? {} : stay(WORLD.width / 2);
+    case null: return {};
+    default: {
+      const _exhaustive: never = lastAct;
+      return _exhaustive;
+    }
+  }
+}
+
 /** `miss` is how far off their eye is now, and where they were when the light came on. */
 export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, miss = { x: 0, y: 0, home: g.rig.x }): Keys {
   const { rig } = g;
@@ -276,6 +301,7 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
   const dodge = (): Keys => flyTo(g, clearHeight(view.rows, rig.y, style.spread > 0 ? 0.32 : 0.12) + miss.y, style.stopsWell);
   const wait = { floor: FLOOR - RIG.halfHeight, air: CEILING + 7, here: rig.y }[style.waits];
   const hover = wait >= FLOOR - 1 ? {} : flyTo(g, wait, style.stopsWell);
+  const own = style.lastAct !== null && wholeSides(v).length === 1 ? inLastAct(g, v, style, view) : null;
   // They hold the key of the charge until they are at the hinge.
   if (view.isInside && turn.kind === 'hinge') {
     if (!style.drills) return {};
@@ -323,9 +349,10 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
         if (style.closesIn && view.isStopped && far < CHARGE_REACH + 3) return { ...flyTo(g, goal, style.stopsWell), ...toward };
       }
     }
+    if (own) return { ...flyTo(g, goal, style.stopsWell), ...own };
     if (style.column !== null) return { ...flyTo(g, goal, style.stopsWell), ...toColumn(g, style.column) };
     return { ...flyTo(g, goal, style.stopsWell), ...(canAttack && sees(style, 'arrows') ? toSide(g, v, light.side, miss.home) : inward(g, style)) };
   }
-  return { ...(sees(style, 'rows') && view.rows.length > 0 ? dodge() : hover), ...(style.column === null ? inward(g, style) : toColumn(g, style.column)) };
+  return { ...(sees(style, 'rows') && view.rows.length > 0 ? dodge() : hover), ...(own ?? (style.column === null ? inward(g, style) : toColumn(g, style.column))) };
 }
 

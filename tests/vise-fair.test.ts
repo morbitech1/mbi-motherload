@@ -61,6 +61,22 @@ describe('the last jaw', () => {
     expect(winsOf({})).toBeGreaterThanOrEqual(3);
   });
 
+  // The jaw comes all the way there, so its tricks have to wait until it is close.
+  it.each([['of the broken jaw', WORLD.width - RIG.halfWidth], ['of the last jaw', RIG.halfWidth]] as const)('is no easier for a driver who stays at the wall %s', (_, lastAct) => {
+    expect(winsOf({ lastAct, misses: ['slide'] })).toBeLessThanOrEqual(1);
+    expect(winsOf({ lastAct, misses: ['late'] })).toBe(0);
+  });
+
+  it('is no easier for a driver who gets away from it after the sign, or who runs along with it', () => {
+    for (const lastAct of ['flees', 'along'] as const) expect(winsOf({ lastAct, misses: ['slide'] }), lastAct).toBeLessThanOrEqual(1);
+  });
+
+  it('gives a careful driver a fair chance at the far wall, whichever jaw it is', () => {
+    const won = [1, 2, 3, 4, 5, 6, 7, 8].filter((seed) => simulate(enterLastAct(seed, 4, seed % 2 === 0 ? 0 : 1), asPerson({ ...STYLES.careful, lastAct: WORLD.width - RIG.halfWidth }), 300).won);
+    expect(won.length).toBeGreaterThanOrEqual(3);
+    for (const parity of [0, 1]) expect(won.filter((seed) => seed % 2 === parity).length).toBeGreaterThanOrEqual(1);
+  });
+
   it('leaves no place in the chamber where a rig is safe, whichever jaw it is', () => {
     for (const broken of SIDES) {
       for (const x of [RIG.halfWidth, 20.5, WORLD.width - RIG.halfWidth]) {
@@ -80,15 +96,17 @@ describe('the last jaw', () => {
 });
 
 describe('no cheap way wins', () => {
-  /** How many of six fights a driver with parts of tier 5 wins, who is no machine: each sign takes them another time. */
-  const winsOf = (over: Partial<Style>): number => [1, 2, 3, 4, 5, 6].filter((seed) => simulate(enterVise(seed, 4), asPerson({ ...STYLES.careful, ...over }), 300).won).length;
+  /** How many fights a driver with parts of tier 5 wins, who is no machine: each sign takes them another time. */
+  const winsOf = (over: Partial<Style>, fights = 6): number =>
+    Array.from({ length: fights }, (_, i) => simulate(enterVise(i + 1, 4), asPerson({ ...STYLES.careful, ...over }), 300)).filter(({ won }) => won).length;
 
   it('but a careful driver has a good chance', () => {
     expect(winsOf({})).toBeGreaterThanOrEqual(4);
   });
 
   it.each(SIGNS.map((sign) => [sign] as const))('without a look at one sign: %s', (sign) => {
-    expect(winsOf({ misses: [sign] })).toBeLessThanOrEqual(1);
+    // Two of six can be luck. Then twice as many fights have to tell.
+    if (winsOf({ misses: [sign] }) > 1) expect(winsOf({ misses: [sign] }, 12)).toBeLessThanOrEqual(2);
   });
 
   it.each([0.5, 5])('from one place near a wall: column %d', (column) => {

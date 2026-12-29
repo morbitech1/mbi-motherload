@@ -33,8 +33,10 @@ export const VISE = {
   crankStop: [0.35, 0.65],
   /** The last jaw moves this much faster, and stops for this share of the time. */
   lastPace: 1.5,
+  /** It does not stop at all while the rig is further away than this. */
+  nonStop: 16,
   /** And its hinge is open for this share of the time, so it takes more bites to break. */
-  lastOpen: 0.5,
+  lastOpen: 0.42,
   /** The second jaw has at least this many tiles left when the first one is there. */
   apart: 4,
   /** They meet at least this far from each wall. */
@@ -83,6 +85,8 @@ export const VISE = {
   /** It happens when the cracked tooth has so many tiles left to the rig. After that, the jaws come so far without a stop. */
   grindTiles: [5, 8],
   grindCrank: 5,
+  /** The teeth of the last jaw slide once more if the rig is further away than this by then. */
+  grindAgain: 10,
   /** The teeth that it spits fly along one row. The sign shows that row for so long before. */
   spitSeconds: 0.95,
   minSpit: 0.8,
@@ -94,7 +98,7 @@ export const VISE = {
   /** How often it flies to where the rig will be, if it goes on like that. */
   spitLeads: 0.6,
   spitSpeed: 17,
-  spitDamage: 30,
+  spitDamage: 34,
   toothRadius: 0.27,
   /** A rig at the hinge gets an answer after so many seconds, and the next one so long after that. It is a tooth through the hole, or the hinge gets hot. */
   answerSeconds: [0.15, 0.45],
@@ -133,8 +137,8 @@ export interface Jaw {
 export interface Bite {
   /** The jaw that moves first. */
   readonly first: Side;
-  /** The column where the jaws meet. */
-  readonly meet: number;
+  /** The column where the jaws meet. The last jaw goes on up to the wall, so for that one it is where the rig is. */
+  meet: number;
   /** The slot of the missing tooth, from the top. It is the same in both jaws. */
   gap: number;
   /** Only this jaw has a cracked tooth, in this slot. The first jaw has come so far when the light through it comes on. */
@@ -150,7 +154,7 @@ export interface Bite {
   crank: number;
   stop: number;
   /** The jaws stop when the first one has come so far, and all teeth slide by one slot. */
-  grind: { readonly at: number; readonly by: -1 | 1; left: number } | null;
+  grind: { at: number; readonly by: -1 | 1; left: number } | null;
   /** The teeth have the rig, or had it. One bite hurts once. */
   caught: boolean;
   /** The jaw whose cracked tooth is broken. */
@@ -237,6 +241,8 @@ const isOut = ({ turn }: Vise): boolean => turn.kind === 'close' || turn.kind ==
 
 /** The jaws have stopped, and the teeth slide now. */
 export const isSliding = ({ grind }: Bite): boolean => grind !== null && grind.left < VISE.grindSeconds;
+/** The jaws are where the teeth will slide, and stand still until the last tooth that flies is gone. */
+export const isHeld = ({ shots }: Vise, bite: Bite): boolean => bite.grind !== null && bite.way >= bite.grind.at && !isSliding(bite) && shots.length > 0;
 /** How many rows the teeth have slid so far in a grind. */
 export const slideOf = ({ grind }: Bite): number =>
   (grind ? grind.by * VISE.slotRows * smoothstep(0.25, 0.7, 1 - grind.left / VISE.grindSeconds) : 0);
@@ -453,6 +459,12 @@ function arrival(g: Game, v: Vise, side: Side, bite: Bite, signLeft: number, isL
 const middleOf = ([least, most]: readonly [number, number]): number => (least + most) / 2;
 const between = (g: Game, [least, most]: readonly [number, number]): number => least + g.rng() * (most - least);
 
+/** The place for which everything in a bite is timed. A rig close to the wall of a jaw is behind its teeth before that. */
+const placeOf = (g: Game, v: Vise, first: Side): number => {
+  const far = across(first, g.rig.x);
+  return across(first, wholeSides(v).length === 1 ? Math.max(VISE.leastWay, far) : clamp(far, VISE.leastWay, WORLD.width - VISE.leastWay));
+};
+
 /** How far a jaw comes. The last one goes up to the other wall, or a rig there would be safe. */
 const goalOf = (v: Vise, side: Side, { meet }: Bite): number => (wholeSides(v).length === 1 ? WORLD.width : across(side, meet));
 
@@ -504,12 +516,21 @@ const LATER = 0.01;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
+/** The teeth slide when the first jaw has come so far. Or null if there is no room for that. */
+function grindAt(g: Game, { gap, crack }: Bite, at: number): Bite['grind'] {
+  // A full rig may be too slow to go up with the teeth. From the middle of the light, it has to get up by one row at least.
+  const isSlow = reach(g, VISE.grindSeconds - VISE.reaction, true) < 1.3;
+  const ways = ([-1, 1] as const).filter((by) => !(isSlow && by < 0) && [gap, crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
+  const by = ways[Math.floor(g.rng() * ways.length)];
+  return by === undefined ? null : { at, by, left: VISE.grindSeconds };
+}
+
 function startBite(g: Game, v: Vise): void {
   const { rig } = g;
   const isFirstBite = v.led.times === 0;
   const first = leader(g, v);
   const isLast = wholeSides(v).length === 1;
-  const meet = clamp(rig.x, VISE.leastWay, WORLD.width - VISE.leastWay);
+  const meet = placeOf(g, v, first);
   const lag = isLast ? 0 : Math.max(0, across(first, meet) + VISE.apart - across(otherOf(first), meet));
   const left = Math.max(VISE.minSign, between(g, VISE.signSeconds) / haste(g, v));
   const bite: Mutable<Bite> = { first, meet, gap: 0, cracked: first, crack: 0, shows: 0, guard: null, lag, way: 0, crank: between(g, VISE.crankTiles), stop: 0, grind: null, caught: false, opened: null };
@@ -542,13 +563,7 @@ function startBite(g: Game, v: Vise): void {
   const cracks = (bite.shows > 0 ? SLOTS.filter((slot) => Math.abs(slot - bite.gap) <= VISE.lateSlots) : slotsNear(g, comes, VISE.farthest))
     .filter((slot) => slot !== bite.gap);
   bite.crack = cracks.length > 0 ? roll(cracks) : bite.gap === 0 ? 1 : bite.gap - 1;
-  if (isGrinding) {
-    // A full rig may be too slow to go up with the teeth. From the middle of the light, it has to get up by one row at least.
-    const isSlow = reach(g, VISE.grindSeconds - VISE.reaction, true) < 1.3;
-    const ways = ([-1, 1] as const).filter((by) => !(isSlow && by < 0) && [bite.gap, bite.crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
-    const by = ways[Math.floor(g.rng() * ways.length)];
-    if (by) bite.grind = { at: Math.max(1, wayAt(between(g, VISE.grindTiles))), by, left: VISE.grindSeconds };
-  }
+  if (isGrinding) bite.grind = grindAt(g, bite, Math.max(1, wayAt(between(g, VISE.grindTiles))));
   v.turn = { kind: 'sign', left, bite };
   g.events.push({ kind: 'bossWindup', attack: 'bite' });
 }
@@ -632,7 +647,7 @@ function nextTurn(g: Game, v: Vise): void {
 // ---- Each step ---------------------------------------------------------------
 
 /** Teeth that stand still are only a wall, also those of the second jaw until it sets off. */
-const isMoving = ({ turn, jaws }: Vise, side: Side, bite: Bite): boolean => turn.kind === 'close' && jaws[side].out > VISE.rest && bite.stop <= 0 && !isSliding(bite);
+const isMoving = (v: Vise, side: Side, bite: Bite): boolean => v.turn.kind === 'close' && v.jaws[side].out > VISE.rest && bite.stop <= 0 && !isSliding(bite) && !isHeld(v, bite);
 
 /** Keeps the rig out of a jaw. One that closes hurts it, unless the rig is in the gap. */
 function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
@@ -675,7 +690,21 @@ function throwRig(g: Game, bite: Bite, dt: number): void {
   endFall(rig);
 }
 
+/** The last jaw comes for the rig wherever it goes, so what is still to come waits for the rig too. Or it would all be over before the jaw is at the far wall. */
+function followRig(g: Game, v: Vise, bite: Bite): void {
+  const meet = placeOf(g, v, bite.first);
+  const further = across(bite.first, meet) - across(bite.first, bite.meet);
+  bite.meet = meet;
+  if (!isCrackLit(bite) && bite.shows < NEVER) bite.shows = Math.max(bite.way + LATER, bite.shows + further);
+  if (bite.guard !== null) bite.guard += further;
+  if (bite.grind && !isSliding(bite)) bite.grind.at += further;
+}
+
+/** The last jaw does not stop on the way until it is close, or a rig at the far wall would get much more time than any other. */
+const isFar = (v: Vise, { first, meet }: Bite): boolean => wholeSides(v).length === 1 && across(first, meet) - v.jaws[first].out > VISE.nonStop;
+
 function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
+  if (wholeSides(v).length === 1) followRig(g, v, bite);
   const { grind, guard } = bite;
   const lead = v.jaws[bite.first];
   // Not right before the teeth slide, or the rig would have to go through its row with them.
@@ -684,13 +713,16 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
     if (grind && grind.at - bite.way < VISE.guardFree) bite.guard = null;
     else guardLight(g, v, bite);
   }
+  if (isHeld(v, bite)) return;
   if (grind && bite.way >= grind.at) {
-    if (v.shots.length > 0) return;
     if (grind.left === VISE.grindSeconds) g.events.push({ kind: 'bossWindup', attack: 'grind' });
     grind.left -= dt;
     if (grind.left <= 0) {
       slide(bite, grind.by);
       Object.assign(bite, { crank: VISE.grindCrank, stop: 0 });
+      // Whoever drives away from the last jaw meanwhile has all the time to see where the light is now. So the teeth slide again once they are close.
+      const far = across(bite.first, bite.meet) - lead.out;
+      if (wholeSides(v).length === 1 && far > VISE.grindAgain) bite.grind = grindAt(g, bite, bite.way + far - between(g, VISE.grindTiles));
     }
     return;
   }
@@ -701,7 +733,7 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
   bite.way += step;
   if (isHidden) bite.shows = Math.max(bite.shows, bite.way + LATER);
   bite.crank -= step;
-  if (bite.crank <= 0) Object.assign(bite, { crank: between(g, VISE.crankTiles), stop: between(g, VISE.crankStop) / haste(g, v) });
+  if (bite.crank <= 0) Object.assign(bite, { crank: between(g, VISE.crankTiles), stop: isFar(v, bite) ? 0 : between(g, VISE.crankStop) / haste(g, v) });
   const outs = wholeSides(v).map((side) => {
     const goal = goalOf(v, side, bite);
     v.jaws[side].out = clamp(VISE.rest + bite.way - (side === bite.first ? 0 : bite.lag), VISE.rest, goal);
