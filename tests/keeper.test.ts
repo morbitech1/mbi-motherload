@@ -232,7 +232,7 @@ describe('what the Keeper does to a rig on its back', () => {
 
   it('runs a shock along the floor when it comes down from a leap', () => {
     const g = facing(LEAP, 0);
-    until(g, () => keeperOf(g).waves.length > 0, { down: true });
+    until(g, () => keeperOf(g).waves.length > 0, { down: true }, 2.5);
     expect(keeperOf(g)).toMatchObject({ y: FLOOR - KEEPER.halfHeight, waves: [{ dir: -1 }, { dir: 1 }] });
   });
 
