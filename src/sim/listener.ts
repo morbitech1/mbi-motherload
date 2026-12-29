@@ -17,7 +17,7 @@ export const LISTENER = {
   /** It hears nothing while it wakes up, so a driver has the time to read what comes over the radio. Later in the run it only takes a moment. */
   wakeSeconds: 10,
   againSeconds: 3,
-  drillDamagePerSecond: 22,
+  drillDamagePerSecond: 25,
   /** From below and from above, it breaks out over this many columns to each side of the middle one, and this many rows up from the floor there. */
   side: 1,
   rows: 4,
@@ -65,8 +65,10 @@ export const LISTENER = {
   /** After it came for a noise, it comes for the rig itself this many times more, at least and at most. The second pair is for below half of its health. */
   more: [[0, 1], [1, 2]],
   /** And once more for each time that it lost this much health in its throat. So a driver who drills to the last moment has more to get away from. */
-  pays: 55,
+  pays: 65,
   mostMore: 7,
+  /** If it bites the rig, it gets back this share of that health. */
+  heals: 0.5,
   /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
   feintShare: 0.75,
   feintSeconds: 0.8,
@@ -113,7 +115,7 @@ export type Act =
   | { kind: 'feint'; left: number; readonly lie: Spot; readonly spot: Spot; readonly blind: boolean }
   /** The sign before it bursts out. `blind` is for when it goes for the engine. Then it keeps its throat shut. */
   | { kind: 'rise'; left: number; readonly spot: Spot; readonly blind: boolean }
-  | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly blind: boolean }
+  | { kind: 'burst'; left: number; readonly spot: Spot; stuck: boolean; readonly blind: boolean }
   /** It hangs in a hollow with its throat open. It shakes its head when so many seconds are left, or never if that is 0. */
   | { kind: 'gape'; left: number; readonly spot: Spot; readonly shakeAt: number }
   /** Goes back into the ground. */
@@ -504,15 +506,16 @@ function throwOf({ rig }: Game, spot: Spot): number {
   }
 }
 
-/** Hits the rig if any of it is in this area. */
-function strike(g: Game, spot: Spot, { left, right, top, bottom }: Area, blind: boolean): void {
+/** Hits the rig if any of it is in this area, and says whether it did. */
+function strike(g: Game, spot: Spot, { left, right, top, bottom }: Area, blind: boolean): boolean {
   const { rig } = g;
   const grace = RIG.halfWidth * 0.6;
-  if (rig.x + grace <= left || rig.x - grace >= right || rig.y + RIG.halfHeight <= top || rig.y - RIG.halfHeight >= bottom) return;
-  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, throwOf(g, spot) * 7, -4)) return;
+  if (rig.x + grace <= left || rig.x - grace >= right || rig.y + RIG.halfHeight <= top || rig.y - RIG.halfHeight >= bottom) return false;
+  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, throwOf(g, spot) * 7, -4)) return false;
   g.events.push({ kind: 'caught' });
   // A dig goes on to its end. The push would only throw the rig around after that.
   if (rig.action.kind === 'digging') Object.assign(rig, { vx: 0, vy: 0 });
+  return true;
 }
 
 function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
@@ -648,6 +651,12 @@ function attack(g: Game, l: Listener, at: (side: Side) => Spot, { seconds, blind
 const follow = (g: Game, l: Listener): Act =>
   attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.quickSeconds, blind: true, after: l.sides.at(-1) ?? 'below', canFeint: true });
 
+/** A bite gives it back some of what it lost since it came. So it does not pay to stay in its throat and take the hit. */
+function heal(g: Game, l: Listener): void {
+  l.hp = Math.min(listenerHealth(g.bossNumber, g.bossKinds), l.hp + l.lost * LISTENER.heals);
+  g.events.push({ kind: 'hitWasted', why: 'It bit you, and that heals it' });
+}
+
 /** What comes after this act. */
 function nextAct(g: Game, l: Listener, act: Act): Act {
   switch (act.kind) {
@@ -673,7 +682,7 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
       return act.stuck ? gape(g, act.spot) : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
     case 'gape':
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
-      strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false);
+      if (strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false)) heal(g, l);
       caveIn(g, act.spot);
       l.more = Math.min(LISTENER.mostMore, l.more + Math.floor(l.lost / LISTENER.pays));
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot };
@@ -716,7 +725,11 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
   if (act.kind === 'gape') stepThroat(g, act, throat);
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
-  if (act.kind === 'burst') strike(g, act.spot, pathOf(act.spot), act.blind);
+  if (act.kind === 'burst' && strike(g, act.spot, pathOf(act.spot), act.blind) && act.stuck) {
+    // It got what it came for. Otherwise a driver with a thick hull could wait for each open throat right where it comes.
+    act.stuck = false;
+    g.events.push({ kind: 'hitWasted', why: 'It caught you, so its throat stays shut' });
+  }
   if (act.left <= 0) {
     l.act = nextAct(g, l, act);
     if (act.kind === 'burst') endDig(g, l);
@@ -727,7 +740,8 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
     const inner = LISTENER.throat - 0.4;
     rig.x = approach(rig.x, clamp(rig.x, middleOf(l.act.spot) - inner, middleOf(l.act.spot) + inner), 3 * dt);
   }
-  if (!rig.onBoss || !drilling || l.act.kind !== 'gape') return;
+  // While it closes, there is nothing to drill, so nobody gets more out of it by staying for the bite.
+  if (!rig.onBoss || !drilling || l.act.kind !== 'gape' || throatOf(l.act) === 'closing') return;
   hurtListener(g, l, LISTENER.drillDamagePerSecond * partValue(g, 'drill') * dt);
   if (g.rng() < dt * 14) g.events.push({ kind: 'bossHurt', x: rig.x, y: rig.y + RIG.halfHeight });
 }

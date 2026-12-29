@@ -411,6 +411,40 @@ describe('its throat', () => {
     expect(listenerOf(g).act).toMatchObject({ stuck: true });
   });
 
+  it('stays shut if it catches the rig on its way out, and the game says why', () => {
+    const comes = (x: number, mercy = 0): readonly [string, number, readonly GameEvent[]] => {
+      const g = inFight(x);
+      act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false });
+      g.rig.mercy = mercy;
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'gape' || kindOf(g) === 'sink'; });
+      return [kindOf(g), hits(events), events.filter(({ kind }) => kind === 'hitWasted')];
+    };
+    expect(comes(15.5)).toEqual(['sink', 1, [{ kind: 'hitWasted', why: 'It caught you, so its throat stays shut' }]]);
+    expect(comes(18.5)).toEqual(['gape', 0, []]);
+    // Right after another hit, nothing hits the rig.
+    expect(comes(15.5, 2)).toEqual(['gape', 0, []]);
+  });
+
+  it('gives the drill nothing while it closes, and a bite heals half of what it lost since it came', () => {
+    const closes = (stays: boolean, hp: number, lost: number): readonly [number, readonly GameEvent[]] => {
+      const g = inFight();
+      const l = act(g, { kind: 'gape', left: LISTENER.closeSeconds, spot: spot(15), shakeAt: 0 });
+      Object.assign(l, { hp, lost });
+      Object.assign(g.rig, { x: stays ? 15.5 : 18.5 });
+      run(g, LISTENER.closeSeconds - 0.1, { down: stays });
+      expect(l.hp).toBe(hp);
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'sink'; }, { down: stays });
+      events.push(...g.events.splice(0));
+      return [l.hp, events.filter(({ kind }) => kind === 'hitWasted')];
+    };
+    const healed = [{ kind: 'hitWasted', why: 'It bit you, and that heals it' }];
+    expect(closes(true, 600, 300)).toEqual([750, healed]);
+    expect(closes(false, 600, 300)).toEqual([600, []]);
+    expect(closes(true, 1290, 300)).toEqual([listenerHealth(2), healed]);
+  });
+
   it('stays shut for a rig that went up into the shaft, and the game says why', () => {
     const bursts = (isAway: boolean, isHollow = true): readonly [string, readonly GameEvent[]] => {
       const g = inFight();
@@ -460,7 +494,7 @@ describe('its throat', () => {
     listenerOf(g).act.left = 1e6;
     until(g, () => g.rig.action.kind === 'digging', { left: true });
     const second: GameEvent[] = [];
-    for (let t = 0; t < 4 && kindOf(g) !== 'gape'; t += DT) { step(g, NO_INPUT, DT); second.push(...g.events.splice(0)); }
+    for (let t = 0; t < 4 && kindOf(g) !== 'gape'; t += DT) { step(g, { ...NO_INPUT, right: kindOf(g) !== 'roam' && g.rig.x < column + 3 }, DT); second.push(...g.events.splice(0)); }
     expect(second).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: true }));
     expect(kindOf(g)).toBe('gape');
   });
@@ -1054,7 +1088,7 @@ describe('after it came for a noise', () => {
     expect(plans(0.4)).toEqual(new Set([1, 2]));
   });
 
-  it('comes once more for each 55 health that it lost in its throat, but never more than 7 times', () => {
+  it('comes once more for each 65 health that it lost in its throat, but never more than 7 times', () => {
     const after = (lost: number): number => {
       const g = inFight(8.5);
       const l = act(g, { kind: 'gape', left: 0.05, spot: spot(15), shakeAt: 0 });
@@ -1062,7 +1096,7 @@ describe('after it came for a noise', () => {
       until(g, () => kindOf(g) === 'sink');
       return l.more;
     };
-    expect([54, 55, 220, 1e4].map(after)).toEqual([1, 2, 5, 7]);
+    expect([64, 65, 260, 1e4].map(after)).toEqual([1, 2, 5, 7]);
     // All that hurts it counts.
     const g = inFight();
     const { lost } = listenerOf(g);
@@ -1608,12 +1642,17 @@ describe('a simulated driver', () => {
 
   it('who takes longer to react learns to win with the arrow, and mostly loses without it', () => {
     const [arrow, signs] = [fights('ordinaryArrow', 4, 300, 16), fights('ordinary', 4, 300, 16)];
-    expect(arrow.won).toBeGreaterThanOrEqual(6);
+    expect(arrow.won).toBeGreaterThanOrEqual(5);
     expect(signs.won).toBeLessThanOrEqual(arrow.won - 2);
   }, 60_000);
 
-  it.each(['loopOut', 'loopIn', 'loopDown', 'loopClock', 'loopReads'] as const)('who always does the same thing never wins: %s', (style) => {
+  it.each(['loopOut', 'loopIn', 'loopDown', 'loopUp', 'loopClock', 'loopReads'] as const)('who always does the same thing never wins: %s', (style) => {
     expect(fights(style, 4, 300, 10)).toMatchObject({ won: 0, lost: 10 });
+  }, 30_000);
+
+  it.each(['noise', 'follow', 'sides', 'columns', 'closing'] as const)('who reads all but one kind of sign mostly loses, so each of them counts: %s', (sign) => {
+    const all = Array.from({ length: 10 }, (_, i) => simulate(enterChamber(i + 1, 4), { ...STYLES.careful, ignores: [sign] }, 300));
+    expect(all.filter(({ won }) => won).length).toBeLessThanOrEqual(1);
   }, 30_000);
 
   it('who sits out each attack in the shaft never wins, also with the best parts', () => {
@@ -1623,9 +1662,9 @@ describe('a simulated driver', () => {
     }
   }, 30_000);
 
-  it('who is slow and misses signs mostly loses with middling parts, and has a chance with the best', () => {
-    expect(fights('clumsy', 3).won).toBeLessThan(SEEDS * 0.25);
-    expect(fights('clumsy', 5).won).toBeGreaterThan(SEEDS * 0.25);
+  it('who is slow and misses three signs in ten mostly loses, also with the best parts', () => {
+    expect(fights('clumsy', 3).won).toBe(0);
+    expect(fights('clumsy', 5).won).toBeLessThan(SEEDS * 0.5);
   }, 30_000);
 
   it('who brings four breaching charges as bait wins sooner', () => {

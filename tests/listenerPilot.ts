@@ -3,7 +3,7 @@ import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { step, useItem } from '../src/sim/game';
-import { listenerHealth, LISTENER, mouthAt, pathOf, throatOf, type Listener, type Side, type Spot } from '../src/sim/listener';
+import { listenerHealth, LISTENER, mouthAt, pathOf, throatOf, type Act, type Listener, type Side, type Spot } from '../src/sim/listener';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
@@ -19,12 +19,31 @@ export interface Style {
   /** Makes a noise to call it, and stops while it listens. */
   readonly noise: 'bait' | 'never' | 'always';
   /** What they do when a sign shows: get out of what is red, or always the same thing. `out` is away from the wall that they drill, and `in` is on into it. */
-  readonly dodges: 'reads' | 'out' | 'in' | 'down' | 'never';
+  readonly dodges: 'reads' | 'out' | 'in' | 'down' | 'up' | 'never';
   /** How often they miss a sign completely. */
   readonly slips: number;
   readonly charges: number;
   /** Trusts the red arrow more than the signs. */
   readonly arrow?: boolean;
+  /** Signs that they do not react to at all. */
+  readonly ignores?: readonly Sign[];
+  /** Gets out of what is red by as little as it takes, and not by whole tiles. */
+  readonly least?: boolean;
+  /** Only goes to the throat if it is this many tiles away at most. */
+  readonly near?: number;
+  /** Only makes noise in these columns. */
+  readonly home?: readonly [from: number, to: number];
+}
+
+/** From the left or right, from below or above, after a noise, right after another attack or for the engine, a false one, and the two of the throat. */
+export type Sign = 'sides' | 'columns' | 'noise' | 'follow' | 'lies' | 'shaking' | 'closing';
+
+function isIgnored({ ignores = [] }: Style, act: Act): boolean {
+  const is = (sign: Sign): boolean => ignores.includes(sign);
+  if (act.kind === 'gape') { const throat = throatOf(act); return (throat === 'closing' && is('closing')) || ((throat === 'shaking' || throat === 'shakes') && is('shaking')); }
+  if (act.kind !== 'feint' && act.kind !== 'rise' && act.kind !== 'burst') return false;
+  const { side } = act.kind === 'feint' ? act.lie : act.spot;
+  return (act.kind === 'feint' && is('lies')) || is(act.blind ? 'follow' : 'noise') || is(side === 'left' || side === 'right' ? 'sides' : 'columns');
 }
 
 export const STYLES = {
@@ -42,6 +61,7 @@ export const STYLES = {
   loopOut: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
   loopIn: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'in', slips: 0, charges: 0 },
   loopDown: { reaction: 0.25, throat: 'leaves', noise: 'bait', dodges: 'down', slips: 0, charges: 0 },
+  loopUp: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'up', slips: 0, charges: 0 },
   loopReads: { reaction: 0.25, throat: 'reads', noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
   loopClock: { reaction: 0.25, throat: 1.5, noise: 'bait', dodges: 'out', slips: 0, charges: 0 },
 } as const satisfies Record<string, Style>;
@@ -154,7 +174,7 @@ export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
 const looksOf = ({ act }: Listener): string => (act.kind === 'gape' ? `gape ${throatOf(act)}` : act.kind);
 
 /** On which side the wall was at the last noise, and where the rig was when the last sign came. */
-interface Step { x: number; y: number; wall: number }
+interface Step { x: number; y: number; wall: number; opened: number }
 
 export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number) => void = () => {}): Fight {
   const l = listenerOf(g);
@@ -165,13 +185,13 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (dt: number
   let [seen, wasKind, slip]: [string, string, boolean] = ['roam', '', false];
   let input: Partial<Controls> = {};
   let charges = style.charges;
-  const from: Step = { x: rig.x, y: rig.y, wall: 1 };
+  const from: Step = { x: rig.x, y: rig.y, wall: 1, opened: 0 };
   let planIn = 0;
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
     const { act } = l;
     if (rig.action.kind === 'digging' && act.kind === 'roam') from.wall = rig.action.dir === 'left' ? -1 : 1;
     if (looksOf(l) !== wasKind) {
-      if (act.kind === 'gape' && !wasKind.startsWith('gape')) gapes++;
+      if (act.kind === 'gape' && !wasKind.startsWith('gape')) { gapes++; from.opened = g.playTime; }
       wasKind = looksOf(l);
       wait = style.reaction;
       if (wasKind === 'rise' || wasKind === 'feint' || wasKind === 'gape closing') slip = rng() < style.slips;
@@ -212,6 +232,17 @@ export function simulateHiding(g: Game, limit = 300): Pick<Fight, 'won' | 'hits'
   return { won: l.mode === 'fallen', hits, left: l.hp / listenerHealth(g.bossNumber, g.bossKinds) };
 }
 
+/** The shortest move out of what is red: to the side, or up. */
+function leastMove(g: Game, sign: Spot): Partial<Controls> {
+  const { rig } = g;
+  const { left, right, top } = pathOf(sign);
+  const grace = RIG.halfWidth * 0.6 + 0.05;
+  if (rig.x + grace <= left || rig.x - grace >= right || rig.y + RIG.halfHeight <= top) return {};
+  const [toLeft, toRight, toTop] = [left > 0 ? rig.x + grace - left : Infinity, right < WORLD.width ? right - rig.x + grace : Infinity, rig.y + RIG.halfHeight - top];
+  if (toTop < Math.min(toLeft, toRight) * 0.5) return { up: true };
+  return toLeft < toRight ? { left: true } : { right: true };
+}
+
 /** While it wakes up, the driver looks for a hollow, and waits there. */
 function scout(g: Game): Partial<Controls> {
   const [cx, cy] = [Math.floor(g.rig.x), Math.floor(g.rig.y)];
@@ -227,11 +258,14 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   if (!isInArena(g)) return follow(g, wayTo(g, (_, y) => y > CEILING, 2));
   const sign = signOf(g, style);
   if ((seen === 'feint' || seen === 'rise' || seen === 'burst') && sign) {
+    if (isIgnored(style, act)) return {};
     const gone = (rig.x - from.x) * from.wall;
     if (style.dodges === 'out') return gone > -2.6 ? { left: from.wall > 0, right: from.wall < 0 } : {};
     if (style.dodges === 'in') return gone < 2.4 ? { left: from.wall < 0, right: from.wall > 0 } : {};
+    if (style.dodges === 'up') return { up: rig.y > from.y - 3.4 };
     if (style.dodges === 'down') return rig.y < from.y + 0.9 ? { down: true } : {};
     if (style.dodges === 'reads' && !slip) {
+      if (style.least) return leastMove(g, sign);
       if (isSafe(sign, cx, cy) && isSafe(sign, Math.floor(rig.x - 0.25), cy) && isSafe(sign, Math.floor(rig.x + 0.25), cy)) return {};
       return follow(g, wayTo(g, (x, y) => isSafe(sign, x, y), 2));
     }
@@ -240,7 +274,8 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   if (seen.startsWith('gape') && act.kind === 'gape') {
     const middle = act.spot.column;
     const isSign = seen === 'gape shaking' || seen === 'gape closing' || seen === 'gape shakes';
-    const isTime = style.throat === 'reads' ? seen === 'gape closing' && !slip : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : LISTENER.gapeSeconds - act.left > style.throat;
+    if (style.near !== undefined && !rig.onBoss && Math.abs(rig.x - middle - 0.5) > style.near) return {};
+    const isTime = isIgnored(style, act) ? false : style.throat === 'reads' ? seen === 'gape closing' && !slip : style.throat === 'leaves' ? isSign : style.throat === 'stays' ? false : g.playTime - from.opened > style.throat;
     if (!isTime) {
       if (rig.onBoss) return { down: true, left: rig.x > middle + 1.2, right: rig.x < middle - 0.2 };
       // Next to the throat, the drill takes the rig in.
@@ -254,7 +289,8 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   if (seen === 'listen') return {};
   if (seen === 'wake' && act.kind === 'wake') return scout(g);
   if (seen !== 'roam' || act.kind !== 'roam') return {};
-  if (isBaitPlace(g, cx, cy) && rig.grounded) {
+  const isHome = (x: number): boolean => !style.home || (x >= style.home[0] && x <= style.home[1]);
+  if (isBaitPlace(g, cx, cy) && isHome(cx) && rig.grounded) {
     if (bomb()) return {};
     if (rig.action.kind === 'digging') return {};
     if (canDig(g, cx + 1, cy) && isOpen(g, cx - 1, cy) && isOpen(g, cx - 2, cy)) return { right: true };
@@ -263,6 +299,7 @@ function plan(g: Game, style: Style, seen: string, slip: boolean, from: Step, bo
   // At a wall, with the way out on the other side.
   const isEdge = (x: number, y: number, side: number): boolean => canDig(g, x + side, y) && isOpen(g, x - side, y) && isOpen(g, x - 2 * side, y);
   // Without a hollow, any dig calls it, and it makes one where it comes up. The way leads to what the lamp has not shown yet.
-  return follow(g, wayTo(g, (x, y) => isBaitPlace(g, x, y) && (isEdge(x, y, 1) || isEdge(x, y, -1)), 2)
+  return follow(g, wayTo(g, (x, y) => isHome(x) && isBaitPlace(g, x, y) && (isEdge(x, y, 1) || isEdge(x, y, -1)), 2)
+    ?? wayTo(g, (x, y) => isHome(x) && !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2)
     ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
 }
