@@ -116,6 +116,16 @@ describe('the light', () => {
     }
   });
 
+  it('has its cracks in the tooth of one jaw only', () => {
+    // Each jaw is drawn from its own wall, so how far it is out tells which one this is.
+    const cracksAt = (g: Game, out: number): number => drawn(g).filter(({ name, args }) => name === 'moveTo' && near(Number(args[0]), out - 1.18) && near(Number(args[1]), slotTop(biteFor(), 4) + 0.5)).length;
+    for (const cracked of SIDES) {
+      const { g, v } = show({ kind: 'close', bite: biteFor({ cracked }) });
+      expect(cracksAt(g, v.jaws[cracked].out)).toBeGreaterThan(0);
+      expect(cracksAt(g, v.jaws[cracked === 0 ? 1 : 0].out)).toBe(0);
+    }
+  });
+
   it('of the crack is bright exactly as far as a charge gets to the tooth, and only there', () => {
     for (const cracked of SIDES) {
       const { g, v } = show({ kind: 'close', bite: biteFor({ cracked }) });
@@ -246,6 +256,25 @@ describe('the red arrow', () => {
       run(g, 1.5);
       expect([v.turn.kind, g.rig.hull, dangerAt(g)]).toEqual(['part', 1e6, null]);
     }
+  });
+
+  it('leaves a jaw that has bitten already, because one bite hurts once', () => {
+    const { g, v } = show({ kind: 'close', bite: biteFor() });
+    expect(dangerAt(g)).toMatchObject({ what: v.jaws[1] });
+    Object.assign(v.turn, { bite: biteFor({ caught: true }) });
+    expect(dangerAt(g)).toBeNull();
+  });
+
+  it('points at a tooth in a row beside the rig, but not at one that the rig cannot get to in time', () => {
+    const { g, v } = show({ kind: 'spit' });
+    const row = Math.floor(g.rig.y);
+    v.shots.push({ side: 0, row: row + 1, x: 10, warn: 0.3 });
+    expect(dangerAt(g)).toMatchObject({ what: v.shots[0], y: row + 1.5 });
+    v.shots = [{ side: 0, row: row + 6, x: g.rig.x - 2, warn: 0 }];
+    expect(dangerAt(g)).toBeNull();
+    // One that has passed the rig is gone too.
+    v.shots = [{ side: 0, row, x: g.rig.x + 2, warn: 0 }];
+    expect(dangerAt(g)).toBeNull();
   });
 
   it('is there before every hit of a fight, points at what hits, and never turns back and forth', () => {
