@@ -3,7 +3,7 @@ import { BOSS_KINDS, bossKind, bossName, bossStrength, isKnownBoss, isReturn, wi
 import { hasMove, movesFrom } from '../src/data/moves';
 import { radioFor } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
-import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, cashIn, loadProfile, nextMap, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { keepWin, loadWin } from '../src/sim/win';
@@ -67,13 +67,13 @@ describe('a run from the time of two bosses', () => {
     expect(choirOf(old).bells.map(({ hp }) => hp)).toEqual([190 * 1.25, 190 * 1.25, 190 * 1.25]);
   });
 
-  it('counts a win by today\'s count, so the Listener is next', () => {
-    for (const [bossNumber, wins] of [[0, 1], [1, 2], [2, 2], [5, 2]] as const) {
+  it('counts a win for its boss at its strength', () => {
+    for (const [bossNumber, kind, strengths] of [[0, 'keeper', 1], [1, 'choir', 1], [2, 'keeper', 2], [5, 'choir', 3], [12, 'keeper', 4]] as const) {
       const store = makeStore();
       const g = openOldRun(bossNumber);
       g.boss.mode = 'fallen';
       expect(cashIn(store, g)).toBe(true);
-      expect(loadProfile(store).bossesBeaten, `boss ${bossNumber}`).toBe(wins);
+      expect(loadProfile(store).bosses[kind], `boss ${bossNumber}`).toEqual({ wins: 1, strengths });
     }
   });
 
@@ -132,33 +132,51 @@ describe('the wins of a driver', () => {
 
   it('go on with the third boss', () => {
     const store = storeWith({ bossesBeaten: 6 });
-    for (const [bossNumber, after] of [[2, 3], [3, 4], [4, 5]] as const) {
-      expect(loadProfile(store).bossesBeaten).toBe(bossNumber);
-      const g = createGame(100 + bossNumber, undefined, bossNumber);
-      g.boss.mode = 'fallen';
-      cashIn(store, g);
-      expect(loadProfile(store).bossesBeaten).toBe(after);
-    }
+    expect(loadProfile(store).bossesBeaten).toBe(2);
+    expect(nextMap(loadProfile(store))).toBe('listener');
+    const g = createGame(102, undefined, 2);
+    g.boss.mode = 'fallen';
+    cashIn(store, g);
+    expect(loadProfile(store)).toMatchObject({ bossesBeaten: 3, bosses: { keeper: { wins: 3 }, choir: { wins: 3 }, listener: { wins: 1 } } });
+  });
+
+  it('go to the bosses in the order in which they came', () => {
+    const record = (wins: number): object => ({ wins, strengths: Math.min(wins, 4) });
+    const bossesOf = (profile: Record<string, unknown>): object => loadProfile(storeWith(profile)).bosses;
+    expect(bossesOf({ bossesBeaten: 2, bossWins: { 3: 4 } })).toEqual({ keeper: record(2), choir: record(1), listener: record(1) });
+    expect(bossesOf({ bossesBeaten: 2, bossWins: { 3: 17 } })).toEqual({ keeper: record(6), choir: record(6), listener: record(5) });
+    expect(bossesOf({ bossesBeaten: 5 })).toEqual({ keeper: record(3), choir: record(2), listener: record(0) });
+    expect(bossesOf({ achievements: { beat: { at: 1, run: null } } })).toEqual({ keeper: record(1), choir: record(0), listener: record(0) });
+    expect(bossesOf({ bosses: { keeper: { wins: 5, strengths: 1 } } })).toEqual({ keeper: { wins: 5, strengths: 1 }, choir: record(0), listener: record(0) });
   });
 
   it('are stored so that an older version in another tab does not skip a boss, and takes nothing away', () => {
     const store = storeWith({ bossesBeaten: 1 });
-    saveProfile(store, { ...loadProfile(store), bossesBeaten: 4 });
+    saveProfile(store, { ...loadProfile(store), bosses: beatenInTurn(4) });
     // The older one reads its own count, wins once more, and keeps what it does not know.
     expect(profileOf(store)).toMatchObject({ bossesBeaten: 2, bossWins: { 3: 4 } });
     store.setItem(PROFILE, JSON.stringify({ ...profileOf(store), bossesBeaten: 3 }));
-    expect(loadProfile(store).bossesBeaten).toBe(4);
+    expect(loadProfile(store).bosses).toEqual(beatenInTurn(4));
     saveProfile(store, loadProfile(store));
     expect(profileOf(store)).toMatchObject({ bossesBeaten: 3, bossWins: { 3: 4 } });
+  });
+
+  it('tell an older version of no boss that has not fallen', () => {
+    const store = makeStore();
+    const nobody = { wins: 0, strengths: 0 };
+    saveProfile(store, { ...loadProfile(store), bosses: { keeper: { wins: 9, strengths: 4 }, choir: nobody, listener: nobody } });
+    expect(profileOf(store)).toMatchObject({ bossesBeaten: 1, bossWins: { 3: 1 } });
+    saveProfile(store, { ...loadProfile(store), bosses: { keeper: { wins: 9, strengths: 4 }, choir: { wins: 1, strengths: 1 }, listener: { wins: 2, strengths: 1 } } });
+    expect(profileOf(store)).toMatchObject({ bossesBeaten: 2, bossWins: { 3: 4 } });
   });
 
   it('never go down, also when a tab with an old profile saves later', () => {
     const store = storeWith({ bossesBeaten: 2, bossWins: { 3: 3 } });
     const early = loadProfile(store);
-    saveProfile(store, { ...early, bossesBeaten: 5 });
+    const later = { ...early.bosses, choir: { wins: 6, strengths: 3 } };
+    saveProfile(store, { ...early, bosses: later });
     saveProfile(store, early);
-    expect(profileOf(store)).toMatchObject({ bossWins: { 3: 5 } });
-    expect(loadProfile(store).bossesBeaten).toBe(5);
+    expect(loadProfile(store).bosses).toEqual(later);
   });
 
   it('work the same way when a fourth boss comes', () => {
@@ -166,8 +184,9 @@ describe('the wins of a driver', () => {
     expect([winsToday(2, 3), winsToday(3, 3), winsToday(9, 3)]).toEqual([2, 3, 9]);
     expect([1, 2, 3, 4, 9].map((wins) => winsOf({ bossesBeaten: 2, bossWins: { 4: wins } }))).toEqual([2, 2, 3, 3, 3]);
     const store = storeWith({ bossesBeaten: 2, bossWins: { 3: 3, 4: 9 } });
-    saveProfile(store, { ...loadProfile(store), bossesBeaten: 5 });
-    expect(profileOf(store)).toMatchObject({ bossWins: { 3: 5, 4: 9 } });
+    store.setItem(PROFILE, JSON.stringify({ ...profileOf(store), bosses: { vise: { wins: 2, strengths: 1 } } }));
+    saveProfile(store, { ...loadProfile(store), bosses: beatenInTurn(8) });
+    expect(profileOf(store)).toMatchObject({ bossWins: { 3: 8, 4: 9 }, bosses: { vise: { wins: 2, strengths: 1 } } });
   });
 
   it('survive damage in one of the counts', () => {
@@ -175,8 +194,12 @@ describe('the wins of a driver', () => {
       const wins = winsOf({ bossesBeaten: 2, bossWins });
       expect(Number.isSafeInteger(wins) && wins >= 2, JSON.stringify(bossWins)).toBe(true);
     }
-    expect(winsOf({ bossesBeaten: 'x', bossWins: { 3: 5 } })).toBe(5);
+    expect(winsOf({ bossesBeaten: 'x', bossWins: { 3: 5 } })).toBe(3);
     expect(winsOf({ bossWins: { x: 9, 0: 9, 1: 9 } })).toBeLessThan(2);
+    for (const bosses of ['x', null, 7, [], { keeper: 'x' }, { keeper: { wins: 'x', strengths: -1 } }, { keeper: { wins: null } }]) {
+      expect(loadProfile(storeWith({ bosses, bossWins: { 3: 2 } })).bosses, JSON.stringify(bosses)).toEqual(beatenInTurn(2));
+    }
+    expect(loadProfile(storeWith({ bosses: { keeper: { wins: 2, strengths: 40 }, choir: { wins: 3 } } })).bosses).toMatchObject({ keeper: { wins: 2, strengths: 4 }, choir: { wins: 3, strengths: 1 } });
   });
 
   it('bring each move once, from the boss that it comes from', () => {

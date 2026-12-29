@@ -20,6 +20,8 @@ export const ROUNDS = 4;
  * functions below take the number of kinds of that run. Without it, they mean the bosses of today.
  */
 export const OLD_BOSS_KINDS = 2;
+/** How many there were when each driver could choose a map for the first time. Until then, the bosses came in turn. */
+export const KINDS_BEFORE_MAPS = 3;
 const NOW: number = BOSS_KINDS.length;
 
 /** A run gets the boss with the number of bosses that the driver has beaten before it. So the first boss is number 0. */
@@ -28,6 +30,10 @@ export const bossName = (number: number, kinds = NOW): string => BOSS_NAMES[boss
 /** Whether the driver has beaten a boss of this kind before. It comes back stronger. */
 export const isReturn = (number: number, kinds = NOW): boolean => number >= kinds;
 export const bossReward = (number: number): number => pick(REWARDS, number);
+
+/** How often the driver beat the boss at this place in the order, by a count of wins from when the bosses came in turn, over and over. */
+export const winsInTurn = (wins: number, kinds: number, place: number): number =>
+  (place < kinds ? Math.max(0, Math.ceil((wins - place) / kinds)) : 0);
 
 /**
  * How many bosses a driver has beaten by today's count, who has beaten so many when there were `kinds` of them.
@@ -45,7 +51,10 @@ export interface Strength {
   readonly pace: number;
 }
 
+/** How strong the boss with this number is, from 0 up to the last of `ROUNDS`. */
+export const strengthOf = (number: number, kinds = NOW): number => Math.min(Math.floor(number / kinds), ROUNDS - 1);
+
 export function bossStrength(number: number, kinds = NOW): Strength {
-  const round = Math.min(Math.floor(number / kinds), ROUNDS - 1);
+  const round = strengthOf(number, kinds);
   return { health: 1 + round * ROUND.health, pace: 1 - round * ROUND.pace };
 }

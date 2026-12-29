@@ -8,7 +8,7 @@ import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { radioFor } from '../src/data/radio';
 import { fuelHome } from '../src/sim/home';
 import { refreshBoard } from '../src/sim/jobs';
-import { loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { look } from '../src/sim/sight';
 import { createGame, depthMeters, maxFuel, maxHull, rigRow, type Game } from '../src/sim/state';
@@ -153,7 +153,7 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   }
 
   const store = memory();
-  saveProfile(store, { ...loadProfile(store), echoes: number('kept', 0, 1e9) ?? 0, perks, runsEnded: beaten, bossesBeaten: beaten });
+  saveProfile(store, { ...loadProfile(store), echoes: number('kept', 0, 1e9) ?? 0, perks, runsEnded: beaten, bosses: beatenInTurn(beaten) });
   saveGame(store, g);
   const save = { ...collectSave(store, true), note };
   const opened = loadGame(storeOf(save));

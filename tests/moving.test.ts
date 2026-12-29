@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERK_IDS, PERKS } from '../src/data/perks';
-import { buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
 import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
@@ -38,7 +38,7 @@ HTMLAnchorElement.prototype.click = function () { file = { ...file, name: this.d
 function elsewhere(seed: number, change: Partial<Game> = {}, echoes = 90, isTest = false): Save {
   const store = makeStore();
   const g = Object.assign(createGame(seed), { cash: 5_000, deepestRow: 250, playTime: 600 }, change);
-  saveProfile(store, { ...loadProfile(store), echoes, runsEnded: 4, bossesBeaten: 1 });
+  saveProfile(store, { ...loadProfile(store), echoes, runsEnded: 4, bosses: beatenInTurn(1) });
   saveGame(store, g);
   return collectSave(store, isTest);
 }
