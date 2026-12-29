@@ -129,6 +129,9 @@ small { display: block; font-size: 14px; color: var(--dim); }
 #screen button:disabled { opacity: 0.45; cursor: default; }
 #screen button.primary { background: var(--teal); border-color: var(--teal); color: var(--ink); }
 #screen button.primary .price, #screen button.primary .dim { color: inherit; }
+/* A value that does not fit next to its name goes below it. */
+#screen button.choice { flex-wrap: wrap; row-gap: 0; }
+#screen button.practice { border-color: var(--amber); color: var(--amber); }
 #screen button.wide { width: 100%; display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding: 12px 16px; text-align: left; }
 #screen .pair { display: grid; grid-template-columns: 1fr 48px 1fr; align-items: center; gap: 8px; margin-top: 8px; text-align: center; }
 #screen .pair button { padding: 12px 8px; }
@@ -478,7 +481,8 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .badge-detail { height: 208px; }
   /* The title has too many buttons for one column here. */
   .menu.title .menu-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
-  .menu.title p { grid-column: 1 / -1; }
-  #screen .menu.title button.wide { width: 100%; }
+  .menu.title h2 { font-size: 56px; }
+  .menu.title p { grid-column: 1 / -1; margin: 0; }
+  #screen .menu.title button.wide { width: 100%; padding-block: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .gauge-fill { animation: none !important; } }

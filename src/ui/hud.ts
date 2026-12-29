@@ -3,13 +3,12 @@ import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import { bossName, bossTitle } from '../data/bosses';
 import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
-import { MAPS } from '../data/maps';
-import { stratumIndexAt } from '../data/strata';
+import { layerAt, MAPS } from '../data/maps';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { bossHealth, wouldWasteCharge } from '../sim/boss';
 import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
-import { clamp, formatCash, formatEchoes, formatInt, pick } from '../util';
+import { clamp, formatCash, formatEchoes, formatInt } from '../util';
 import { byId, h, onPress } from './dom';
 import { controlIcon, itemIcon } from './icons';
 import type { Entry, Stick } from './stick';
@@ -141,7 +140,7 @@ export class Hud {
     setText(this.cash, this.isPractice ? 'Practice' : formatCash(this.shownCash));
     const altitude = -rig.y - 0.4;
     setText(this.depth, altitude > 1 ? `${formatInt(altitude * 5)} m up` : `${formatInt(depthMeters(g))} m deep`);
-    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? MAPS[g.boss.kind].name : pick(MAPS[g.boss.kind].layers, stratumIndexAt(rig.y)).name);
+    setText(this.stratum, this.isPractice ? 'Nothing counts' : rig.y < 0.5 ? MAPS[g.boss.kind].name : layerAt(g.boss.kind, rig.y).name);
 
     // A boss that has fallen counts at once, but not in practice.
     const echoes = this.isPractice ? g.echoes : keptEchoes(g);

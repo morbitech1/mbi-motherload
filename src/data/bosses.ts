@@ -11,7 +11,7 @@ export const BOSS_NAMES: Readonly<Record<BossKind, string>> = { keeper: 'Keeper'
 const PAY: Readonly<Record<BossKind, number>> = { keeper: 500, choir: 750, listener: 1_000 };
 /** Each strength above the first pays this much more of that. */
 const PAY_STEP = 0.25;
-/** When the bosses came in turn, a run promised this for the first boss, for the second, and for every one after that. */
+/** The same from when the bosses came in turn: for the first win, for the second, and for every one after that. */
 const PAY_IN_TURN = [500, 750, 1_000] as const;
 
 /** Each strength of a boss above the first has this much more health and is this much faster. */
@@ -64,10 +64,13 @@ export const winsInTurn = (wins: number, kinds: number, place: number): number =
  */
 export const winsToday = (wins: number, kinds = NOW): number => Math.min(wins, kinds, NOW);
 
+/** What a win paid when the bosses came in turn. */
+export const payInTurn = (number: number): number => pick(PAY_IN_TURN, number);
+
 /** For a run from when the bosses came in turn. It pays what it promised, or what the same win pays now if that is more. */
 export const termsInTurn = (number: number, kinds = NOW): Terms => ({
   beatenBefore: winsToday(number, kinds),
-  bossPay: Math.max(pick(PAY_IN_TURN, number), bossPay(bossKind(number, kinds), strengthOf(number, kinds))),
+  bossPay: Math.max(payInTurn(number), bossPay(bossKind(number, kinds), strengthOf(number, kinds))),
 });
 
 /** Whether this version has the boss with this number. A run or a win from a newer one may have another. */

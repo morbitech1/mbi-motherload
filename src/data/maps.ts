@@ -1,5 +1,6 @@
+import { pick } from '../util';
 import type { BossKind } from './bosses';
-import { STRATA, type Stratum } from './strata';
+import { STRATA, stratumIndexAt, type Stratum } from './strata';
 
 /** One of the claims on the moon. Its look is in `src/render/looks`. */
 export interface ClaimMap {
@@ -47,3 +48,6 @@ export const MAPS: Readonly<Record<BossKind, ClaimMap>> = {
     ),
   },
 };
+
+/** The ground of this map at a row. */
+export const layerAt = (map: BossKind, row: number): Stratum => pick(MAPS[map].layers, stratumIndexAt(row));
