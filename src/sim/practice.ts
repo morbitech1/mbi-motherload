@@ -1,25 +1,29 @@
 import { WORLD } from '../config';
 import { GEAR } from '../data/gear';
 import { PART_IDS } from '../data/parts';
+import { NO_PERKS } from '../data/perks';
 import { radioFor } from '../data/radio';
+import type { Build } from './met';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { CELL } from './tiles';
 import { setCell } from './world';
 
-/** The tier of every part, counted from 0. A driver who takes no risks has about this when the chamber is close. */
-const TIER = 4;
+/** Tier 5 of every part. A driver who takes no risks has about this when the chamber is close. */
+export const tierFive = (perks: Build['perks'] = NO_PERKS): Build =>
+  ({ upgrades: { drill: 4, hull: 4, engine: 4, tank: 4, cooling: 4, bay: 4, lamp: 4 }, perks });
+
 /** The cave above the chamber, with the way up that a rig needs to get out of a fight. */
 const CAVE = { left: 17, right: 23, top: WORLD.soilRows - 6, shaftTop: WORLD.soilRows - 24 } as const;
 
 /** A run that starts two tiles above the chamber. Nothing in it is worth keeping. */
-export function practiceGame(seed: number, bossNumber: number): Game {
-  const g = createGame(seed, undefined, bossNumber);
+export function practiceGame(seed: number, bossNumber: number, { upgrades, perks }: Build = tierFive()): Game {
+  const g = createGame(seed, perks, bossNumber);
   const x = WORLD.spawnX;
   for (const id of PART_IDS) {
-    g.upgrades[id] = TIER;
+    g.upgrades[id] = upgrades[id];
     g.gear[id].step = GEAR[id].length; // Or their jobs would count the way down.
   }
-  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, fork: g.boss.kind === 'choir' ? 3 : 0 });
+  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, outpost: 0, fork: g.boss.kind === 'choir' ? 3 : 0 });
   for (let row = CAVE.shaftTop; row < WORLD.soilRows; row++) {
     for (let column = CAVE.left; column <= CAVE.right; column++) {
       const isFloor = row >= WORLD.soilRows - 2;

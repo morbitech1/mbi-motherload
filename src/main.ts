@@ -1,5 +1,5 @@
 import { LOW_FRACTION } from './config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, isReturn, ROUNDS, winsToday } from './data/bosses';
+import { BOSS_NAMES, bossKind, bossName, bossReward, isReturn, strengthOf, winsToday } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
@@ -10,23 +10,25 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { canDrillBoss } from './sim/boss';
+import { isInArena } from './sim/arena';
 import { heardRadio, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
+import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
-import { practiceGame } from './sim/practice';
+import { practiceGame, tierFive } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
-import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
+import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
 import { byId, h } from './ui/dom';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
-import { practiceBoss, practiceStore } from './ui/practice';
+import { everyBoss, firstToPractice, metAs, numberOf, practiceBoss, practiceStore, practiceView, type Practice } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { hasLinkedSave, isTestPage, openPage, slotFor, takeLinkedSave } from './ui/slot';
@@ -75,11 +77,15 @@ type Phase = 'title' | 'playing' | 'won' | 'wrecked';
 const canvas = byId('game');
 if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a canvas');
 
-/** The number of the boss to practice against, or null in the real game. Practice keeps everything in memory. */
-let practice = practiceBoss(window.location.search);
 /** Whether this page runs on the slot for test saves. */
 const isTest = isTestPage(window.location.search);
-const store = practice === null ? slotFor(isTest) : practiceStore(window.localStorage);
+const realStore = slotFor(isTest);
+/** The boss that the address asks to practice against, or null. */
+const asked = practiceBoss(window.location.search);
+/** What the player practices, or null in the real game. */
+let practice: Practice | null = asked === null ? null : { number: asked, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
+/** Where the run and the driver are. Practice has a store in memory, so nothing of it can get into the real one. */
+let store = practice === null ? realStore : practiceStore(realStore);
 const zooms = loadZooms(store);
 let way = screenWay();
 const scene = new Scene(canvas, zooms[way]);
@@ -105,6 +111,8 @@ let fuelWatch = new FuelWatch();
 let lookIn = 0;
 /** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
 let refusedAgo = Infinity;
+/** Whether the rig was in the chamber with a boss that fights, in the last frame. */
+let isInFight = false;
 /** Tells this page from the same game in another tab. */
 const page = String(Math.random());
 
@@ -173,7 +181,8 @@ function closeMenu(): void {
 }
 
 /** How many bosses the driver has beaten. A run also knows of the ones before it, if the profile is gone. */
-const wins = (): number => practice ?? Math.max(loadProfile(store).bossesBeaten, winsToday(game.bossNumber, game.bossKinds));
+const wins = (): number =>
+  (practice === null ? Math.max(loadProfile(store).bossesBeaten, winsToday(game.bossNumber, game.bossKinds)) : winsInPractice(practice));
 
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
@@ -189,6 +198,7 @@ function begin(next: Game): void {
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
   refusedAgo = Infinity;
+  isInFight = false;
   endTimer = game.endingDue ? STORY_DELAY : 0;
   afterEnd = () => showStory(game);
   phase = 'playing';
@@ -204,6 +214,7 @@ function begin(next: Game): void {
 const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
 
 function storeRun(): boolean {
+  if (practice !== null) return true;
   if (replaces) replaces = !leaveRun(store);
   return saveGame(store, game);
 }
@@ -239,32 +250,72 @@ function startNew(): void {
   autosave();
 }
 
-function startPractice(number: number): void {
+/** The address also shows bosses that the driver has not met. It gives at least the moves that come before them. */
+const winsInPractice = (p: Practice): number => (asked === null ? p.wins : Math.max(p.wins, p.number));
+
+function toPractice(): readonly Met[] {
+  const met = metBosses(realStore);
+  return asked === null ? met : everyBoss(met);
+}
+
+/**
+ * Practice on the page of the real game. Until the player leaves, the page has another store and another game, and
+ * no achievement can unlock. `back` opens the menu again that the player came from.
+ */
+function enterPractice(number: number, back: () => void): void {
+  const before = { game, watch };
+  const notices = banner.empty();
+  const entered: Practice = {
+    number, isOwnRig: true, wins: wins(),
+    leave: () => {
+      practice = null;
+      store = realStore;
+      ({ game, watch } = before);
+      banner.putBack(notices);
+      fx.clear();
+      scene.snapTo(game);
+      back();
+    },
+  };
+  store = practiceStore(realStore);
+  watch = null;
+  showPractice(entered);
+}
+
+function startPractice(p: Practice): void {
   sound.start();
-  begin(practiceGame(newSeed(), number));
+  const own = p.isOwnRig ? metAs(toPractice(), p.number)?.build : null;
+  begin(practiceGame(newSeed(), p.number, own ?? tierFive(loadProfile(realStore).perks)));
 }
 
 /** Takes the place of the title in practice. */
-function showPractice(number: number, note?: string): void {
-  practice = number;
+function showPractice(p: Practice, note?: string): void {
+  let said = note;
+  practice = p;
   phase = 'title';
   hud.show(false);
   radio.clear();
-  const [kinds, round] = [BOSS_KINDS.length, Math.floor(number / BOSS_KINDS.length)];
-  const other = round * kinds + ((number + 1) % kinds);
-  openMenu(() => ({
-    title: `Practice: the ${bossName(number)}`,
-    body: [
-      note ? h('p', {}, note) : null,
-      h('p', { class: 'dim' }, 'Nothing counts here. Your save, your echoes, and your achievements stay as they are.'),
-      h('button', { class: 'wide primary', key: 'start', onClick: () => startPractice(number) }, note ? 'Try again' : 'Start'),
-      h('button', { class: 'wide', key: 'boss', onClick: () => showPractice(other) }, h('span', {}, 'Boss'), h('span', { class: 'price' }, `The ${bossName(number)}`)),
-      h('button', { class: 'wide', key: 'round', onClick: () => showPractice(((round + 1) % ROUNDS) * kinds + (number % kinds)) },
-        h('span', {}, 'Strength'), h('span', { class: 'price' }, `As at the ${pick(['first', 'second', 'third', 'fourth'], round)} meeting`)),
-      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(() => showPractice(number))) }, 'Controls'),
-      h('button', { class: 'wide', key: 'leave', onClick: () => window.location.assign(window.location.pathname) }, 'Back to the real game'),
-    ],
+  let chosen = p;
+  openMenu(() => practiceView({
+    practice: chosen, met: toPractice(), note: said,
+    choose: (next) => {
+      practice = chosen = next;
+      said = undefined;
+      menu.refresh();
+    },
+    start: () => startPractice(chosen),
+    controls: () => openMenu(() => controlsView(() => showPractice(chosen))),
+    onClose: asked === null ? p.leave : undefined,
+    leaveText: asked === null ? 'Back' : 'Back to the real game',
   }));
+}
+
+/** Leads to practice against the boss of a run, once the driver has met it. */
+function practiceButton({ bossNumber, bossKinds }: Win, back: () => void): HTMLElement | null {
+  const boss = metBosses(store).find(({ kind }) => kind === bossKind(bossNumber, bossKinds));
+  if (!boss) return null;
+  return h('button', { class: 'wide practice', key: 'practice', onClick: () => enterPractice(numberOf(boss, strengthOf(bossNumber, bossKinds)), back) },
+    h('span', {}, `Practice against the ${BOSS_NAMES[boss.kind]}`, h('small', {}, 'It costs nothing, and nothing in it counts.')));
 }
 
 function continueSaved(): void {
@@ -404,6 +455,7 @@ function showTitle(): void {
   dropEndedSave(store);
   const saved = hasSave(store);
   const profile = loadProfile(store);
+  const toMeetAgain = firstToPractice(metBosses(store), profile.bossesBeaten);
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
@@ -415,6 +467,7 @@ function showTitle(): void {
       profile.echoes > 0 || profile.runsEnded > 0
         ? h('button', { class: 'wide', key: 'perks', onClick: showPerks }, 'Permanent upgrades')
         : null,
+      toMeetAgain === null ? null : h('button', { class: 'wide', key: 'practice', onClick: () => enterPractice(toMeetAgain, showTitle) }, 'Practice'),
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
       moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
@@ -534,13 +587,13 @@ function showPause(): void {
   }));
 }
 
-function showPracticePause(number: number): void {
+function showPracticePause(p: Practice): void {
   openMenu(() => ({
     title: 'Paused', onClose: closeMenu,
     body: [
       h('p', { class: 'dim' }, 'This is practice. Nothing counts, and nothing is saved.'),
       h('button', { class: 'wide primary', key: 'resume', onClick: closeMenu }, 'Resume'),
-      h('button', { class: 'wide', key: 'again', onClick: () => startPractice(number) }, 'Start over'),
+      h('button', { class: 'wide', key: 'again', onClick: () => startPractice(p) }, 'Start over'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Stop'),
       ...settings(),
     ],
@@ -591,17 +644,20 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
-function showWreck(cause: WreckCause): void {
+/** `seen` are the achievements of the run, for a driver who comes back to this menu. */
+function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   // This does nothing if the echoes went to the profile when the rig was lost.
   if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
-  const unseen = banner.empty();
+  const unseen = seen ?? banner.empty();
+  const isBossToBlame = game.boss.mode === 'fighting' || cause === game.boss.kind || cause === 'hum';
   openMenu(() => ({
     title: 'Rig lost',
     body: [
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
+      isBossToBlame ? practiceButton(game, () => showWreck(cause, unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
@@ -614,10 +670,10 @@ function showWreck(cause: WreckCause): void {
  * The end of a run that was won. There is no way back into it. A win that is not the game on this page is from
  * an earlier page, and its echoes are stored already. This is the last the driver sees of it, so it does not come again.
  */
-function showWin(win: Win): void {
+function showWin(win: Win, seen?: readonly Notice[]): void {
   if (win === game && !cashIn(store, game)) { showNotStored(game, () => showWin(win)); return; }
   forgetWin(store, win);
-  const unseen = banner.empty();
+  const unseen = seen ?? banner.empty();
   const next = loadProfile(store).bossesBeaten;
   openMenu(() => ({
     title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
@@ -628,6 +684,7 @@ function showWin(win: Win): void {
       h('p', {}, `Your next run is on a new claim. ${isReturn(next) ? `The ${bossName(next)} is back at the bottom of it, and stronger` : 'Something else waits at the bottom of it'}.`),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
+      practiceButton(win, () => showWin(win, unseen)),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
       noticesView(unseen),
     ],
@@ -777,6 +834,7 @@ function warnAboutFuel(dt: number): void {
 
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
 function drainEvents(): boolean {
+  const tried = practice;
   // First, because a lost rig ends the run below, and an ended run unlocks nothing more.
   if (watch) banner.add(checkAchievements(store, game, watch));
   const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
@@ -794,10 +852,10 @@ function drainEvents(): boolean {
       // A slam that smashes a shelf hurts on purpose, and one that breaks nothing has just said why.
       case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show('Hard landing. Fly up to brake before you touch the ground.'); break;
       case 'bossFell':
-        if (practice === null) endRun('won', STORY_DELAY, () => showStory(game));
-        else endRun('won', PRACTICE_DELAY, () => showPractice(game.bossNumber, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
+        if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
+        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (practice === null ? showWreck(event.cause) : showPractice(game.bossNumber, WRECK_TEXT[event.cause]))); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, WRECK_TEXT[event.cause]))); break;
       default: break;
     }
   }
@@ -822,6 +880,10 @@ function frame(now: number): void {
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
+    const wasInFight = isInFight;
+    isInFight = game.boss.mode === 'fighting' && isInArena(game);
+    // Again after a trip to the shops, because the rig can be a better one then.
+    if (practice === null && isInFight && !wasInFight) noteMeeting(store, game);
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     refusedAgo += dt;

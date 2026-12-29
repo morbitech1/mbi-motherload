@@ -107,6 +107,8 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a hollow, the Listener hangs for 4 seconds with its throat open. Stand in it and drill, and get off when the red pointer shows. Then the hollow falls in. In packed ground, it goes back at once, but the hole it made is a new hollow. If a charge was the loud thing, the Listener swallows it and takes a fifth more damage. A charge that you drop from the shaft above does nothing. A slam on the open throat counts like a blast cap.
 - When the rumble stops, the Listener listens for 2 seconds. Any noise after the first half second brings it up right under you, and faster. A dig that began before that is forgiven to its end. If it hears nothing twice in a row, it comes for the hum of your engine and keeps its throat shut. The cracks in the ground are white then, and its teeth are shut. Below half of its health, it comes a second time after each miss, also right under you.
 - In a run with the Choir, Odds & Ends also sells tuning forks. A fork brings the nearest bell down at once. It stays down longer, and the others keep quiet. After that, the bells do not answer another fork for 16 seconds. A charge breaks into a bell that is down, and only shakes one loose that hangs.
+- As soon as a boss has fought you in a run, you can practice against it, whether you won, lost, or left. **Practice** is on the title, and also in the summary after a fight. You start right above the chamber with a full tank, a few items, your moves, and the rig from your last fight with that boss. The menu shows the tiers of its parts, and lets you take a rig of tier 5 parts instead. You can pick each strength that you have met.
+- Nothing counts in practice. It brings no echoes and no achievements, and a loss takes nothing. A run that waits in the save stays as it is.
 - Achievements stay with you when a run ends. The board opens from the title, the pause menu, and the bunkhouse. A dark icon hints at what to do, and the text comes once you have done it. They pay nothing.
 
 ## Move a save
@@ -140,9 +142,9 @@ The first one puts a rig with tier 5 parts right above the Choir. The second one
 
 A test save holds only what differs from the ground that its seed makes, so its code has about 1,500 to 3,700 characters. After a change to `src/sim/world.ts`, older test saves may not open, and the game says so. Make them again with the same options.
 
-## Practice a boss
+## Practice any boss
 
-Add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start right above the chamber with a rig of tier 5 parts and a few items. The menu also lets you pick another boss and how strong it is. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
+In the game, players can only practice against bosses that they have met. To practice against any boss at any strength, add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start with a rig of tier 5 parts, and with at least the moves of the bosses that come before this one. Practice does not change the save, the echoes, or the achievements. Only the settings for zoom and steering stay changed.
 
 ## Find your way around the code
 

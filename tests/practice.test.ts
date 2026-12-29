@@ -169,9 +169,11 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Choir');
     });
 
-    it('lets you change settings without keeping them', () => {
+    it('keeps the zoom that you choose, because it belongs to the device', () => {
       down('Escape');
       button('zoom-in').click();
+      STORED.set('gravelheart.zoom', localStorage.getItem('gravelheart.zoom') ?? 'nothing');
+      expect(STORED.get('gravelheart.zoom')).toContain('1.');
       button('again').click();
       play(0.1);
       expect(menuTitle()).toBeNull();
@@ -190,18 +192,21 @@ describe('the address', () => {
 });
 
 describe('the store for practice', () => {
-  it('starts with the settings of the player and nothing else, and never writes to the real one', () => {
+  it('shares the settings with the real one, and nothing else', () => {
     const store = makeStore();
     for (const key of ['zoom', 'joypad', 'steering', 'save', 'profile', 'page', 'achievements']) store.setItem(`gravelheart.${key}`, key);
     const before = new Map(store.data);
     const memory = practiceStore(store);
     expect(['zoom', 'joypad', 'steering'].map((key) => memory.getItem(`gravelheart.${key}`))).toEqual(['zoom', 'joypad', 'steering']);
     for (const key of ['save', 'profile', 'page', 'achievements']) expect(memory.getItem(`gravelheart.${key}`)).toBeNull();
-    memory.setItem('gravelheart.save', 'new');
-    memory.removeItem('gravelheart.zoom');
+    for (const key of ['save', 'profile', 'page', 'achievements']) memory.setItem(`gravelheart.${key}`, 'new');
     expect(memory.getItem('gravelheart.save')).toBe('new');
-    expect(memory.getItem('gravelheart.zoom')).toBeNull();
+    memory.removeItem('gravelheart.save');
+    expect(memory.getItem('gravelheart.save')).toBeNull();
     expect(store.data).toEqual(before);
+    memory.setItem('gravelheart.joypad', 'left');
+    memory.removeItem('gravelheart.zoom');
+    expect(store.data).toEqual(new Map([...before, ['gravelheart.joypad', 'left']].filter(([key]) => key !== 'gravelheart.zoom') as [string, string][]));
   });
 
   it('works when the browser lets the page read nothing', () => {
