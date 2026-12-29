@@ -64,6 +64,8 @@ export const CUT = {
 export const FLIP = {
   /** Seconds that the rig falls up. */
   seconds: 5,
+  /** For so many seconds before the end, signs and a sound say that the rig falls back. */
+  warn: 1,
   /** Seconds from the end of that to the next time. */
   wait: 20,
   /** A boss can turn gravity over for longer than the driver, but no longer than this. */

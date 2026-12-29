@@ -11,6 +11,7 @@ import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { DT, listenerOf } from './helpers';
+import { actOver, asSeenTurned, fallBack, giveFlip, landSoftly, sideOver, turnOver, type Turns } from './turned';
 
 /** How a simulated driver goes about the fight. */
 export interface Style {
@@ -45,6 +46,8 @@ export interface Style {
    * into the throat, and out of that at the last moment. The driver has the move then.
    */
   readonly cuts?: 'signs' | 'helps';
+  /** Turns gravity over at these times, and goes on in the same way with everything upside down. The driver has the move then. */
+  readonly turns?: Turns;
 }
 
 /** As many of each as a rig can carry. */
@@ -258,6 +261,29 @@ function wantsCut(g: Game, { cuts }: Style, { looks, act, slip }: Sight, sign: S
 const BAIT = ['breach', 'cap'] as const satisfies readonly ItemId[];
 const FOAM = ITEMS.foam.effect.kind === 'repair' ? ITEMS.foam.effect.points : Infinity;
 
+/** What the driver does while the rig falls up: the same as always, but upside down. Only an open throat brings them back down early. */
+function planTurned(g: Game, style: Style, seen: Sight, from: Step, bomb: () => boolean): Partial<Controls> {
+  if (seen.act.kind === 'gape' && seen.looks !== 'gape closing' && style.turns !== 'ready') fallBack(g);
+  if (seen.act.kind === 'gape') return {};
+  return plan(asSeenTurned(g), style, { ...seen, act: actOver(seen.act), arrow: seen.arrow && sideOver(seen.arrow) }, { ...from, y: CEILING + FLOOR - from.y }, bomb);
+}
+
+/** Whether the driver presses the key of Wrong way up now. It helps against an attack from the side, if there is air over the rig: a fall is quicker than a flight. */
+function wantsTurn(g: Game, { turns }: Style, { looks, act, slip }: Sight, isNew: boolean): boolean {
+  if (!turns || slip) return false;
+  const isSign = looks === 'feint' || looks === 'rise';
+  switch (turns) {
+    case 'ready': return true;
+    case 'signs': return isSign && isNew;
+    case 'helps': {
+      if (!isSign || !isNew || (act.kind !== 'rise' && act.kind !== 'feint')) return false;
+      const { side, top } = act.kind === 'feint' ? act.lie : act.spot;
+      const { x, y } = g.rig;
+      return (side === 'left' || side === 'right') && y + RIG.halfHeight > top && Array.from({ length: Math.max(0, Math.floor(y) - top + 1) }, (_, i) => top - 1 + i).every((row) => row < CEILING ? false : !isSolid(g.world, Math.floor(x), row));
+    }
+  }
+}
+
 export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Partial<Controls>) => void = () => {}): Fight {
   const l = listenerOf(g);
   const { rig } = g;
@@ -274,6 +300,7 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
   };
   const isBaiter = style.charges !== 'throat';
   if (style.cuts) g.bossesBeaten = Math.max(g.bossesBeaten, 3);
+  if (style.turns) giveFlip(g);
   const from: Step = { x: rig.x, y: rig.y, wall: 1, opened: 0 };
   let [planIn, isNew] = [0, false];
   for (; seconds < limit && g.status.kind === 'active' && l.mode !== 'fallen'; seconds += DT) {
@@ -291,7 +318,9 @@ export function simulate(g: Game, style: Style, limit = 400, onStep: (held: Part
       planIn = 0.05;
       if (g.items.foam > 0 && maxHull(g) - rig.hull >= FOAM) useItem(g, 'foam');
       if (!isBaiter && rig.onBoss && seen.looks === 'gape open') bomb();
-      input = plan(g, style, seen, from, isBaiter ? bomb : () => false);
+      if (wantsTurn(g, style, seen, isNew)) turnOver(g);
+      input = (g.flip.pull < 0 ? planTurned : plan)(g, style, seen, from, isBaiter ? bomb : () => false);
+      if (style.turns) input = landSoftly(g, input);
       const shot = wantsCut(g, style, seen, signOf(seen, style), input, isNew);
       if (shot) { input = shot; askCut(g); }
       isNew = false;

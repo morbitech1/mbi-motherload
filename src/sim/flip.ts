@@ -1,13 +1,16 @@
 import { FLIP, TOWN_RESERVE } from '../config';
 import { hasMove } from '../data/moves';
 import { CEILING } from './arena';
-import { endFall, type Game, type Pull, type TurnedBy } from './state';
+import { endFall, type Charge, type Game, type Pull, type TurnedBy } from './state';
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
 export const canFlip = (g: Game): boolean => hasMove(g.bossesBeaten, 'flip') && g.status.kind === 'active' && g.rig.y > 0;
 
 /** Whether the rig falls up because the driver wanted that. */
 export const isOwnTurn = ({ flip }: Pick<Game, 'flip'>): boolean => flip.pull < 0 && flip.by === 'driver';
+
+/** Which way this charge falls. One that lies on something holds on to that. */
+export const pullOn = ({ flip }: Pick<Game, 'flip'>, { on }: Charge): Pull => on ?? flip.pull;
 
 /** Seconds from the end of a turn to the next time. Everything that needs this asks here, so a boss can change it. */
 export const flipWait = (_g: Game): number => FLIP.wait;
@@ -34,8 +37,8 @@ function turn(g: Game, pull: Pull, by: TurnedBy, seconds = 0): void {
   Object.assign(flip, { left: pull < 0 ? seconds : 0, ...(by !== 'clock' && { by }) });
   if (flip.pull === pull) return;
   flip.pull = pull;
-  // What it stood on is over its head now, and a new fall begins.
-  Object.assign(rig, { grounded: false, onBoss: false });
+  // What it stood on is over its head now, and a new fall begins. A key that is down was down before it, so it is no slam.
+  Object.assign(rig, { grounded: false, onBoss: false, press: 'old' });
   endFall(rig);
   g.events.push({ kind: 'turned', pull, by });
 }
@@ -83,7 +86,11 @@ export function stepFlip(g: Game, dt: number): void {
   }
   const isAsked = flip.asked > 0;
   flip.asked = Math.max(0, flip.asked - dt);
-  if (flip.pull < 0) flip.left = endsNow(g) ? 0 : Math.max(0, flip.left - dt);
+  if (flip.pull < 0) {
+    const before = flip.left;
+    flip.left = endsNow(g) ? 0 : Math.max(0, before - dt);
+    if (before > FLIP.warn && flip.left <= FLIP.warn) g.events.push({ kind: 'turnEnds' });
+  }
   if (rig.action.kind !== 'free') return;
   if (flip.due) { doDue(g); return; }
   if (flip.pull < 0 && flip.left === 0) {

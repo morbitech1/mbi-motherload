@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, TOWN_RESERVE } from '../src/config';
 import { NO_PERKS, perkValue } from '../src/data/perks';
+import { askFlip } from '../src/sim/flip';
 import { step } from '../src/sim/game';
 import { fuelHome, fuelToTurnBack, FuelWatch } from '../src/sim/home';
 import { createGame, maxFuel, NO_INPUT, type Controls, type Game } from '../src/sim/state';
@@ -21,6 +22,25 @@ function inShaft(): Game {
   putInCell(g, 10, 59);
   return g;
 }
+
+describe('a turn that the driver has made', () => {
+  it('counts as burnt already, so the driver hears in time to turn back', () => {
+    const g = inShaft();
+    g.bossesBeaten = 4;
+    Object.assign(g.upgrades, { tank: 5 });
+    g.rig.fuel = 20;
+    const before = fuelToTurnBack(g);
+    askFlip(g);
+    step(g, NO_INPUT, DT);
+    const [at, fuel] = [fuelToTurnBack(g), g.rig.fuel];
+    expect(at).toBeGreaterThan(before + 2);
+    // Somebody holds the rig in its place, because the way home gets shorter otherwise.
+    const { y } = g.rig;
+    while (g.flip.pull < 0) { step(g, NO_INPUT, DT); g.rig.y = y; }
+    expect(fuel - g.rig.fuel).toBeGreaterThan(at - before - 0.1);
+    expect(fuelToTurnBack(g)).toBeCloseTo(before, 1);
+  });
+});
 
 describe('the fuel for the way home', () => {
   it('is what the climb through a straight shaft burns', () => {

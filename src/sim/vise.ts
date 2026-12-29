@@ -421,13 +421,16 @@ export function chargeVise(g: Game, v: Vise, x: number, y: number, dir: -1 | 1):
 const climbing = (g: Game): number => RIG.climbAccel * (1 - 0.7 * loadRatio(g));
 const braking = (g: Game): number => climbing(g) + RIG.gravity * 0.6;
 
-/** How many rows a rig that hangs still gets up or down in so many seconds, if it has to hang still again at the end. */
-function reach(g: Game, seconds: number, isUp: boolean): number {
-  const [start, stop, top] = isUp ? [climbing(g), RIG.gravity, climbSpeed(g)] : [RIG.gravity, braking(g), RIG.terminalFall];
+/** How many rows a rig that hangs still flies or falls in so many seconds, if it has to hang still again at the end. */
+function reachBy(g: Game, seconds: number, way: 'engine' | 'fall'): number {
+  const [start, stop, top] = way === 'engine' ? [climbing(g), RIG.gravity, climbSpeed(g)] : [RIG.gravity, braking(g), RIG.terminalFall];
   const left = Math.max(0, seconds);
   const fastest = Math.min(top, left / (1 / start + 1 / stop));
   return (fastest ** 2 / 2) * (1 / start + 1 / stop) + fastest * (left - fastest / start - fastest / stop);
 }
+/** The same for a way up or down. A rig that falls up can fall back at any time, so only the slower one counts for it. */
+const reach = (g: Game, seconds: number, isUp: boolean): number =>
+  (g.flip.pull < 0 ? Math.min(reachBy(g, seconds, 'engine'), reachBy(g, seconds, 'fall')) : reachBy(g, seconds, isUp ? 'engine' : 'fall'));
 
 /** A rig that hovers goes up and down more slowly than this, in rows a second. */
 const HOVER = 1.5;
@@ -435,7 +438,7 @@ const HOVER = 1.5;
 function halt(g: Game): { readonly y: number; readonly seconds: number } {
   const { y, vy } = g.rig;
   if (Math.abs(vy) <= HOVER) return { y, seconds: VISE.reaction };
-  const [gains, top, slows] = vy > 0 ? [RIG.gravity, RIG.terminalFall, braking(g)] : [climbing(g), climbSpeed(g), RIG.gravity];
+  const [gains, top, slows] = vy * g.flip.pull > 0 ? [RIG.gravity, RIG.terminalFall, braking(g)] : [climbing(g), climbSpeed(g), RIG.gravity];
   const speed = Math.min(top, Math.abs(vy) + gains * VISE.reaction);
   const far = ((Math.abs(vy) + speed) / 2) * VISE.reaction + speed ** 2 / (2 * slows);
   return { y: clamp(y + Math.sign(vy) * far, CEILING + RIG.halfHeight, FLOOR - RIG.halfHeight), seconds: VISE.reaction + speed / slows };
@@ -527,8 +530,8 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 /** The teeth slide when the first jaw has come so far. Or null if there is no room for that. */
 function grindAt(g: Game, { gap, crack }: Bite, at: number): Bite['grind'] {
   // A full rig may be too slow to go up with the teeth. From the middle of the light, it has to get up by one row at least.
-  const isSlow = reach(g, VISE.grindSeconds - VISE.reaction, true) < 1.3;
-  const ways = ([-1, 1] as const).filter((by) => !(isSlow && by < 0) && [gap, crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
+  const isSlow = (by: -1 | 1): boolean => reach(g, VISE.grindSeconds - VISE.reaction, by < 0) < 1.3;
+  const ways = ([-1, 1] as const).filter((by) => !isSlow(by) && [gap, crack].every((slot) => slot + by >= 0 && slot + by < VISE.slots));
   const by = ways[Math.floor(g.rng() * ways.length)];
   return by === undefined ? null : { at, by, left: VISE.grindSeconds };
 }
