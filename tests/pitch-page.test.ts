@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Sound } from '../src/audio/audio';
 import { RIG } from '../src/config';
 import { radioFor } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
@@ -112,6 +113,64 @@ describe('the sign of the Listener', () => {
     };
     expect(words(true)).toEqual(['New hollow']);
     expect(words(false)).toEqual([]);
+  });
+
+  /** A sound output that makes no noise. `levelOf` says how loud what comes through a filter of this frequency is. */
+  function silentAudio(): { readonly levelOf: (frequency: number) => number } {
+    interface Knob { value: number; setTargetAtTime(value: number): void }
+    interface Part { readonly gain: Knob; readonly frequency: Knob; next: Part | null }
+    const parts: Part[] = [];
+    const knob = (): Knob => ({ value: 0, setTargetAtTime(value) { this.value = value; } });
+    const part = (): Part => {
+      const made = {
+        gain: knob(), frequency: knob(), Q: knob(), delayTime: knob(), next: null as Part | null,
+        connect(to: Part) { made.next = to; return to; }, start() {},
+      };
+      parts.push(made);
+      return made;
+    };
+    vi.stubGlobal('AudioContext', class {
+      readonly currentTime = 0;
+      readonly sampleRate = 10;
+      readonly destination = part();
+      createGain = part;
+      createDelay = part;
+      createBiquadFilter = part;
+      createOscillator = part;
+      createBufferSource = part;
+      createBuffer(_: number, length: number) { return { getChannelData: () => new Float32Array(length) }; }
+    });
+    return { levelOf: (frequency) => parts.find((it) => it.frequency.value === frequency)?.next?.gain.value ?? NaN };
+  }
+
+  it('rumbles, shakes the screen, and throws up dust while it moves, and all of that stops while it listens', () => {
+    const { levelOf } = silentAudio();
+    // The page may have its own sound already, so this one hears what the page tells that one.
+    const sound = new Sound();
+    sound.start();
+    const { update } = Sound.prototype;
+    vi.spyOn(Sound.prototype, 'update').mockImplementation((...told) => { update.apply(sound, told); });
+    let fx = new Effects();
+    const { step } = Effects.prototype;
+    vi.spyOn(Effects.prototype, 'step').mockImplementation(function (this: Effects, dt) { fx = this; step.call(this, dt); });
+    const signs = (): readonly boolean[] => {
+      const ctx = makeContext(100, 100);
+      fx.draw(ctx);
+      return [levelOf(130) > 0, fx.shake > 0, ctx.calls.some(({ name }) => name === 'arc')];
+    };
+    const game = meet();
+    Object.assign(game.rig, { y: CEILING + 14 - RIG.halfHeight, vy: 0, grounded: true });
+    Object.assign(listenerOf(game), { act: { kind: 'roam', left: 9 }, x: 20.5 });
+    play(2);
+    expect(signs()).toEqual([true, true, true]);
+    listenerOf(game).act = { kind: 'listen', left: 1.9 };
+    play(0.1);
+    expect(levelOf(130)).toBe(0);
+    play(1.5);
+    expect(listenerOf(game).act.kind).toBe('listen');
+    expect(signs()).toEqual([false, false, false]);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   describe('on the screen', () => {
