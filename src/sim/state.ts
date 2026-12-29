@@ -189,6 +189,8 @@ export type GameEvent =
   | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 1 }
   /** Something stops it, or it does not even begin, and this is why. */
   | { readonly kind: 'cutStopped'; readonly why: string }
+  /** The wait is over. */
+  | { readonly kind: 'cutReady' }
   /** The splinter on the dashboard has found something. */
   | { readonly kind: 'pitch' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }

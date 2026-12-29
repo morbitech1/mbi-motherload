@@ -55,7 +55,10 @@ function begin(g: Game, dir: -1 | 1): void {
 export function readyCut(g: Game, { left, right }: Controls, dt: number): void {
   const { cut, rig } = g;
   if (rig.action.kind === 'charging') return;
-  cut.wait = Math.max(0, cut.wait - dt);
+  if (cut.wait > 0) {
+    cut.wait = Math.max(0, cut.wait - dt);
+    if (cut.wait === 0 && canCut(g)) g.events.push({ kind: 'cutReady' });
+  }
   if (cut.asked <= 0) return;
   cut.asked = Math.max(0, cut.asked - dt);
   if (cut.wait > 0 || rig.action.kind !== 'free' || !canCut(g)) return;
