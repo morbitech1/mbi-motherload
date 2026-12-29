@@ -184,8 +184,10 @@ function isBaitPlace(g: Game, x: number, y: number): boolean {
 
 export interface Fight { readonly won: boolean; readonly lost: boolean; readonly seconds: number; readonly hits: number; readonly gapes: number; readonly hull: number; readonly left: number }
 
-/** A rig with parts of one tier that has just dug its shaft into the chamber. */
-/** The shield has tier 5 whatever the rest has, because the numbers of the bosses are for that one. So the tiers here say how hard the fight is, and not what a hit costs. */
+/**
+ * A rig with parts of one tier that has just dug its shaft into the chamber. The shield has tier 5 whatever the rest has,
+ * because the numbers of the bosses are for that one. So the tiers here say how hard the fight is, and not what a hit costs.
+ */
 export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
   const g = createGame(seed, undefined, bossNumber);
   for (const part of PART_IDS) g.upgrades[part] = part === 'cooling' ? 4 : tier;

@@ -1294,6 +1294,16 @@ describe('how many noises it takes', () => {
     expect(Math.max(...waits)).toBeLessThan(0.75);
   });
 
+  it('wanders to a noise that it let pass, so the next one is closer to it', () => {
+    const g = fixDice(inFight(25.5), 0.99);
+    Object.assign(listenerOf(g), { x: 8, goal: 5 });
+    startDig(g, { right: true });
+    expect(listenerOf(g).passed).toBe(1);
+    run(g, 1);
+    expect(listenerOf(g).x).toBeCloseTo(8 + LISTENER.wander, 0);
+    until(g, () => Math.abs(listenerOf(g).x - 25.5) < 0.1);
+  });
+
   it('starts from the beginning after each time that it came', () => {
     const g = fixDice(inFight(25.5), 0.99);
     listenerOf(g).passed = 2;
@@ -1452,6 +1462,81 @@ describe('a sign for a rig that has to drill its way out', () => {
       return listenerOf(g).act.left;
     };
     expect(signOf(false)).toBeGreaterThan(signOf(true) + 0.15);
+  });
+
+  it.each([['above', 1], ['above', 3], ['left', 2], ['right', 2]] as const)('leaves a way out in a narrow hole for a driver who holds Down and sees it late: from %s, %d rows deep', (side, deep) => {
+    for (const before of [0, 0.05, 0.15, 0.25]) {
+      const g = inFight();
+      pack(g);
+      open(g, 12, 18, FLOOR_ROW - 7, FLOOR_ROW - 5);
+      open(g, 15, 15, FLOOR_ROW - 4, FLOOR_ROW - 5 + deep);
+      Object.assign(g.rig, { x: 15.5, y: FLOOR_ROW - 4 + deep - RIG.halfHeight });
+      startDig(g, { down: true });
+      const { action } = g.rig;
+      if (action.kind !== 'digging') throw new Error('it does not dig');
+      Object.assign(action, { elapsed: action.duration - before - DT / 2 });
+      act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(15, action.ty + 1, side), blind: true });
+      run(g, DT, { down: true });
+      expect(listenerOf(g).act).toMatchObject({ kind: 'rise', spot: { side } });
+      expect(hasWayOut(g, { down: true }), `${before} s before the end of the dig`).toBe(true);
+    }
+  });
+
+  it('does not count that next dig down twice when it is on the way out under an attack from the side', () => {
+    const signOf = (before: number): number => {
+      const g = inFight();
+      pack(g);
+      open(g, 15, 15, FLOOR_ROW - 3, FLOOR_ROW - 3);
+      Object.assign(g.rig, { x: 15.5, y: FLOOR_ROW - 2 - RIG.halfHeight });
+      startDig(g, { down: true });
+      const { action } = g.rig;
+      if (action.kind !== 'digging') throw new Error('it does not dig');
+      Object.assign(action, { duration: 0.5, elapsed: 0.5 - before });
+      act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(15, action.ty + 2, 'left'), blind: true });
+      run(g, DT, { down: true });
+      expect(listenerOf(g).act).toMatchObject({ kind: 'rise', spot: { side: 'left' } });
+      return listenerOf(g).act.left;
+    };
+    // The driver sees the sign after 0.3 s: right before the end of the dig, or right after it.
+    expect(signOf(0.33)).toBeGreaterThan(LISTENER.minSign + 0.05);
+    expect(Math.abs(signOf(0.33) - signOf(0.29))).toBeLessThan(0.08);
+  });
+
+  it('counts no next dig below the last row of the chamber', () => {
+    const signOf = (before: number): number => {
+      const g = inFight();
+      g.upgrades.drill = 2;
+      pack(g);
+      open(g, 15, 15, FLOOR - 2, FLOOR - 2);
+      Object.assign(g.rig, { x: 15.5, y: FLOOR - 1 - RIG.halfHeight });
+      startDig(g, { down: true });
+      const { action } = g.rig;
+      if (action.kind !== 'digging') throw new Error('it does not dig');
+      Object.assign(action, { duration: 0.5, elapsed: 0.5 - before });
+      act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(15, FLOOR), blind: true });
+      run(g, DT, { down: true });
+      expect(listenerOf(g).act).toMatchObject({ kind: 'rise', spot: { side: 'below' } });
+      return listenerOf(g).act.left;
+    };
+    expect(signOf(0.1)).toBeGreaterThan(LISTENER.minSign + 0.05);
+    expect(Math.abs(signOf(0.1) - signOf(0.31))).toBeLessThan(0.05);
+  });
+
+  it('is as long at a wall on the right as at one on the left, also with a hole at the foot of it', () => {
+    const signOf = (facing: 1 | -1): number => {
+      const g = inFight();
+      pack(g);
+      const mirror = (x: number): number => (facing === 1 ? x : 31 - x);
+      const dig = (from: number, to: number, top: number, bottom: number): void => open(g, Math.min(mirror(from), mirror(to)), Math.max(mirror(from), mirror(to)), top, bottom);
+      dig(12, 18, FLOOR_ROW - 6, FLOOR_ROW - 4);
+      dig(18, 18, FLOOR_ROW - 3, FLOOR_ROW - 1);
+      Object.assign(g.rig, { x: 16 + facing * 2.1, y: FLOOR_ROW - 3 - RIG.halfHeight, vx: facing * 4, vy: 0, grounded: false, driving: true, facing });
+      act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: spot(mirror(17), FLOOR_ROW - 3, facing === 1 ? 'left' : 'right'), blind: true });
+      run(g, DT, { right: facing === 1, left: facing === -1 });
+      expect(listenerOf(g).act).toMatchObject({ kind: 'rise', spot: { side: facing === 1 ? 'left' : 'right' } });
+      return listenerOf(g).act.left;
+    };
+    expect(signOf(1)).toBeCloseTo(signOf(-1), 2);
   });
 
   it('leaves time to fall for a rig that climbs, when the only way out is under the attack', () => {

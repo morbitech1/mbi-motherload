@@ -605,14 +605,16 @@ function whenSeen(g: Game): Start {
   const tile = soilSeconds(g, rig.y) * DIG.looseShare;
   if (action.kind === 'digging') {
     const left = action.duration - action.elapsed;
-    const goesOn = left < late && action.dir !== 'down' && isSolid(world, action.tx + facing, action.ty);
-    return { x: action.tx + 0.5, y: action.ty + 1 - RIG.halfHeight, vx: 0, vy: 0, rest: Math.max(0, left + (goesOn ? tile : 0) - late) };
+    const down = action.dir === 'down';
+    const goesOn = left < late && getCell(world, action.tx + (down ? 0 : facing), action.ty + (down ? 1 : 0)) === CELL.loose;
+    return { x: action.tx + 0.5, y: action.ty + (down && goesOn ? 2 : 1) - RIG.halfHeight, vx: 0, vy: 0, rest: Math.max(0, left + (goesOn ? tile : 0) - late) };
   }
   // With its wheels in a narrow hole, it cannot go to the side either. The ground that it stands on is no wall.
   const wall = rig.driving ? wallTo(world, rig.x, rig.x + facing * (RIG.halfWidth + driveSpeed(g) * late), rig.y, RIG.halfHeight - 0.01) : null;
   const x = wall === null ? clamp(rig.x + rig.vx * late, RIG.halfWidth, world.width - RIG.halfWidth) : wall + 0.5 - facing * (0.5 + RIG.halfWidth);
   const vx = wall === null ? rig.vx : 0;
-  const ground = floorUnder(world, x, rig.y + RIG.halfHeight) - RIG.halfHeight;
+  // Right at a wall, its edge is no ground to stand on.
+  const ground = floorUnder(world, wall === null ? x : x - facing * 0.01, rig.y + RIG.halfHeight) - RIG.halfHeight;
   const pull = rig.thrusting ? -RIG.climbAccel : RIG.gravity;
   const y = rig.y + rig.vy * late + (pull * late ** 2) / 2;
   if (y >= ground) return { x, y: ground, vx, vy: 0, rest: wall === null ? 0 : tile };
