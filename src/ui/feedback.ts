@@ -1,7 +1,8 @@
 import { bossName, ROUNDS, strengthOf } from '../data/bosses';
 import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
-import { collectSave, copyOf, isEmpty, sealSave, unreadableIn } from '../sim/transfer';
+import { loadProfile } from '../sim/profile';
+import { collectSave, copyOf, isEmpty, sealSave, unreadableIn, type Save } from '../sim/transfer';
 import { formatInt } from '../util';
 import { h } from './dom';
 import { slotFor } from './slot';
@@ -13,6 +14,10 @@ export interface FeedbackOrigin {
   readonly place: string;
   /** The number of the boss in practice, or null in the real game. */
   readonly practice: number | null;
+  /** Whether the menu shows the end of a run. */
+  readonly isEnd: boolean;
+  /** The last run that ended on this page, from just before its end. */
+  readonly ended: Save | null;
   readonly back: () => void;
 }
 
@@ -67,7 +72,7 @@ async function ask(milliseconds: number, init: RequestInit): Promise<number | nu
 /** Why a report did not arrive. */
 function problemOf(status: number | null): string {
   switch (status) {
-    case null: return 'No answer came. Check your connection, then try again.';
+    case null: return 'No answer came. Check your connection, then try again, or copy the report and pass it on yourself.';
     case 429: return 'Today\'s reports are full. Try again tomorrow, or copy the report and pass it on yourself.';
     case 502:
     case 503: return 'The game could not pass your report on. Try again in a few minutes, or copy it and pass it on yourself.';
@@ -77,23 +82,42 @@ function problemOf(status: number | null): string {
 
 const noteFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'long' });
 
-/** Everything but the words of the player, as it is when the page opens. Practice has no save, so there it is the one of the real game. */
-async function collectReport(k: TransferHooks, { place, practice }: FeedbackOrigin): Promise<Omit<Report, 'about' | 'text'>> {
+interface Collected {
+  /** Everything but the words of the player. */
+  readonly facts: Omit<Report, 'about' | 'text'>;
+  /** What the player calls the save, or nothing if there is none. */
+  readonly saveName: string;
+  /** What the player and the people who read the report should know about the run. */
+  readonly aboutRun: string;
+}
+
+/**
+ * Takes everything as it is when the page opens. Practice has no save, so there it is the one of the real game. If no
+ * run waits there, the last one that ended goes along, because it may be what the player writes about.
+ */
+async function collectReport(k: TransferHooks, { place, practice, isEnd, ended }: FeedbackOrigin): Promise<Collected> {
   const here = practice === null ? deviceOf(k, k.isTest) : copyOf(slotFor(k.isTest));
   const unreadable = unreadableIn(here);
+  const now = collectSave(here, true);
+  const isOver = isEnd || (now.run === null && !unreadable.includes('run'));
+  const save = isOver && ended ? ended : now;
+  const hasSave = !isEmpty(save) && canSeal();
+  const aboutRun = !hasSave || !isOver ? '' : ended ? 'The save is from just before the last run ended.'
+    : loadProfile(here).runsEnded > 0 ? 'The last run has ended, and it is not in the save.' : '';
   const where = [
     place,
     practice === null ? '' : `Practice against the ${bossName(practice)}, strength ${strengthOf(practice) + 1} of ${ROUNDS}.`,
+    aboutRun,
     unreadable.length === 0 ? '' : `This version cannot read the ${unreadable.join(' and the ')} here.`,
   ].filter(Boolean).join(' ');
   const commit = document.querySelector('meta[name="commit"]')?.getAttribute('content');
   const facts = {
+    // A test save, so whoever opens it keeps their own game.
+    save: hasSave ? await sealSave({ ...save, note: `Feedback of ${noteFormat.format()}.` }) : null,
     place: toLine(where), commit: isCommit(commit) ? commit : 'local',
     width: window.innerWidth, height: window.innerHeight, ratio: window.devicePixelRatio, usesTouch: usesTouch(), browser: toLine(navigator.userAgent),
   };
-  const save = collectSave(here, true);
-  // A test save, so whoever opens it keeps their own game.
-  return { ...facts, save: isEmpty(save) || !canSeal() ? null : await sealSave({ ...save, note: `Feedback of ${noteFormat.format()}.` }) };
+  return { facts, aboutRun, saveName: !hasSave ? '' : practice === null ? 'your save' : 'the save of your real game' };
 }
 
 /** Opens the page to write to the people who make the game. */
@@ -101,7 +125,7 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   const { back, practice } = origin;
   const isStillThere = k.watchMenu();
   // Before the page opens, because a browser copies only right after a click.
-  const collected = await collectReport(k, origin);
+  const { facts, saveName, aboutRun } = await collectReport(k, origin);
   if (!isStillThere()) return;
   draft = readDraft();
   let canSend = canSeal();
@@ -120,7 +144,7 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   const whole = Object.assign(h('textarea', { key: 'whole' }), { readOnly: true });
   const byHand = Object.assign(h('label', { class: 'line' }, 'Report', whole), { hidden: true });
   const holds = [
-    'your text', collected.save === null ? '' : practice === null ? 'your save as it is now' : 'the save of your real game',
+    'your text', saveName,
     'the version and web address of the game', practice === null ? 'the menu you came from' : 'the menu you came from and the boss there',
     'the size and resolution of your window', 'whether you use touch or keys', 'which browser and system you have',
   ].filter(Boolean);
@@ -128,7 +152,7 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
     closed, h('div', { class: 'kinds' }, ...choices.map(({ button }) => button)),
     h('label', { class: 'line' }, 'What happened, or what could be better?', field),
     counter, problem, main, other, byHand,
-    h('p', { class: 'dim' }, `The report holds ${list(holds)}. Your name and your own address are not in it.`),
+    h('p', { class: 'dim' }, [`The report holds ${list(holds)}.`, aboutRun, 'Your name and your own address are not in it.'].filter(Boolean).join(' ')),
   ];
 
   /** Changes only what is different, so the field keeps the focus while the player writes. */
@@ -171,7 +195,7 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   const report = (): Report | null => {
     const { about } = draft;
     const text = draft.text.trim();
-    if (about && text !== '' && text.length <= MOST_TEXT) return { ...collected, about, text };
+    if (about && text !== '' && text.length <= MOST_TEXT) return { ...facts, about, text };
     say(!about ? `Choose ${KIND_NAMES.bug} or ${KIND_NAMES.improvement} first.` : text === '' ? 'Write something first.'
       : `A report takes ${formatInt(MOST_TEXT)} characters. Make your text shorter first.`);
     return null;
@@ -217,7 +241,9 @@ export async function showFeedback(k: TransferHooks, origin: FeedbackOrigin): Pr
   });
   choices.find(({ kind }) => kind === (draft.about ?? 'bug'))?.button.focus({ preventScroll: true });
   if (!canSend) return;
-  canSend = await ask(ASK, {}) === 204;
+  const status = await ask(ASK, {});
+  // Without an answer, the connection may be back when the player has written the text.
+  canSend = status === null || status === 204;
   draw();
 }
 

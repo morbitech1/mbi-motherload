@@ -21,7 +21,7 @@ import { rideHome } from './sim/rig';
 import { cashIn, dropEndedSave, hasEnded, loadProfile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
-import { leaveRun, noteOf } from './sim/transfer';
+import { lastStored, leaveRun, noteOf, type Save } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
 import { byId, h, isField } from './ui/dom';
@@ -104,6 +104,8 @@ let phase: Phase = 'title';
 let endTimer = 0;
 let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
+/** The last run that ended on this page, from just before its end. It goes nowhere but into a report, as a test save. */
+let lastEnded: Save | null = null;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
 /** Whether a new game still has to note how far the run was that it replaces. The browser can refuse that at first. */
@@ -121,6 +123,7 @@ const transfer: TransferHooks = {
   isTest, page, openMenu, refresh: () => menu.refresh(), watchMenu: () => menu.watch(),
   onScreen: () => (phase === 'title' || isTaken() ? null : game),
   arrive: (toTest) => {
+    lastEnded = null;
     if (practice === null && toTest === isTest) showStart();
     else openPage(toTest);
   },
@@ -190,6 +193,7 @@ function begin(next: Game): void {
   game = next;
   takeSave(store, page);
   if (practice === null) {
+    lastEnded = null;
     const watched = watchGame(store, game, page);
     watch = watched.watch;
     banner.addEarlier(watched.earlier.length);
@@ -450,8 +454,11 @@ const TEST_TEXT = 'This is a test. Your own game is untouched.';
 const transferButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Transfer progress');
 
 /** `place` tells the people who read the report where the player was. */
-const feedbackButton = (place: string, back: () => void): HTMLElement =>
-  h('button', { class: 'wide', key: 'feedback', onClick: () => void showFeedback(transfer, { place, practice: practice?.number ?? null, back }) }, 'Send feedback');
+const feedbackButton = (place: string, back: () => void, isEnd = false): HTMLElement =>
+  h('button', {
+    class: 'wide', key: 'feedback',
+    onClick: () => void showFeedback(transfer, { place, practice: practice?.number ?? null, back, isEnd, ended: lastEnded }),
+  }, 'Send feedback');
 
 function showTitle(): void {
   if (practice !== null) { showPractice(practice); return; }
@@ -629,6 +636,7 @@ function endRun(next: 'won' | 'wrecked', delay: number, then: () => void): void 
   endTimer = delay;
   const taken = isTaken();
   afterEnd = taken ? showTaken : then;
+  if (practice === null) lastEnded = taken ? null : lastStored(store, game);
   if (!taken) cashIn(store, game);
 }
 
@@ -668,7 +676,7 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
       game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
-      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showWreck(cause, unseen)),
+      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showWreck(cause, unseen), true),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
       noticesView(unseen),
     ],
@@ -695,7 +703,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
       practiceButton(win, false, () => showWin(win, unseen)),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
-      feedbackButton(`Won against the ${bossName(win.bossNumber, win.bossKinds)}.`, () => showWin(win, unseen)),
+      feedbackButton(`Won against the ${bossName(win.bossNumber, win.bossKinds)}.`, () => showWin(win, unseen), true),
       noticesView(unseen),
     ],
   }));

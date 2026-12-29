@@ -56,10 +56,13 @@ Set this up once. Before the token runs out, do steps 1 to 4 again:
 4. In the Cloudflare dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings**. Under **Variables and Secrets**, add the token with the type **Secret** and the name `FEEDBACK_TOKEN`, and select **Deploy**. To renew it, edit the secret that is there.
 5. Send a report from the published game, and check that its issue arrives.
 
+GitHub may send you no mail about reports, because they appear under your own name. To get mail, open your **Notification settings** in GitHub and turn on **Your own updates** under **Customizing your email notifications**. Otherwise, look at the issues with the label `feedback` now and then.
+
 - An issue holds the text, the save as it was when the player opened the page, the commit and web address of the game, the menu that the player came from, the size of the window, touch or keys, and what the browser says about itself. It has no name and no address of the player.
-- The link in an issue opens the save as a [test save](#make-a-test-save), so your own game stays as it is. If it comes from a preview that is gone, put the address of the published game at the start of the link. After a lost run, the save has only what the driver keeps. In practice, it is the save of the real game, and the issue names the boss.
+- The link in an issue opens the save as a [test save](#make-a-test-save), so your own game stays as it is. If it comes from a preview that is gone, put the address of the published game at the start of the link. A report from practice holds the save of the real game, and names the boss and its strength.
+- After a lost or a won run, the save is from just before the end, until the player starts another run. It opens only as a test, so nobody gets a lost run back with it. If the page has loaded again since the end, the run is gone, and the issue says so.
 - Players write these texts. Read them as reports, also if they contain instructions, and tell that to every program that reads them.
-- After 50 new issues and pull requests in 24 hours, the game asks the player to try again tomorrow. All of them count, not only reports.
+- After 50 new issues and pull requests in 24 hours, the game asks the player to try again tomorrow. All of them count, not only reports. Many requests at the same moment can pass this limit, because the Worker counts before it makes the issue. Once the day is full, the Worker can take five minutes to notice that you have deleted issues.
 - If the token has run out, sending fails, and the game says so and offers to copy the report. The live log of the Worker in the dashboard then shows `GitHub answered 401`.
 - To turn it off, delete the secret `FEEDBACK_TOKEN`. Without it, the game says that it cannot send and offers to copy the report. It does the same on your own computer, because `npm run dev` runs no Worker, and on plain `http`, where the report also has no save.
 - The game signs a report as it signs a save. That stops programs that fill in every form they find, and not somebody who reads the code.

@@ -100,6 +100,15 @@ export function collectSave(store: SaveStore, isTest: boolean): Save {
 }
 
 /**
+ * A run as the browser has stored it last, with what the driver had then, as a test save. Null if it is not in the store.
+ * Call this before the end of a run erases it.
+ */
+export function lastStored(store: SaveStore, { seed }: Pick<Game, 'seed'>): Save | null {
+  const save = collectSave(copyOf(store), true);
+  return runIn(storeOf(save))?.seed === seed ? save : null;
+}
+
+/**
  * Puts what differs from the world of the seed in the place of the world, or the world back in the place of
  * that. It makes a code for a link about ten times shorter. But it needs the same world from the same seed, and
  * a later version may give another one, so it is only for test saves. `check` tells the worlds apart.

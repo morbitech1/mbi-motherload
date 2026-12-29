@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { noteMeeting } from '../src/sim/met';
 import { cashIn, loadProfile, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, takeSave } from '../src/sim/save';
 import { unseal } from '../src/sim/seal';
 import { MOST_TEXT, parseReport, type Report } from '../src/sim/report';
 import { createGame, win, wreck } from '../src/sim/state';
-import { readSave, refusalFor, storeOf, type Save } from '../src/sim/transfer';
+import { collectSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
 import { homeOf } from '../src/ui/feedback';
+import { openPage as openTo, slotFor } from '../src/ui/slot';
 import worker from '../worker/main';
 import { previewHost } from '../worker/redirect';
-import { begin, button, currentGame, down, menuTitle, mouseClick, play, reload, tap, up } from './page';
+import { makeStore } from './helpers';
+
+vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
+const { begin, button, currentGame, down, menuTitle, mouseClick, place, play, reload, tap, up } = await import('./page');
 
 const HERE = window.location.origin;
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
@@ -92,6 +97,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** What the report adds after the end of a run. */
+const ABOUT_RUN = / The (save is from just before the last run ended|last run has ended, and it is not in the save)\.$/;
+
 describe('the button', () => {
   it('is on the title, in the pause menu, and on the screens after a lost and a won run, and each time the page leads back there', async () => {
     const goesBack = async (from: string, place: string): Promise<void> => {
@@ -106,7 +114,7 @@ describe('the button', () => {
       server.mockClear();
       button('send').click();
       await until('Thank you');
-      expect((await sent()).place).toBe(place);
+      expect((await sent()).place.replace(ABOUT_RUN, '')).toBe(place);
       button('back').click();
       expect(menuTitle()).toBe(from);
     };
@@ -206,21 +214,180 @@ A lot more.
     await until('Thank you');
   });
 
-  it('after a lost run has what the driver keeps, and that opens as a test', async () => {
-    begin(createGame(11));
-    wreck(currentGame(), 'fuel');
-    play(3);
-    await openPage();
+  /** Writes a report on the page that is open, and sends it. */
+  async function report(): Promise<Report> {
+    server.mockClear();
     button('bug').click();
     write('The tank was full.');
     button('send').click();
-    const report = await sent();
-    expect(report.place).toBe('Rig lost. The tank ran dry. The air pump stopped a minute later.');
-    const save = await saveIn(report);
-    expect(save.run).toBeNull();
-    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 34, runsEnded: 3 });
-    expect(refusalFor(localStorage, save)).toBeNull();
+    const it = await sent();
     await until('Thank you');
+    button('back').click();
+    return it;
+  }
+  const BEFORE_END = 'The save is from just before the last run ended.';
+  const WITHOUT = 'The last run has ended, and it is not in the save.';
+  const LOST = 'Rig lost. The tank ran dry. The air pump stopped a minute later.';
+
+  it('after a lost run has that run from just before its end, on every menu until another run begins', async () => {
+    begin(Object.assign(createGame(11), { cash: 60, echoes: 5 }));
+    play(1.2);
+    currentGame().cash = 4_321;
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    const after = { ...localStorage };
+    expect(loadGame(localStorage).kind).toBe('none');
+    for (const [menu, place] of [['Rig lost', LOST], ['Gravelheart', 'Title.']] as const) {
+      if (menuTitle() !== menu) button('title').click();
+      await openPage();
+      expect(text()).toContain(`your text, your save, `);
+      expect(text()).toContain(` ${BEFORE_END} `);
+      const it = await report();
+      expect(it.place).toBe(`${place} ${BEFORE_END}`);
+      const save = await saveIn(it);
+      expect(save.isTest).toBe(true);
+      expect(loadGame(storeOf(save))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 4_321, status: { kind: 'active' } } });
+      // The driver is the one from before the end too, or the test page would erase the run as one that has ended.
+      expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 34, runsEnded: 2, endedSeeds: [] });
+      expect({ ...localStorage }).toEqual(after);
+    }
+    button('new').click();
+    play(1.2);
+    tap('Escape');
+    button('title').click();
+    await openPage();
+    expect(text()).not.toMatch(/last run/);
+    const next = await report();
+    expect(next.place).toBe('Title.');
+    expect(loadGame(storeOf(await saveIn(next)))).toMatchObject({ kind: 'loaded', game: { seed: currentGame().seed } });
+  });
+
+  it('gives nobody a lost run back, because it opens only next to the real game', async () => {
+    begin(Object.assign(createGame(11), { cash: 60 }));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    await openPage();
+    const { save: code } = await report();
+    const before = { ...localStorage };
+    window.history.replaceState(null, '', `/#save=${code}`);
+    button('title').click();
+    window.dispatchEvent(new Event('hashchange'));
+    await until('Open this test save?');
+    button('place').click();
+    expect(vi.mocked(openTo)).toHaveBeenCalledExactlyOnceWith(true);
+    for (const [key, value] of Object.entries(before)) expect(localStorage.getItem(key), key).toBe(value);
+    expect(loadGame(localStorage).kind).toBe('none');
+    expect(loadGame(slotFor(true))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
+    // What the test page hands on is a test again. Even without that mark, the real game knows that the run has ended.
+    const again = collectSave(slotFor(true), true);
+    expect(again.run).not.toBeNull();
+    expect(refusalFor(localStorage, { ...again, isTest: false })).toBe('ended');
+  });
+
+  it('says that the lost run is not there, if the page has loaded again or the browser never stored it', async () => {
+    begin(createGame(11));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    reload('kill');
+    expect(menuTitle()).toBe('Gravelheart');
+    await openPage();
+    expect(text()).toContain(` ${WITHOUT} `);
+    const it = await report();
+    expect(it.place).toBe(`Title. ${WITHOUT}`);
+    expect((await saveIn(it)).run).toBeNull();
+    expect(loadProfile(storeOf(await saveIn(it)))).toMatchObject({ echoes: 34, runsEnded: 3 });
+    // The browser has another run, which is not the one that ends here.
+    begin(createGame(12));
+    saveGame(localStorage, createGame(13));
+    wreck(currentGame(), 'fuel');
+    play(3);
+    await openPage();
+    expect((await report()).place).toBe(`${LOST} ${WITHOUT}`);
+  });
+
+  it.each([['a run that waits', false], ['a lost run', true]])('from practice in the page of the real game names boss and strength, holds %s, and leads back', async (_, isLost) => {
+    noteMeeting(localStorage, createGame(3, undefined, 4));
+    begin(Object.assign(createGame(11), { cash: 60 }));
+    play(1.2);
+    if (isLost) { wreck(currentGame(), 'fuel'); play(3); } else tap('Escape');
+    button('title').click();
+    const before = { ...localStorage };
+    button('practice').click();
+    button('start').click();
+    play(0.5);
+    tap('Escape');
+    await openPage();
+    expect(text()).toContain('the save of your real game');
+    const paused = await report();
+    expect(menuTitle()).toBe('Paused');
+    button('resume').click();
+    wreck(currentGame(), 'choir');
+    play(3);
+    await openPage();
+    const over = await report();
+    expect(menuTitle()).toBe('Practice: the Choir');
+    const ending = isLost ? ` ${BEFORE_END}` : '';
+    expect(paused.place).toBe(`Pause menu. Practice against the Choir, strength 2 of 4.${ending}`);
+    expect(over.place).toMatch(/^Practice menu\. .+ Practice against the Choir, strength 2 of 4\./);
+    expect(over.place.endsWith(BEFORE_END)).toBe(isLost);
+    for (const it of [paused, over]) expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 60 } });
+    expect({ ...localStorage }).toEqual(before);
+    button('leave').click();
+  });
+
+  it('does not mix the lost run with a driver who has come from another device since', async () => {
+    begin(createGame(11));
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    button('title').click();
+    const elsewhere = makeStore();
+    saveProfile(elsewhere, { ...loadProfile(elsewhere), echoes: 900, runsEnded: 7 });
+    const code = await sealSave(collectSave(elsewhere, false));
+    window.history.replaceState(null, '', `/#save=${code}`);
+    window.dispatchEvent(new Event('hashchange'));
+    await until('Open this save?');
+    button('place').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe(`Title. ${WITHOUT}`);
+    expect(loadProfile(storeOf(await saveIn(it)))).toMatchObject({ echoes: 900, runsEnded: 7 });
+  });
+
+  it('after a win has the run from just before the boss fell, but not once the page has loaded again', async () => {
+    const goToEnd = (): void => { for (let page = 0; !menuTitle()?.startsWith('You beat'); page++) button(`next${page}`).click(); };
+    begin(createGame(14));
+    play(1.2);
+    win(currentGame(), 20, 530);
+    play(8);
+    goToEnd();
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe(`Won against the Keeper. ${BEFORE_END}`);
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 14, boss: { mode: 'asleep' } } });
+    // Another tab has begun a run, but this menu is about the one that was won.
+    saveGame(localStorage, createGame(16));
+    await openPage();
+    expect(loadGame(storeOf(await saveIn(await report())))).toMatchObject({ kind: 'loaded', game: { seed: 14 } });
+    begin(createGame(15));
+    play(1.2);
+    win(currentGame(), 20, 530);
+    play(0.1);
+    reload('kill');
+    button('summary').click();
+    await openPage();
+    expect((await report()).place).toBe(`Won against the Keeper. ${WITHOUT}`);
+  });
+
+  it('does not take a run that this version cannot read for one that has ended', async () => {
+    localStorage.setItem('gravelheart.save', '{"version":9}');
+    reload('kill');
+    await openPage();
+    expect((await report()).place).toBe('Title. This version cannot read the run here.');
   });
 
   it('says that there is no save yet, and what this version cannot read', async () => {
@@ -338,6 +505,21 @@ describe('writing a report', () => {
     expect(document.activeElement).toBe(button('improvement'));
   });
 
+  it('leads from the first choice up to Close, past the buttons that are hidden', async () => {
+    await openPage();
+    place('close', 700, 10, 60);
+    place('bug', 0, 80, 380);
+    place('improvement', 400, 80, 380);
+    place('send', 0, 300, 800);
+    expect([document.activeElement, button('copy').hidden]).toEqual([button('bug'), true]);
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(button('send'));
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('bug'));
+    tap('ArrowUp');
+    expect(document.activeElement).toBe(button('close'));
+  });
+
   it('keeps the text when the page closes or loads again, until it is sent', async () => {
     await openPage();
     button('improvement').click();
@@ -424,7 +606,7 @@ describe('sending', () => {
     [403, 'The game could not send this report. Copy it and pass it on yourself.'],
     [413, 'The game could not send this report. Copy it and pass it on yourself.'],
     [200, 'The game could not send this report. Copy it and pass it on yourself.'],
-    ['broken', 'No answer came. Check your connection, then try again.'],
+    ['broken', 'No answer came. Check your connection, then try again, or copy the report and pass it on yourself.'],
   ])('keeps the text after the answer %s, says why, and lets you try again or copy it', async (answer, why) => {
     await ready();
     answers.post = answer;
@@ -454,14 +636,14 @@ describe('sending', () => {
     expect(button('send').textContent).toBe('Sending');
     vi.advanceTimersByTime(200);
     await vi.waitUntil(() => says().length > 0);
-    expect(says()).toEqual(['No answer came. Check your connection, then try again.']);
+    expect(says()).toEqual(['No answer came. Check your connection, then try again, or copy the report and pass it on yourself.']);
   });
 });
 
 describe('a page that cannot send', () => {
   const NOWHERE = 'The game cannot send reports from this address. You can copy the report and pass it on yourself.';
 
-  it.each<[string, Answer]>([['has no token', 503], ['has no Worker', 404], ['answers with a page', 200], ['is not there', 'broken']])(
+  it.each<[string, Answer]>([['has no token', 503], ['has no Worker', 404], ['answers with a page', 200]])(
     'says so before the player writes, and offers to copy instead, if the published game %s', async (_, get) => {
       answers.get = get;
       await openFromPause();
@@ -481,21 +663,34 @@ describe('a page that cannot send', () => {
     },
   );
 
-  it('gives up asking after 4 seconds, and leaves the player in the text', async () => {
+  it.each<Answer>(['broken', 'none'])('is not one without a connection (%s), because that can come back while the player writes', async (get) => {
+    answers = { get, post: 'broken' };
+    await openFromPause();
+    button('bug').click();
+    write('It hums.');
+    await new Promise((done) => { setTimeout(done, 50); });
+    expect([says(), keys(), button('send').textContent]).toEqual([[], ['bug', 'improvement', 'send'], 'Send']);
+    button('send').click();
+    await vi.waitFor(() => { expect(says()).toHaveLength(1); });
+    expect(keys()).toEqual(['bug', 'improvement', 'send', 'copy']);
+    answers.post = 201;
+    button('send').click();
+    await until('Thank you');
+  });
+
+  it('stops asking after 4 seconds, and changes nothing then', async () => {
     answers.get = 'none';
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    tap('Escape');
     button('feedback').click();
     await vi.waitUntil(() => server.mock.calls.length === 1);
     write('It hu');
+    const [here, signal] = [field(), server.mock.calls[0]?.[1]?.signal];
     vi.advanceTimersByTime(3_900);
-    await Promise.resolve();
-    expect(says()).toEqual([]);
-    const here = field();
+    expect(signal?.aborted).toBe(false);
     vi.advanceTimersByTime(200);
-    await vi.waitUntil(() => says().length > 0);
-    expect(says()).toEqual([NOWHERE]);
-    expect(document.activeElement).toBe(here);
+    expect(signal?.aborted).toBe(true);
+    await Promise.resolve();
+    expect([says(), button('send').textContent, document.activeElement]).toEqual([[], 'Send', here]);
   });
 
   it('shows the report if the browser does not copy it', async () => {

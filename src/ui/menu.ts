@@ -164,6 +164,7 @@ function nearest(start: Element, buttons: readonly Control[], dx: number, dy: nu
   let bestScore = Infinity;
   for (const b of buttons) {
     const r = b.getBoundingClientRect();
+    if (r.width === 0) continue; // A hidden one seems to be in the corner.
     // Gaps count from edge to edge. A wide button above or below is then never to the left or right.
     const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
     if (ahead < -4) continue;
