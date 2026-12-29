@@ -11,7 +11,7 @@ import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, typ
  * knock it onto its back.
  */
 export const UNDERSTUDY = {
-  hp: 1_200,
+  hp: 1_280,
   halfWidth: 1.4,
   halfHeight: 1,
   /** On its back, it is lower. */
@@ -42,13 +42,17 @@ export const UNDERSTUDY = {
   /** Then it puts its own weight down, and the driver was too slow. */
   lateSeconds: [0.9, 1.02],
   duelDamage: 34,
+  /** A slam onto its plate throws the weight of the rig back, and a leap onto the rig has all of its own. */
+  weightDamage: 50,
   /** Its body hurts less than its weight. */
   bumpDamage: 20,
 
   /** It lies on its back for so long, and rattles for the last part of that. Then it throws off whatever is on it. */
   downSeconds: 4,
   rattleSeconds: 0.9,
-  throwDamage: 32,
+  throwDamage: 44,
+  /** After a charge, it lies on the other side, and the driver has to come over first. */
+  mineSeconds: 1.2,
   drillDamagePerSecond: 9,
   /** Each time that it falls for a charge, it gets up sooner. */
   fooledShare: 0.88,
@@ -68,7 +72,7 @@ export const UNDERSTUDY = {
   /** One of the gaps is this far from the rig. */
   gapTiles: [1.5, 4.5],
   gapEvery: 7,
-  rockDamage: 28,
+  rockDamage: 30,
   bombEvery: 0.55,
   bombLies: 0.9,
   bombReach: 2.1,
@@ -79,11 +83,13 @@ export const UNDERSTUDY = {
 
   /** From this share of its health on, it turns over by itself. */
   halfShare: 0.5,
+  /** It also rests less then. */
+  hastyShare: 0.35,
   whirlSeconds: [0.95, 1.25],
   /** How often it only pretends to. */
-  falseChance: 0.35,
-  /** It has so many attacks from its own side between two visits, or fewer. */
-  visitEvery: 1,
+  falseChance: 0.3,
+  /** How often it does so right after the last time. After any other attack it always does, and never three times in a row. */
+  againChance: 0.5,
   /** On the side of the rig it revs up, and shoots along the ground through where the rig is. */
   revSeconds: 1,
   chargeSpeed: 15,
@@ -157,7 +163,7 @@ export interface Understudy extends BossState {
   act: Act;
   rocks: Rock[];
   bombs: Bomb[];
-  /** Attacks since it was on the side of the rig. */
+  /** Attacks since it last turned over or pretended to. Below 0, it did that twice in a row. */
   since: number;
   /** How often it fell for a charge in this fight. */
   fooled: number;
@@ -270,8 +276,8 @@ export function hurtUnderstudy(g: Game, u: Understudy, amount: number): void {
 /** What knocked it over: the weight of the rig in the air or on its roof, a charge of the driver, or one of its own. */
 export type Knock = 'duel' | 'roof' | 'mine' | 'own';
 
-function lieDown(u: Understudy): void {
-  const seconds = Math.max(U.leastDown, U.downSeconds * U.fooledShare ** u.fooled);
+function lieDown(g: Game, u: Understudy): void {
+  const seconds = Math.max(U.leastDown, U.downSeconds * U.fooledShare ** u.fooled) + (u.way === g.flip.pull ? 0 : U.mineSeconds);
   Object.assign(u, { y: standsAt(u.way), vx: 0, vy: 0, act: { kind: 'down', left: seconds } });
 }
 
@@ -280,14 +286,14 @@ function knock(g: Game, u: Understudy, how: Knock): void {
   // Its charges go out, and its rocks fall to dust, so the driver has it to themselves for a moment.
   Object.assign(u, { rocks: [], bombs: [] });
   if (how === 'mine' || how === 'own') {
-    lieDown(u);
+    lieDown(g, u);
     u.fooled += 1;
     return;
   }
   const { rig, flip } = g;
   endFall(rig);
   rig.vy = -flip.pull * 3;
-  if (how === 'roof') { lieDown(u); return; }
+  if (how === 'roof') { lieDown(g, u); return; }
   // It flies ahead of the rig, to where the rig falls.
   Object.assign(u, { way: flip.pull, vx: 0, vy: flip.pull * RIG.terminalFall, act: { kind: 'flung' } });
 }
@@ -350,7 +356,8 @@ function meet(g: Game, u: Understudy, damage: number): void {
   const isLeaving = isAtHome(u) && u.way !== pull && rig.vy * pull >= 0;
   const isCalm = isHomeward || isLeaving || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
   if (isCalm) return;
-  hitRig(g, 'understudy', damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
+  const isOnPlate = rig.slamming && isAhead && u.act.kind === 'cross' && u.act.guard === 'plate';
+  hitRig(g, 'understudy', isOnPlate ? U.weightDamage : damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
 }
 
 /** It stands on its side, and does something from there. */
@@ -395,7 +402,7 @@ function touchDown(g: Game, u: Understudy): void {
   g.events.push({ kind: 'bossWindup', attack: 'rev' });
 }
 
-const rest = (g: Game, u: Understudy): void => { u.act = { kind: 'mirror', left: between(g, U.restSeconds) * pace(g) }; };
+const rest = (g: Game, u: Understudy): void => { u.act = { kind: 'mirror', left: between(g, U.restSeconds) * pace(g) * (isHalved(g, u) ? U.hastyShare : 1) }; };
 
 /** Seconds that the rig needs to fly up over it. */
 function hopSeconds(g: Game): number {
@@ -413,13 +420,13 @@ const revSeconds = (g: Game): number => Math.max(U.revSeconds, 0.45 + hopSeconds
 const TRICKS = [{ what: 'rocks', share: 1 }, { what: 'bombs', share: 1 }, { what: 'dash', share: 0.8 }] as const satisfies readonly { readonly what: Trick; readonly share: number }[];
 
 function startTrick(g: Game, u: Understudy): void {
-  if (isHalved(g, u) && u.since >= U.visitEvery && turnLeft(g) > 4) { startWhirl(g, u); return; }
+  if (isHalved(g, u) && turnLeft(g) > 4 && (u.since > 0 || (u.since === 0 && g.rng() < U.againChance))) { startWhirl(g, u); return; }
   // It starts nothing that the end of a turn would cut short.
   const tricks = TRICKS.filter(({ what }) => U.trickSeconds[what] < turnLeft(g));
   if (tricks.length === 0) { rest(g, u); return; }
   u.trick = choose(g, u.trick, tricks);
   const trick = u.trick.what ?? 'rocks';
-  u.since += 1;
+  u.since = Math.max(0, u.since) + 1;
   const dir = u.x < 14 ? 1 : u.x > WORLD.width - 14 ? -1 : g.rng() < 0.5 ? -1 : 1;
   if (trick === 'dash') u.facing = dir;
   u.act = { kind: 'sign', trick, left: U.signSeconds[trick], dir };
@@ -444,7 +451,7 @@ function shakeLoose(g: Game, u: Understudy): void {
 
 function startWhirl(g: Game, u: Understudy): void {
   u.whirl = choose(g, u.whirl, [{ what: 'real', share: 1 - U.falseChance }, { what: 'false', share: U.falseChance }]);
-  u.since = 0;
+  u.since = u.since > 0 ? 0 : -1;
   u.act = { kind: 'whirl', left: between(g, U.whirlSeconds), isFalse: u.whirl.what === 'false' };
   g.events.push({ kind: 'bossWindup', attack: 'whirl' });
 }
@@ -529,7 +536,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       u.vx = approach(u.vx, 0, RIG.airDrag * dt);
       walk(u, dt);
       if (fall(u, dt)) touchDown(g, u);
-      else if (isTouching(g, u)) meet(g, u, U.duelDamage);
+      else if (isTouching(g, u)) meet(g, u, U.weightDamage);
       return;
     case 'rev':
       act.left -= dt;
@@ -549,7 +556,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       if (act.left <= 0) goHome(g, u);
       return;
     case 'flung':
-      if (fall(u, dt)) lieDown(u);
+      if (fall(u, dt)) lieDown(g, u);
       return;
     case 'down':
       act.left -= dt;
