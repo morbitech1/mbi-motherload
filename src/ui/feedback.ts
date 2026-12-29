@@ -1,4 +1,4 @@
-import { BOSS_KINDS, bossName, ROUNDS } from '../data/bosses';
+import { bossName, ROUNDS, strengthOf } from '../data/bosses';
 import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
 import { collectSave, copyOf, isEmpty, sealSave, unreadableIn } from '../sim/transfer';
@@ -83,7 +83,7 @@ async function collectReport(k: TransferHooks, { place, practice }: FeedbackOrig
   const unreadable = unreadableIn(here);
   const where = [
     place,
-    practice === null ? '' : `Practice against the ${bossName(practice)}, strength ${Math.floor(practice / BOSS_KINDS.length) + 1} of ${ROUNDS}.`,
+    practice === null ? '' : `Practice against the ${bossName(practice)}, strength ${strengthOf(practice) + 1} of ${ROUNDS}.`,
     unreadable.length === 0 ? '' : `This version cannot read the ${unreadable.join(' and the ')} here.`,
   ].filter(Boolean).join(' ');
   const commit = document.querySelector('meta[name="commit"]')?.getAttribute('content');

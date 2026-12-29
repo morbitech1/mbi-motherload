@@ -42,7 +42,7 @@ const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell
 describe('the page with ?practice=choir', () => {
   it('opened on the practice menu, and says that nothing counts', () => {
     expect(menuTitle()).toBe('Practice: the Choir');
-    expect(screen()).toContain('Nothing counts here. Your save, your echoes, and your achievements stay as they are.');
+    expect(screen()).toContain('Nothing counts here, and your save stays as it is.');
   });
 
   it('tells about the moves for the boss that it is about, also before the start', () => {
@@ -110,9 +110,9 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
-      for (const meeting of ['second', 'third', 'fourth']) {
+      for (const meeting of ['Second', 'Third', 'Fourth']) {
         button('round').click();
-        expect(button('round').textContent).toBe(`StrengthAs at the ${meeting} meeting`);
+        expect(button('round').textContent).toBe(`Strength${meeting} meeting`);
       }
       button('start').click();
       play(0.1);
@@ -121,7 +121,7 @@ describe('the page with ?practice=choir', () => {
       expect(screen()).toContain('This is practice. Nothing counts, and nothing is saved.');
       button('title').click();
       button('round').click();
-      expect(screen()).toContain('As at the first meeting');
+      expect(screen()).toContain('First meeting');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Choir');
     });
@@ -171,9 +171,11 @@ describe('the page with ?practice=choir', () => {
       expect(menuTitle()).toBe('Practice: the Choir');
     });
 
-    it('lets you change settings without keeping them', () => {
+    it('keeps the zoom that you choose, because it belongs to the device', () => {
       down('Escape');
       button('zoom-in').click();
+      STORED.set('gravelheart.zoom', localStorage.getItem('gravelheart.zoom') ?? 'nothing');
+      expect(STORED.get('gravelheart.zoom')).toContain('1.');
       button('again').click();
       play(0.1);
       expect(menuTitle()).toBeNull();
@@ -181,13 +183,13 @@ describe('the page with ?practice=choir', () => {
 
     it.each([
       ['the pause menu', () => { tap('Escape'); }, 'Pause menu. Practice against the Choir, strength 1 of 4.'],
-      ['the menu after a loss', () => { wreck(currentGame(), 'choir'); play(3); while (menuTitle() !== 'Practice: the Listener') button('boss').click(); button('round').click(); }, 'Title. Practice against the Listener, strength 2 of 4.'],
+      ['the menu after a loss', () => { wreck(currentGame(), 'choir'); play(3); while (menuTitle() !== 'Practice: the Listener') button('boss').click(); button('round').click(); }, 'Practice menu. Practice against the Listener, strength 2 of 4.'],
     ])('sends feedback from %s with the save of the real game, and says which boss it was', async (_, go, place) => {
       const server = vi.fn(async (_url: string, init: RequestInit) => new Response(null, { status: init.method === 'POST' ? 201 : 204 }));
       vi.stubGlobal('fetch', server);
       // A run that has ended elsewhere stays where it is, because practice changes nothing that is stored.
       const ended = { ...loadProfile(localStorage), endedSeeds: [real.seed] };
-      if (place.startsWith('Title')) saveProfile(localStorage, ended);
+      if (place.startsWith('Practice menu')) saveProfile(localStorage, ended);
       const before = stored();
       go();
       button('feedback').click();
@@ -202,11 +204,11 @@ describe('the page with ?practice=choir', () => {
       expect(report?.place).toBe(place);
       const result = await readSave(report?.save ?? '');
       if (result.kind !== 'read') throw new Error(result.reason);
-      expect(loadGame(storeOf(result.save))).toMatchObject(place.startsWith('Title') ? { kind: 'none' } : { kind: 'loaded', game: { seed: 5, cash: 777 } });
+      expect(loadGame(storeOf(result.save))).toMatchObject(place.startsWith('Practice menu') ? { kind: 'none' } : { kind: 'loaded', game: { seed: 5, cash: 777 } });
       expect(loadProfile(storeOf(result.save)).echoes).toBe(34);
       expect(stored()).toEqual(before);
       button('back').click();
-      expect(menuTitle()).toBe(place.startsWith('Title') ? 'Practice: the Listener' : 'Paused');
+      expect(menuTitle()).toBe(place.startsWith('Practice menu') ? 'Practice: the Listener' : 'Paused');
       localStorage.clear();
       for (const [key, value] of STORED) localStorage.setItem(key, value);
       vi.unstubAllGlobals();
@@ -225,18 +227,21 @@ describe('the address', () => {
 });
 
 describe('the store for practice', () => {
-  it('starts with the settings of the player and nothing else, and never writes to the real one', () => {
+  it('shares the settings with the real one, and nothing else', () => {
     const store = makeStore();
     for (const key of ['zoom', 'joypad', 'steering', 'save', 'profile', 'page', 'achievements']) store.setItem(`gravelheart.${key}`, key);
     const before = new Map(store.data);
     const memory = practiceStore(store);
     expect(['zoom', 'joypad', 'steering'].map((key) => memory.getItem(`gravelheart.${key}`))).toEqual(['zoom', 'joypad', 'steering']);
     for (const key of ['save', 'profile', 'page', 'achievements']) expect(memory.getItem(`gravelheart.${key}`)).toBeNull();
-    memory.setItem('gravelheart.save', 'new');
-    memory.removeItem('gravelheart.zoom');
+    for (const key of ['save', 'profile', 'page', 'achievements']) memory.setItem(`gravelheart.${key}`, 'new');
     expect(memory.getItem('gravelheart.save')).toBe('new');
-    expect(memory.getItem('gravelheart.zoom')).toBeNull();
+    memory.removeItem('gravelheart.save');
+    expect(memory.getItem('gravelheart.save')).toBeNull();
     expect(store.data).toEqual(before);
+    memory.setItem('gravelheart.joypad', 'left');
+    memory.removeItem('gravelheart.zoom');
+    expect(store.data).toEqual(new Map([...before, ['gravelheart.joypad', 'left']].filter(([key]) => key !== 'gravelheart.zoom') as [string, string][]));
   });
 
   it('works when the browser lets the page read nothing', () => {
