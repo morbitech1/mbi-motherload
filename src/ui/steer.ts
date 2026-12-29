@@ -1,5 +1,5 @@
 import { RIG } from '../config';
-import { NO_INPUT, type Controls } from '../sim/state';
+import { NO_INPUT, type Controls, type Pull } from '../sim/state';
 import { h } from './dom';
 import { MAX_SLIP } from './touch';
 
@@ -21,8 +21,10 @@ export interface RigMotion {
   readonly isOnBoss: boolean;
   /** Whether a press in the air would turn its fall into a slam. */
   readonly canSlam: boolean;
-  /** Tiles per second downward, or 0. */
+  /** Tiles per second toward its feet, or 0. */
   readonly fallSpeed: number;
+  /** -1 while the rig falls up. Everything here then is upside down, so a press right above the rig digs. */
+  readonly pull: Pull;
 }
 
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
@@ -67,7 +69,7 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
 
 /**
  * What `dt` seconds more do to a dig. x and y are the tiles from where the rig was on the screen when the finger landed
- * to where the finger is now, and y grows downward. `moved` is how many pixels the finger is from where it landed.
+ * to where the finger is now, and y grows toward the feet of the rig. `moved` is how many pixels the finger is from where it landed.
  * So only the finger itself starts or ends a dig, and not a rig that comes to it or falls past it.
  * On a boss there is no ground to dig by accident, so any finger on the rig or below it drills at once. There, x and y
  * are the tiles from where the rig is now. A finger that digs or drills and rests goes on with that there, because the
@@ -221,6 +223,7 @@ export class Steer {
   private rig: RigOnScreen = { x: 0, y: 0, tile: 1 };
   /** Whether the last press came from a finger or a pen. */
   private byFinger = false;
+  private pull: Pull = 1;
   private presses = 0;
   private seconds = 0;
   /** The press that sent the joypad away, and for how many seconds after it a thumb can still reach for the joypad. */
@@ -301,8 +304,9 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed }: RigMotion, dt: number): Controls {
+  update(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull }: RigMotion, dt: number): Controls {
     this.rig = rig;
+    this.turn(pull);
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
     if (!press || press !== this.reach.after) this.reach.left -= dt;
@@ -313,13 +317,13 @@ export class Steer {
     }
     press.age += dt;
     const x = (press.at.x - rig.x) / rig.tile;
-    const y = (press.at.y - rig.y) / rig.tile;
+    const y = ((press.at.y - rig.y) / rig.tile) * pull;
     // The rig is still where the last frame showed it, so this judges a new press by what the player saw.
     if (press.dig.kind === 'new') press.rig = rig;
     const { at } = press;
     const seen = isOnBoss ? rig : press.rig;
     // A press that was meant for the joypad does nothing on a boss either.
-    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, (at.y - seen.y) / seen.tile, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at) });
+    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, ((at.y - seen.y) / seen.tile) * pull, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at) });
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
     const keepsBraking = fallSpeed > 0 && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
     const isWaiting = press.lifted === null && press.age < secondsToWait(press);
@@ -334,6 +338,20 @@ export class Steer {
     else if (press.lifted !== null) this.release();
     if (this.press) this.show(press, rig);
     return press.controls;
+  }
+
+  /**
+   * The ground that a finger digs in, or was about to, is over the head of the rig after a turn. If the rig falls up
+   * then, that press is over, or the thrusters would hold the rig down where the finger still is. If it falls back, a
+   * finger above it brakes the fall.
+   */
+  private turn(pull: Pull): void {
+    if (pull === this.pull) return;
+    this.pull = pull;
+    const { press } = this;
+    if (!press || press.dig.kind === 'new' || press.dig.kind === 'off') return;
+    if (pull < 0) this.release();
+    else press.dig = OFF;
   }
 
   private count(press: Press, isDigging: boolean, dt: number): void {
@@ -392,7 +410,7 @@ export class Steer {
     this.mark.classList.toggle('idle', (dig.kind === 'off' || (dig.kind === 'slam' && dig.phase === 'rest')) && !isMoving(controls) && !willEnter);
     this.mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
     this.mark.style.setProperty('--fill', String(Math.round(waited(dig) * 100) / 100));
-    const [dx, dy] = [Number(right) - Number(left), Number(down) - Number(up)];
+    const [dx, dy] = [Number(right) - Number(left), (Number(down) - Number(up)) * this.pull];
     this.arrow.hidden = dx === 0 && dy === 0;
     const angle = Math.atan2(dy, dx);
     const away = rig.tile * 0.8;

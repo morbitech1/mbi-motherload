@@ -1,11 +1,12 @@
 import { ITEM_IDS, type ItemId } from './data/items';
-import { NO_INPUT, type Controls } from './sim/state';
+import { NO_INPUT, type Controls, type Pull } from './sim/state';
 
 export type Command =
   | { readonly kind: 'dock' }
   /** Enters or travels where there is something for it, and is Short cut everywhere else. */
   | { readonly kind: 'use' }
   | { readonly kind: 'cut' }
+  | { readonly kind: 'flip' }
   | { readonly kind: 'cargo' }
   | { readonly kind: 'pause' }
   | { readonly kind: 'mute' }
@@ -26,6 +27,7 @@ function commandFor(code: string, key: string): Command | null {
   switch (code) {
     case 'KeyE': return { kind: 'use' };
     case 'Enter': return { kind: 'dock' };
+    case 'KeyQ': return { kind: 'flip' };
     case 'KeyC':
     case 'Tab': return { kind: 'cargo' };
     case 'Escape':
@@ -46,9 +48,9 @@ function commandFor(code: string, key: string): Command | null {
 export class Input {
   private readonly held = new Set<string>();
   /** What the joypad on a touchscreen asks for. It adds to the keys. */
-  stick: Controls = NO_INPUT;
+  stick: (pull: Pull) => Controls = () => NO_INPUT;
   /** What a finger or the mouse on the game asks for. */
-  pointer: Controls = NO_INPUT;
+  pointer: (pull: Pull) => Controls = () => NO_INPUT;
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
@@ -69,8 +71,12 @@ export class Input {
     window.addEventListener('blur', () => this.held.clear());
   }
 
-  get controls(): Controls {
-    const { stick, pointer } = this;
+  /**
+   * Down is toward the feet of the rig, so with a pull of -1 it is up on the screen. The keys mean that. The joypad and
+   * the pointer say where to go on the screen, so what they ask for depends on the pull.
+   */
+  controls(pull: Pull): Controls {
+    const [stick, pointer] = [this.stick(pull), this.pointer(pull)];
     const on = {
       left: stick.left || pointer.left, right: stick.right || pointer.right,
       up: stick.up || pointer.up, down: stick.down || pointer.down,

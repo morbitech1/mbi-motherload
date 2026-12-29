@@ -191,24 +191,24 @@ const VISE: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the first attack. One rule for every side of it: hit the claws, and get away from the plate. */
-const UNDERSTUDY_WAKES = 'Turn over, and it comes to meet you. When it shows claws, steer into them with Down held. When its plate glows, get out from under it.';
+const UNDERSTUDY_WAKES = 'That is the Understudy. Turn over, and it comes to meet you. When it shows claws, press Down and steer into them. When its plate glows, get out of its way.';
 
-const UNDERSTUDY_HALF = 'Now it turns over by itself. When its hinge spins, move. After its run, it lies there with claws on its roof. Fall onto them with Down held.';
+const UNDERSTUDY_HALF = 'Now it turns over by itself. When its hinge spins, move. After its run, it lies there with claws on its roof. Fly up, press Down, and fall onto them.';
 
 /** The run after the Vise broke, with the Understudy at the bottom. It is the last boss, so the voices from before come together. */
 const UNDERSTUDY: Readonly<Record<MessageId, Line>> = {
-  start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a second town in the sky here. Do not land on it. The hinge of the Vise is in your engine now. The ballast, the splinter, and the tooth still work too. Press down while you fall in a deep shaft.'),
+  start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a second town in the sky here. Do not land on it. The hinge of the Vise is in your engine now, so you can fall up. The ballast, the splinter, and the tooth still work too. Press down while you fall in a deep shaft.'),
   d20: bellwether('100 meters. Bonus sent. The town in the sky has a pad too, and somebody just took off from it. Buy a better tank.'),
   d45: bellwether('Boulders from here. A Carbide helix cuts them, and blast caps break them. So does your ballast after a fall of 12 tiles, but that costs about 8 hull. Or go around.'),
   dark: quill('You are below the depth of your lamp. The Works sells lamps that reach deeper. If you see a second lamp down there, it is not mine.'),
   d60: bellwether('300 meters. An outpost kit from Odds & Ends saves you this flight. Quill waved at the other town. Somebody waved back, a little late.'),
   d80: unknown('...same rivets. Same dents. It has your walk already.'),
-  d100: quill('500 meters. Bonus sent. I know that voice now. It is mine, from nine years ago.'),
+  d100: quill('500 meters. Bonus sent. I know that voice now. It is mine, from before you came.'),
   d195: bellwether('Magma from here on. Steer around it, or bring a good shield and a thick hull. The one in the mirror steers around it too. Bonus sent.'),
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges for the bottom. And no new dents, please. Something down there takes notes.'),
   d320: bellwether('1,600 meters. Bonus sent. The stone that the surveyors dropped has come back up. It is the same stone. It has their names on it.'),
   d400: quill('The stone built my rig because I stayed too long. This time it did not wait. It is building yours. Here is an advance from head office. Put it into the shield first, or every hit costs you a lot more.'),
-  d470: quill('It hangs from the ceiling, right above you. Nothing hurts it until it lies on its back. Turn over and slam into its claws in the air, or let it land on a charge that you left. Then drill until it rattles. A win ends the run, so spend your cash first.'),
+  d470: quill('It hangs from the ceiling, right above you. Nothing hurts it until it lies on its back. Turn over with Q or the second round button, and slam into its claws in the air. Or let it land on a charge that you left. Then drill until it rattles. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...that one is ours. And yours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it is trying out your drill. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers in the other town pay in salt.'),
@@ -228,7 +228,7 @@ const UNDERSTUDY: Readonly<Record<MessageId, Line>> = {
 
 /** A run with a boss that had fallen before is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
-  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.'),
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, tooth, and hinge still work. Press down while you fall in a deep shaft, E to shoot sideways, or Q to fall up.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles, which costs about 8 hull. Or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
@@ -310,7 +310,12 @@ const TOOTH: RadioMessage = {
   ...quill('There is a tooth on the front of your rig. You know whose. I would not pull at it. Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. It fills the cargo bay like the drill, for half the fuel. Rock too hard for your drill stops you. After that, the tooth needs 8 seconds.'),
 };
 
-const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH];
+const HINGE: RadioMessage = {
+  id: 'hinge', trigger: { kind: 'move', move: 'flip' },
+  ...quill('I have wired a hinge of the Vise into your engine. Below ground, press Q, or the second round button above the joypad, and hold on to something. For 5 seconds you fall up, and so does everything loose. You drive on the ceiling, and your drill goes into it. It burns twice the fuel of flying. Press again to stop early. After that, the hinge needs 20 seconds.'),
+};
+
+const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH, HINGE];
 
 /** What to do about each attack of the Keeper, right when it comes for the first time. Nobody can read all of that at once and fight. */
 const KEEPER_SIGNS = {
@@ -350,17 +355,19 @@ const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
   understudy: retell({ ...LATER, ...RETURNS.understudy }),
 };
 
-/** Again on an earlier map, before the boss has fallen that brings the tooth. */
+/** Again on an earlier map, before the boss has fallen that brings the hinge. */
+const NO_HINGE: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.');
+/** The same without the tooth. */
 const NO_TOOTH: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast and your splinter still work. Press down while you fall in a deep shaft.');
-/** The same without the splinter. */
+/** The same without the tooth and the splinter. */
 const ONLY_BALLAST: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.');
 
 /** The messages of a run. All runs have the same ones, with the same bonuses, and only the Vise has one more, but the words change with what the driver had done before. */
 export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = winsToday(bossNumber, bossKinds)): readonly RadioMessage[] {
   const kind = bossKind(bossNumber, bossKinds);
   if (!isReturn(bossNumber, bossKinds, beatenBefore)) return FIRST_SETS[kind];
-  if (hasMove(beatenBefore, 'cut')) return LATER_SETS[kind];
-  const start = hasMove(beatenBefore, 'pitch') ? NO_TOOTH : ONLY_BALLAST;
+  if (hasMove(beatenBefore, 'flip')) return LATER_SETS[kind];
+  const start = hasMove(beatenBefore, 'cut') ? NO_HINGE : hasMove(beatenBefore, 'pitch') ? NO_TOOTH : ONLY_BALLAST;
   return LATER_SETS[kind].map((message) => (message.id === 'start' ? { ...message, ...start } : message));
 }
 

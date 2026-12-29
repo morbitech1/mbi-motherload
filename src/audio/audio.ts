@@ -260,6 +260,7 @@ export class Sound {
       case 'cutReady': this.tone(784, 1_175, 0.1, 0.1); return;
       case 'turned': this.tone(event.pull < 0 ? 160 : 480, event.pull < 0 ? 480 : 160, 0.4, 0.3, 'triangle'); this.hiss(500, 0.4, 0.3); return;
       case 'flipReady': this.tone(587, 880, 0.12, 0.1); return;
+      case 'turnEnds': [0, 0.33, 0.66].forEach((d) => this.tone(988, 740, 0.12, 0.2, 'square', d)); return;
       case 'flipStopped':
       case 'cutStopped':
       case 'rockHeld':

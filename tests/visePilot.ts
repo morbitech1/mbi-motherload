@@ -8,6 +8,7 @@ import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, isHeld, SIDES, slotTo
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
+import { giveFlip, landSoftly, turnOver, type Turns } from './turned';
 
 /** How many tiles a screen shows from its middle to each side, and up and down. The rig is in the middle. */
 export const SCREENS = {
@@ -59,6 +60,8 @@ export interface Style {
    * the middle, and then flee to the other wall once the light shows or once the jaw is close, or drive at the jaw.
    */
   readonly lastAct: number | 'flees' | 'along' | 'toward' | null;
+  /** Turns gravity over at these times. It helps if the light that they go to is far above them. The driver has the move then. */
+  readonly turns?: Turns;
 }
 
 const careful: Style = { reaction: 0.3, spread: 0, screen: SCREENS.flat, misses: [], trust: 0.5, closesIn: true, always: false, slips: 0.03, drills: true, charges: 0, hasKit: false, waits: 'air', column: null, guess: 'first', isLazy: false, stopsWell: false, seesMark: true, lastAct: null };
@@ -188,6 +191,8 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
   let known: { gap: number | null; crack: number | null } = { gap: null, crack: null };
   let input: Partial<Controls> = {};
   if (style.hasKit) Object.assign(g.items, { foam: 3, cap: 5, breach: 2 });
+  if (style.turns) giveFlip(g);
+  let turnedFor: object | null = null;
   for (; seconds < limit && g.status.kind === 'active' && v.mode !== 'fallen'; seconds += DT) {
     const now = look(g, v, style);
     views.push(now);
@@ -208,8 +213,14 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
     if (planIn <= 0 && view) {
       planIn = 0.04;
       const { cut, ...keys } = plan(g, v, style, view, slip, miss);
-      input = keys;
+      input = style.turns ? landSoftly(g, keys) : keys;
       if (cut) askCut(g);
+      if (style.turns === 'ready') turnOver(g);
+      else if (style.turns && view.light && !slip && turnedFor !== view.light.key) {
+        turnedFor = view.light.key;
+        const goal = view.light.crack ?? view.light.gap;
+        if (style.turns === 'signs' || (goal !== null && rig.y - goal > 4)) turnOver(g);
+      }
       if (view.isInside && charges > 0 && v.braced <= 0 && g.charges.length === 0) { charges -= 1; g.items.breach = 1; useItem(g, 'breach'); }
       if (style.hasKit && view.isInside && v.braced <= 0 && g.charges.length === 0) useItem(g, g.items.breach > 0 ? 'breach' : 'cap');
       if (style.hasKit && rig.hull < maxHull(g) * 0.4 && g.items.foam > 0) useItem(g, 'foam');
@@ -232,12 +243,14 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
 
 /** The keys that bring the rig to a height, and hold it there. */
 export function flyTo(g: Game, y: number, stopsWell = false): Partial<Controls> {
-  const { rig } = g;
-  const brake = rig.vy > 0 ? RIG.climbAccel * (1 - 0.7 * loadRatio(g)) + RIG.gravity * 0.6 : RIG.gravity;
+  const { rig, flip: { pull } } = g;
+  // A rig that falls up needs its engine to get down.
+  const sinks = rig.vy * pull;
+  const brake = sinks > 0 ? RIG.climbAccel * (1 - 0.7 * loadRatio(g)) + RIG.gravity * 0.6 : RIG.gravity;
   // It drops for a moment after the key is up, and rises for one after it is down.
-  const usual = rig.vy * (rig.vy > 0 ? 0.2 : 0.08);
-  const whole = (rig.vy * Math.abs(rig.vy)) / (2 * brake);
-  return { up: rig.y + (stopsWell && Math.abs(whole) > Math.abs(usual) ? whole : usual) > y + 0.08 };
+  const usual = sinks * (sinks > 0 ? 0.2 : 0.08);
+  const whole = (sinks * Math.abs(sinks)) / (2 * brake);
+  return { up: rig.y * pull + (stopsWell && Math.abs(whole) > Math.abs(usual) ? whole : usual) > y * pull + 0.08 };
 }
 
 /** The nearest height that no tooth flies at. */
@@ -307,7 +320,7 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
     if (!style.drills) return {};
     const isLeft = turn.side === 0;
     const isIn = across(turn.side, rig.x) < v.jaws[turn.side].out;
-    // A tooth comes through the lower half of the hole, so they press against the top of it.
+    // A tooth comes through the lower half of the hole, so they press against the top of it. With gravity turned over, it is the other way around.
     const top = slotTop(turn.bite, turn.bite.crack);
     // The heat threw them out, so they fly back into the hole.
     if (!isIn) {
@@ -319,7 +332,7 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
       const back = far < VISE.heatReach + 0.25 + (style.spread > 0 ? 0.15 + miss.x : 0);
       return { left: back && !isLeft, right: back && isLeft };
     }
-    return { left: isLeft, right: !isLeft, up: sees(style, 'holeTooth') && view.rows.some((row) => row > top + 1 && row < top + 2) };
+    return { left: isLeft, right: !isLeft, up: sees(style, 'holeTooth') && view.rows.some((row) => (g.flip.pull > 0 ? row > top + 1 && row < top + 2 : row > top && row < top + 1)) };
   }
   if (rig.action.kind === 'charging') return rig.action.dir < 0 ? { left: true } : { right: true };
   const { light } = view;

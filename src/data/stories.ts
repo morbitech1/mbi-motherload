@@ -38,16 +38,17 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'Bellwether has read the whole file by now. "Nobody ever went down there twice before you," they say. "I think it was glad about the company."',
     'You file the claim as empty. Then Quill rubs the gray dust of the stone rig into your hull. It takes the finish and keeps it. "Now it cannot tell you apart either," they say.',
     'A chair squeaks on the band. "That was the last claim on the list," Bellwether says. "I looked under the list too." For a while, nobody says anything, and it is a good silence.',
-    'Then the needle on your desk moves, and all five claims hum. The stone builds everything again, and stronger each time. "It knows your knock," Quill says. "Go on. I will be on the band."',
+    'Then the needle on your desk moves, and all five claims hum. The stone has built all of them again. It builds them stronger too, if you ask for that. "So which one is next?" Quill says. "Your next claim is your choice now. I will be on the band."',
   ], [
     'The stone rig lies on its back, and its hinge still turns a little. This time it had even copied the coffee stain on the seat.',
-    '"One day it will ask for wages," Bellwether says, and files the claim as empty. All five claims hum. Take the one you like.',
+    '"One day it will ask for wages," Bellwether says, and files the claim as empty. All five claims hum. Any of them can be your next one.',
   ]],
   vise: [[
     'The last hinge snaps, and both jaws hang still. The dust sinks. The surveyors were right both times. The chamber is forty tiles wide, whenever it is open.',
     'Behind the broken teeth lies what it bit off over the years. There are drill bits, lamp posts, and the back half of a tow truck. The door has the name of your company on it.',
     '"So it did go underground once," Quill says. Bellwether says nothing for a while. "It never came back," they say. "After that, we made the rule."',
-    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money.',
+    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money, and keeps one hinge of the Vise.',
+    'They wire it into your engine that night. "Down is only a habit," they say. "Below ground, this turns it over. Hold on to something."',
     'Bellwether has the next claim ready. "The surveyors dropped a stone into this one," they say. "They are still waiting for the sound."',
   ], [
     'The last hinge snaps, and the walls are only walls again. You measure the chamber yourself. It is forty tiles wide.',

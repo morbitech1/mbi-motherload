@@ -250,6 +250,8 @@ export type GameEvent =
   | { readonly kind: 'cutReady' }
   /** Gravity turned over for the rig, and pulls it this way now. */
   | { readonly kind: 'turned'; readonly pull: Pull; readonly by: TurnedBy }
+  /** The rig falls back in about a second. */
+  | { readonly kind: 'turnEnds' }
   /** It does not turn over, and this is why. */
   | { readonly kind: 'flipStopped'; readonly why: string }
   | { readonly kind: 'flipReady' }

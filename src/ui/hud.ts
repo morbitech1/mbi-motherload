@@ -103,7 +103,7 @@ export class Hud {
     const pause = h('button', { class: 'tool', title: 'Pause' }, controlIcon('pause'));
     onPress(cargo, actions.onCargo);
     onPress(pause, actions.onPause);
-    const bar = h('div', { class: 'hotbar' }, cargo, pause, moves.forKeys);
+    const bar = h('div', { class: 'hotbar' }, cargo, pause, ...moves.forKeys);
     ITEM_IDS.forEach((id, i) => {
       const count = h('span', { class: 'slot-count' });
       const root = h('button', { class: 'slot', title: `${ITEMS[id].name}. ${ITEMS[id].blurb}` },

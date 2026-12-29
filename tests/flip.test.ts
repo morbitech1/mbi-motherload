@@ -114,6 +114,22 @@ describe('a turn', () => {
     expect([g.flip.pull, g.flip.wait]).toEqual([1, FLIP.wait]);
   });
 
+  it('warns once, one second before the rig falls back, but not if the driver ends it before that', () => {
+    const g = ready();
+    openUp(g, ROW - 3);
+    press(g);
+    expect(kinds(run(g, FLIP.seconds - FLIP.warn - 0.1))).not.toContain('turnEnds');
+    const warned = run(g, 0.2);
+    expect(kinds(warned).filter((kind) => kind === 'turnEnds')).toHaveLength(1);
+    expect(g.flip.left).toBeCloseTo(FLIP.warn - 0.1, 1);
+    expect(kinds(run(g, 3))).not.toContain('turnEnds');
+    const early = ready();
+    openUp(early, ROW - 3);
+    press(early);
+    run(early, 1);
+    expect(kinds([...press(early), ...run(early, 6)])).not.toContain('turnEnds');
+  });
+
   it('begins right after a wait, a dig, or a charge that is over within half a second', () => {
     for (const [wait, comes] of [[0.45, true], [0.55, false]] as const) {
       const g = ready();

@@ -361,8 +361,8 @@ function stepBell(g: Game, c: Choir, bell: Bell, dt: number): void {
   const { place } = bell;
   switch (place.kind) {
     case 'hang':
-      // The bells follow the rig. While a charge falls, or a driver has pressed for a slam, they wait. Or it would miss the bell right below it.
-      if (g.charges.length === 0 && rig.press !== 'new') bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
+      // The bells follow the rig. While a charge falls, or a driver has pressed for a slam onto one of them, they wait. Or it would miss the bell right below it.
+      if (g.charges.length === 0 && (rig.press !== 'new' || g.flip.pull < 0)) bell.x = approach(bell.x, homeOf(c, bell), 5 * dt);
       return;
     case 'aim': {
       place.left -= dt;

@@ -57,7 +57,7 @@ export function setJoypadAway(store: SaveStore, away: boolean): boolean {
   return isFirst;
 }
 
-/** The button for a move stands above the joypad at the edge, this wide. Upright, that is a share of the screen. See style.css. */
+/** The buttons for the moves stand above the joypad at the edge. Upright, they are one above the other, this wide and at most a share of the screen. See style.css. */
 const MOVE_WIDTH = 56;
 const MOVE_SHARE = 0.14;
 export const showMoves = (on: boolean): void => { document.body.classList.toggle('moves-out', on); };
@@ -74,7 +74,7 @@ export interface Covered {
 export function coveredByControls(): Covered {
   if (!usesTouch()) return { sides: 0, bottom: 72, clearRows: 1 };
   // Upright, the joypad and the items cover the bottom, and the player presses above them to dig down.
-  // The button for a move is higher, at one side. Held sideways, they cover the sides, and messages the bottom.
+  // The buttons for the moves are higher, at one side. Held sideways, they cover the sides, and messages the bottom.
   return window.innerHeight > window.innerWidth ? { sides: movesCover(), bottom: 162, clearRows: 3.5 } : { sides: 162, bottom: 88, clearRows: 1 };
 }
 

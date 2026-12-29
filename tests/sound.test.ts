@@ -26,6 +26,14 @@ it('gives a charge, its end, and its return a sound', () => {
   expect(new Set(sounds).size).toBe(3);
 });
 
+it('gives a turn, the way back, its last second, and its return a sound of their own', () => {
+  const sounds = ([
+    { kind: 'turned', pull: -1, by: 'driver' }, { kind: 'turned', pull: 1, by: 'driver' }, { kind: 'turnEnds' }, { kind: 'flipReady' }, { kind: 'flipStopped', why: '' },
+  ] as const).map((event) => soundOf(event));
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(sounds.length);
+});
+
 it('lets the ice of Bell Frost ring softly under the drill, but not at every tile, on no other map, and not in the fight', () => {
   const dug: GameEvent = { kind: 'dug', x: 10, y: 60 };
   const [old, ice, moor] = [0, 1, 2].map((boss) => createGame(1, undefined, boss)) as [Game, Game, Game];

@@ -73,6 +73,10 @@ export function flying({ rig }: Game, what: { readonly x: number; readonly y: nu
 export const fallSeconds = (rows: number, vy: number, gravity: number): number =>
   rows <= 0 ? 0 : (Math.sqrt(vy ** 2 + 2 * gravity * rows) - vy) / gravity;
 
+/** Seconds until a rig with its engine off is so many rows further down. One that falls up has to fall back first. */
+export const sinkSeconds = ({ rig, flip }: Game, rows: number): number =>
+  (flip.pull > 0 ? fallSeconds(rows, rig.vy, RIG.gravity) : rows <= 0 ? 0 : flip.left + fallSeconds(rows, 0, RIG.gravity));
+
 /** How far a blast is outside of something this large, by the longer side of the way. */
 export function blastGap(x: number, y: number, at: Body): number {
   const dx = Math.max(0, at.left - x, x - at.right);

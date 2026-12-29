@@ -262,6 +262,39 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
 }
 
 /**
+ * What is left of a turn, as a ring around the rig that gets shorter. In the last second it is thick and red, and
+ * arrows show where the rig falls next. The place of the rig is its middle.
+ */
+export function drawTurnClock(ctx: Ctx, { x, y }: { readonly x: number; readonly y: number }, share: number, isEnding: boolean, time: number): void {
+  const blink = isEnding && Math.sin(time * 19) < 0;
+  const color = isEnding ? '#ff6a5b' : '#f2b14a';
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [width, style] of [[isEnding ? 0.16 : 0.1, INK], [isEnding ? 0.1 : 0.05, blink ? CREAM : color]] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.74, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, share));
+    ctx.lineWidth = width;
+    ctx.strokeStyle = style;
+    ctx.stroke();
+  }
+  for (let i = 0; isEnding && i < 3; i++) {
+    const top = 0.98 + i * 0.26 + (time * 2.4 % 1) * 0.12;
+    for (const [width, style] of [[0.17, INK], [0.09, blink ? CREAM : color]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(-0.22, top);
+      ctx.lineTo(0, top + 0.17);
+      ctx.lineTo(0.22, top);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
  * The ballast that hangs out under the rig while it slams. Each arrow stands for a row that will break, and all of it
  * is white once the fall is long enough to smash a shelf.
  */

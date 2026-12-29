@@ -115,7 +115,8 @@ export function simulate(g: Game, style: Style, limit = 600, watch: (g: Game) =>
   let [seconds, planIn, sign, slip, miss, mines] = [0, 0, '', false, 0, style.mines];
   let last: object | null = null;
   let input: Partial<Controls> = {};
-  const [downs, hits]: Record<string, number>[] = [{}, {}];
+  const downs: Record<string, number> = {};
+  const hits: Record<string, number> = {};
   if (style.hasKit) Object.assign(g.items, { foam: 3, cap: 5, breach: 2 });
   for (; seconds < limit && g.status.kind === 'active' && u.mode !== 'fallen'; seconds += DT) {
     const now = look(u);

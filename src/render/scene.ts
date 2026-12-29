@@ -1,9 +1,10 @@
-import { CUT, RIG, WORLD } from '../config';
+import { CUT, FLIP, RIG, WORLD } from '../config';
 import type { BossKind } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
 import { hasMove } from '../data/moves';
 import { CEILING, FLOOR } from '../sim/arena';
 import { bossHealth, drillsBoss, isOverGlass } from '../sim/boss';
+import { pullOn } from '../sim/flip';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
@@ -11,7 +12,7 @@ import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
 import { roomEdges } from '../ui/room';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
-import { clamp, hash2, lerp, smoothstep } from '../util';
+import { approach, clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
@@ -24,7 +25,7 @@ import { drawPointers } from './pointers';
 import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
-import { drawBallast, drawRig } from './rigArt';
+import { drawBallast, drawRig, drawTurnClock } from './rigArt';
 import { lampTile, lowestMiddle, roomMiddle, roomTile, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawUnderstudyFight } from './understudyArt';
 import { drawVise, drawViseMarks, drawViseSigns } from './viseArt';
@@ -37,6 +38,9 @@ const MAX_SPRITE = 200;
 /** Seconds the zoom has to rest before new sprites get painted, and how many milliseconds of each frame that takes. */
 const REST = 0.2;
 const PAINT_TIME = 4;
+/** Seconds in which the rig rolls over when gravity turns, and how flat it gets on the way. */
+const ROLL_TIME = 0.24;
+const FLATTEST = 0.2;
 
 /** The ground is packed around the Listener, the Vise has bitten the crystal off, and the Understudy is made of it. */
 const HAS_CRYSTAL = { keeper: true, choir: true, listener: false, vise: false, understudy: false } as const satisfies Record<BossKind, boolean>;
@@ -100,6 +104,8 @@ export class Scene {
   private tilt = 0;
   /** How the rig looks. The driver can change it between two runs. */
   finish: 'paint' | 'stone' = 'paint';
+  /** 0 with the wheels down, and 1 with the wheels up. */
+  private rolled = 0;
 
   /** `zoom` is 1 for the standard view, and more when the camera is closer. */
   constructor(private readonly canvas: HTMLCanvasElement, public zoom = 1) {
@@ -189,6 +195,7 @@ export class Scene {
   snapTo(g: Game): void {
     this.gliding = this.wanted(g);
     this.tile = Math.round(this.gliding);
+    this.rolled = g.flip.pull < 0 ? 1 : 0;
     this.fog.clear();
     this.arrowPlaces.clear();
     const [x, y] = this.target(g);
@@ -314,6 +321,7 @@ export class Scene {
     }
     if (chamberVisible && g.boss.kind === 'understudy') drawUnderstudyFight(ctx, g, g.boss, time);
     if (!hideRig && isLast) this.drawRigAt(g, time, dt);
+    if (!hideRig && g.flip.pull < 0) drawTurnClock(ctx, g.rig, g.flip.left / FLIP.seconds, g.flip.left <= FLIP.warn, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
 
@@ -341,26 +349,30 @@ export class Scene {
     ctx.restore();
   }
 
-  /** A charge can fall far below the lamp, so it shows wherever its cell has light, like the open shaft under the rig. */
+  /** A charge can fall far away from the lamp, so it shows wherever its cell has light, like the open shaft under the rig. */
   private drawCharges(g: Game, time: number): void {
     const { ctx } = this;
     for (const c of g.charges) {
       if (sightAt(g, Math.floor(c.x), Math.floor(c.y)) !== 'lit') continue;
       const blink = Math.sin(time * 40) > 0;
       const width = 0.24 * c.radius;
-      const top = c.y + RIG.halfHeight - 0.3;
-      // The burning fuse leaves a trail, so the eye finds it on its way down.
-      const trail = Math.min(1.4, c.vy * 0.14);
-      const glow = ctx.createLinearGradient(0, top - trail, 0, top);
+      const pull = pullOn(g, c);
+      /** Fills from a line `up` above the ground it falls to, as tall as `tall` toward that ground. On the ceiling, all of it is upside down. */
+      const fill = (color: string | CanvasGradient, wide: number, up: number, tall: number): void => {
+        const from = c.y + pull * (RIG.halfHeight - up);
+        ctx.fillStyle = color;
+        ctx.fillRect(c.x - wide / 2, pull > 0 ? from : from - tall, wide, tall);
+      };
+      const fuse = c.y + pull * (RIG.halfHeight - 0.3);
+      // The burning fuse leaves a trail, so the eye finds it on its way.
+      const trail = Math.min(1.4, Math.abs(c.vy) * 0.14);
+      const glow = ctx.createLinearGradient(0, fuse - pull * trail, 0, fuse);
       glow.addColorStop(0, 'rgba(255,233,168,0)');
       glow.addColorStop(1, 'rgba(255,233,168,0.6)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(c.x - 0.07, top - trail, 0.14, trail);
-      ctx.fillStyle = '#1c1420';
-      ctx.fillRect(c.x - width / 2 - 0.05, top - 0.05, width + 0.1, 0.35);
-      ctx.fillStyle = '#ef6a5b';
-      ctx.fillRect(c.x - width / 2, top, width, 0.26);
-      disc(ctx, c.x, top - 0.05, blink ? 0.14 : 0.08);
+      fill(glow, 0.14, 0.3 + trail, trail);
+      fill('#1c1420', width + 0.1, 0.35, 0.35);
+      fill('#ef6a5b', width, 0.3, 0.26);
+      disc(ctx, c.x, fuse - pull * 0.05, blink ? 0.14 : 0.08);
       ctx.fillStyle = '#ffe9a8';
       ctx.fill();
     }
@@ -374,13 +386,17 @@ export class Scene {
     const digging = action.kind === 'digging' ? action.dir : charging ? (action.dir < 0 ? 'left' : 'right') : drillsBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
+    this.rolled = approach(this.rolled, g.flip.pull < 0 ? 1 : 0, dt / ROLL_TIME);
+    const upright = Math.cos(this.rolled * Math.PI);
     ctx.save();
     ctx.translate(rig.x, rig.y);
+    // It rolls over, and everything below is drawn as if its feet were down.
+    ctx.scale(1, Math.sign(upright || 1) * Math.max(FLATTEST, Math.abs(upright)));
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
     if (rig.slamming) drawBallast(ctx, slamRows(fallen(g)), canSmash(fallen(g)), time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
-      dig: digging,
+      dig: digging === 'up' ? 'down' : digging,
       thrusting: rig.thrusting,
       driving: rig.driving,
       time,

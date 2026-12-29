@@ -10,6 +10,7 @@ import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { DT, keeperOf } from './helpers';
+import { fallBack, giveFlip, landSoftly, turnOver, type Turns } from './turned';
 
 /** How a simulated driver goes about the fight. */
 export interface Style {
@@ -39,6 +40,8 @@ export interface Style {
   readonly step?: { readonly aside: number; readonly up: number; readonly isAtWall?: true };
   /** They answer these signs with Short cut while it is ready: off to the nearest side, or over the back to the far one. */
   readonly cuts?: { readonly way: 'out' | 'over'; readonly at: readonly ('spines' | 'half' | 'crouch' | 'dust')[] };
+  /** Turns gravity over at these times, and hangs over its back until the rig falls down again. It helps against what comes out of its back. The driver has the move then. */
+  readonly turns?: Turns;
   /** What they bring, and use as soon as it helps. */
   readonly items?: { readonly foam: number; readonly cap: number; readonly breach: number };
 }
@@ -137,14 +140,15 @@ const MARGIN = 0.1;
 const AHEAD = 0.55;
 
 /** The keys that bring the rig to a place in the air. */
-export function toward({ rig }: Game, x: number, y: number, near = 0.12): Partial<Controls> {
+export function toward({ rig, flip: { pull } }: Game, x: number, y: number, near = 0.12): Partial<Controls> {
   const gap = x - rig.x - (Math.sign(rig.vx) * rig.vx ** 2) / (2 * (rig.grounded ? RIG.friction : RIG.airAccel));
-  return { left: gap < -near, right: gap > near, up: rig.y + rig.vy * 0.18 > y };
+  // A rig that falls up needs its engine to get down.
+  return { left: gap < -near, right: gap > near, up: rig.y * pull + rig.vy * pull * 0.18 > y * pull };
 }
 
 /** Seconds until something hits the rig if the driver holds these keys, or infinity if nothing does soon. */
 function hitIn(g: Game, view: View, now: number, keys: Partial<Controls>): { readonly hit: number; readonly x: number; readonly y: number } {
-  const { rig } = g;
+  const { rig, flip: { pull } } = g;
   let { x, y, vx, vy } = rig;
   const [speed, climb, dt] = [driveSpeed(g), climbSpeed(g), 1 / 40];
   const steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
@@ -153,7 +157,8 @@ function hitIn(g: Game, view: View, now: number, keys: Partial<Controls>): { rea
   for (let t = dt; t <= AHEAD; t += dt) {
     const accel = (rig.grounded ? RIG.groundAccel : RIG.airAccel) * dt;
     vx = steer !== 0 ? vx + Math.max(-accel, Math.min(accel, steer * speed - vx)) : vx * (1 - 3 * dt);
-    vy = keys.up ? Math.max(-climb, vy - (RIG.climbAccel + (vy > 0 ? RIG.gravity * 0.6 : 0)) * dt) : Math.min(RIG.terminalFall, vy + RIG.gravity * dt);
+    const sinks = vy * pull;
+    vy = pull * (keys.up ? Math.max(-climb, sinks - (RIG.climbAccel + (sinks > 0 ? RIG.gravity * 0.6 : 0)) * dt) : Math.min(RIG.terminalFall, sinks + RIG.gravity * dt));
     x = Math.max(RIG.halfWidth, Math.min(WORLD.width - RIG.halfWidth, x + vx * dt));
     const feet = y + RIG.halfHeight;
     y = Math.max(CEILING + RIG.halfHeight, y + vy * dt);
@@ -288,6 +293,26 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
   }
 }
 
+/** What a driver does whose rig falls up: hang over its back, and get out of the way of rocks and shards there. The rig comes down again once nothing shows. */
+function planTurned(g: Game, style: Style, view: View, now: number, slips: boolean): Partial<Controls> {
+  const outward = g.rig.x < view.x ? -1 : 1;
+  const free = slips ? null : view.free;
+  if (style.turns !== 'ready' && view.sign.kind === 'none' && free === null && view.things.length === 0) fallBack(g);
+  const to = { x: Math.max(1, Math.min(WORLD.width - 1, view.x + (free === null ? 0 : outward * (BACK + 1.6)))), y: CEILING + RIG.halfHeight };
+  const keys = toward(g, to.x, to.y);
+  return slips ? keys : dodge(g, view, now, keys, to);
+}
+
+/** Whether the driver presses the key of Wrong way up now. */
+function wantsTurn(g: Game, { turns }: Style, view: View, isNew: boolean): boolean {
+  switch (turns) {
+    case undefined: return false;
+    case 'ready': return isInArena(g);
+    case 'signs': return isNew && (view.sign.kind !== 'none' || view.free !== null);
+    case 'helps': return isNew && (view.sign.kind === 'spines' || view.sign.kind === 'crouch') && g.rig.y < view.y - KEEPER.halfHeight;
+  }
+}
+
 /** Presses Short cut if that is how this driver answers what they see, once for each sign. Returns whether they did. */
 function cutAway(g: Game, { cuts }: Style, view: View, memory: Memory): boolean {
   const sign = view.sign.kind === 'none' && view.free !== null ? 'dust' : view.sign.kind;
@@ -315,6 +340,8 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
   const hits: Record<number, number> = {};
   const memory: Memory = { corner: null, isInCorner: false, edge: null, hopped: -1, upUntil: 0, cut: -1 };
   if (style.items) Object.assign(g.items, style.items);
+  if (style.turns) giveFlip(g);
+  let turnedFor = -1;
   let view = lookAt(g, 0);
   let input: Partial<Controls> = {};
   let [seconds, planIn, slipped, seen, late] = [0, 0, -1, 0, style.reaction];
@@ -329,7 +356,9 @@ export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Ga
         seen = view.attack;
         if (rng() < style.slips) slipped = seen;
       }
-      input = plan(g, style, view, seconds, slipped === seen, memory);
+      if (slipped !== seen && wantsTurn(g, style, view, turnedFor !== view.attack) && turnOver(g)) turnedFor = view.attack;
+      input = g.flip.pull < 0 ? planTurned(g, style, view, seconds, slipped === seen) : plan(g, style, view, seconds, slipped === seen, memory);
+      if (style.turns) input = landSoftly(g, input);
       if (slipped !== seen && cutAway(g, style, view, memory)) {
         const isLeft = (g.rig.x < view.x) === (style.cuts?.way === 'out');
         input = { left: isLeft, right: !isLeft };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUT, RIG, SLAM, WORLD } from '../src/config';
+import { CUT, FLIP, RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { MOVES } from '../src/data/moves';
 import { radioFor, type RadioMessage } from '../src/data/radio';
@@ -10,20 +10,28 @@ import { createGame } from '../src/sim/state';
 import { bossAt, choirOf, keeperOf, listenerOf, plainGame, putInCell, run } from './helpers';
 
 /** The bosses of a driver who wins and wins. */
-const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 40, 41, 42, 43] as const;
+const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 40, 41, 42, 43, 44] as const;
+/** The first of them that is over a boss that has fallen before. */
+const AGAIN = BOSS_KINDS.length;
 /** What the driver has to know as soon as a boss wakes up. */
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*drill.*fly up.*spines/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*any side.*get out of the red.*sideways, up, or down with the drill.*hollow.*drill its throat.*quiet when the rumble stops.*not for long/is,
   vise: /jaws close.*white light.*safe.*orange tooth.*Short cut.*close.*drill the hinge/is,
+  understudy: /Turn over.*claws.*press Down.*steer into them.*plate glows.*out of its way/s,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
 describe('the radio in every run', () => {
   it('never says that a boss gets stronger by itself', () => {
-    for (const number of NUMBERS) expect(all(number)).not.toMatch(/stronger|than the last time|always does|each time/i);
+    for (const number of NUMBERS) {
+      // The end of the whole story says that they can come back stronger, but only for a driver who wants that.
+      const text = all(number).replace('It builds them stronger too, if you ask for that.', number === bossAt('understudy') ? '' : '$&');
+      expect(text, `boss ${number}`).not.toMatch(/stronger|than the last time|always does|each time/i);
+    }
+    expect(bossStory(bossAt('understudy')).at(-1)).toMatch(/all five claims hum.*stronger too, if you ask for that/);
   });
 
   it('sends the same messages at the same moments with the same bonuses', () => {
@@ -100,13 +108,32 @@ describe('the radio in every run', () => {
   it('tells about the tooth of the Listener once the driver has it, with the numbers of the rules', () => {
     expect(bossStory(2).join('\n')).toMatch(/One of its teeth is now on the front of your rig\./);
     expect(say(3, 'start')).toMatch(/tooth of the Listener is on the front of your rig now.*sideways/);
-    for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth still work.*E to shoot sideways/);
+    expect(say(4, 'start')).toMatch(/splinter, and the tooth still work too/);
+    for (const number of NUMBERS.slice(AGAIN)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth, and hinge still work.*E to shoot sideways/);
     const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*half the fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
     for (const number of NUMBERS) expect(say(number, 'tooth')).toMatch(rules);
     expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*half the fuel.*${CUT.wait} seconds`, 's'));
     expect(CUT.fuel).toBe(0.5);
     // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
     for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
+  });
+
+  it('tells about the hinge of the Vise once the driver has it, with the numbers of the rules', () => {
+    expect(bossStory(3).join('\n')).toMatch(/keeps one hinge of the Vise.*wire it into your engine.*Down is only a habit.*Below ground.*Hold on to something/s);
+    expect(say(4, 'start')).toMatch(/The hinge of the Vise is in your engine now, so you can fall up\./);
+    for (const number of NUMBERS.slice(AGAIN)) expect(say(number, 'start'), `boss ${number}`).toMatch(/hinge still work.*Q to fall up/);
+    for (const text of [...NUMBERS.map((number) => say(number, 'hinge')), MOVES.flip.does]) {
+      expect(text).toMatch(new RegExp(`Below ground.*press Q.*second round button.*${FLIP.seconds} seconds you fall up.*everything loose.*on the ceiling.*Press again to stop early.*needs ${FLIP.wait} seconds`, 's'));
+      expect(text).toMatch(/twice the fuel of flying/);
+    }
+    expect(FLIP.fuel).toBe(2);
+    // Who beats the Listener again and again has no hinge before the Vise has fallen.
+    const starts = (beaten: number): string => radioFor(0, undefined, beaten).find(({ id }) => id === 'start')?.text ?? '';
+    expect(starts(3)).toMatch(/tooth still work.*E to shoot sideways/);
+    expect(starts(3)).not.toMatch(/hinge|fall up/);
+    expect(starts(4)).toMatch(/hinge/);
+    // Drivers who cannot have it yet hear nothing of it but that message, which they never get. The Vise has hinges of its own.
+    for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /hinge/.test(text)).map(({ id }) => id)).toEqual(['hinge']);
   });
 
   it('tells about the teeth of the Vise when they start to slide, and about the light of the last jaw when it is alone', () => {
@@ -145,7 +172,7 @@ describe('the radio in every run', () => {
     const length = (number: number): number => radioFor(number)
       .filter(({ trigger: { kind } }) => kind !== 'move' && kind !== 'shield' && kind !== 'bossRoof' && (kind !== 'bossSign' || bossKind(number) === 'keeper'))
       .reduce((sum, { text }) => sum + text.length, 0);
-    for (const number of NUMBERS.slice(4)) expect(length(number)).toBeLessThan(length(1) * 0.7);
+    for (const number of NUMBERS.slice(AGAIN)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 
   it('comes from the set of the run', () => {
@@ -172,15 +199,15 @@ describe('the radio in every run', () => {
 });
 
 describe('the bosses in turn', () => {
-  it('are the Keeper, the Choir, the Listener, and the Vise, and then all of them again', () => {
-    expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener', 'vise']);
-    expect(NUMBERS.slice(0, 8).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
+  it('are the Keeper, the Choir, the Listener, the Vise, and the Understudy, and then all of them again', () => {
+    expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener', 'vise', 'understudy']);
+    expect(NUMBERS.slice(0, 10).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
   });
 
   it('pay a quarter more for each strength, rounded up to fives', () => {
     expect(BOSS_KINDS.map((kind) => [0, 1, 2, 3].map((strength) => bossPay(kind, strength)))).toEqual([
-      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750], [1_250, 1_565, 1_875, 2_190],
+      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750], [1_250, 1_565, 1_875, 2_190], [1_500, 1_875, 2_250, 2_625],
     ]);
   });
 

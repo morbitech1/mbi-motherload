@@ -1,10 +1,10 @@
-import { CUT, DIG, RIG, WORLD } from '../config';
+import { CUT, DIG, FLIP, RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, makeRng, pick } from '../util';
 import { blastGap, BRACE_SECONDS, CEILING, FLOOR, hasLeft, isInArena, type BlastHit, type Body, type BossState, type Danger, type Mouth, type Platform } from './arena';
 import { countBlast, fadedDamage } from './blasts';
 import { driveSpeed, soilSeconds } from './rig';
-import { hitRig, partValue, win, type Charge, type Game } from './state';
+import { hitRig, partValue, win, type Charge, type Game, type Pull } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid, openWaysHome, setCell, type World } from './world';
 
@@ -672,7 +672,13 @@ function whenSeen(g: Game): Start {
   const ground = floorUnder(world, x, rig.y + RIG.halfHeight) - RIG.halfHeight;
   const pull = rig.thrusting ? -RIG.climbAccel : RIG.gravity;
   const y = rig.y + rig.vy * late + (pull * late ** 2) / 2;
-  if (y >= ground) return { x, y: ground, vx, vy: 0, rest: wall === null ? 0 : tile };
+  if (y >= ground) {
+    // A driver who holds Down in the air drills as soon as the rig lands.
+    const row = Math.round(ground + RIG.halfHeight);
+    const lands = secondsFor(ground - rig.y, rig.vy, pull);
+    if (!rig.grounded && rig.press !== 'none' && getCell(world, Math.floor(x), row) === CELL.loose) return { x: Math.floor(x) + 0.5, y: ground + 1, vx: 0, vy: 0, rest: Math.max(0, lands + tile - late) };
+    return { x, y: ground, vx, vy: 0, rest: wall === null ? 0 : tile };
+  }
   return { x, y: isSolid(world, Math.floor(x), Math.floor(y)) ? rig.y : y, vx, vy: rig.vy + pull * late, rest: 0 };
 }
 
@@ -739,12 +745,61 @@ function secondsOverOrUnder(g: Game, { top, floor }: Spot, start: Start): number
   return least === Infinity ? null : rest + least;
 }
 
-/** The least that a sign has to last for this rig, or null if no input would get it out of the way. */
-function leastSign(g: Game, spot: Spot): number | null {
+/** The least that a sign has to last for a rig that falls down, or null if no input would get it out of the way. */
+function leastSignDown(g: Game, spot: Spot): number | null {
   const [path, start] = [pathOf(spot), whenSeen(g)];
   if (!isHit(path, g.rig) && !isHit(path, start)) return LISTENER.minSign;
   const way = isAcross(spot.side) ? secondsOverOrUnder(g, spot, start) : secondsAside(g, spot, start);
   return way === null ? null : Math.max(LISTENER.minSign, LISTENER.seeSeconds + way);
+}
+
+/** The first row of the chamber is the last one if everything is upside down, and the other way around. */
+const TWICE_THE_MIDDLE = CEILING + FLOOR;
+
+/**
+ * The chamber upside down, with the rig in it. A rig that falls up does the same there as one that falls down here, so
+ * everything above works for it. The ground over the chamber counts as solid for good, because it is no way out.
+ */
+function turnedOver(g: Game): Game {
+  const { rig, world } = g;
+  const cells = world.cells.slice();
+  for (let i = 0; i < WORLD.chamberRows; i++) {
+    const row = (FLOOR - 1 - i) * world.width;
+    cells.set(world.cells.subarray(row, row + world.width), (CEILING + i) * world.width);
+  }
+  // In here, this row is what is under the floor of the chamber, and nothing gets through that.
+  cells.fill(CELL.bedrock, (CEILING - 1) * world.width, CEILING * world.width);
+  const over = (y: number): number => TWICE_THE_MIDDLE - y;
+  const { action } = rig;
+  return {
+    ...g, world: { ...world, cells },
+    rig: {
+      ...rig, y: over(rig.y), vy: -rig.vy,
+      action: action.kind === 'digging' ? { ...action, dir: action.dir === 'up' ? 'down' : action.dir, ty: over(action.ty) - 1, fromY: over(action.fromY) } : action,
+    },
+  };
+}
+
+const spotTurnedOver = (spot: Spot): Spot =>
+  ({ ...spot, side: spot.side === 'below' ? 'above' : spot.side === 'above' ? 'below' : spot.side, floor: TWICE_THE_MIDDLE - spot.top, top: TWICE_THE_MIDDLE - spot.floor });
+
+/** The same if gravity pulls the rig this way for so many seconds more. If it falls back before the attack is over, it has to get out after that. */
+function leastSignWith(g: Game, spot: Spot, pull: Pull, left: number): number | null {
+  if (pull > 0) return leastSignDown(g, spot);
+  const up = leastSignDown(turnedOver(g), spotTurnedOver(spot));
+  if (up === null || up + LISTENER.burstSeconds <= left) return up;
+  const back = leastSignDown({ ...g, rig: { ...g.rig, vx: 0, vy: 0, thrusting: false, driving: false, action: { kind: 'free' } } }, spot);
+  // If a dig goes on then, the rig falls back after that.
+  return back === null ? null : Math.max(up, left + soilSeconds(g, g.rig.y) * DIG.looseShare + back);
+}
+
+/** The same, also if the driver has just asked for a turn that comes when the dig ends. */
+function leastSign(g: Game, spot: Spot): number | null {
+  const { flip: { pull, left, asked } } = g;
+  const now = leastSignWith(g, spot, pull, left);
+  if (now === null || asked <= 0) return now;
+  const then = leastSignWith(g, spot, pull > 0 ? -1 : 1, FLIP.seconds);
+  return then === null ? null : Math.max(now, then);
 }
 
 function rise(g: Game, seconds: number, spot: Spot, blind: boolean): Act {
@@ -857,7 +912,9 @@ function hearDrill(g: Game, l: Listener): void {
   const { action } = g.rig;
   if (action.kind !== 'digging') return;
   // The hole that the drill makes in the floor counts, or the rig would be safe in it.
-  const [x, y] = action.dir === 'down' ? [action.tx + 0.5, action.ty + 1] : [action.fromX, action.fromY + RIG.halfHeight];
+  const [x, y] = action.dir === 'down' ? [action.tx + 0.5, action.ty + 1]
+    // On the ceiling, the tile over the rig is loud. If that is the ground above the chamber, nothing can hear it.
+    : action.dir === 'up' ? [action.tx + 0.5, action.ty + 1] : [action.fromX, action.fromY + RIG.halfHeight];
   hear(g, l, 'drill', x, y, action.elapsed, action.elapsed === 0);
 }
 

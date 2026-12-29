@@ -12,12 +12,13 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
+import { pullOn } from './flip';
 import { dropKeeper, READ_HALF, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { stepPitch } from './pitch';
 import { bump, isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
-import { cargoUnits, hasWon, isThin, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game, type Pull } from './state';
+import { cargoUnits, hasWon, isThin, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
 
@@ -92,9 +93,6 @@ function explode(g: Game, charge: Charge): void {
   blastBoss(g, x, y, radius, bossDamage, seenBelow);
   if (y <= seenBelow) makeNoise(g, 'blast', x, cy + radius + 1);
 }
-
-/** Which way this charge falls. One that lies on something holds on to that. */
-const pullOn = ({ flip }: Game, { on }: Charge): Pull => on ?? flip.pull;
 
 /** Lets a charge fall the way the rig does, and says whether it lies on something. */
 function dropCharge(g: Game, charge: Charge, dt: number): boolean {
