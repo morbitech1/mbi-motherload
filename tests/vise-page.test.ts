@@ -129,6 +129,46 @@ describe('the first seconds of the fight', () => {
   });
 });
 
+describe('what Quill says in the fight', () => {
+  const [half = '', last = ''] = ['half', 'last'].map((id) => radioFor(bossAt('vise')).find((message) => message.id === id)?.text);
+  const typed = (): string => (find('#radio').hidden ? '' : find('#radio p span').textContent);
+  /** How long a message stays once all of it is there. */
+  const readsFor = (text: string): number => { playUntil(() => typed() === text, 15); return playUntil(() => typed() !== text, 15); };
+
+  it.each([['much later', 12], ['before the first message is over', 1], ['in the same moment', 0]] as const)('has a message for the first hurt and one for the first broken jaw, also if that comes %s', (_, seconds) => {
+    // The messages from the way down are all out by then.
+    play(0.1);
+    v.jaws[1].hp *= 1 - VISE.wornShare - 0.01;
+    if (seconds > 0) play(seconds);
+    // Nobody hears of the last jaw before there is one.
+    expect(game.radioLog.includes('half')).toBe(seconds > 0);
+    expect(game.radioLog).not.toContain('last');
+    v.jaws[1].hp = 0;
+    if (seconds < 10) expect(readsFor(half)).toBeGreaterThan(half.length / 25);
+    expect(readsFor(last)).toBeGreaterThan(last.length / 25);
+    // Neither comes again.
+    play(3);
+    expect(typed()).toBe('');
+    expect(game.radioLog.filter((id) => id === 'half' || id === 'last')).toEqual(['half', 'last']);
+  });
+
+  it('is cut off by the end of the fight', () => {
+    v.jaws[1].hp = 0;
+    play(1);
+    const bite = biteFor({ opened: 0 });
+    Object.assign(v.jaws[0], { hp: 1, out: 13 });
+    Object.assign(v, { turn: { kind: 'hinge', left: 4, side: 0, bite, next: 99, last: null, heat: 0 } });
+    Object.assign(game.rig, { x: 13 - VISE.roomDepth + RIG.halfWidth + 0.02, y: slotTop(bite, bite.crack) + VISE.slotRows - RIG.halfHeight });
+    down('ArrowLeft');
+    play(1);
+    up('ArrowLeft');
+    expect(game.status.kind).toBe('won');
+    const fall = radioFor(bossAt('vise')).find(({ id }) => id === 'fall')!.text;
+    expect(typed()).not.toBe('');
+    expect(fall).toContain(typed());
+  });
+});
+
 describe('the end of a run in the jaws', () => {
   it.each([
     ['vise', /jaws.*white light/is], ['tooth', /tooth.*red line/is], ['hinge', /hinge.*glows red/is],

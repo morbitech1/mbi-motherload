@@ -10,7 +10,7 @@ import type { Rock } from '../data/rocks';
 import { isInArena } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, makeNoise, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
 import { stepPitch } from './pitch';
@@ -171,6 +171,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     g.boss.saidHalf = true;
     sendRadio(g, (t) => t.kind === 'bossHalf');
   }
+  if (g.boss.mode === 'fighting' && isOnLastJaw(g)) sendRadio(g, (t) => t.kind === 'bossLast');
   if (hasWon(g)) {
     sendRadio(g, (t) => t.kind === 'bossFalls');
     return;

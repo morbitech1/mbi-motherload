@@ -6,7 +6,7 @@ import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, typ
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
 import type { Charge, DigDirection, Game } from './state';
-import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, type Vise } from './vise';
+import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, wholeSides, type Vise } from './vise';
 
 export type Boss = Keeper | Choir | Listener | Vise;
 
@@ -193,6 +193,9 @@ export function isHalfBeaten(g: Game): boolean {
     }
   }
 }
+
+/** Whether only one jaw of the Vise is left. That one has rules of its own, and a message says them. */
+export const isOnLastJaw = ({ boss }: Game): boolean => boss.kind === 'vise' && wholeSides(boss).length === 1;
 
 /** Whether a charge set now would do nothing to the boss. Its health bar is gray then. */
 export const wouldWasteCharge = (g: Game): boolean =>

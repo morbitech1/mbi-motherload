@@ -29,7 +29,12 @@ describe('the radio in every run', () => {
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
-    for (const number of NUMBERS) expect(rules(number)).toEqual(rules(0));
+    for (const number of NUMBERS) {
+      // Only the last jaw of the Vise has rules of its own, and they come right after the ones for the first jaw.
+      const ids = rules(number).map(({ id }) => id);
+      expect(ids.indexOf('last'), `boss ${number}`).toBe(bossKind(number) === 'vise' ? ids.indexOf('half') + 1 : -1);
+      expect(rules(number).filter(({ id }) => id !== 'last')).toEqual(rules(0));
+    }
     expect(new Set(radioFor(0).map((message) => message.id)).size).toBe(radioFor(0).length);
   });
 
@@ -101,6 +106,16 @@ describe('the radio in every run', () => {
     expect(CUT.fuel).toBe(0.5);
     // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
     for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
+  });
+
+  it('tells about the teeth of the Vise when they start to slide, and about the light of the last jaw when it is alone', () => {
+    for (const number of [bossAt('vise'), bossAt('vise', 1)]) {
+      expect(say(number, 'half')).toMatch(/arrows.*white light.*slide one step/);
+      expect(say(number, 'half')).not.toMatch(/orange/);
+      expect(say(number, 'last')).toMatch(/One jaw left.*all the way across.*orange light only comes on while you are in the white one/);
+      // Both are short, because the fight goes on behind them.
+      for (const id of ['half', 'last']) expect(say(number, id).length, id).toBeLessThan(120);
+    }
   });
 
   it('says before the fight what a win costs and what it pays', () => {

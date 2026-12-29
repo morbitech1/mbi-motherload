@@ -241,16 +241,20 @@ export class RadioPanel {
 
   /** Messages during the fight replace whatever is showing, because the advice is needed at once. */
   push(message: RadioMessage): void {
-    if (message.trigger.kind.startsWith('boss')) this.clear();
+    const { kind } = message.trigger;
+    // The first jaw of the Vise can break right after it is hurt, and the driver needs both messages. So the second one waits.
+    if (kind.startsWith('boss')) this.keep(({ trigger }) => kind === 'bossLast' && trigger.kind === 'bossHalf');
     this.queue.push(message);
   }
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
 
   /** Takes back what a fight has no room for. */
-  drop(kind: RadioMessage['trigger']['kind']): void {
-    this.queue = this.queue.filter(({ trigger }) => trigger.kind !== kind);
-    if (this.current?.message.trigger.kind !== kind) return;
+  drop(kind: RadioMessage['trigger']['kind']): void { this.keep(({ trigger }) => trigger.kind !== kind); }
+
+  private keep(isNeeded: (message: RadioMessage) => boolean): void {
+    this.queue = this.queue.filter(isNeeded);
+    if (!this.current || isNeeded(this.current.message)) return;
     this.current = null;
     this.root.hidden = true;
   }

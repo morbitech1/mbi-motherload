@@ -24,6 +24,8 @@ export type RadioTrigger =
   | { readonly kind: 'gearDone'; readonly part: PartId }
   | { readonly kind: 'bossWakes' }
   | { readonly kind: 'bossHalf' }
+  /** Only the Vise has this one: one of its jaws is broken. */
+  | { readonly kind: 'bossLast' }
   | { readonly kind: 'bossFalls' };
 
 export interface RadioMessage {
@@ -140,8 +142,14 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
 /** The driver reads it before the first teeth fly. */
 const VISE_WAKES = 'That is the Vise. Its jaws close on you. In the white light, you are safe. Orange arrows run to the orange tooth. Use Short cut to break it when it is close, and drill the hinge.';
 
-/** The first jaw is hurt. From now on the teeth slide, and once it is broken the other one shows its cracked tooth only to a rig in the white light. */
-const VISE_HURT = 'That hurt it. When arrows show in the white light, the teeth slide one step that way. Once a jaw is broken, the orange light only comes on while you are in the white one.';
+/** The first jaw is hurt. From now on the teeth slide. */
+const VISE_HURT = 'That hurt it. When arrows show in the white light, the teeth slide one step that way.';
+
+/** The first jaw is broken. The other one has rules of its own, and this is the first moment when they count. */
+const LAST_JAW: RadioMessage = {
+  id: 'last', trigger: { kind: 'bossLast' },
+  ...quill('One jaw left, and it comes all the way across. Its orange light only comes on while you are in the white one.'),
+};
 
 /** The run after the Listener let go, with the Vise at the bottom. */
 const VISE: Readonly<Record<MessageId, Line>> = {
@@ -268,10 +276,12 @@ const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly Rad
   ...MOVE_MESSAGES, SHIELD_NEWS,
 ];
 
+const withLastJaw = (messages: readonly RadioMessage[]): readonly RadioMessage[] => messages.flatMap((message) => (message.id === 'half' ? [message, LAST_JAW] : [message]));
+
 /** For the first meeting with each boss, and for every one after that. */
-const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: retell({}), choir: retell(CHOIR), listener: retell(LISTENER), vise: retell(VISE) };
+const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: retell({}), choir: retell(CHOIR), listener: retell(LISTENER), vise: withLastJaw(retell(VISE)) };
 const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
-  keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }), vise: retell({ ...LATER, ...RETURNS.vise }),
+  keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }), vise: withLastJaw(retell({ ...LATER, ...RETURNS.vise })),
 };
 
 /** Again on an earlier map, before the boss has fallen that brings the tooth. */
@@ -279,7 +289,7 @@ const NO_TOOTH: Line = bellwether('New claim, driller. Same ore, same fuel gauge
 /** The same without the splinter. */
 const ONLY_BALLAST: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast still works. Press down while you fall in a deep shaft.');
 
-/** The messages of a run. All runs have the same ones, with the same bonuses, but the words change with what the driver had done before. */
+/** The messages of a run. All runs have the same ones, with the same bonuses, and only the Vise has one more, but the words change with what the driver had done before. */
 export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = winsToday(bossNumber, bossKinds)): readonly RadioMessage[] {
   const kind = bossKind(bossNumber, bossKinds);
   if (!isReturn(bossNumber, bossKinds, beatenBefore)) return FIRST_SETS[kind];
