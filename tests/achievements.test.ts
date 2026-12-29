@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../src/data/achievements';
 import { BOSS_KINDS, BOSS_NAMES, type BossKind } from '../src/data/bosses';
-import { ECHO } from '../src/data/echoes';
+import { ECHO, echoesAt } from '../src/data/echoes';
 import { ITEM_IDS, ITEMS } from '../src/data/items';
 import { JOB_KINDS, JOB_LEVEL, JOB_OPENS, type JobKind } from '../src/data/jobs';
 import { ORES, RELICS } from '../src/data/ores';
@@ -469,8 +469,12 @@ describe('the text of an achievement', () => {
       // The board also has equipment jobs, so the text names each kind.
       case 'everyJobReady': return ['the pay', ...JOB_KINDS.map((kind) => `the ${kind}`), 'waiting at the same time'];
       case 'outposts': return goal.all ? ['every outpost', 'in one run', `${word(OUTPOST.prices.length)} kits`] : ['an outpost'];
-      case 'echo': return [`an echo, a violet crystal from ${meters(ECHO.firstRow)} or deeper`];
-      case 'bigEcho': return [`${goal.amount} echoes`, 'a single crystal', ...(Math.max(...ECHO.worth) === goal.amount ? ['No crystal holds more'] : [])];
+      case 'echo': return ['an echo, a violet crystal with two rings around it', `from ${meters(ECHO.firstRow)} or deeper`];
+      case 'bigEcho': {
+        const pays = (drill: number): number => Array.from({ length: WORLD.soilRows }, (_, row) => row).findIndex((row) => echoesAt(row, drill) >= goal.amount);
+        const best = PARTS.drill.tiers.length - 1;
+        return [`${goal.amount} echoes`, 'a single crystal', pays(best - 1) < 0 ? 'the last drill' : 'no word for it', `at ${meters(pays(best))} or deeper`];
+      }
       case 'runEnded': return ['won or lost', 'at least one echo'];
       case 'topPart': return ['last tier of any part'];
       case 'everyPart': return ['every part', `tier ${goal.tier + 1} or better`];
