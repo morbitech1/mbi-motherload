@@ -208,6 +208,15 @@ describe('the direction of a press', () => {
       expect(nextDig(OFF, ...at(140), 0.02, ON_BOSS)).toEqual(OFF);
     });
 
+    it('goes on for a finger that rests, wherever the throat of the Listener takes the rig', () => {
+      const rests = { ...ON_BOSS, moved: 20 };
+      for (const degrees of [135, -120, 90, -90]) {
+        for (const dig of [DRILLS, { kind: 'down' }] as const) expect(nextDig(dig, ...at(degrees), 0.02, rests), `${dig.kind} ${degrees}`).toEqual(DRILLS);
+        for (const dig of [OFF, WAITING, { kind: 'new' }] as const) expect(nextDig(dig, ...at(degrees), 0.02, rests), `${dig.kind} ${degrees}`).toEqual(OFF);
+        expect(nextDig(DRILLS, ...at(degrees), 0.02, { ...ON_BOSS, moved: 30 })).toEqual(OFF);
+      }
+    });
+
     it('is over for good when the boss is gone from below the rig', () => {
       for (const isStanding of [true, false]) expect(nextDig(DRILLS, ...at(180), 0.02, { ...MOVES, isStanding })).toEqual(OFF);
       expect(secondsTo(DRILLS, 180)).toBe(Infinity);
@@ -941,7 +950,11 @@ describe('pressing on a boss', () => {
       pass(1 / 60);
       const { hp } = l;
       press(0, 1.5);
-      pass(1);
+      // Down stays held all the way, also while the throat takes the rig away from the finger.
+      for (let frame = 0; frame < 60; frame++) {
+        pass(1 / 60);
+        if (frame > 20) expect(game.rig.press, `column ${column}, frame ${frame}`).toBe('old');
+      }
       expect(game.rig).toMatchObject({ onBoss: true, action: { kind: 'free' } });
       expect(game.stats.tilesDug).toBe(0);
       const before = l.hp;
