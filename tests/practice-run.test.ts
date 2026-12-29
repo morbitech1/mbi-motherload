@@ -120,7 +120,7 @@ describe('a boss that the driver has met', () => {
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
     expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, cooling 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
+    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
     button('start').click();
     play(0.2);
     const g = currentGame();

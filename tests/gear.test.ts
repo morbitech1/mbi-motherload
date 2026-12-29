@@ -41,7 +41,7 @@ function reload(g: Game, change?: (data: Record<string, unknown>) => void): Game
 function atStep(id: PartId, step: number): Game {
   const g = plainGame();
   g.upgrades[id] = step;
-  // An engine job also needs a bay for its load, and a cooling job a hull for the magma.
+  // An engine job also needs a bay for its load, and a shield job a hull for the magma.
   if (id === 'engine') g.upgrades.bay = step;
   if (id === 'cooling') g.upgrades.hull = step;
   g.gear[id].step = step;
@@ -297,7 +297,7 @@ describe('equipment jobs', () => {
     for (const { at, goal } of STEPS) {
       if (goal.kind !== 'heat') continue;
       for (let cooling = at; cooling < PARTS.cooling.tiers.length; cooling++) for (const armor of [0, PERKS.armor.levels.length]) {
-        const what = `job ${at + 1} with cooling ${cooling + 1} and ${armor} levels of armor`;
+        const what = `job ${at + 1} with shield ${cooling + 1} and ${armor} levels of armor`;
         const make = (hull: number): Game => {
           const g = Object.assign(plainGame(), { perks: { ...NO_PERKS, armor } });
           Object.assign(g.upgrades, { cooling, hull });
@@ -306,7 +306,7 @@ describe('equipment jobs', () => {
         };
         const enough = PARTS.hull.tiers.findIndex((_, hull) => leftAfterMagma(make(hull), goal.count) >= 0.3);
         expect(enough, what).toBeGreaterThanOrEqual(0);
-        // The driver never has to buy a hull that is further than the cooling.
+        // The driver never has to buy a hull that is further than the shield.
         expect(enough, what).toBeLessThanOrEqual(at);
         for (const hull of PARTS.hull.tiers.keys()) {
           expect(tierNeeded(make(hull), 'cooling'), `${what}, hull ${hull + 1}`).toBe(hull >= enough ? null : PARTS.hull.tiers[enough]?.name);
@@ -324,9 +324,9 @@ describe('equipment jobs', () => {
     expect(gearToBringHome(g)).not.toContain('cooling');
     comeHome(g);
     expect(g.gear.cooling).toEqual({ step: 3, count: 0, ready: false });
-    // The board names the cooling first, because no hull helps without it.
+    // The board names the shield first, because no hull helps without it.
     g.upgrades.cooling = 2;
-    expect(tierNeeded(g, 'cooling')).toBe('Brine loop');
+    expect(tierNeeded(g, 'cooling')).toBe('Kiln wall');
   });
 
   it('are done only when the rig is home again, and the rock at once', () => {
@@ -752,7 +752,7 @@ describe('equipment jobs', () => {
     g.trip.tiles = 12;
     run(g, DT);
     const list = (game: Game): Record<string, string> => Object.fromEntries(openGearJobs(game).map(({ title, progress }) => [title, progress]));
-    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Read the heat at 100\u00a0m': '30 of 100\u00a0m' });
+    expect(list(g)).toMatchObject({ 'Dig 50 tiles on one tank': '12 of 50 tiles', 'Test the shield at 100\u00a0m': '30 of 100\u00a0m' });
     // The finished line and the one that waits for its part are not open.
     expect(openGearJobs(g)).toHaveLength(5);
     seenFrom(g, 10).fill(1, 0, 77);
@@ -762,7 +762,7 @@ describe('equipment jobs', () => {
     useItem(g, 'jerrycan');
     expect(list(g)['Dig 50 tiles on one tank']).toBe('Not on this trip. You had help.');
     comeHome(g);
-    expect(list(g)['Read the heat at 100\u00a0m']).toBe('Last trip: 30 of 100\u00a0m');
+    expect(list(g)['Test the shield at 100\u00a0m']).toBe('Last trip: 30 of 100\u00a0m');
     finishGear(g, 'bay');
     expect(list(g)['Bring home 7 units of ore']).toBe('Done. Collect your pay at the job board.');
   });
@@ -922,7 +922,7 @@ describe('a save with equipment jobs', () => {
     }
   });
 
-  it('from before the cooling jobs asked for a hull keeps the pay, and counts nothing for a job that is closed now', () => {
+  it('from before the shield jobs asked for a hull keeps the pay, and counts nothing for a job that is closed now', () => {
     const g = atStep('cooling', 3);
     g.upgrades.hull = 2;
     g.gear.cooling = { step: 3, count: 3, ready: true };

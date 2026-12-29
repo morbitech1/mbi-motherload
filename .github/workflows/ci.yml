@@ -39,6 +39,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # The reports that players send name it. For a pull request, github.sha is a merge that is on no branch.
+          VITE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: npm test
         # A failed build should not hide failed tests.
         if: ${{ !cancelled() }}
@@ -82,6 +85,8 @@ jobs:
         run: npm ci
       - if: ${{ env.READY == 'true' }}
         run: npm run build
+        env:
+          VITE_COMMIT: ${{ github.sha }}
       # The checks of two merges can finish in any order, and somebody can run an old job again.
       # Only the newest commit on master publishes, so neither puts an older version back.
       - if: ${{ env.READY == 'true' }}

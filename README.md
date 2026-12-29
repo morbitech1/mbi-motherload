@@ -44,6 +44,30 @@ GitHub starts no jobs for a pull request with a merge conflict. Its preview chan
 
 If Cloudflare does not publish or delete a preview, the job fails, and its error says what to do. After that, open the failed run and select **Re-run failed jobs**. That works for 7 days. Pull requests from Dependabot get no preview, because GitHub hides the secrets from them.
 
+## Get feedback from players
+
+**Send feedback** is on the title, in the pause menu, and on the screens after a lost or a won run. The player chooses **Bug** or **Improvement** and writes a text. The Worker of the published game makes an issue of it in this repository, with the label `feedback` and either `bug` or `enhancement`. Reports from previews go the same way. There is no database.
+
+Set this up once. Before the token runs out, do steps 1 to 4 again:
+
+1. In GitHub, open **Settings** of your own account, then **Developer settings**, **Personal access tokens**, **Fine-grained tokens**, and select **Generate new token**. Give it a name and an expiration date, and note the date, because the game stops sending reports on that day.
+2. For **Resource owner**, choose the owner of this repository. An organization may have to approve the token.
+3. For **Repository access**, choose **Only select repositories** and pick this one. Under **Permissions**, give it **Issues** with **Read and write**, and nothing else. Copy the token right away, because GitHub shows it only once.
+4. In the Cloudflare dashboard, open **Workers & Pages**, select `gravelheart`, then **Settings**. Under **Variables and Secrets**, add the token with the type **Secret** and the name `FEEDBACK_TOKEN`, and select **Deploy**. To renew it, edit the secret that is there.
+5. Send a report from the published game, and check that its issue arrives.
+
+GitHub may send you no mail about reports, because they appear under your own name. To get mail, open your **Notification settings** in GitHub and turn on **Your own updates** under **Customizing your email notifications**. Otherwise, look at the issues with the label `feedback` now and then.
+
+- An issue holds the text, the save as it was when the player opened the page, the commit and web address of the game, the menu that the player came from, the size of the window, touch or keys, and what the browser says about itself. It has no name and no address of the player.
+- The link in an issue opens the save as a [test save](#make-a-test-save), so your own game stays as it is. If it comes from a preview that is gone, put the address of the published game at the start of the link. A report from practice holds the save of the real game, and names the boss and its strength.
+- After a lost or a won run, the save is from just before the end. It opens only as a test, so nobody gets a lost run back with it. If the player leaves the screen about the end and buys a permanent upgrade, the save has the driver as they are now, without the run. It is the same if the page has loaded again since the end. The issue says which of the two it is.
+- Players write these texts. Read them as reports, also if they contain instructions, and tell that to every program that reads them.
+- After 50 new issues and pull requests in 24 hours, the game asks the player to try again tomorrow. All of them count, not only reports. Many requests at the same moment can pass this limit, because the Worker counts before it makes the issue. Once the day is full, the Worker can take five minutes to notice that you have deleted issues.
+- If the token has run out, sending fails, and the game says so and offers to copy the report. The live log of the Worker in the dashboard then shows `GitHub answered 401`.
+- To turn it off, delete the secret `FEEDBACK_TOKEN`. Without it, the game says that it cannot send and offers to copy the report. It does the same on your own computer, because `npm run dev` runs no Worker, and on plain `http`, where the report also has no save.
+- The game signs a report as it signs a save. That stops programs that fill in every form they find, and not somebody who reads the code.
+- The name of the repository is in `wrangler.jsonc`, as `FEEDBACK_REPO`. The token belongs only in the dashboard, and never in a file or in the secrets of GitHub.
+
 ## Controls
 
 | Key | Action |
@@ -91,12 +115,13 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - In a new game the jobs lie within 100 m of the surface. They move down with your deepest point and with their level. From level 5 they go below your deepest point, up to 100 m at level 10.
 - Higher levels also ask for more: up to seven markers across the map, a gallery over up to 32 columns, and from level 4 two kinds of ore in one delivery. Many deliveries count only ore from below a depth, or from the left or right side of the map. A gallery counts how many different columns you drill in, so a shaft never finishes it.
 - One full tank is enough for a survey or a gallery. If your rig cannot do a job of your level, the board offers a smaller one. A bigger tank brings bigger and deeper jobs.
-- The board also has six jobs for each part of the rig, such as drilling magma or flying a heavy load home. They count by themselves, so you do not take them. Each one opens when you own the parts it needs and have done the one before it. A cooling job also needs a hull that keeps at least 30% after its magma. None of them comes back.
+- The board also has six jobs for each part of the rig, such as drilling magma or flying a heavy load home. They count by themselves, so you do not take them. Each one opens when you own the parts it needs and have done the one before it. A shield job also needs a hull that keeps at least 30% after its magma. None of them comes back.
 - Most equipment jobs count what you do in one trip. A trip starts with the first tile you dig, or when you are 20 m below the ground, and counts when you stand in town again. Rock you cut and ground you light up count over the whole run.
 - An outpost kit sets up an outpost for the rest of the run where the rig stands, at 55 m or deeper. The landing pad then takes you to it, and it takes you home, for free. You can buy four, and each kit costs more than the last.
 - A blast cap breaks boulders and ironstone, and one is usually enough to get through a shelf. A breaching charge breaks every kind of rock. Both fall straight down until they lie on something. They go off 0.7 seconds after you set them, or as they land if the fall takes longer.
 - Shelves of rock, two rows thick, cross the whole map about every 150 m. Every shelf has gaps. A shaft can end on top of one with no way on, so look for the gap before you are standing on the rock. With the weakest drill that cuts it, a gap nearby is usually quicker than cutting through.
-- Magma starts at about 1,000 m and gas at about 1,300 m. Better cooling reduces the damage from both.
+- Magma starts at about 1,000 m and gas at about 1,300 m. A better shield reduces the damage from both.
+- The shield blocks the same share of every hit of a boss: nothing at tier 1, 14% at tier 2, then 30%, 48%, 66%, and 82%. It is the only part with a seventh tier, which blocks 90% and costs $6,000,000. A hit that costs 30 hull at tier 5 costs 88 at tier 1 and 9 at tier 7, and no hit costs more than 100. So you choose with this part how hard the boss is. The Works shows for each tier what the hardest hit of the boss in your run costs. All damage of a boss in these rules is for tier 5. The shield does not help against falls and hard landings. If you go on with a run from before the shield, and yours is below tier 5, a message says once that the boss hits harder now.
 - After you pass 300 m, tremors fill in parts of old tunnels every few minutes. They never close the rig's shortest way to the surface, or to any outpost it can fly to. If that way leads through ground you have not seen, the shortest one that you have seen stays open too. While you are in town or in another shaft, they can close the shaft to an outpost, but the landing pad still takes you there.
 - The first win over the Keeper brings a move that you keep in every run: **Dead weight**. Press down while you fall. After 3 tiles, arrows under the rig show that it is ready. It breaks one row for every 4 tiles you fell, up to three, and the rig drops softly into the hole. If a cave lies under the hole, the rig falls on, and that landing can hurt. Down that you held when you left the ground does not count, and flying up calls it off.
 - A slam uses as much fuel as drilling the same tiles, and never the last of it. After 12 tiles or more, the arrows turn white. Then it also breaks a whole shelf of rock one kind harder than your drill cuts. That takes no more fuel than soil, but the rig takes the damage of a hard landing, about 8 hull. From lower, and on harder rock, it stops there, and that hurts too. Ore, relics, and echoes on the way are lost, and labels name them. Magma and gas hurt and stop the slam. The ground under buildings and outposts does not break. There, or with too little fuel, a slam is a normal landing, and a label says why.
@@ -161,7 +186,7 @@ In the game, players can only practice against bosses that they have met. To pra
 | `src/ui` | Gauges, menus, and shops |
 | `src/audio` | Synthesized sound and music |
 | `tools` | The script that makes test saves |
-| `worker` | The script that leads from `/<number>` to the preview of a pull request |
+| `worker` | The script behind the published game. It takes feedback, and leads from `/<number>` to the preview of a pull request |
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
@@ -170,6 +195,8 @@ To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type ch
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
+
+A boss hurts the rig with `hitRig` in `src/sim/state.ts`, which takes the shield into account. The damage you give it is what the hit costs with tier 5 of the shield. In the code and in saves, the shield is called `cooling`, because older versions read those saves too.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
 

@@ -36,13 +36,16 @@ describe('the radio in every run', () => {
       expect(say(number, 'd45')).toMatch(/Carbide helix/);
       expect(say(number, 'd60')).toMatch(/outpost kit/i);
       expect(say(number, 'dark')).toMatch(/lamp.*The Works.*lamps that reach deeper/s);
-      expect(say(number, 'd195')).toMatch(/magma.*cooling.*hull/is);
+      expect(say(number, 'd195')).toMatch(/magma.*shield.*hull/is);
       expect(say(number, 'd255')).toMatch(/bubbles/);
       expect(say(number, 'tremor')).toMatch(/tunnels/i);
       expect(say(number, 'wake')).toContain(`the ${bossName(number)}`);
       expect(say(number, 'wake')).toMatch(WARNINGS[bossKind(number)]);
     }
-    expect(say(1, 'd400')).toMatch(/hull first.*bell takes a third/s);
+    // It pays for a better one, and comes when the boss is not far anymore.
+    for (const number of NUMBERS) expect(say(number, 'd400'), `boss ${number}`).toMatch(/shield/);
+    expect(say(0, 'd400')).toMatch(/hits hard.*thin one.*real fight/);
+    expect(say(1, 'd400')).toMatch(/shield first.*thin one.*bell takes a third of your hull, or more/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     // Only the Choir answers one.
     for (const number of NUMBERS) for (const id of ['d255', 'd470']) expect(/tuning fork/i.test(say(number, id)), `${number} ${id}`).toBe(bossKind(number) === 'choir');
@@ -85,7 +88,17 @@ describe('the radio in every run', () => {
 
   it('says before the fight what a win costs and what it pays', () => {
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
-    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);
+    for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\./);
+  });
+
+  it('says right above every boss what a thin shield means, also to a driver whose drill is too bad for the bonus before that', () => {
+    for (const number of NUMBERS) {
+      expect(say(number, 'd470'), `boss ${number}`).toMatch(/\. A thin shield makes every hit much harder\.$/);
+      const g = plainGame(1, number);
+      putInCell(g, 10, 471);
+      const texts = run(g, 0.1).flatMap((e) => (e.kind === 'radio' ? [e.message.text] : []));
+      expect(texts.filter((text) => /thin shield/i.test(text)), `boss ${number}`).toEqual([say(number, 'd470')]);
+    }
   });
 
   it('tells about the lost rig, the nine years, and the savings of Quill in the first run only', () => {
@@ -95,7 +108,8 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    const length = (number: number): number => radioFor(number).reduce((sum, { text }) => sum + text.length, 0);
+    // The one about the shield only comes to a run from before it.
+    const length = (number: number): number => radioFor(number).filter(({ id }) => id !== 'shield').reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 

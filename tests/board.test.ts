@@ -532,7 +532,8 @@ describe('the equipment jobs on the board', () => {
       open('jobs');
       const held = heldBy(row(id) ?? document.body);
       expect(held).toEqual(expect.arrayContaining(['All 6 jobs done', 'There is no more work of this kind in this run.']));
-      for (const [step, { name }] of PARTS[id].tiers.entries()) {
+      // The last tier of the shield has no job.
+      for (const [step, { name }] of PARTS[id].tiers.slice(0, GEAR[id].length).entries()) {
         game = begin(createGame(1));
         game.gear[id].step = step;
         open('jobs');
