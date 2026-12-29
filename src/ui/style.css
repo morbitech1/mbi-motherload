@@ -479,6 +479,7 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .grow { flex-basis: 120px; }
   body:has(#banner:not([hidden], .waiting)) .jobs { display: none; }
   .badge-detail { height: 164px; }
+  #screen .badge { scroll-margin-top: 218px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   .board { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: start; }
