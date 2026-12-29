@@ -14,7 +14,7 @@ const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*spines.*slams/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
-  listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
+  listener: /noise.*any side.*red arrow.*get out.*turns red.*hollow.*drill its throat.*quiet when the rumble stops.*not for long/is,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
@@ -47,7 +47,7 @@ describe('the radio in every run', () => {
       expect(say(number, 'd255')).toMatch(/keep a few charges/i);
       expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*a fifth more/is);
     }
-    expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet/);
+    expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet.*quiet for too long, it goes for your engine/);
   });
 
   it('tells about the ballast of Quill once the driver has it, and how to use it', () => {

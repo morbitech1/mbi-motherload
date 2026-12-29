@@ -40,6 +40,14 @@ function inFight(x = 15.5, bossNumber = 2, seed = 1): Game {
   return g;
 }
 
+/**
+ * Fixes the dice. With 0, the Listener answers the first noise, from below, and does all that it only does sometimes.
+ * With 0.99, it answers the third one, from the last side that it can take, and does none of that.
+ */
+function fixDice(g: Game, value: 0 | 0.99): Game {
+  return Object.assign(g, { rng: Object.assign(() => value, { state: 1 }) });
+}
+
 /** Makes the Listener do this now. */
 function act(g: Game, next: Act): Listener {
   const l = listenerOf(g);
@@ -218,7 +226,7 @@ describe('what the Listener hears', () => {
   };
 
   it('is the drill, the ballast, a charge, and its blast', () => {
-    const drill = inFight(25.5);
+    const drill = fixDice(inFight(25.5), 0);
     startDig(drill, { right: true });
     expect(heardBy(drill, DT)).toBe('drill');
     expect([kindOf(drill), listenerOf(drill).heard]).toEqual(['come', { x: expect.closeTo(25.6, 1), floor: FLOOR_ROW, what: 'drill' }]);
@@ -254,7 +262,7 @@ describe('what the Listener hears', () => {
   });
 
   it('is the last loud thing: a new noise draws it away until it shows where it comes up', () => {
-    const g = inFight(25.5);
+    const g = fixDice(inFight(25.5), 0);
     listenerOf(g).x = 2;
     startDig(g, { right: true });
     until(g, () => g.rig.action.kind !== 'digging');
@@ -282,7 +290,7 @@ describe('what the Listener hears', () => {
 
 describe('where and when it comes up', () => {
   it('shows its sign for more than a second, at the noise, and the arrow points there from below', () => {
-    const g = inFight(25.5);
+    const g = fixDice(inFight(25.5), 0);
     listenerOf(g).x = 20;
     startDig(g, { right: true });
     run(g, DT);
@@ -357,7 +365,7 @@ describe('where and when it comes up', () => {
 
 describe('its throat', () => {
   const hang = (x = 15.5): Game => {
-    const g = inFight(x);
+    const g = fixDice(inFight(x), 0.99);
     act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false });
     g.rig.mercy = LISTENER.burstSeconds + 0.1;
     run(g, LISTENER.burstSeconds + 0.05);
@@ -388,6 +396,7 @@ describe('its throat', () => {
     act(g, { kind: 'rise', left: DT, spot: spot(32), blind: false });
     run(g, LISTENER.burstSeconds + LISTENER.sinkSeconds + 0.1);
     expect(kindOf(g)).toBe('roam');
+    fixDice(g, 0);
     // At the edge of the hole, where the drill can call it.
     Object.assign(g.rig, { x: 33.5, y: ON_FLOOR, vx: 0, grounded: true });
     listenerOf(g).act.left = 1e6;
@@ -413,6 +422,7 @@ describe('its throat', () => {
   it.each([1, 2, 3, 4])('opens for a driver who goes by the first words over the radio in the first row, in world %d', (seed) => {
     const g = enterChamber(seed, 4);
     until(g, () => kindOf(g) === 'roam');
+    fixDice(g, 0);
     // Makes a noise, moves away, comes back once it is gone, and makes the next noise in the hole.
     startDig(g, { right: true });
     until(g, () => kindOf(g) === 'come');
@@ -505,11 +515,22 @@ describe('when the rumble stops', () => {
     return g;
   };
 
-  it('listens for 2 seconds, and says so', () => {
-    const g = listening();
-    expect(isRumbling(listenerOf(g))).toBe(false);
-    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(2, 1);
-    expect(isRumbling(listenerOf(g))).toBe(true);
+  it('listens for 1.5 to 3 seconds, and never says how long', () => {
+    const times = Array.from({ length: 40 }, (_, i) => {
+      const g = inFight();
+      g.rng.state = i * 7919;
+      act(g, { kind: 'roam', left: DT });
+      run(g, 1.5 * DT);
+      expect(isRumbling(listenerOf(g))).toBe(false);
+      const took = until(g, () => kindOf(g) !== 'listen');
+      expect(isRumbling(listenerOf(g))).toBe(true);
+      return took;
+    });
+    expect(LISTENER.listenSeconds).toEqual([1.5, 3]);
+    expect(Math.min(...times)).toBeGreaterThan(1.4);
+    expect(Math.min(...times)).toBeLessThan(1.8);
+    expect(Math.max(...times)).toBeGreaterThan(2.7);
+    expect(Math.max(...times)).toBeLessThan(3.1);
   });
 
   it('comes up right under the rig at any noise then, not at the noise', () => {
@@ -556,14 +577,19 @@ describe('when the rumble stops', () => {
     });
   });
 
-  it('forgives a dig that lasts longer than it listens, and hears it as bait after that', () => {
+  it('forgives a dig that lasts longer than it listens, and counts only the next one', () => {
     const g = inFight(25.5);
     g.upgrades.drill = 0;
     startDig(g, { right: true });
     if (g.rig.action.kind === 'digging') g.rig.action = { ...g.rig.action, duration: 5 };
-    act(g, { kind: 'listen', left: LISTENS, of: LISTENS });
+    act(g, { kind: 'listen', left: LISTENS, of: LISTENS }).heard = null;
     expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENS, 1);
-    run(g, 2 * DT);
+    fixDice(g, 0);
+    run(g, 0.5);
+    expect([kindOf(g), g.rig.action.kind, listenerOf(g).heard]).toEqual(['roam', 'digging', null]);
+    until(g, () => g.rig.action.kind !== 'digging', {}, 6);
+    startDig(g, { right: true });
+    run(g, DT);
     expect([kindOf(g), listenerOf(g).heard?.what]).toEqual(['come', 'drill']);
   });
 

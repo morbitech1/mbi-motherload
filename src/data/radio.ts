@@ -102,7 +102,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
-const LISTENER_WAKES = 'That is the Listener. Make some noise and move away. It comes from any side, and the red arrow shows which. In a hollow, drill its throat. Get out of all that turns red. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
+const LISTENER_WAKES = 'Make noise, and the Listener comes from any side. The red arrow shows which. Get out of all that turns red. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long.';
 
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {
@@ -117,7 +117,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And keep a few charges for the bottom. Whatever is down there likes loud things.'),
   d320: bellwether('1,600 meters. Bonus sent. The hum is gone from your microphone. Now it is more of a chewing.'),
   d400: quill('It moves when you dig, and it stops when you stop. So it hears you. Here is an advance from head office. Put it into the drill and the hull.'),
-  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open. Drill it then. It swallows charges too, and they hurt it a fifth more. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make some noise and move away. In a hollow it gets stuck with its throat open. Drill it then. If you are quiet for too long, it goes for your engine. It swallows charges too, and they hurt it a fifth more. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
@@ -181,9 +181,9 @@ const RETURNS = {
   listener: {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
-    d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Listener is down there again, and it is faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
-    half: quill('Half of it is gone. Now it lies, so trust the red arrow. After a miss, it comes again at once.'),
+    half: quill('Half of it is gone. Now it lies, so trust the red arrow. After a miss, it comes again.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;
