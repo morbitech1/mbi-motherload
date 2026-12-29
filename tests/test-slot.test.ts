@@ -235,6 +235,29 @@ it('asks about the own game also while a test is on the screen that the browser 
   button('title').click();
 });
 
+it('remembers the runs of the own game when an own save takes its place', async () => {
+  const [ended, older, other] = await Promise.all(([[7, 100], [5, 99], [21, 10]] as const).map(([seed, playTime]) => {
+    const store = makeStore();
+    saveGame(store, Object.assign(createGame(seed), { playTime }));
+    return sealSave(collectSave(store, false));
+  }));
+  await open(await testCode(43));
+  saveProfile(localStorage, { ...loadProfile(localStorage), endedSeeds: [7] });
+  saveGame(localStorage, Object.assign(createGame(5), { playTime: 100 }));
+  follow(other ?? '');
+  await until('Open this save?');
+  button('place').click();
+  expect(openPage).toHaveBeenCalledExactlyOnceWith(false);
+  for (const [code, says] of [[ended, 'already ended'], [older, 'going on later, not for going back']] as const) {
+    follow(code ?? '');
+    await until('Save not opened');
+    expect(text()).toContain(says);
+    button('back').click();
+  }
+  for (const key of real().keys()) localStorage.removeItem(key);
+  for (const [key, value] of OWNED) localStorage.setItem(key, value);
+});
+
 describe('the slot for test saves', () => {
   it('starts with the settings of the device, and writes only to keys of its own', () => {
     const device = makeStore();
