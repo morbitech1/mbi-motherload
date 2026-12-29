@@ -556,7 +556,7 @@ function parseDoing(value: Record<string, unknown>): Doing {
     case 'dash': return { kind, left: num(value, 'left', 0, WORLD.width), dir: parseWay(value['dir']), toRock: num(value, 'toRock') };
     case 'cross': return {
       kind, age: num(value, 'age'), guard: oneOf(value['guard'], GUARDS, 'guard'), shows: num(value, 'shows'), meets: num(value, 'meets'), late: num(value, 'late'),
-      slideTo: num(value, 'slideTo', 0, WORLD.width), falls: value['falls'] === true, outdone: value['outdone'] === true,
+      slideTo: num(value, 'slideTo', 0, WORLD.width), goal: num(value, 'goal', 0, WORLD.width), falls: value['falls'] === true, outdone: value['outdone'] === true,
     };
     case 'whirl': return { kind, left: num(value, 'left'), isFalse: value['isFalse'] === true };
     case 'rev': return { kind, left: num(value, 'left'), dir: parseWay(value['dir']) };

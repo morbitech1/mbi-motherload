@@ -68,7 +68,7 @@ export interface View {
   readonly dir: number;
   readonly rattles: boolean;
   readonly rocks: readonly { readonly x: number; readonly y: number; readonly lies: boolean }[];
-  readonly bombs: readonly { readonly x: number; readonly y: number }[];
+  readonly bombs: readonly { readonly x: number; readonly y: number; readonly lies: boolean }[];
 }
 
 export function look(u: Understudy): View {
@@ -76,7 +76,7 @@ export function look(u: Understudy): View {
   return {
     key: act, x: u.x, y: u.y, vx: u.vx, way: u.way, guard: guardOf(u), does: act.kind, trick: act.kind === 'sign' ? act.trick : null, dir: 'dir' in act ? act.dir : 0,
     rattles: act.kind === 'down' && act.left < UNDERSTUDY.rattleSeconds,
-    rocks: u.rocks.map(({ x, y, dust }) => ({ x, y, lies: dust > 0 })), bombs: u.bombs.map(({ x, y }) => ({ x, y })),
+    rocks: u.rocks.map(({ x, y, dust }) => ({ x, y, lies: dust > 0 })), bombs: u.bombs.map(({ x, y, on }) => ({ x, y, lies: on !== null })),
   };
 }
 
@@ -161,11 +161,12 @@ const toColumn = ({ rig }: Game, x: number, slack = 0.15): Partial<Controls> => 
   return { left: at > x + slack, right: at < x - slack };
 };
 
-/** The nearest column where nothing falls that they see. */
+/** The nearest column where nothing falls that they see. A bomb in the air can wait while rocks come down. */
 function clearColumn(from: number, view: View, sees: (sign: Sign) => boolean): number {
+  const bombs = view.bombs.filter(({ lies }) => lies || view.rocks.length === 0 || !sees('rocks'));
   const isClear = (x: number): boolean =>
     (!sees('rocks') || view.rocks.every((rock) => Math.abs(rock.x - x) > RIG.halfWidth + UNDERSTUDY.rockRadius + 0.12))
-    && (!sees('bombs') || view.bombs.every((bomb) => Math.abs(bomb.x - x) > RIG.halfWidth + UNDERSTUDY.bombReach + 0.25));
+    && (!sees('bombs') || bombs.every((bomb) => Math.abs(bomb.x - x) > RIG.halfWidth + UNDERSTUDY.bombReach + 0.25));
   for (let far = 0; far < WORLD.width; far += 0.15) for (const x of [from - far, from + far]) if (x > FIRST && x < LAST && isClear(x)) return x;
   return from;
 }

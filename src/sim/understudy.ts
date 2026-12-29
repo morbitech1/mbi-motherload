@@ -11,7 +11,7 @@ import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, typ
  * knock it onto its back.
  */
 export const UNDERSTUDY = {
-  hp: 1_150,
+  hp: 1_200,
   halfWidth: 1.4,
   halfHeight: 1,
   /** On its back, it is lower. */
@@ -31,25 +31,27 @@ export const UNDERSTUDY = {
    * They fall toward each other, and meet so many seconds after the rig turned over. What it does shows early in that
    * time: with a plate it comes for the rig, and with claws it slides aside by so many tiles.
    */
-  meetSeconds: [1, 1.15],
-  showSeconds: [0.1, 0.22],
+  meetSeconds: [1.05, 1.2],
+  showSeconds: [0.06, 0.16],
   /** Nothing of it touches the rig before this. */
   harmless: 0.75,
   slideTiles: [3, 4],
   slideSpeed: 5.5,
+  /** So long after they met, it steers to where the rig stood. */
+  passSeconds: 0.12,
   /** Then it puts its own weight down, and the driver was too slow. */
-  lateSeconds: [0.86, 0.98],
-  duelDamage: 32,
+  lateSeconds: [0.9, 1.02],
+  duelDamage: 34,
   /** Its body hurts less than its weight. */
   bumpDamage: 20,
 
   /** It lies on its back for so long, and rattles for the last part of that. Then it throws off whatever is on it. */
   downSeconds: 4,
   rattleSeconds: 0.9,
-  throwDamage: 22,
+  throwDamage: 32,
   drillDamagePerSecond: 9,
   /** Each time that it falls for a charge, it gets up sooner. */
-  fooledShare: 0.8,
+  fooledShare: 0.88,
   leastDown: 1.8,
   /** It lands on what is this close to its middle. */
   mineReach: 1.6,
@@ -66,7 +68,7 @@ export const UNDERSTUDY = {
   /** One of the gaps is this far from the rig. */
   gapTiles: [1.5, 4.5],
   gapEvery: 7,
-  rockDamage: 24,
+  rockDamage: 28,
   bombEvery: 0.55,
   bombLies: 0.9,
   bombReach: 2.1,
@@ -81,7 +83,7 @@ export const UNDERSTUDY = {
   /** How often it only pretends to. */
   falseChance: 0.35,
   /** It has so many attacks from its own side between two visits, or fewer. */
-  visitEvery: 2,
+  visitEvery: 1,
   /** On the side of the rig it revs up, and shoots along the ground through where the rig is. */
   revSeconds: 1,
   chargeSpeed: 15,
@@ -114,6 +116,8 @@ export type Act =
       readonly shows: number; readonly meets: number;
       /** With claws, its weight comes down at this time, and it slides to this column. */
       readonly late: number; readonly slideTo: number;
+      /** Where the rig stood when it turned over. It lands there, so a charge that the driver leaves behind is in its way. */
+      readonly goal: number;
       /** It has let go of its side. */
       falls: boolean;
       /** The weight of the rig came down first. */
@@ -273,6 +277,8 @@ function lieDown(u: Understudy): void {
 
 function knock(g: Game, u: Understudy, how: Knock): void {
   g.events.push({ kind: 'knockedOver', x: u.x, y: u.y, how });
+  // Its charges go out, and its rocks fall to dust, so the driver has it to themselves for a moment.
+  Object.assign(u, { rocks: [], bombs: [] });
   if (how === 'mine' || how === 'own') {
     lieDown(u);
     u.fooled += 1;
@@ -295,7 +301,7 @@ function startCross(g: Game, u: Understudy): void {
   const dir = u.x - slide < first ? 1 : u.x + slide > last ? -1 : g.rng() < 0.5 ? -1 : 1;
   u.act = {
     kind: 'cross', age: 0, guard: u.guard.what ?? 'claws', shows: between(g, U.showSeconds), meets: between(g, U.meetSeconds),
-    late: between(g, U.lateSeconds), slideTo: u.x + dir * slide, falls: false, outdone: false,
+    late: between(g, U.lateSeconds), slideTo: u.x + dir * slide, goal: g.rig.x, falls: false, outdone: false,
   };
 }
 
@@ -313,10 +319,9 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   const now = guardOf(u);
   if (now && now !== before) g.events.push({ kind: 'bossWindup', attack: now });
 
-  if (now === 'claws') {
-    u.vx = Math.sign(act.slideTo - u.x) * U.slideSpeed;
-    if (Math.abs(act.slideTo - u.x) < U.slideSpeed * dt) u.vx = 0;
-  } else if (!act.falls) u.vx = chase(g, u);
+  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, act.goal, dt);
+  else if (now === 'claws') u.vx = steer(u, act.slideTo, dt);
+  else if (!act.falls) u.vx = chase(g, u);
   else u.vx = approach(u.vx, 0, RIG.airDrag * dt);
   walk(u, dt);
 
@@ -328,6 +333,9 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   if (act.age >= U.harmless && isTouching(g, u)) meet(g, u, U.duelDamage);
 }
 
+/** The speed that takes it to a column in the air, and stops it there. */
+const steer = (u: Understudy, x: number, dt: number): number => (Math.abs(x - u.x) < U.slideSpeed * dt ? 0 : Math.sign(x - u.x) * U.slideSpeed);
+
 /** They touch. The weight of the rig wins against claws, and against nothing else. */
 function meet(g: Game, u: Understudy, damage: number): void {
   const { rig, flip: { pull } } = g;
@@ -336,10 +344,17 @@ function meet(g: Game, u: Understudy, damage: number): void {
     knock(g, u, u.act.kind === 'spent' ? 'roof' : 'duel');
     return;
   }
-  const isCalm = u.act.kind === 'spent' || (u.act.kind === 'whirl' && u.way === pull) || (u.act.kind === 'rev' && !rig.slamming);
+  // On its way home, it has no eyes for the rig.
+  const isHomeward = (u.act.kind === 'whirl' && u.way === pull) || (u.act.kind === 'leap' && u.way !== pull);
+  // A rig that falls away from the other side was just there with it.
+  const isLeaving = isAtHome(u) && u.way !== pull && rig.vy * pull >= 0;
+  const isCalm = isHomeward || isLeaving || u.act.kind === 'spent' || (u.act.kind === 'rev' && !rig.slamming);
   if (isCalm) return;
   hitRig(g, 'understudy', damage, (Math.sign(rig.x - u.x) || 1) * 7, -pull * 4);
 }
+
+/** It stands on its side, and does something from there. */
+const isAtHome = ({ act: { kind } }: Understudy): boolean => kind === 'mirror' || kind === 'sign' || kind === 'bombs' || kind === 'dash' || kind === 'whirl';
 
 // ---- How it moves ------------------------------------------------------------
 
@@ -567,11 +582,17 @@ function noticeTurn(g: Game, u: Understudy): void {
   switch (u.act.kind) {
     case 'wake': case 'mirror': case 'sign': case 'bombs': case 'dash': case 'whirl':
       // Outside of the chamber, it does not matter to it.
-      if (u.way === pull && isInArena(g)) startCross(g, u);
+      if (u.way === pull) { if (isInArena(g)) startCross(g, u); }
+      // It wanted to go home, and it is there now.
+      else if (u.act.kind === 'whirl') rest(g, u);
       return;
     case 'cross':
       // The driver turned back at once. It stays where it is, if it still can.
       if (!u.act.falls) rest(g, u);
+      return;
+    case 'leap':
+      // It was on its way home, and home is the other side now.
+      if (u.way === pull) u.way = pull > 0 ? -1 : 1;
       return;
     default: return;
   }
@@ -629,7 +650,7 @@ export function stepUnderstudy(g: Game, u: Understudy, drilling: boolean, dt: nu
   stepRocks(g, u, dt);
   stepBombs(g, u, dt);
   const { act } = u;
-  if ((act.kind === 'mirror' || act.kind === 'sign' || act.kind === 'bombs' || act.kind === 'dash' || act.kind === 'whirl') && isTouching(g, u)) meet(g, u, U.bumpDamage);
+  if (isAtHome(u) && isTouching(g, u)) meet(g, u, U.bumpDamage);
   else if ((act.kind === 'rev' || act.kind === 'charge' || act.kind === 'spent') && isTouching(g, u)) meet(g, u, U.chargeDamage);
   if (!drilling || !g.rig.onBoss || !isLying(u)) return;
   hurtUnderstudy(g, u, U.drillDamagePerSecond * partValue(g, 'drill') * dt);
