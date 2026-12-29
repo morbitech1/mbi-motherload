@@ -8,7 +8,7 @@ import { cashIn, loadProfile, newRun } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame } from '../src/sim/state';
 import { putInCell } from './helpers';
-import { begin, button, currentGame, fitWindow, menuTitle, play, reload, tap } from './page';
+import { begin, button, css, currentGame, fitWindow, menuTitle, play, reload, tap } from './page';
 
 const PROFILE = 'gravelheart.profile';
 const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .map-card')];
@@ -67,6 +67,22 @@ describe('the choice of a map', () => {
       ['The Narrows', 'Locked', 'Beat the boss of Hush Moor.'],
       ['Mirror Flats', 'Locked', 'Beat the boss of the Narrows.'],
     ]);
+  });
+
+  it.each([0, 1, 2, 3, 4, 5])('shows all five maps in the order of their bosses, and with the first %i bosses beaten, the map after those is open too', (wins) => {
+    openTitle({ bosses: Object.fromEntries(BOSS_KINDS.slice(0, wins).map((kind) => [kind, { wins: 1, strengths: 1 }])) });
+    button('new').click();
+    expect(cards().map((card) => words(card)[0])).toEqual(BOSS_KINDS.map((kind) => MAPS[kind].name));
+    expect(cards()).toHaveLength(5);
+    const open = Math.min(wins + 1, 5);
+    expect(cards().map((card) => card.matches('button'))).toEqual(BOSS_KINDS.map((_, i) => i < open));
+    expect(cards().map((card) => words(card)[1] === 'Locked')).toEqual(BOSS_KINDS.map((_, i) => i >= open));
+  });
+
+  it('has a column for every map on a wide screen, so that none lies in a row of its own', () => {
+    // The page of the tests has no size, so this reads the styles.
+    const wide = /@media \(min-width: 1240px\) \{[\s\S]*?\.map-list \{ grid-template-columns: repeat\((\d+),/.exec(css);
+    expect(Number(wide?.[1])).toBe(BOSS_KINDS.length);
   });
 
   it('counts the wins for each boss', () => {

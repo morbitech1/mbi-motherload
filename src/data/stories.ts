@@ -33,7 +33,7 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     '"It learned nothing," Quill says. "It still comes when you knock." Bellwether has your next claim ready, and it is already humming.',
   ]],
   understudy: [[
-    'The stone rig drops off the ceiling and does not get up. It has every dent of yours, also the one from this morning. You open the hatch. There is a seat, and nobody has ever sat in it.',
+    'The stone rig lies on its back and does not get up again. It has every dent of yours, also the one from this morning. You open the hatch. There is a seat, and nobody has ever sat in it.',
     '"Now I get it," Quill says. "The rig, the bells, the throat, the jaws. That was all the same stone. It copied whatever came down. I was the first one who stayed, so it began with me."',
     'Bellwether has read the whole file by now. "Nobody ever went down there twice before you," they say. "I think it was glad about the company."',
     'You file the claim as empty. Then Quill rubs the gray dust of the stone rig into your hull. It takes the finish and keeps it. "Now it cannot tell you apart either," they say.',
