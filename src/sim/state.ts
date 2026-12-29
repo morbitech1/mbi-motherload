@@ -149,7 +149,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'feint' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'feint' | 'shake' | 'bite' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }
@@ -161,6 +161,8 @@ export type GameEvent =
   | { readonly kind: 'stirred'; readonly x: number; readonly y: number; readonly times: number }
   /** The Listener breaks out of the ground, over the floor at this row. `stuck` says that it hangs there with its throat open. */
   | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly stuck: boolean; readonly isNew: boolean }
+  /** It shakes its head, and hits what is beside its throat. */
+  | { readonly kind: 'thrash'; readonly x: number; readonly y: number }
   /** Its throat snaps shut. */
   | { readonly kind: 'snap'; readonly x: number; readonly y: number }
   /** It hit the rig. */

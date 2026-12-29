@@ -152,6 +152,10 @@ export class Effects {
         if (event.isNew) this.label(event.x, event.y - 1.5, 'New hollow', '#efe6d2', 1.8);
         this.addShake(0.35);
         return;
+      case 'thrash':
+        for (const side of [-1, 1]) this.burst(event.x + side * 2.6, event.y - 0.6, 16, ['#b58aa0', '#efe6d2'], 6);
+        this.addShake(0.3);
+        return;
       case 'snap':
         this.burst(event.x, event.y - 0.5, 18, ['#fffaf0', '#efe6d2'], 5, { gravity: 5 });
         this.addShake(0.15);

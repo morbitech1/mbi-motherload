@@ -102,7 +102,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the Listener can hear anything. A longer text covers the fight on a small screen. */
-const LISTENER_WAKES = 'That is the Listener. Make some noise and move away. It comes from any side, and the red arrow shows which. In a hollow, drill its throat. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
+const LISTENER_WAKES = 'That is the Listener. Make some noise and move away. It comes from any side, and the red arrow shows which. In a hollow, drill its throat. Get out of all that turns red. Be quiet when the rumble stops, but not for long, or it goes for your engine.';
 
 /** The run after the lid came off, with the Listener at the bottom. */
 const LISTENER: Readonly<Record<MessageId, Line>> = {
@@ -183,7 +183,7 @@ const RETURNS = {
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
     d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
-    half: quill('Half of it is gone, so now it lies about its side. Trust the red arrow. And when it misses, it comes again at once.'),
+    half: quill('Half of it is gone. Now it lies, so trust the red arrow. After a miss, it comes again at once.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;

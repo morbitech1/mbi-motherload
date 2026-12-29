@@ -23,8 +23,10 @@ export const LISTENER = {
   /** From the left and from the right, it takes this many rows, and goes this many columns past the middle one. */
   tall: 3,
   past: 1,
-  /** It only comes from a side with this many rows or columns of ground behind the place, and that ground may have one gap. So a tunnel is a way out, and not a way in. */
+  /** It only comes from a side with this many rows or columns of ground in one piece, with one gap at most. */
   behind: 2,
+  /** From the left and from the right, it can cross this many open columns first. So it comes through a hollow too, but not through a long tunnel. */
+  crosses: 7,
   /** It never comes from the same side more often than this in a row. */
   sameSide: 2,
   /** Half the width of its open throat. */
@@ -59,6 +61,11 @@ export const LISTENER = {
   gapeSeconds: 4,
   /** For so long before its throat snaps shut, it trembles. */
   closeSeconds: 0.9,
+  /** In this share of the times that it hangs there, it shakes its head once. That hits everything beside its throat, up to `shakeReach` columns away. */
+  shakeShare: 0.65,
+  shakeSign: 0.85,
+  shakeSeconds: 0.25,
+  shakeReach: 3,
   sinkSeconds: 0.9,
   damage: 30,
   /** A place is a hollow with this many open cells in the 3 by 3 over its floor. */
@@ -94,8 +101,8 @@ export type Act =
   /** The sign before it bursts out. `blind` is for when it goes for the engine. Then it keeps its throat shut. */
   | { kind: 'rise'; left: number; readonly spot: Spot; readonly blind: boolean }
   | { kind: 'burst'; left: number; readonly spot: Spot; readonly stuck: boolean; readonly again: boolean; readonly blind: boolean }
-  /** It hangs in a hollow with its throat open. */
-  | { kind: 'gape'; left: number; readonly spot: Spot }
+  /** It hangs in a hollow with its throat open. It shakes its head when so many seconds are left, or never if that is 0. */
+  | { kind: 'gape'; left: number; readonly spot: Spot; readonly shakeAt: number }
   /** Goes back into the ground, and comes `again` for the rig, from another side, if it is frantic and has missed. */
   | { kind: 'sink'; left: number; readonly spot: Spot; readonly again: boolean };
 
@@ -186,6 +193,44 @@ export function pathOf(spot: Spot): Area {
 export const listenerPlatforms = ({ act }: Listener): readonly Platform[] =>
   (act.kind === 'gape' ? [{ left: middleOf(act.spot) - LISTENER.throat, right: middleOf(act.spot) + LISTENER.throat, top: act.spot.floor }] : []);
 
+/** What it does while it hangs there. Its own signs show in `shaking` and in `closing`, and they ask for opposite things. */
+export type Throat = 'open' | 'shaking' | 'shakes' | 'closing';
+export function throatOf({ left, shakeAt }: Extract<Act, { kind: 'gape' }>): Throat {
+  if (left <= LISTENER.closeSeconds) return 'closing';
+  if (left > shakeAt + LISTENER.shakeSign || left <= shakeAt - LISTENER.shakeSeconds) return 'open';
+  return left > shakeAt ? 'shaking' : 'shakes';
+}
+
+/** What it hits when its throat snaps shut. */
+export const biteOf = (spot: Spot): Area => ({ left: middleOf(spot) - 1.5, right: middleOf(spot) + 1.5, top: spot.floor - 1.6, bottom: spot.floor + 1 });
+
+/** What it hits when it shakes its head: both sides of its throat, but not what stands in it. */
+export function shakeOf(spot: Spot): readonly [Area, Area] {
+  const [near, far] = [LISTENER.throat + 0.3, LISTENER.throat + 0.3 + LISTENER.shakeReach];
+  const rows = { top: spot.floor - LISTENER.tall, bottom: spot.floor };
+  return [{ ...rows, left: middleOf(spot) - far, right: middleOf(spot) - near }, { ...rows, left: middleOf(spot) + near, right: middleOf(spot) + far }];
+}
+
+/** The arrow points down for the throat, and out to the side for the shaking. So it always points away from where the rig is safe. */
+function dangersOfThroat(rig: Game['rig'], act: Extract<Act, { kind: 'gape' }>): readonly Danger[] {
+  const { spot, left, shakeAt } = act;
+  const throat = throatOf(act);
+  switch (throat) {
+    case 'open': return [];
+    case 'closing': return [{ ...sourceOf({ ...spot, side: 'below' }, rig.x, rig.y), soon: left, what: act }];
+    case 'shaking':
+    case 'shakes': {
+      const way = rig.x < middleOf(spot) ? -1 : 1;
+      const far = Math.max(Math.abs(rig.x - middleOf(spot)), LISTENER.throat + LISTENER.shakeReach) + BEHIND;
+      return [{ x: middleOf(spot) + way * far, y: rig.y, soon: Math.max(0, left - shakeAt), what: spot }];
+    }
+    default: {
+      const _exhaustive: never = throat;
+      return _exhaustive;
+    }
+  }
+}
+
 /** So far behind the place and the rig is what the arrow points to, so it always shows the side. */
 const BEHIND = 2.5;
 function sourceOf(spot: Spot, x: number, y: number): { readonly x: number; readonly y: number } {
@@ -208,8 +253,7 @@ export function listenerDangers({ rig }: Game, { act }: Listener): readonly Dang
     case 'feint': return [{ ...sourceOf(act.spot, rig.x, rig.y), soon: act.left + LISTENER.minSign, what: act.spot }];
     case 'rise':
     case 'burst': return [{ ...sourceOf(act.spot, rig.x, rig.y), soon: act.left, what: act.spot }];
-    // The throat is under the rig then, whatever side it came from.
-    case 'gape': return act.left > LISTENER.closeSeconds ? [] : [{ ...sourceOf({ ...act.spot, side: 'below' }, rig.x, rig.y), soon: act.left, what: act }];
+    case 'gape': return dangersOfThroat(rig, act);
     case 'wake':
     case 'roam':
     case 'listen':
@@ -275,8 +319,14 @@ function hasGround(world: World, spot: Spot): boolean {
   switch (spot.side) {
     case 'below': return true;
     case 'above': return top - LISTENER.behind >= CEILING && isPacked({ left, right, top: top - LISTENER.behind, bottom: top });
-    case 'left': return left - LISTENER.behind >= 0 && isPacked({ left: left - LISTENER.behind, right: left, top, bottom });
-    case 'right': return right + LISTENER.behind <= world.width && isPacked({ left: right, right: right + LISTENER.behind, top, bottom });
+    case 'left':
+    case 'right':
+      for (let far = 0; far <= LISTENER.crosses; far++) {
+        const from = spot.side === 'left' ? left - far - LISTENER.behind : right + far;
+        if (from < 0 || from + LISTENER.behind > world.width) return false;
+        if (isPacked({ left: from, right: from + LISTENER.behind, top, bottom })) return true;
+      }
+      return false;
     default: {
       const _exhaustive: never = spot.side;
       return _exhaustive;
@@ -392,7 +442,7 @@ function swallow(g: Game, l: Listener, spot: Spot): void {
   }
 }
 
-/** Which way it throws the rig: out of its way if it comes from a side, and otherwise off its middle. */
+/** Which way it throws the rig: ahead of it if it comes from a side, and otherwise off its middle. */
 function throwOf({ rig }: Game, spot: Spot): number {
   switch (spot.side) {
     case 'left': return 1;
@@ -468,6 +518,22 @@ function rise(g: Game, l: Listener, seconds: number, spot: Spot, blind: boolean)
   return { kind: 'rise', left: sign(g, l, seconds), spot, blind };
 }
 
+function gape(g: Game, spot: Spot): Act {
+  const { gapeSeconds, closeSeconds, shakeSign, shakeSeconds, shakeShare } = LISTENER;
+  // Between the two signs, and after the head comes out, there is a moment to see what is next.
+  const shakeAt = g.rng() < shakeShare ? between(g, [closeSeconds + shakeSeconds + 0.4, gapeSeconds - shakeSign - 0.4]) : 0;
+  return { kind: 'gape', left: gapeSeconds, spot, shakeAt };
+}
+
+/** The sounds of its throat, and the hit when it shakes its head. */
+function stepThroat(g: Game, act: Extract<Act, { kind: 'gape' }>, before: Throat): void {
+  const now = throatOf(act);
+  if (now === 'shakes') for (const area of shakeOf(act.spot)) strike(g, { ...act.spot, side: 'below' }, area, false);
+  if (now === before) return;
+  if (now === 'shaking' || now === 'closing') g.events.push({ kind: 'bossWindup', attack: now === 'shaking' ? 'shake' : 'bite' });
+  if (now === 'shakes') g.events.push({ kind: 'thrash', x: middleOf(act.spot), y: act.spot.floor });
+}
+
 interface Plan {
   readonly seconds: number;
   readonly blind: boolean;
@@ -509,10 +575,10 @@ function nextAct(g: Game, l: Listener, act: Act): Act {
     case 'feint': return rise(g, l, LISTENER.quickSeconds, act.spot, false);
     case 'rise': return burst(g, l, act.spot, act.blind);
     case 'burst':
-      return act.stuck ? { kind: 'gape', left: LISTENER.gapeSeconds, spot: act.spot } : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: act.again };
+      return act.stuck ? gape(g, act.spot) : { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: act.again };
     case 'gape':
       g.events.push({ kind: 'snap', x: middleOf(act.spot), y: act.spot.floor });
-      strike(g, act.spot, { left: middleOf(act.spot) - 1.5, right: middleOf(act.spot) + 1.5, top: act.spot.floor - 1.6, bottom: act.spot.floor + 1 }, false);
+      strike(g, { ...act.spot, side: 'below' }, biteOf(act.spot), false);
       caveIn(g, act.spot);
       return { kind: 'sink', left: LISTENER.sinkSeconds, spot: act.spot, again: false };
     case 'sink':
@@ -549,7 +615,9 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
 
   hearDrill(g, l);
   const { act } = l;
+  const throat = act.kind === 'gape' ? throatOf(act) : 'open';
   act.left -= dt;
+  if (act.kind === 'gape') stepThroat(g, act, throat);
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
   if (act.kind === 'burst') strike(g, act.spot, pathOf(act.spot), act.blind);

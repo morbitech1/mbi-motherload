@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
-import { boxOf, isRumbling, LISTENER, pathOf, type Listener, type Spot } from '../sim/listener';
+import { biteOf, boxOf, isRumbling, LISTENER, pathOf, shakeOf, throatOf, type Act, type Area, type Listener, type Spot } from '../sim/listener';
 import type { Game, Rig } from '../sim/state';
 import { isSolid, type World } from '../sim/world';
 import { clamp, hash2, pick } from '../util';
@@ -55,7 +55,7 @@ function restOf({ side }: Spot, { long }: Way): number {
   }
 }
 
-/** How many tiles it is out of the ground, how wide its jaws are open, and how much it trembles. The last two go from 0 to 1. */
+/** How many tiles it is out of the ground, how wide its jaws are open from 0 to 1, and how many tiles its head moves to each side. */
 interface Pose { readonly spot: Spot; readonly out: number; readonly open: number; readonly tremble: number }
 
 function poseOf({ act, mode }: Listener): Pose | null {
@@ -67,7 +67,7 @@ function poseOf({ act, mode }: Listener): Pose | null {
     case 'burst': return { spot: act.spot, out: way.long - 1, open: act.stuck ? 0.75 : 0.25, tremble: 0 };
     case 'gape': {
       const closing = clamp(1 - act.left / LISTENER.closeSeconds, 0, 1);
-      return { spot: act.spot, out: rest, open: 1 - closing * 0.25, tremble: closing > 0 ? 1 : 0 };
+      return { spot: act.spot, out: rest, open: 1 - closing * 0.45, tremble: closing > 0 ? 0.07 : throatOf(act) === 'shakes' ? 0.45 : 0 };
     }
     case 'sink': return { spot: act.spot, out: rest + (act.left / LISTENER.sinkSeconds - 1) * (rest + 1.6), open: 0, tremble: 0 };
     case 'feint':
@@ -167,7 +167,7 @@ export function drawListener(ctx: Ctx, l: Listener, time: number): void {
   const { left, right, top, bottom } = pathOf(spot);
   const way = wayOf(spot);
   const flash = l.hurtFlash > 0;
-  const head = at(way, out, tremble * Math.sin(time * 70) * 0.07);
+  const head = at(way, out, tremble * Math.sin(time * 70));
   ctx.save();
   ctx.beginPath();
   // Its jaws reach a bit over the edges of its hole. The bottom of the chamber hides the rest of it.
@@ -298,26 +298,13 @@ function drawHeading(ctx: Ctx, way: Way, rig: Rig, time: number, color: string):
 /** All of its way turns red, and the place that it is about to fill gets full from the side that it comes from. If it comes `blind`, its teeth are shut. */
 function drawSign(ctx: Ctx, { rig, world }: Game, spot: Spot, part: number, time: number, blind: boolean): void {
   const way = wayOf(spot);
-  const { left, right, top, bottom } = boxOf(spot);
   const color = blind ? PALE : '#ff8f80';
   ctx.fillStyle = `${RED}${0.17 + 0.07 * Math.sin(time * 24)})`;
   fillWay(ctx, way, -way.back, way.long);
   fillWay(ctx, way, -way.back, part * way.long);
   drawCracks(ctx, world, spot, way, part * way.long, blind ? PALE : '#ffb08a');
   drawHeading(ctx, way, rig, time, color);
-  // The corners of the place, so it is clear how far away is far enough.
-  ctx.lineWidth = 0.12;
-  ctx.strokeStyle = color;
-  for (const [x, side] of [[left, 1], [right, -1]] as const) {
-    ctx.beginPath();
-    ctx.moveTo(x + side * 0.5, top);
-    ctx.lineTo(x, top);
-    ctx.lineTo(x, top + 0.6);
-    ctx.moveTo(x, bottom - 0.6);
-    ctx.lineTo(x, bottom);
-    ctx.lineTo(x + side * 0.5, bottom);
-    ctx.stroke();
-  }
+  drawCorners(ctx, boxOf(spot), color);
   if (!blind) return;
   for (const [width, ink] of [[0.26, INK], [0.12, TOOTH]] as const) {
     ctx.beginPath();
@@ -342,12 +329,41 @@ function drawLie(ctx: Ctx, world: World, spot: Spot, part: number, time: number)
   drawCracks(ctx, world, spot, way, reach, '#ffb08a');
 }
 
+/** The corners of an area, so it is clear how far away is far enough. */
+function drawCorners(ctx: Ctx, { left, right, top, bottom }: Area, color: string): void {
+  ctx.lineWidth = 0.12;
+  ctx.strokeStyle = color;
+  for (const [x, side] of [[left, 1], [right, -1]] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x + side * 0.5, top);
+    ctx.lineTo(x, top);
+    ctx.lineTo(x, top + 0.5);
+    ctx.moveTo(x, bottom - 0.5);
+    ctx.lineTo(x, bottom);
+    ctx.lineTo(x + side * 0.5, bottom);
+    ctx.stroke();
+  }
+}
+
+/** What its open throat is about to do. All that turns red gets hit, so the throat is red before it snaps shut, and both sides of it are before it shakes its head. */
+function drawThroatSign(ctx: Ctx, act: Extract<Act, { kind: 'gape' }>, time: number): void {
+  const throat = throatOf(act);
+  if (throat === 'open') return;
+  const areas = throat === 'closing' ? [{ ...biteOf(act.spot), bottom: act.spot.floor }] : shakeOf(act.spot);
+  for (const area of areas) {
+    ctx.fillStyle = `${RED}${throat === 'shakes' ? 0.6 : 0.34 + 0.1 * Math.sin(time * 24)})`;
+    ctx.fillRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+    drawCorners(ctx, area, '#ff8f80');
+  }
+}
+
 /** The signs of it. These go over the darkness, because the lamp does not reach most of them. */
 export function drawListenerSigns(ctx: Ctx, g: Game, l: Listener, time: number): void {
   if (l.mode !== 'fighting') return;
   const { act } = l;
   if (act.kind === 'wake' || act.kind === 'roam' || act.kind === 'come' || act.kind === 'listen') drawGroundLines(ctx, l, g.rig, time);
   drawHeard(ctx, l, time);
+  if (act.kind === 'gape') drawThroatSign(ctx, act, time);
   if (act.kind === 'feint') drawLie(ctx, g.world, act.lie, clamp(1 - act.left / LISTENER.feintSeconds, 0, 1), time);
   if (act.kind === 'rise') drawSign(ctx, g, act.spot, clamp(1.15 - act.left / LISTENER.riseSeconds, 0.15, 1), time, act.blind);
 }

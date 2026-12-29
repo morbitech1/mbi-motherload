@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, feint: 190 } as const satisfies Record<Windup, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, feint: 190, shake: 480, bite: 60 } as const satisfies Record<Windup, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -223,6 +223,7 @@ export class Sound {
       case 'shock': this.hiss(420, 0.7, 0.9); this.tone(60, 240, 0.4, 0.5, 'sawtooth'); return;
       case 'stirred': this.tone(48 + 22 * event.times, 70 + 34 * event.times, 0.45, 0.3, 'sawtooth'); return;
       case 'burst': this.hiss(800, 0.6, 0.9); this.tone(60, 200, 0.35, 0.6, 'sawtooth'); return;
+      case 'thrash': this.hiss(900, 0.35, 0.8); this.tone(150, 60, 0.25, 0.5, 'sawtooth'); return;
       case 'snap': this.tone(1_200, 300, 0.09, 0.3, 'square'); this.hiss(500, 0.3, 0.6); return;
       case 'caveIn': this.hiss(260, 0.9, 0.6); return;
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
