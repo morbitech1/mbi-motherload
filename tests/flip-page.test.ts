@@ -12,7 +12,7 @@ import { maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, play, playSlowFrame, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 vi.mock('../src/render/rigArt', { spy: true });
 
@@ -232,7 +232,12 @@ describe('a finger on the game while the rig is upside down', () => {
     const rig = rigOnScreen();
     find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: rig.x + x * rig.tile, clientY: rig.y + y * rig.tile, pointerId: 11, pointerType: 'touch', isPrimary: true }));
   };
-  beforeEach(() => { document.body.classList.add('touch', 'joypad-away'); });
+  beforeEach(() => {
+    // After a few presses, the page takes this way of steering for a habit, and says so. A touch of the joypad ends that.
+    find('.stick').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 12, pointerType: 'touch', isPrimary: true }));
+    find('.stick').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 12, pointerType: 'touch', isPrimary: true }));
+    document.body.classList.add('touch', 'joypad-away');
+  });
 
   it('digs up with a press right above the rig, and flies down with one below it', () => {
     openUp(6);
@@ -259,8 +264,36 @@ describe('a finger on the game while the rig is upside down', () => {
     play(0.3);
     expect(game.rig.thrusting).toBe(false);
     hang();
-    expect(Math.floor(game.rig.y)).toBe(ROW - 6);
+    // It does not go on up there either.
+    play(1);
+    expect([Math.floor(game.rig.y), isOpen(ROW - 7)]).toEqual([ROW - 6, false]);
     point('pointerup', 0, 2);
+  });
+
+  it('brakes the fall back with the finger that drilled into the ceiling a moment ago', () => {
+    openUp(20);
+    press();
+    hang();
+    point('pointerdown', 0, -2);
+    playUntil(() => isOpen(ROW - 21), 2);
+    Object.assign(game.flip, { left: 0.3 });
+    playUntil(() => game.flip.pull > 0);
+    play(0.5);
+    expect([game.rig.thrusting, game.rig.slamming]).toEqual([true, false]);
+    point('pointerup', 0, -2);
+  });
+
+  it('waits for the next frame if gravity turns within a slow one', () => {
+    openUp(20);
+    // The camera has to get there first.
+    play(1);
+    point('pointerdown', 0, -4);
+    playUntil(() => game.rig.vy < -3, 2);
+    press();
+    playSlowFrame(0.1);
+    // What flew up before would push the rig down now.
+    expect([game.flip.pull, game.rig.thrusting]).toEqual([-1, false]);
+    point('pointerup', 0, -4);
   });
 });
 

@@ -3,7 +3,7 @@ import { DIG, FLIP, RIG, WORLD } from '../src/config';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { dangerAt } from '../src/sim/boss';
 import { askFlip } from '../src/sim/flip';
-import { step } from '../src/sim/game';
+import { step, useItem } from '../src/sim/game';
 import { KEEPER } from '../src/sim/keeper';
 import { LISTENER, type Act, type Side, type Spot } from '../src/sim/listener';
 import { isInGround, soilSeconds } from '../src/sim/rig';
@@ -70,8 +70,20 @@ describe('the Listener, for a rig that falls up', () => {
       const g = turned(inShaft(MIDDLE - 3, MIDDLE + 3, MIDDLE - 3 + RIG.halfHeight), left);
       const seconds = signOf(g, spot(MIDDLE + 4, 'below'));
       expect(hasWayOut(g, {}), `${left} s left`).toBe(true);
-      // The dig that still goes on when the turn ends comes first.
-      expect(seconds).toBeGreaterThan(left + soilSeconds(g, MIDDLE) * DIG.looseShare + LISTENER.seeSeconds);
+      expect(seconds).toBeGreaterThan(left + LISTENER.seeSeconds);
+    }
+  });
+
+  it('counts the dig into the ceiling that still goes on when the turn ends', () => {
+    for (const drill of [2, 3]) {
+      const g = turned(inShaft(MIDDLE - 1, MIDDLE + 3, MIDDLE - 1 + RIG.halfHeight, drill), 0.2);
+      until(g, () => g.rig.action.kind === 'digging', { down: true }, 0.2);
+      const { left } = g.flip;
+      const seconds = signOf(g, spot(MIDDLE + 4, 'below'), { down: true });
+      // After that, it falls to the floor of the shaft and digs to the side.
+      const back = signOf(inShaft(MIDDLE - 1, MIDDLE + 3, MIDDLE - 1 + RIG.halfHeight, drill), spot(MIDDLE + 4, 'below'));
+      expect(seconds).toBeGreaterThan(left + back + soilSeconds(g, MIDDLE) * DIG.looseShare - 0.1);
+      expect(hasWayOut(g, { down: true }), `drill ${drill}`).toBe(true);
     }
   });
 
@@ -84,7 +96,7 @@ describe('the Listener, for a rig that falls up', () => {
 
   it('knows that there is no way out under the floor, whatever is open above the chamber', () => {
     const signWith = (isOpen: boolean): Act => {
-      const g = turned(inShaft(FLOOR - 3, FLOOR - 1, FLOOR - 1.5));
+      const g = turned(inShaft(FLOOR - 2, FLOOR - 1, FLOOR - 1.5, 3));
       if (isOpen) for (let row = CEILING - 8; row < CEILING; row++) setCell(g.world, 15, row, CELL.empty);
       const l = listenerOf(g);
       l.act = { kind: 'feint', left: DT / 2, lie: spot(FLOOR, 'below', 30), spot: spot(FLOOR, 'left'), blind: true };
@@ -136,6 +148,35 @@ describe('the Listener, for a rig that falls up', () => {
   });
 });
 
+describe('the open throat of the Listener', () => {
+  /** The throat is open in the floor of a low room. The rig is on its ceiling, or in a hole beside the throat. */
+  const gaping = (y: number, pull: Pull): Game => {
+    const floor = CEILING + 8;
+    const g = inShaft(floor - 3, floor - 1, y);
+    for (let x = 11; x < 20; x++) for (let row = floor - 3; row < floor; row++) setCell(g.world, x, row, CELL.empty);
+    setCell(g.world, 17, floor, CELL.empty);
+    listenerOf(g).act = { kind: 'gape', left: 60, spot: spot(floor, 'below'), shakeAt: 0 };
+    g.rig.x = 17.5;
+    if (pull < 0) turned(g);
+    return g;
+  };
+
+  it('is nothing that a driver on the ceiling drills at, or that takes in a rig that falls up', () => {
+    const floor = CEILING + 8;
+    const above = gaping(floor - 3 + RIG.halfHeight, -1);
+    until(above, () => above.rig.action.kind === 'digging', { down: true }, 1);
+    expect(above.rig.action).toMatchObject({ dir: 'up', tx: 17, ty: floor - 4 });
+
+    const [falls, taken] = ([-1, 1] as const).map((pull) => {
+      const g = gaping(floor + 1 - RIG.halfHeight, pull);
+      run(g, 0.5, { down: true });
+      return g;
+    });
+    expect(taken!.rig).toMatchObject({ grounded: true, y: expect.closeTo(floor - RIG.halfHeight, 1) });
+    expect(falls!.rig.y).toBeLessThan(floor - 0.9);
+  });
+});
+
 // ---- The others ---------------------------------------------------------------
 
 /** An empty chamber with this boss, and the rig in the middle of it. */
@@ -161,6 +202,20 @@ describe('the Keeper, for a rig that falls up', () => {
     const falls = soon(1, 0);
     expect(soon(-1, 3)).toBeCloseTo(3 + falls, 5);
     expect(soon(-1, 0.2)).toBeCloseTo(0.2 + falls, 5);
+  });
+
+  it('holds neither a rig nor a charge on its back that falls up through it', () => {
+    const g = inRoom('keeper');
+    const k = keeperOf(g);
+    turned(g);
+    Object.assign(k, { x: 20.5, attack: { kind: 'stalk', left: 60 } });
+    const back = k.y - KEEPER.halfHeight;
+    // Right after a hit, the rig can be in its body.
+    Object.assign(g.rig, { y: back + 0.8, vy: 0, mercy: 5 });
+    g.items.cap = 1;
+    useItem(g, 'cap');
+    run(g, 0.6);
+    expect([g.rig.onBoss, g.rig.y < back - 1, g.charges[0]!.on, g.charges[0]!.y < back - 1]).toEqual([false, true, null, true]);
   });
 
   it('jumps into a rig right above its back, and does not take it along', () => {

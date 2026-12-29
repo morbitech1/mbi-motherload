@@ -84,6 +84,12 @@ export function holdPhone(way: 'sideways' | 'upright'): void {
   style.textContent = css.replaceAll(`(orientation: ${on})`, 'all').replaceAll(`(orientation: ${off})`, 'not all');
 }
 
+/** One frame that takes this long, as on a slow phone. All of its steps come at once. */
+export function playSlowFrame(seconds: number): void {
+  now += seconds * 1000;
+  nextFrame(now);
+}
+
 /** Turns on the styles for a window of this size, which jsdom does not look at, and the others off. */
 export function fitWindow(width: number, height: number): void {
   Object.assign(window, { innerWidth: width, innerHeight: height });

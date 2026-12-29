@@ -254,6 +254,10 @@ describe('the store for practice', () => {
     expect(memory.getItem('gravelheart.save')).toBeNull();
     expect(store.data).toEqual(before);
     memory.setItem('gravelheart.joypad', 'left');
+    // The hint about the ceiling comes once, in practice or not.
+    memory.setItem('gravelheart.turned', 'yes');
+    expect(store.data.get('gravelheart.turned')).toBe('yes');
+    store.data.delete('gravelheart.turned');
     memory.removeItem('gravelheart.zoom');
     expect(store.data).toEqual(new Map([...before, ['gravelheart.joypad', 'left']].filter(([key]) => key !== 'gravelheart.zoom') as [string, string][]));
   });
