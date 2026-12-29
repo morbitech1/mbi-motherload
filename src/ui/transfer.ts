@@ -50,7 +50,7 @@ const TITLES: Readonly<Partial<Record<Problem, string>>> = { insecure: 'Needs an
 const UNREADABLE: Readonly<Record<Unreadable, string>> = { run: 'the run', profile: 'the echoes, upgrades, and achievements' };
 
 /** For example "a, b, and c". */
-const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
+export const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
 
 /** Says what this version cannot read here, and what happens to it. Null if it can read everything. */
 const aboutUnreadable = (parts: readonly Unreadable[], then: string): HTMLElement | null =>
@@ -86,7 +86,7 @@ export interface Leaving {
 }
 
 /** What the player has in a slot, with the run on the screen if this page plays there. */
-function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
+export function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
   const g = isTest === k.isTest ? k.onScreen() : null;
   return g ? withRun(slotFor(isTest), g) : slotFor(isTest);
 }

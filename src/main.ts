@@ -22,7 +22,8 @@ import { bossEchoes, createGame, keptEchoes, maxFuel, wreck, type Game, type Gam
 import { leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView } from './ui/achievements';
-import { byId, h } from './ui/dom';
+import { byId, h, isField } from './ui/dom';
+import { showFeedback } from './ui/feedback';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { MenuHost, type MenuView } from './ui/menu';
 import { perksView } from './ui/perks';
@@ -262,6 +263,7 @@ function showPractice(number: number, note?: string): void {
       h('button', { class: 'wide', key: 'round', onClick: () => showPractice(((round + 1) % ROUNDS) * kinds + (number % kinds)) },
         h('span', {}, 'Strength'), h('span', { class: 'price' }, `As at the ${pick(['first', 'second', 'third', 'fourth'], round)} meeting`)),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(() => showPractice(number))) }, 'Controls'),
+      feedbackButton(note ?? 'Title.', () => showPractice(number, note)),
       h('button', { class: 'wide', key: 'leave', onClick: () => window.location.assign(window.location.pathname) }, 'Back to the real game'),
     ],
   }));
@@ -396,6 +398,10 @@ const TEST_TEXT = 'This is a test. Your own game is untouched.';
 
 const moveButton = (onClick: () => void): HTMLElement => h('button', { class: 'wide', key: 'move', onClick }, 'Move a save');
 
+/** `place` tells the people who read the report where the player was. */
+const feedbackButton = (place: string, back: () => void): HTMLElement =>
+  h('button', { class: 'wide', key: 'feedback', onClick: () => void showFeedback(transfer, { place, practice, back }) }, 'Send feedback');
+
 function showTitle(): void {
   if (practice !== null) { showPractice(practice); return; }
   phase = 'title';
@@ -418,6 +424,7 @@ function showTitle(): void {
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
       moveButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
+      feedbackButton('Title.', showTitle),
     ],
   }));
 }
@@ -527,6 +534,7 @@ function showPause(): void {
         if (isTaken()) showTaken(); // Another tab has the run, or has ended it, since this menu opened.
         else void showExport(transfer, { isTest, back: showPause });
       }),
+      feedbackButton('Pause menu.', showPause),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
       ...gearGoals(),
@@ -543,6 +551,7 @@ function showPracticePause(number: number): void {
       h('button', { class: 'wide', key: 'again', onClick: () => startPractice(number) }, 'Start over'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Stop'),
       ...settings(),
+      feedbackButton('Pause menu.', () => showPracticePause(number)),
     ],
   }));
 }
@@ -596,7 +605,7 @@ function showWreck(cause: WreckCause): void {
   if (!cashIn(store, game)) { showNotStored(game, () => showWreck(cause)); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = banner.empty();
-  openMenu(() => ({
+  const show = (): void => openMenu(() => ({
     title: 'Rig lost',
     body: [
       h('p', {}, `${WRECK_TEXT[cause]} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
@@ -604,10 +613,12 @@ function showWreck(cause: WreckCause): void {
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, show),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
       noticesView(unseen),
     ],
   }));
+  show();
 }
 
 /**
@@ -619,7 +630,7 @@ function showWin(win: Win): void {
   forgetWin(store, win);
   const unseen = banner.empty();
   const next = loadProfile(store).bossesBeaten;
-  openMenu(() => ({
+  const show = (): void => openMenu(() => ({
     title: `You beat the ${bossName(win.bossNumber, win.bossKinds)}`,
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
@@ -629,9 +640,11 @@ function showWin(win: Win): void {
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: confirmNew }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
+      feedbackButton(`Won against the ${bossName(win.bossNumber, win.bossKinds)}.`, show),
       noticesView(unseen),
     ],
   }));
+  show();
 }
 
 function confirmScuttle(): void {
@@ -858,7 +871,8 @@ window.addEventListener('resize', () => {
   if (way !== screenWay()) steer.release(); // The rig is somewhere else on the screen now, but the finger is not.
   way = screenWay();
   scene.zoom = zooms[way];
-  menu.refresh(); // The menus tell how much the screen shows.
+  // The menus tell how much the screen shows. The keyboard of a phone changes the size too, and a redraw would close it.
+  if (!isField(document.activeElement)) menu.refresh();
 });
 /**
  * The page may never come back once it is hidden, so this is the last sure moment to save. A window that only
