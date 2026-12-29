@@ -19,7 +19,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Windup, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble'>, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -164,6 +164,21 @@ export class Sound {
     source.stop(t + seconds + 0.05);
   }
 
+  /** What each attack sounds like before it comes. A driver on the back of the Keeper can tell them apart with closed eyes. */
+  private windup(attack: Windup): void {
+    switch (attack) {
+      // Two short growls for half of the back, and a long one for all of it.
+      case 'half': [0, 0.24].forEach((delay) => this.tone(120, 420, 0.2, 0.26, 'sawtooth', delay)); return;
+      // The legs creak as they bend.
+      case 'leap': this.tone(330, 55, 0.7, 0.3, 'sawtooth'); return;
+      case 'rubble':
+        this.hiss(900, 0.9, 0.55);
+        [0, 0.13, 0.22, 0.38, 0.5].forEach((delay, i) => this.tone(260 - i * 25, 90, 0.07, 0.22, 'square', delay));
+        return;
+      default: this.tone(90, WINDUP[attack], 0.6, 0.26, 'sawtooth');
+    }
+  }
+
   /** The clang of a crystal bell. */
   private ring(pitch: number, seconds: number): void {
     [1, 2.4, 3.9].forEach((ratio, i) => this.tone(pitch * ratio, pitch * ratio * 0.99, seconds / (i + 1), 0.22 / (i + 1), 'sine'));
@@ -234,8 +249,9 @@ export class Sound {
       case 'tremor': this.hiss(180, 2.6, 0.9); return;
       case 'radio': [0, 0.09, 0.2].forEach((d, i) => this.tone(700 + i * 160, 700 + i * 160, 0.06, 0.09, 'square', d)); return;
       case 'job': (event.ready ? [0, 5, 9, 12] : [0, 7]).forEach((s, i) => this.tone(523 * 2 ** (s / 12), 523 * 2 ** (s / 12), 0.2, 0.15, 'triangle', i * 0.08)); return;
-      case 'bossWindup': this.tone(90, WINDUP[event.attack], 0.6, 0.26, 'sawtooth'); return;
+      case 'bossWindup': this.windup(event.attack); return;
       case 'keeperSlam': this.hiss(500, 0.7, 0.9); this.tone(70, 26, 0.6, 0.7, 'sine'); return;
+      case 'rubble': this.hiss(700, 0.15, 0.3); return;
       case 'bellLanded': this.hiss(700, 0.5, 0.6); this.ring(220, 1.2); return;
       case 'bellBroke': this.hiss(3000, 0.9, 0.5); this.ring(330, 1.6); this.tone(500, 90, 0.8, 0.3, 'sawtooth'); return;
       case 'shock': this.hiss(420, 0.7, 0.9); this.tone(60, 240, 0.4, 0.5, 'sawtooth'); return;

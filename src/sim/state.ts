@@ -151,6 +151,8 @@ export type GameEvent =
   | { readonly kind: 'radio'; readonly message: RadioMessage }
   | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
+  /** A rock broke on the back of the Keeper. */
+  | { readonly kind: 'rubble'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }
   /** The hush of the Choir is over, and the floor is dangerous. */

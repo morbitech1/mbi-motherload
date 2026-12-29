@@ -12,7 +12,7 @@ import { bossAt, choirOf, keeperOf, listenerOf, plainGame, putInCell, run } from
 const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
 /** What the driver has to know as soon as a boss wakes up. */
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
-  keeper: /back.*spines.*slams/s,
+  keeper: /back.*drill.*fly up.*spines/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
 };
@@ -108,8 +108,8 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    // The one about the shield only comes to a run from before it.
-    const length = (number: number): number => radioFor(number).filter(({ id }) => id !== 'shield').reduce((sum, { text }) => sum + text.length, 0);
+    // The one about the shield only comes to a run from before it, and those about a sign only come with the Keeper.
+    const length = (number: number): number => radioFor(number).filter(({ id, trigger }) => id !== 'shield' && (trigger.kind !== 'bossSign' || bossKind(number) === 'keeper')).reduce((sum, { text }) => sum + text.length, 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 
