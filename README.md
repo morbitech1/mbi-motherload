@@ -117,14 +117,14 @@ You can take your run, echoes, upgrades, and achievements to another device, bro
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 to 15,000 characters with a run in it, and more after a long run.
 3. On the other device, select **Transfer progress** on the title, then **Load from another device** if the menu shows it.
 4. Choose the file or paste the code. The game shows what is in the save and what is on the device, and says what you would lose.
-5. Select **Replace it**. Until then, nothing changes. To keep what is on the device, select **Export what is here first**.
+5. Select **Replace it**, or **Open the save** if the device has nothing on it yet. Until then, nothing changes. To keep what is on the device, select **Copy what is here first**.
 
 - The game opens only text that it has signed. If one character differs, it refuses the save and changes nothing. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
 - A run that ended on a device never opens there again. If you lose a run and then transfer your progress, the other device drops its copy of the run too.
-- A device refuses a copy of a run that is older than one it has already had. So if the save has the run on the device at a later point or after its end, an export cannot bring back what was there before. The game says so before you replace anything.
+- A device refuses a copy of a run that is older than one it has already had. So if the save has the run on the device at a later point or after its end, a copy cannot bring back what was there before. The game says so before you replace anything.
 - Both rules only work on a device that knows better. There is no server, so a device that has not heard how a run went on or ended still opens an old copy of it.
 - They are about runs. Echoes, upgrades, and achievements become the ones in the save, also if those are older.
-- If this version of the game cannot read the run or the echoes on the device, an export leaves them out, and a copy stays in the browser's storage when you replace them.
+- If this version of the game cannot read the run or the echoes on the device, the copy for another device leaves them out, and a copy stays in the browser's storage when you replace them.
 - Signing needs an `https` address or `localhost`. On plain `http`, the menu says so.
 
 ## Make a test save

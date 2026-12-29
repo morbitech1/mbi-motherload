@@ -430,7 +430,7 @@ function confirmLink(linked: string): void {
   openMenu(() => ({
     title: 'Your run is not stored', onClose: keep,
     body: [
-      h('p', { class: 'bad' }, `The browser refused to store your run. If you open the save from this link, you lose everything since your run was last stored.${isGoingOn ? ' The pause menu can still export it.' : ''}`),
+      h('p', { class: 'bad' }, `The browser refused to store your run. If you open the save from this link, you lose everything since your run was last stored.${isGoingOn ? ' You can still copy it with Transfer progress in the pause menu.' : ''}`),
       h('button', { class: 'wide primary', key: 'keep', onClick: keep }, 'Keep my run'),
       h('button', { class: 'wide', key: 'look', onClick: () => void openSave(transfer, linked, keep) }, 'See what is in the save'),
     ],
