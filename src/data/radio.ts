@@ -117,7 +117,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. And keep a few charges for the bottom. Whatever is down there likes loud things.'),
   d320: bellwether('1,600 meters. Bonus sent. The hum is gone from your microphone. Now it is more of a chewing.'),
   d400: quill('It moves when you dig, and it stops when you stop. So it hears you. Here is an advance from head office. Put it into the drill and the hull.'),
-  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make some noise and move away. In a hollow it gets stuck with its throat open. Drill it then. If you are quiet for too long, it goes for your engine. It swallows charges too, and they hurt it a fifth more. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  d470: quill('It is blind, and your lamp shows only 3 tiles down there. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make some noise and move away. In a hollow it gets stuck with its throat open. Drill it then, but the more you hurt it, the more often it comes after you. If you are quiet for too long, it goes for your engine. It swallows charges too, and they hurt it a fifth more. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
   tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
@@ -131,7 +131,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
   doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
   wake: quill(LISTENER_WAKES),
-  half: quill('Half of it is gone, and now it lies. It shows itself on one side and comes from another. The red arrow knows. And when it misses, it comes again at once, right where you are.'),
+  half: quill('Half of it is gone, and now it lies. It shows itself on one side and comes from another. The red arrow knows. And it comes after you more often now.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
 };
 
@@ -181,9 +181,9 @@ const RETURNS = {
   listener: {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
-    d470: quill('The Listener is down there again, and it is faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Listener is down there again, and it is faster. Make a noise in a hollow, move away, and drill its throat. The more you hurt it, the more often it comes after you. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
-    half: quill('Half of it is gone. Now it lies, so trust the red arrow. After a miss, it comes again.'),
+    half: quill('Half of it is gone. Now it lies, so trust the red arrow. And it comes after you more often.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
   },
 } as const satisfies Readonly<Record<BossKind, Partial<Record<MessageId, Line>>>>;

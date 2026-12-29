@@ -89,7 +89,7 @@ describe('the sign of the Listener', () => {
   });
 
   it.each([
-    ['the engine', true, 'The Listener hears your engine', /came for the hum of your engine.*two silent pauses/],
+    ['the engine', true, 'The Listener comes for your engine', /came for the hum of your engine.*two silent pauses/],
     ['a noise', false, 'The Listener', /heard you/],
   ] as const)('says that it comes for %s, before it does and after it broke the rig', (_, blind, name, end) => {
     const game = meet();
@@ -101,6 +101,20 @@ describe('the sign of the Listener', () => {
     Object.assign(game.rig, { mercy: 0, hull: 1 });
     play(4);
     expect(text('#screen')).toMatch(end);
+  });
+
+  it('says that it heard something from the first noise that it lets pass, and nothing while it lies', () => {
+    const game = meet();
+    const says = (act: Act, passed = 0): string => {
+      Object.assign(listenerOf(game), { act, passed });
+      play(0.05);
+      return text('.boss > span');
+    };
+    const spot = { side: 'below' as const, column: 20, floor: CEILING + 14, top: CEILING + 10 };
+    expect(says({ kind: 'roam', left: 3 })).toBe('The Listener');
+    expect(says({ kind: 'roam', left: 3 }, 1)).toBe('The Listener heard something');
+    expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: false })).toBe('The Listener');
+    expect(says({ kind: 'feint', left: 0.5, lie: { ...spot, side: 'left', top: spot.floor - 3 }, spot, blind: true })).toBe('The Listener comes for your engine');
   });
 
   it('calls a hole "New hollow" only if it is one now and was none before', () => {
@@ -171,6 +185,37 @@ describe('the sign of the Listener', () => {
     expect(signs()).toEqual([false, false, false]);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('rumbles louder after each noise that it lets pass, and each one has a higher sound', () => {
+    const { levelOf } = silentAudio();
+    const sound = new Sound();
+    sound.start();
+    const game = meet();
+    Object.assign(game.rig, { y: CEILING + 14 - RIG.halfHeight, vy: 0, grounded: true });
+    const loud = [0, 1, 2].map((passed) => {
+      Object.assign(listenerOf(game), { act: { kind: 'roam', left: 9 }, x: 20.5, passed });
+      sound.update(game, false);
+      return levelOf(130);
+    });
+    expect(loud[0]).toBeGreaterThan(0);
+    expect(loud[1]).toBeGreaterThan(loud[0]!);
+    expect(loud[2]).toBeGreaterThan(loud[1]!);
+    vi.unstubAllGlobals();
+  });
+
+  it('throws up more dust at each noise that it lets pass, and shakes the screen when it shakes its head', () => {
+    const drawn = (event: Parameters<Effects['onEvent']>[0]): { readonly specks: number; readonly shake: number } => {
+      const fx = new Effects();
+      fx.onEvent(event);
+      const ctx = makeContext(100, 100);
+      fx.draw(ctx);
+      return { specks: ctx.calls.filter(({ name }) => name === 'arc').length, shake: fx.shake };
+    };
+    const [one, two] = [1, 2].map((times) => drawn({ kind: 'stirred', x: 20, y: CEILING + 8, times }));
+    expect(one?.specks).toBeGreaterThan(0);
+    expect(two?.specks).toBeGreaterThan(one?.specks ?? 0);
+    expect(drawn({ kind: 'thrash', x: 20, y: CEILING + 8 }).shake).toBeGreaterThan(0.1);
   });
 
   describe('on the screen', () => {

@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { Effects } from '../src/render/fx';
-import { drawListener } from '../src/render/listenerArt';
+import { drawListener, drawListenerSigns } from '../src/render/listenerArt';
 import { Scene } from '../src/render/scene';
 import { CEILING, FLOOR } from '../src/sim/arena';
-import { LISTENER, listenerPlatforms, mouthAt, type Act, type Side, type Spot } from '../src/sim/listener';
+import { LISTENER, listenerPlatforms, mouthAt, pathOf, type Act, type Side, type Spot } from '../src/sim/listener';
 import type { Game } from '../src/sim/state';
 import { choirOf, listenerOf, plainGame } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call } from './recorder';
@@ -50,6 +50,83 @@ it.each([
   const lines = groundLines(g, 1);
   expect(lines).toHaveLength(3);
   expect(JSON.stringify(groundLines(g, 1.06)) === JSON.stringify(lines)).toBe(isStill);
+});
+
+it('the lines in the ground move closer together with each noise that the Listener lets pass, and once it comes', () => {
+  const g = inFight(2);
+  const gapOf = (act: Act, passed: number): number => {
+    Object.assign(listenerOf(g), { act, passed, x: 24 });
+    // Where the lines cross the middle of their waves.
+    const [low, , high] = groundLines(g, 1).map((line) => line.split(',').map(Number).reduce((sum, y) => sum + y, 0) / 17);
+    return (low ?? 0) - (high ?? 0);
+  };
+  const gaps = [...[0, 1, 2].map((passed) => gapOf({ kind: 'roam', left: 3 }, passed)), gapOf({ kind: 'come', left: 1 }, 0)];
+  expect(gaps).toEqual(gaps.toSorted((a, b) => b - a));
+  expect(new Set(gaps.map((gap) => gap.toFixed(2))).size).toBe(4);
+});
+
+describe.each([
+  ['below', 0, -1], ['above', 0, 1], ['left', 1, 0], ['right', -1, 0],
+] as const)('the sign of the Listener from %s', (side, dx, dy) => {
+  const floor = FLOOR - 4;
+  const spotOn = (from: Side): Spot => ({ side: from, column: 20, floor, top: floor - (from === 'left' || from === 'right' ? LISTENER.tall : LISTENER.rows) });
+  /** What the sign draws. The rig is far away, because no arrowhead covers it. */
+  function signs(act: Act): readonly Call[] {
+    const g = inFight(2);
+    g.world.cells.fill(1, CEILING * WORLD.width);
+    Object.assign(g.rig, { x: 2, y: CEILING + 1 });
+    listenerOf(g).act = act;
+    const ctx = makeContext(100, 100);
+    drawListenerSigns(ctx, g, listenerOf(g), 1);
+    return ctx.calls;
+  }
+  const redOver = (calls: readonly Call[], { left, right, top, bottom }: ReturnType<typeof pathOf>): boolean =>
+    calls.some(({ name, args }) => name === 'fillRect' && JSON.stringify(args) === JSON.stringify([left, top, right - left, bottom - top]));
+  /** Which way each arrowhead points: from the middle of its two ends to its tip. */
+  const heads = (calls: readonly Call[]): readonly (readonly [number, number])[] => calls.flatMap(({ name, args }, i) => {
+    const [tip, end] = [calls[i + 1], calls[i + 2]];
+    if (name !== 'moveTo' || tip?.name !== 'lineTo' || end?.name !== 'lineTo' || calls[i + 3]?.name === 'lineTo') return [];
+    const [ax, ay, bx, by, cx, cy] = [...args, ...tip.args, ...end.args].map(Number);
+    const [x, y] = [bx! - (ax! + cx!) / 2, by! - (ay! + cy!) / 2];
+    // The corners of an area have three points too, but no straight middle line.
+    return Math.min(Math.abs(x), Math.abs(y)) < 0.01 ? [[Math.sign(Math.round(x * 10)) + 0, Math.sign(Math.round(y * 10)) + 0] as const] : [];
+  });
+  const corners = (calls: readonly Call[]): number => calls.filter(({ name, args }, i) => {
+    const next = calls[i + 1];
+    return name === 'moveTo' && next?.name === 'lineTo' && Math.abs(Number(args[0]) - Number(next.args[0])) === 0.5 && args[1] === next.args[1];
+  }).length;
+
+  it('turns all of its way red, with arrowheads that come from there and corners around the place', () => {
+    const calls = signs({ kind: 'rise', left: 0.5, spot: spotOn(side), blind: false });
+    expect(redOver(calls, pathOf(spotOn(side)))).toBe(true);
+    expect(heads(calls).length).toBeGreaterThan(0);
+    expect(heads(calls).filter(([x, y]) => x !== dx || y !== dy)).toEqual([]);
+    expect(corners(calls)).toBeGreaterThan(0);
+  });
+
+  it('has none of these on a false sign, which does not show the real place either', () => {
+    const other = side === 'below' ? 'left' : 'below';
+    const calls = signs({ kind: 'feint', left: 0.4, lie: spotOn(side), spot: spotOn(other), blind: false });
+    expect(redOver(calls, pathOf(spotOn(side)))).toBe(true);
+    expect(redOver(calls, pathOf(spotOn(other)))).toBe(false);
+    expect([heads(calls), corners(calls)]).toEqual([[], 0]);
+  });
+});
+
+it('the throat turns red before it snaps shut, and both sides of it before the head shakes', () => {
+  const g = inFight(2);
+  const spot: Spot = { side: 'left', column: 20, floor: FLOOR - 4, top: FLOOR - 7 };
+  const reds = (left: number, shakeAt: number): readonly number[] => {
+    listenerOf(g).act = { kind: 'gape', left, spot, shakeAt };
+    const ctx = makeContext(100, 100);
+    drawListenerSigns(ctx, g, listenerOf(g), 1);
+    return ctx.calls.filter(({ name }) => name === 'fillRect').map(({ args }) => Number(args[0]) + Number(args[2]) / 2 - 20.5);
+  };
+  expect(reds(3, 0)).toEqual([]);
+  expect(reds(LISTENER.closeSeconds - 0.1, 0)).toEqual([0]);
+  const [left, right] = reds(2.5, 2.4);
+  expect(left).toBeLessThan(-LISTENER.throat);
+  expect(right).toBeCloseTo(-(left ?? 0));
 });
 
 it('the place where the Listener comes up turns red before it does', () => {
