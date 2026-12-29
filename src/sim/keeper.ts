@@ -75,12 +75,16 @@ const LANES: readonly Lane[] = [-1, 0, 1];
 /** A rig this close to the middle of a lane with dust is in its way, or nearly. */
 const DUSTY = 0.8;
 const ROCK_GRAVITY = 18;
-/** Seconds until the last rock of a cave-in has fallen on its back. */
-const RUBBLE_SECONDS = 1.5;
-/** Spines reach a rig that stands with this much of itself over their half. */
-const HALF_REACH = 0.2;
+/** The spine in the middle belongs to both halves, so half a back is a bit more than half of it. */
+export const PAST_MIDDLE = 0.4;
+/** Spines reach a rig that stands with any part of itself over them. */
+const HALF_REACH = PAST_MIDDLE + RIG.halfWidth;
 /** The body itself is a danger to a rig within this many columns of its side. */
 const CLOSE_BY = 1.2;
+
+/** Where it can be while it does this, for a save that says something else. It only leaves the floor to jump. */
+export const keeperRow = (attack: Attack, y: number): number =>
+  (attack.kind === 'slam' || attack.kind === 'leap' || (attack.kind === 'windup' && attack.next === 'leap') ? clamp(y, REST_Y - LEAP_ROWS, REST_Y + CROUCH) : REST_Y);
 
 export const keeperHealth = (bossNumber: number, bossKinds?: number): number => KEEPER.maxHp * bossStrength(bossNumber, bossKinds).health;
 
@@ -230,31 +234,43 @@ const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: secon
  * away from each of them in half a second, wherever it is.
  */
 const SIGN: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
-  spines: [0.9, 0.75],
-  half: [0.85, 0.75],
-  leap: [0.9, 0.8],
+  spines: [0.8, 0.75],
+  half: [0.8, 0.75],
+  leap: [0.9, 0.85],
   rubble: [0.8, 0.75],
 };
-const NEW_SIGN = 1.8;
+const NEW_SIGN = 1.7;
 /** Seconds until its first attack, if the driver has not met it in this run. Quill has something to say first. */
-const FIRST_WAIT = 4;
+const FIRST_WAIT = 3.5;
 /** Seconds of rest after an attack on its back. It varies by this share, so nobody can count it. */
 const REST: Readonly<Record<BackMove, readonly [calm: number, enraged: number]>> = {
-  spines: [1.4, 0.9],
-  half: [1, 0.6],
-  leap: [0.6, 0.4],
-  rubble: [1.2, 0.8],
+  spines: [0.3, 0.2],
+  half: [0.3, 0.2],
+  leap: [0.3, 0.2],
+  rubble: [0.3, 0.2],
 };
-const REST_VARIES = 0.4;
-/** Below half health, this share of the attacks on its back brings another one after a short pause. */
-const PAIR_SHARE = 0.4;
-const PAIR_PAUSE = 0.35;
+const REST_VARIES = 0.7;
+/** This share of the attacks on its back brings another one right after it, calm and below half health. */
+const PAIR_SHARE = [0.7, 1] as const;
+const PAIR_PAUSE = 0.05;
+/** The next sign can come while the last rocks still fall. The lane without dust is safe from both of them, on the back or in the air. */
+const RUBBLE_PAUSE = 0.7;
+const SPINES_OUT = 0.5;
 
-/** The first one in a fight is the lesson. After that it is any of them, but never the same three times in a row. */
+/** How often it does each of these to a rig on its back, and to one right above it. Spines do not reach that one, and a leap does. */
+const ODDS_BELOW: Readonly<Record<BackMove, number>> = { spines: 3, half: 4, leap: 1, rubble: 3 };
+const ODDS_ABOVE: Readonly<Record<BackMove, number>> = { spines: 2, half: 2, leap: 4, rubble: 3 };
+
+/**
+ * The first one in a fight is the lesson. After that it is any of them, but never the same three times in a row, and
+ * the second of two is another one, or spines on the other half. Nobody could tell where it is safe if rocks fell before the last ones are down.
+ */
 function chooseBackMove(g: Game, k: Keeper): BackMove {
   if (k.lastMove === null) return 'spines';
-  const moves = BACK_MOVES.filter((move) => move !== k.lastMove || k.repeats < 2);
-  return pick(moves, Math.floor(g.rng() * moves.length));
+  const moves = BACK_MOVES.filter((move) => (move !== k.lastMove || (k.repeats < 2 && (!k.paired || move === 'half'))) && (move !== 'rubble' || k.rocks.length === 0));
+  const odds = g.rig.onBoss ? ODDS_BELOW : ODDS_ABOVE;
+  let roll = g.rng() * moves.reduce((sum, move) => sum + odds[move], 0);
+  return moves.find((move) => (roll -= odds[move]) < 0) ?? 'spines';
 }
 
 function chooseBackAttack(g: Game, k: Keeper): Attack {
@@ -286,13 +302,13 @@ function chooseBackAttack(g: Game, k: Keeper): Attack {
 }
 
 function restAfter(g: Game, k: Keeper, move: BackMove): Attack {
-  const isAngry = isEnraged(g, k);
-  if (isAngry && !k.paired && g.rng() < PAIR_SHARE) {
+  const mood = isEnraged(g, k) ? 1 : 0;
+  if (!k.paired && g.rng() < PAIR_SHARE[mood]) {
     k.paired = true;
-    return { kind: 'stalk', left: PAIR_PAUSE + (move === 'rubble' ? RUBBLE_SECONDS : 0) };
+    return { kind: 'stalk', left: PAIR_PAUSE + (move === 'rubble' ? RUBBLE_PAUSE : 0) };
   }
   k.paired = false;
-  return rest(g, REST[move][isAngry ? 1 : 0] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
+  return rest(g, REST[move][mood] * (1 - REST_VARIES + 2 * REST_VARIES * g.rng()));
 }
 
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
@@ -330,7 +346,7 @@ function release(g: Game, k: Keeper, attack: Windup): Attack {
       return { kind: 'leap', vy: -LEAP_SPEED, ridden: rig.onBoss || (isOverBack(g, k) && gap < 0.4 && rig.vy >= 0) };
     }
     case 'spines':
-      return { kind: 'spines', left: 0.8, ...(attack.side && { side: attack.side }) };
+      return { kind: 'spines', left: SPINES_OUT, ...(attack.side && { side: attack.side }) };
     case 'rubble':
       for (const x of rubbleAt(k, attack.free)) {
         for (const warn of [0, 0.35]) k.rocks.push({ x, y: CEILING + 0.4, vy: 0, warn, dusty: true });

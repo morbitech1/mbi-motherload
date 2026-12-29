@@ -2,7 +2,7 @@ import { RIG, WORLD } from '../src/config';
 import { PART_IDS } from '../src/data/parts';
 import { CEILING, FLOOR, isInArena } from '../src/sim/arena';
 import { step, useItem } from '../src/sim/game';
-import { KEEPER, keeperHealth, type Attack, type Keeper } from '../src/sim/keeper';
+import { KEEPER, keeperHealth, LANE, type Attack, type Keeper } from '../src/sim/keeper';
 import { climbSpeed, driveSpeed } from '../src/sim/rig';
 import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
@@ -12,8 +12,9 @@ import { DT, keeperOf } from './helpers';
 
 /** How a simulated driver goes about the fight. */
 export interface Style {
-  /** Seconds until they see what has changed. */
+  /** Seconds until they see what has changed, and by how much that varies from one sign to the next. */
   readonly reaction: number;
+  readonly varies: number;
   /**
    * What they do about a sign while they are over the Keeper: what it asks for, straight up and wait whatever
    * it is, or nothing at all.
@@ -24,44 +25,45 @@ export interface Style {
 }
 
 export const STYLES = {
-  careful: { reaction: 0.3, answer: 'fitting', slips: 0.05 },
-  quick: { reaction: 0.2, answer: 'fitting', slips: 0.02 },
+  careful: { reaction: 0.3, varies: 0.08, answer: 'fitting', slips: 0.05 },
+  quick: { reaction: 0.2, varies: 0.05, answer: 'fitting', slips: 0.02 },
   /** The way that beat it before it had more than spines. */
-  hopper: { reaction: 0.3, answer: 'up', slips: 0.05 },
-  careless: { reaction: 0.3, answer: 'none', slips: 0 },
+  hopper: { reaction: 0.3, varies: 0.08, answer: 'up', slips: 0.05 },
+  careless: { reaction: 0.3, varies: 0, answer: 'none', slips: 0 },
 } as const satisfies Record<string, Style>;
 
 /** What the screen shows of the Keeper. Three of its attacks begin with the same look. */
 type Sign =
   | { readonly kind: 'none' | 'shake' | 'spines' | 'crouch' | 'jump' | 'leap' }
-  | { readonly kind: 'half'; readonly side: -1 | 1 }
-  | { readonly kind: 'dust'; readonly free: number };
+  | { readonly kind: 'half'; readonly side: -1 | 1 };
 
 interface Moving { readonly x: number; readonly y: number; readonly vx: number; readonly vy: number; readonly gravity: number; readonly halfX: number; readonly halfY: number }
 /** The screen at one moment. */
-interface View { readonly at: number; readonly attack: number; readonly sign: Sign; readonly x: number; readonly y: number; readonly things: readonly Moving[] }
+interface View { readonly at: number; readonly attack: number; readonly sign: Sign; /** The lane where no dust falls, from -1 to 1, while it falls in the others. */ readonly free: number | null; readonly x: number; readonly y: number; readonly things: readonly Moving[] }
 
-function signOf(k: Keeper, attack: Attack): Sign {
+function readSign(attack: Attack): Sign {
   switch (attack.kind) {
-    case 'stalk': {
-      const lanes = k.rocks.filter(({ dusty }) => dusty).map(({ x }) => Math.round((x - k.x) / 1.42));
-      const free = [0, -1, 1].find((lane) => !lanes.includes(lane));
-      return lanes.length > 0 && free !== undefined ? { kind: 'dust', free } : { kind: 'none' };
-    }
+    case 'stalk': return { kind: 'none' };
     case 'slam': return { kind: 'jump' };
     case 'leap': return { kind: 'leap' };
     case 'spines': return attack.side ? { kind: 'half', side: attack.side } : { kind: 'spines' };
     case 'windup':
       if (attack.next === 'spines') return attack.side ? { kind: 'half', side: attack.side } : { kind: 'spines' };
       if (attack.next === 'leap') return { kind: 'crouch' };
-      return attack.next === 'rubble' ? { kind: 'dust', free: attack.free } : { kind: 'shake' };
+      return { kind: attack.next === 'rubble' ? 'none' : 'shake' };
   }
+}
+
+function freeLane(k: Keeper): number | null {
+  if (k.attack.kind === 'windup' && k.attack.next === 'rubble') return k.attack.free;
+  const taken = k.rocks.filter(({ dusty }) => dusty).map(({ x }) => Math.round((x - k.x) / LANE));
+  return taken.length === 0 ? null : [0, -1, 1].find((lane) => !taken.includes(lane)) ?? null;
 }
 
 function lookAt(g: Game, at: number): View {
   const k = keeperOf(g);
   return {
-    at, attack: k.attacksMade, sign: signOf(k, k.attack), x: k.x, y: k.y,
+    at, attack: k.attacksMade, sign: readSign(k.attack), free: freeLane(k), x: k.x, y: k.y,
     things: [
       ...k.shards.map(({ x, y, vx, vy }) => ({ x, y, vx, vy, gravity: 0, halfX: 0.16, halfY: 0.16 })),
       ...k.waves.map(({ x, dir }) => ({ x, y: FLOOR - 0.35, vx: dir * 9, vy: 0, gravity: 0, halfX: 0.3, halfY: 0.3 })),
@@ -101,7 +103,7 @@ const MARGIN = 0.1;
 const AHEAD = 0.55;
 
 /** The keys that bring the rig to a place in the air. */
-function toward({ rig }: Game, x: number, y: number, near = 0.12): Partial<Controls> {
+export function toward({ rig }: Game, x: number, y: number, near = 0.12): Partial<Controls> {
   const gap = x - rig.x - (Math.sign(rig.vx) * rig.vx ** 2) / (2 * (rig.grounded ? RIG.friction : RIG.airAccel));
   return { left: gap < -near, right: gap > near, up: rig.y + rig.vy * 0.18 > y };
 }
@@ -164,8 +166,13 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
     const keys = toward(g, to.x, to.y);
     return isFree ? keys : dodge(g, view, now, keys, to);
   };
+  /** Where to be over the back: this far from the middle, or as near to that as falling rocks allow. */
+  const free = slips || style.answer === 'none' ? null : view.free;
+  const over = (at: number): number => (free === null ? at : Math.max((free - 0.35) * LANE, Math.min((free + 0.35) * LANE, at)));
+  const hover = (): Partial<Controls> => go(view.x + over(0), back - 2);
   /** Onto its back, this far from the middle, and drill. */
-  const land = (at: number): Partial<Controls> => {
+  const land = (wish: number): Partial<Controls> => {
+    const at = over(wish);
     // The sides of the Keeper hurt, so the way there leads over the top.
     if (!isOver && feet > back - 0.2) return go(view.x + outward * Math.max(BACK + 1.2, Math.min(Math.abs(dx), BACK + 3)), back - 1.5);
     if (!isOver) return go(view.x + at, back - 1.2);
@@ -189,12 +196,12 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
   };
 
   if (style.answer === 'none') return land(0);
-  if (style.answer === 'up' && isOver) return sign.kind === 'none' ? land(Math.max(-1.5, Math.min(1.5, dx))) : { up: rig.onBoss || rig.y + rig.vy * 0.2 > back - 2.4 };
+  if (style.answer === 'up' && isOver) return sign.kind === 'none' && free === null ? land(Math.max(-1.5, Math.min(1.5, dx))) : { up: rig.onBoss || rig.y + rig.vy * 0.2 > back - 2.4 };
   switch (sign.kind) {
-    case 'none': return land(0);
-    case 'spines': return isOver ? go(view.x, back - 2) : go(view.x + outward * (BACK + 1.5), back - 2);
-    case 'half': return land(-sign.side * 1.1);
-    case 'dust': return isOver ? land(sign.free * 1.42) : go(view.x + outward * (BACK + 1.6), back - 1.5);
+    case 'none': return free === null || isOver ? land(0) : go(view.x + outward * (BACK + 1.6), back - 1.5);
+    case 'spines': return isOver ? hover() : go(view.x + outward * (BACK + 1.5), back - 2);
+    // Rocks can fall on the half that is safe from the spines. Then only the air is left.
+    case 'half': return over(-sign.side * 0.9) * -sign.side > 0.3 ? land(-sign.side * 0.9) : isOver ? hover() : go(view.x + outward * (BACK + 1.6), back - 1.5);
     case 'crouch':
       if (rig.onBoss) return land(0);
       // From right above it, landing is quicker than leaving.
@@ -205,7 +212,7 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean): P
   }
 }
 
-export function simulateKeeper(g: Game, style: Style, limit = 300): Fight {
+export function simulateKeeper(g: Game, style: Style, limit = 300, watch: (g: Game, seconds: number, slipped: boolean) => void = () => {}): Fight {
   const k = keeperOf(g);
   // The driver has dice of their own, so the boss does the same against each.
   const rng = makeRng(g.seed ^ 0x51f15e);
@@ -213,13 +220,14 @@ export function simulateKeeper(g: Game, style: Style, limit = 300): Fight {
   const hits: Record<number, number> = {};
   let view = lookAt(g, 0);
   let input: Partial<Controls> = {};
-  let [seconds, planIn, slipped, seen] = [0, 0, -1, 0];
+  let [seconds, planIn, slipped, seen, late] = [0, 0, -1, 0, style.reaction];
   for (; seconds < limit && g.status.kind === 'active'; seconds += DT) {
     planIn -= DT;
     if (planIn <= 0) {
       planIn = 0.05;
       views.push(lookAt(g, seconds));
-      while (views[0] && views[0].at <= seconds - style.reaction) view = views.shift() ?? view;
+      if (views.length > 1 && views.at(-1)?.sign.kind !== views.at(-2)?.sign.kind) late = style.reaction + (2 * rng() - 1) * style.varies;
+      while (views[0] && views[0].at <= seconds - late) view = views.shift() ?? view;
       if (view.attack !== seen) {
         seen = view.attack;
         if (rng() < style.slips) slipped = seen;
@@ -227,19 +235,21 @@ export function simulateKeeper(g: Game, style: Style, limit = 300): Fight {
       input = plan(g, style, view, seconds, slipped === seen);
     }
     step(g, { ...NO_INPUT, ...input }, DT);
+    watch(g, seconds, slipped === seen);
     for (const event of g.events.splice(0)) if (event.kind === 'hurt') hits[Math.round(event.amount)] = (hits[Math.round(event.amount)] ?? 0) + 1;
   }
   return { won: g.status.kind === 'won', lost: g.status.kind === 'wrecked', seconds, hits, hull: g.rig.hull / maxHull(g), left: k.hp / keeperHealth(g.bossNumber, g.bossKinds) };
 }
 
-/** A driver who never drills. They stand on its back and set one charge after the other. */
-export function bombKeeper(g: Game, charges: number): Fight {
+/** A driver who never drills. They stay on its back, or this high above it, and set one charge after the other. */
+export function bombKeeper(g: Game, charges: number, up = 0): Fight {
   g.items.breach = charges;
   const k = keeperOf(g);
   let seconds = 0;
   for (; seconds < 120 && g.status.kind === 'active' && (g.items.breach > 0 || g.charges.length > 0); seconds += DT) {
-    if (g.rig.onBoss) useItem(g, 'breach');
-    step(g, { ...NO_INPUT, ...toward(g, k.x, k.y - KEEPER.halfHeight - 0.3), down: false }, DT);
+    const isThere = g.rig.onBoss || Math.abs(g.rig.y - k.y + KEEPER.halfHeight + up) < 0.5;
+    if (isThere && Math.abs(g.rig.x - k.x) < 1.5 && g.charges.length === 0) useItem(g, 'breach');
+    step(g, { ...NO_INPUT, ...toward(g, k.x, k.y - KEEPER.halfHeight - Math.max(0.3, up)), down: false }, DT);
     g.events.length = 0;
   }
   return { won: g.status.kind === 'won', lost: g.status.kind === 'wrecked', seconds, hits: {}, hull: g.rig.hull / maxHull(g), left: k.hp / keeperHealth(g.bossNumber, g.bossKinds) };

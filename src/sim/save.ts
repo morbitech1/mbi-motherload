@@ -14,7 +14,7 @@ import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
-import { BACK_MOVES, KEEPER, keeperHealth, type Attack, type Keeper, type Side } from './keeper';
+import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, type Attack, type Keeper, type Side } from './keeper';
 import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
@@ -310,15 +310,18 @@ const parseSide = ({ side }: Record<string, unknown>): { side?: Side } => (side 
 
 function parseAttack(value: Record<string, unknown>): Attack {
   const { kind, next, free } = { kind: value['kind'], next: value['next'], free: value['free'] };
+  // No part of an attack takes this long, and none of them is this fast.
+  const left = kind === 'slam' || kind === 'leap' ? 0 : num(value, 'left', 0, 5);
+  const vy = kind === 'slam' || kind === 'leap' ? signed(value, 'vy', 25) : 0;
   switch (kind) {
-    case 'stalk': return { kind, left: num(value, 'left') };
-    case 'spines': return { kind, left: num(value, 'left'), ...parseSide(value) };
-    case 'slam': return { kind, vy: signed(value, 'vy') };
-    case 'leap': return { kind, vy: signed(value, 'vy'), ridden: value['ridden'] === true };
+    case 'stalk': return { kind, left };
+    case 'spines': return { kind, left, ...parseSide(value) };
+    case 'slam': return { kind, vy };
+    case 'leap': return { kind, vy, ridden: value['ridden'] === true };
     case 'windup':
-      if (next === 'shards' || next === 'slam' || next === 'rockfall' || next === 'leap') return { kind, next, left: num(value, 'left') };
-      if (next === 'spines') return { kind, next, left: num(value, 'left'), ...parseSide(value) };
-      if (next === 'rubble') return { kind, next, left: num(value, 'left'), free: free === -1 || free === 1 ? free : 0 };
+      if (next === 'shards' || next === 'slam' || next === 'rockfall' || next === 'leap') return { kind, next, left };
+      if (next === 'spines') return { kind, next, left, ...parseSide(value) };
+      if (next === 'rubble') return { kind, next, left, free: free === -1 || free === 1 ? free : 0 };
       break;
     default: break;
   }
@@ -329,15 +332,16 @@ const parseBossState = (b: Record<string, unknown>): BossState =>
   ({ mode: 'fighting', saidHalf: b['saidHalf'] === true, hurtFlash: num(b, 'hurtFlash'), braced: num(b, 'braced', 0, BRACE_SECONDS) });
 
 function parseKeeper(k: Record<string, unknown>, health: number): Keeper {
+  const attack = parseAttack(record(k, 'attack'));
   return {
     ...parseBossState(k), kind: 'keeper',
-    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: num(k, 'y'), hp: num(k, 'hp', 0, health),
-    facing: k['facing'] === 1 ? 1 : -1, attack: parseAttack(record(k, 'attack')), attacksMade: num(k, 'attacksMade'),
+    x: num(k, 'x', KEEPER.halfWidth, WORLD.width - KEEPER.halfWidth), y: keeperRow(attack, num(k, 'y')), hp: num(k, 'hp', 0, health),
+    facing: k['facing'] === 1 ? 1 : -1, attack, attacksMade: num(k, 'attacksMade'),
     // A fight from before it had more than spines begins with them again.
     lastMove: BACK_MOVES.find((move) => move === k['lastMove']) ?? null, repeats: count(k['repeats'], 2), paired: k['paired'] === true,
     shards: records(k, 'shards').map((s) => ({ x: signed(s, 'x'), y: num(s, 'y'), vx: signed(s, 'vx'), vy: signed(s, 'vy'), left: num(s, 'left') })),
     waves: records(k, 'waves').map((w) => ({ x: signed(w, 'x'), dir: w['dir'] === 1 ? 1 : -1, left: num(w, 'left') })),
-    rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn'), ...(r['dusty'] === true && { dusty: true as const }) })),
+    rocks: records(k, 'rocks').map((r) => ({ x: num(r, 'x'), y: num(r, 'y'), vy: num(r, 'vy'), warn: signed(r, 'warn', 5), ...(r['dusty'] === true && { dusty: true as const }) })),
   };
 }
 

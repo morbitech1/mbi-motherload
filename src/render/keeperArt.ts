@@ -1,5 +1,5 @@
 import { WORLD } from '../config';
-import { KEEPER, rubbleAt, shellAt, type Keeper } from '../sim/keeper';
+import { KEEPER, PAST_MIDDLE, rubbleAt, shellAt, type Keeper } from '../sim/keeper';
 import { hash2 } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 
@@ -22,7 +22,7 @@ function glowBack(ctx: Ctx, side: number, time: number): void {
   const { halfWidth: hw, halfHeight: hh } = KEEPER;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(side > 0 ? 0 : -hw * 1.2, -hh * 2, side === 0 ? hw * 2.4 : hw * 1.2, hh * 2.4);
+  ctx.rect(side > 0 ? -PAST_MIDDLE : -hw * 1.2, -hh * 2, side === 0 ? hw * 2.4 : hw * 1.2 + PAST_MIDDLE, hh * 2.4);
   ctx.clip();
   for (const [width, alpha] of [[0.7, 0.3], [0.34, 0.6]] as const) {
     ctx.beginPath();
@@ -183,7 +183,7 @@ export function drawKeeper(ctx: Ctx, k: Keeper, time: number): void {
     if (winding === 'spines' || spinesOut) glowBack(ctx, side, time);
     for (let i = 0; i < 9; i++) {
       const t = (i - 4) / 4.4;
-      const hot = (winding === 'spines' || spinesOut) && (side === 0 || t * side > 0);
+      const hot = (winding === 'spines' || spinesOut) && (side === 0 || t * side >= 0);
       // What stays in lies flat, so half a back looks different from a whole one.
       const reach = hot ? (spinesOut ? 1 : 0.42) : side !== 0 || winding === 'leap' ? 0.02 : 0.24;
       const y = -hh * 0.98 * Math.sqrt(Math.max(0, 1 - t * t * 0.85)) + 0.18;
