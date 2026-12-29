@@ -1,5 +1,5 @@
-import { issueOf, parseReport, REPORT_LABEL, type Issue } from '../src/sim/report';
-import { unseal } from '../src/sim/seal';
+import { issueOf, parseReport, type Issue } from '../src/sim/report';
+import { readText, unseal } from '../src/sim/seal';
 import { previewHost } from './redirect';
 
 export interface FeedbackEnv {
@@ -9,7 +9,7 @@ export interface FeedbackEnv {
   readonly FEEDBACK_TOKEN?: string;
 }
 
-/** A report has about 16,000 characters at most, also after a run that went everywhere. */
+/** A report has far fewer, also after a run that went everywhere. This holds for the sealed text and for what is in it. */
 const MOST_CHARACTERS = 100_000;
 const MOST_A_DAY = 50;
 const DAY = 24 * 60 * 60 * 1000;
@@ -20,21 +20,6 @@ const PATIENCE = 6_000;
 function isOurs(origin: string, { protocol, host }: URL): boolean {
   const number = /^https?:\/\/pr-([1-9]\d{0,8})[-.]/.exec(origin)?.[1];
   return origin === `${protocol}//${host}` || (number !== undefined && origin === `${protocol}//${previewHost(number, host)}`);
-}
-
-/** Null if there is more than any report has. It stops reading then. */
-async function read({ headers, body }: Request): Promise<string | null> {
-  if (Number(headers.get('Content-Length')) > MOST_CHARACTERS) return null;
-  const reader = body?.pipeThrough(new TextDecoderStream()).getReader();
-  let text = '';
-  for (let part = await reader?.read(); part?.value !== undefined; part = await reader?.read()) {
-    text += part.value;
-    if (text.length > MOST_CHARACTERS) {
-      await reader?.cancel();
-      return null;
-    }
-  }
-  return text;
 }
 
 /** Asks GitHub about the issues of the repository. */
@@ -50,14 +35,17 @@ const ask = ({ FEEDBACK_REPO, FEEDBACK_TOKEN }: FeedbackEnv, query: string, issu
     signal: AbortSignal.timeout(PATIENCE),
   });
 
-/** Creates the issue, unless there were too many today. GitHub does the counting, so nothing has to be stored here. */
+/**
+ * Creates the issue, unless there were too many today. GitHub does the counting, so nothing has to be stored here.
+ * Every issue and pull request counts, because GitHub leaves out the labels of a report if the token may not set them.
+ */
 async function hand(env: FeedbackEnv, issue: Issue): Promise<201 | 429 | 502> {
   const refused = (status: number): 502 => {
     console.error(`GitHub answered ${status}.`);
     return 502;
   };
   try {
-    const earlier = await ask(env, `?labels=${REPORT_LABEL}&state=all&sort=created&direction=desc&per_page=1&page=${MOST_A_DAY}`);
+    const earlier = await ask(env, `?state=all&sort=created&direction=desc&per_page=1&page=${MOST_A_DAY}`);
     if (!earlier.ok) return refused(earlier.status);
     const found: unknown = await earlier.json();
     const { created_at: at }: Record<string, unknown> = Object(Array.isArray(found) ? found[0] : null);
@@ -75,9 +63,10 @@ async function take(request: Request, env: FeedbackEnv, home: string): Promise<n
   const played = request.headers.get('Origin');
   if (played === null || !isOurs(played, new URL(request.url))) return 403;
   if (!env.FEEDBACK_TOKEN) return 503;
-  const text = await read(request);
+  const isLong = Number(request.headers.get('Content-Length')) > MOST_CHARACTERS;
+  const text = isLong ? null : await readText(request.body, MOST_CHARACTERS);
   if (text === null) return 413;
-  const sealed = await unseal(text);
+  const sealed = await unseal(text, MOST_CHARACTERS);
   const report = sealed.kind === 'open' ? parseReport(sealed.content) : null;
   return report ? hand(env, issueOf(report, played, home)) : 400;
 }

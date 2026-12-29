@@ -23,8 +23,8 @@ export type ReportKind = (typeof REPORT_KINDS)[number];
 export const KIND_NAMES: Readonly<Record<ReportKind, string>> = { bug: 'Bug', improvement: 'Improvement' };
 /** GitHub gives these labels to every new repository. */
 const KIND_LABELS: Readonly<Record<ReportKind, string>> = { bug: 'bug', improvement: 'enhancement' };
-/** The Worker counts the reports of a day by this one. */
-export const REPORT_LABEL = 'feedback';
+/** Every report has this one too, so the owner can list them. */
+const REPORT_LABEL = 'feedback';
 
 export const MOST_TEXT = 2_000;
 const MOST_LINE = 400;

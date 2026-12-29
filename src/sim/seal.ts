@@ -29,6 +29,20 @@ const toBytes = (text: string): Uint8Array<ArrayBuffer> => new Uint8Array(base64
 const pass = (body: BodyInit, through: CompressionStream | DecompressionStream): Response =>
   new Response(new Response(body).body?.pipeThrough(through));
 
+/** The text of a stream, or null if it has more characters than `most`. It stops reading then. */
+export async function readText(body: ReadableStream<BufferSource> | null, most: number): Promise<string | null> {
+  const reader = body?.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '';
+  for (let part = await reader?.read(); part?.value !== undefined; part = await reader?.read()) {
+    text += part.value;
+    if (text.length > most) {
+      await reader?.cancel();
+      return null;
+    }
+  }
+  return text;
+}
+
 export async function sign(text: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', encoder.encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -42,8 +56,11 @@ export async function seal(content: unknown): Promise<string> {
   return `${signed}.${await sign(signed)}`;
 }
 
-/** Opens a sealed text. A whole link does too, and so does a text that a message has broken into lines. */
-export async function unseal(text: string): Promise<Unsealed> {
+/**
+ * Opens a sealed text. A whole link does too, and so does a text that a message has broken into lines.
+ * Anyone can seal a short text that unpacks to a thousand times its length. With `most`, content of more characters counts as damaged.
+ */
+export async function unseal(text: string, most?: number): Promise<Unsealed> {
   if (!canSeal()) return { kind: 'refused', fault: 'insecure' };
   const line = text.replace(/\s+/g, '').replace(/^.*#save=/, '');
   const [, signed = '', version, packed = '', signature] = /^(GH(\d+)\.([\w-]+))\.([\w-]+)$/.exec(line) ?? [];
@@ -52,7 +69,9 @@ export async function unseal(text: string): Promise<Unsealed> {
   if (await sign(signed) !== signature) return { kind: 'refused', fault: 'damaged' };
   if (Number(version) > VERSION) return { kind: 'refused', fault: 'newer' };
   try {
-    return { kind: 'open', content: await pass(toBytes(packed), new DecompressionStream('deflate-raw')).json() };
+    const unpacked = pass(toBytes(packed), new DecompressionStream('deflate-raw'));
+    // An empty text is no JSON, so a text over the limit ends below as well.
+    return { kind: 'open', content: most === undefined ? await unpacked.json() : JSON.parse(await readText(unpacked.body, most) ?? '') };
   } catch {
     return { kind: 'refused', fault: 'damaged' };
   }

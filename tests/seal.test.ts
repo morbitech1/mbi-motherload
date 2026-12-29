@@ -19,6 +19,15 @@ describe('a sealed text', () => {
     }
   });
 
+  it('opens only up to a length, for somebody who sets one', async () => {
+    const [text, { length }] = [await seal(CONTENT), JSON.stringify(CONTENT)];
+    expect(await unseal(text, length)).toEqual({ kind: 'open', content: CONTENT });
+    expect(await unseal(text, length - 1)).toEqual({ kind: 'refused', fault: 'damaged' });
+    const long = 'a'.repeat(1_000_000);
+    expect(await unseal(await seal(long), 100_000)).toEqual({ kind: 'refused', fault: 'damaged' });
+    expect(await unseal(await seal(long))).toEqual({ kind: 'open', content: long });
+  });
+
   it('is one line that an address can hold, and tells nobody what is in it', async () => {
     const text = await seal(CONTENT);
     expect(text).toMatch(/^GH1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/);
