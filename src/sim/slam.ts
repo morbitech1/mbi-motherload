@@ -23,28 +23,30 @@ export const canSmash = (tiles: number): boolean => tiles >= SLAM.smashFall;
  * Follows the key before each step. A press counts until the rig stands or flies up, so a short tap in the air is
  * enough. Many players hold Down while they drop into their shaft. That press ended on the ground, so it is no slam.
  * While the rig falls up, a thumb that pushes the joypad up mostly wants to go up faster, and a slam would destroy the ore
- * above. So it takes two pushes there, the second one soon after the first. A key has no such second meaning, so one press
- * is enough. In a chamber the driver fights, and one quick push has to do.
+ * above. So the driver has to push up, let go, and push up again soon. A thumb that slides away from up and back has not
+ * let go, and one that begins in another direction only steers. A key has no such second meaning, so one press is enough.
+ * In a chamber the driver fights, and one quick push has to do.
  */
-export function watchPress(g: Game, { down, up, byScreen = false }: Controls, dt: number): void {
+export function watchPress(g: Game, { left, right, up, down, byScreen = false }: Controls, dt: number): void {
   const { rig, flip: { pull } } = g;
-  const isAimed = byScreen && pull < 0;
-  rig.again = Math.max(0, rig.again - dt);
-  if (!down) {
+  const [isAimed, isMine] = [byScreen && pull < 0, !isInArena(g)];
+  // The arrow asks for the second push after a fall of 3 tiles, so the time does not run before that.
+  if (rig.press !== 'aimed' && fallen(g) >= SLAM.minFall) rig.again = Math.max(0, rig.again - dt);
+  if (isAimed && (rig.press === 'old' || rig.press === 'aimed') && (down || isMine)) {
+    rig.press = 'aimed'; // It is still the same push, also from before the turn.
+  } else if (isAimed && isMine && rig.press === 'none' && (down ? rig.again <= 0 : left || right || up)) {
+    Object.assign(rig, { press: 'aimed', again: down ? SLAM.twice : 0 });
+  } else if (!down) {
     if (rig.press !== 'new') rig.press = 'none';
-  } else if (isAimed && rig.press === 'none' && rig.again <= 0 && !isInArena(g)) {
-    Object.assign(rig, { press: 'aimed', again: SLAM.twice });
-  } else if (isAimed && rig.press === 'old') {
-    rig.press = 'aimed'; // The thumb held it through the turn, so a key that goes down now is a new press.
-  } else if (rig.press === 'none' || (rig.press === 'aimed' && !isAimed)) {
+  } else if (rig.press === 'none' || rig.press === 'aimed') {
     Object.assign(rig, { press: 'new', again: 0 });
   }
   if (up) endFall(rig);
 }
 
 /** Whether one more push on the screen lets the weight down now. */
-export const needsAgain = (g: Pick<Game, 'rig' | 'flip' | 'bossesBeaten'>): boolean =>
-  g.flip.pull < 0 && g.rig.again > 0 && fallen(g) >= SLAM.minFall && hasMove(g.bossesBeaten, 'slam');
+export const needsAgain = (g: Pick<Game, 'rig' | 'flip'>): boolean =>
+  g.flip.pull < 0 && g.rig.again > SLAM.tooLate && fallen(g) >= SLAM.minFall;
 
 /** Lets the weight down once the rig has fallen far enough. Then only the thrusters or a hit call the slam off. */
 export function armSlam(g: Game): void {

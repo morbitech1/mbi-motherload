@@ -41,8 +41,13 @@ export const SLAM = {
   maxRows: 3,
   /** After a fall this long, a shelf breaks that is one kind too hard for the drill. */
   smashFall: 12,
-  /** On a touchscreen, it takes two pushes toward the ceiling of the mine. The second one counts for so many seconds from the first. */
-  twice: 0.8,
+  /**
+   * On a touchscreen, it takes two pushes toward the ceiling of the mine. The second one counts for so many seconds after
+   * the thumb has let go, but not before the rig has fallen far enough.
+   */
+  twice: 0.9,
+  /** The arrow that asks for it goes this much sooner. A finger needs that long until the game knows that it is no pinch. */
+  tooLate: 0.1,
   /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
   sinkSpeed: 2,
   /** How fast it comes back up from a bell that hangs. */

@@ -92,7 +92,7 @@ export class Input {
       left: stick.left || pointer.left, right: stick.right || pointer.right,
       up: stick.up || pointer.up, down: stick.down || pointer.down,
     };
-    let byScreen = on.down;
+    let byScreen = stick.byScreen === true || pointer.byScreen === true;
     for (const [code, was] of this.held) {
       const key = HELD[code];
       if (!key) continue;

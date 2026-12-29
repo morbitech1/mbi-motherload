@@ -12,6 +12,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { lightOf } from '../src/sim/sight';
 import { fallen, needsAgain } from '../src/sim/slam';
 import { baySize, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { stickControls } from '../src/ui/stick';
 import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { DT, plainGame, putInCell, run, until, viseOf } from './helpers';
@@ -465,16 +466,85 @@ describe('Dead weight toward the ceiling', () => {
     }
   });
 
-  it('takes two pushes on the screen, one soon after the other, because one push up means only that the driver wants to go up', () => {
-    for (const [seconds, isSoon] of [[0.2, true], [SLAM.twice - 0.1, true], [SLAM.twice + 0.1, false]] as const) {
-      const g = ready();
-      openUp(g, ROW - 40);
-      press(g);
-      const events = [...run(g, 0.3), ...pressDown(g, THUMB), ...run(g, seconds - 0.05), ...run(g, 0.05, THUMB), ...run(g, 0.4)];
-      expect(slams(events), `${seconds} s`).toBe(isSoon);
-      // One more push begins a new pair.
-      if (!isSoon) expect(slams(run(g, 0.2, THUMB))).toBe(true);
+  /** A rig that has begun to fall up a long shaft, with the thumb off the joypad. */
+  function falling(seconds: number): Game {
+    const g = ready();
+    openUp(g, ROW - 60);
+    press(g);
+    run(g, seconds);
+    return g;
+  }
+
+  it('takes two pushes on the screen, the second one soon after the thumb lets go, because one push up means only that the driver wants to go up', () => {
+    for (const held of [0.05, 0.4, 1.2]) for (const [pause, isSoon] of [[0.05, true], [0.3, true], [SLAM.twice - 0.05, true], [SLAM.twice + 0.05, false]] as const) {
+      const g = falling(0.7);
+      expect(fallen(g)).toBeGreaterThan(SLAM.minFall);
+      expect(slams([...run(g, held, THUMB), ...run(g, pause)])).toBe(false);
+      expect(slams(run(g, 0.05, THUMB)), `held for ${held} s, off for ${pause} s`).toBe(isSoon);
+      // If it was too late, that push is the first one of a new pair.
+      if (!isSoon) expect(slams([...run(g, 0.1), ...run(g, 0.05, THUMB)])).toBe(true);
     }
+  });
+
+  it('gives a driver who waits for the arrow the whole time, also if the first push was a tap right after the turn', () => {
+    const g = falling(0.05);
+    run(g, 0.05, THUMB);
+    until(g, () => needsAgain(g));
+    expect(fallen(g)).toBeCloseTo(SLAM.minFall, 0);
+    run(g, 0.7);
+    expect(needsAgain(g)).toBe(true);
+    expect(slams(run(g, 0.05, THUMB))).toBe(true);
+  });
+
+  it('takes the arrow away a bit before the second push is too late, and at once if that push would do nothing', () => {
+    const g = falling(0.7);
+    run(g, 0.1, THUMB);
+    until(g, () => !needsAgain(g));
+    expect(g.rig.again).toBeCloseTo(SLAM.tooLate, 1);
+    expect(slams(run(g, 0.05, THUMB))).toBe(true);
+    // The thrusters begin a new fall, and so does the ceiling. The first push was for the old one.
+    const begins: readonly ((h: Game) => void)[] = [
+      (h) => { run(h, 0.1, { up: true }); },
+      (h) => { until(h, () => h.rig.grounded); },
+      (h) => { placeRig(h, X, ROW - 10); Object.assign(h.flip, { pull: -1, left: 3, by: 'driver' }); },
+    ];
+    for (const begin of begins) {
+      const h = falling(0.7);
+      setCell(h.world, COLUMN, ROW - 12, CELL.soil);
+      expect(slams([...run(h, 0.1, THUMB), ...run(h, DT)])).toBe(false);
+      expect(needsAgain(h)).toBe(true);
+      begin(h);
+      expect([needsAgain(h), h.rig.again]).toEqual([false, 0]);
+    }
+  });
+
+  it('is never armed by a thumb that slides away from up and back, or that begins in another direction', () => {
+    const at = (degrees: number): Controls => stickControls(Math.sin(degrees * Math.PI / 180) * 0.9, Math.cos(degrees * Math.PI / 180) * 0.9);
+    const slide = (g: Game, places: readonly number[], seconds = 0.15): boolean => slams(places.flatMap((degrees) => [...run(g, seconds, at(degrees))]));
+    for (const seconds of [0.05, 0.2]) for (const start of [0.1, 0.7]) {
+      const g = falling(start);
+      expect(slide(g, [0, 50, 0, -50, 0, 100, 0, 44, 40], seconds)).toBe(false);
+      expect(g.rig.press).toBe('aimed');
+    }
+    // It has pushed up once by now. So it can still let go, and push up again.
+    const g = falling(0.7);
+    expect(slide(g, [0, 50, 0])).toBe(false);
+    run(g, 0.1);
+    expect(slide(g, [0])).toBe(true);
+    // Up, off, and to the side only steers. After that, the thumb can slide up.
+    const h = falling(0.7);
+    expect(slide(h, [0])).toBe(false);
+    run(h, 0.1);
+    expect([slide(h, [60, 0]), needsAgain(h)]).toEqual([false, false]);
+    run(h, 0.1);
+    expect([slide(h, [0]), needsAgain(h)]).toEqual([false, true]);
+    run(h, 0.1);
+    expect(slide(h, [0])).toBe(true);
+    // In the middle, the thumb has let go.
+    const k = falling(0.7);
+    expect(slide(k, [0])).toBe(false);
+    run(k, 0.1, stickControls(0, 0.3));
+    expect(slide(k, [0])).toBe(true);
   });
 
   it.each([['the mine', false], ['a chamber', true]] as const)('takes a key as a press of its own while a thumb holds the joypad up: %s', (_, isChamber) => {
@@ -537,6 +607,12 @@ describe('Dead weight toward the ceiling', () => {
     turnOver(h);
     expect(slams(run(h, 0.8, THUMB))).toBe(false);
     expect(fallen(h)).toBeGreaterThan(SLAM.minFall);
+    // A thumb that steers there does not have to let go first. It slides up, and that is the push.
+    const k = inChamber();
+    run(k, 0.05, { left: true, byScreen: true });
+    turnOver(k);
+    run(k, 0.3, { left: true, byScreen: true });
+    expect(slams(run(k, 0.5, THUMB))).toBe(true);
   });
 
   it('is not armed by one push on the screen after a turn, so the roof and what is in it stay whole', () => {

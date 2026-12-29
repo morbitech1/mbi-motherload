@@ -134,10 +134,11 @@ it('starts the sound when a finger lifts, and wakes it up again after that', () 
 });
 
 describe('the joypad', () => {
+  /** A thumb outside of the middle has not let go, wherever it pushes. */
+  const THUMB = { ...NO_INPUT, byScreen: true };
   beforeEach(start);
 
   it.each([
-    ['the middle', 0.1, -0.2, {}],
     ['left', -1, 0, { left: true }],
     ['right', 0.5, 0, { right: true }],
     ['up', 0.1, -1, { up: true }],
@@ -148,24 +149,25 @@ describe('the joypad', () => {
     ['right, a little too high', 1, -0.4, { right: true }],
     ['right, a little too low', 1, 0.7, { right: true }],
   ])('reads %s', (_, x, y, on) => {
-    expect(stickControls(x, y)).toEqual({ ...NO_INPUT, ...on });
+    expect(stickControls(x, y)).toEqual({ ...THUMB, ...on });
   });
 
   it('never asks to dig down and drive at once', () => {
     for (let degrees = 0; degrees < 360; degrees += 3) {
       const c = stickControls(Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180));
       expect(c.left || c.right || c.up || c.down).toBe(true);
-      if (c.down) expect(c).toEqual({ ...NO_INPUT, down: true });
+      if (c.down) expect(c).toEqual({ ...THUMB, down: true });
     }
   });
 
   it('steers from just outside the knob, and digs down 42 degrees to each side', () => {
     expect(stickControls(0.34, 0)).toEqual(NO_INPUT);
-    expect(stickControls(0.36, 0)).toEqual({ ...NO_INPUT, right: true });
+    expect(stickControls(0.1, -0.2)).toEqual(NO_INPUT);
+    expect(stickControls(0.36, 0)).toEqual({ ...THUMB, right: true });
     const at = (fromDown: number) => stickControls(Math.sin(fromDown * Math.PI / 180), Math.cos(fromDown * Math.PI / 180));
     for (const side of [-1, 1]) {
-      expect(at(41 * side)).toEqual({ ...NO_INPUT, down: true });
-      expect(at(43 * side)).toEqual({ ...NO_INPUT, [side < 0 ? 'left' : 'right']: true });
+      expect(at(41 * side)).toEqual({ ...THUMB, down: true });
+      expect(at(43 * side)).toEqual({ ...THUMB, [side < 0 ? 'left' : 'right']: true });
     }
   });
 
@@ -173,10 +175,10 @@ describe('the joypad', () => {
     const at = (fromUp: number) => stickControls(Math.sin(fromUp * Math.PI / 180), -Math.cos(fromUp * Math.PI / 180));
     for (const side of [-1, 1]) {
       const sideways = { [side < 0 ? 'left' : 'right']: true };
-      expect(at(24 * side)).toEqual({ ...NO_INPUT, up: true });
-      expect(at(26 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
-      expect(at(61 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
-      expect(at(63 * side)).toEqual({ ...NO_INPUT, ...sideways });
+      expect(at(24 * side)).toEqual({ ...THUMB, up: true });
+      expect(at(26 * side)).toEqual({ ...THUMB, up: true, ...sideways });
+      expect(at(61 * side)).toEqual({ ...THUMB, up: true, ...sideways });
+      expect(at(63 * side)).toEqual({ ...THUMB, ...sideways });
     }
   });
 

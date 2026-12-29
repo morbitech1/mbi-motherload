@@ -26,14 +26,14 @@ const DOWN = 42;
 /**
  * Turns the thumb's position into the same controls as the arrow keys. Up and sideways work together,
  * to fly at an angle. Down works alone, so a thumb that slips a little while driving never starts a dig.
- * y grows toward the feet of the rig.
+ * y grows toward the feet of the rig. In the middle, the thumb has let go.
  */
 export function stickControls(x: number, y: number): Controls {
   if (Math.hypot(x, y) < MIDDLE) return NO_INPUT;
   const fromUp = Math.abs(Math.atan2(x, -y)) * (180 / Math.PI);
-  if (fromUp > 180 - DOWN) return { ...NO_INPUT, down: true };
+  if (fromUp > 180 - DOWN) return { ...NO_INPUT, down: true, byScreen: true };
   const sideways = fromUp > UP_ONLY;
-  return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP, down: false };
+  return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP, down: false, byScreen: true };
 }
 
 /** The joypad for touchscreens. A short tap in its middle does what E does on a keyboard. */

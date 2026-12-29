@@ -440,7 +440,7 @@ function confirmNew(choice: MapChoice): void {
 }
 
 /** How often a thumb has to push for a slam toward the ceiling. */
-const TWICE = 'twice in a row while you fall up. In the chamber of a boss, once is enough';
+const TWICE = 'twice while you fall up, and let go in between. In the chamber of a boss, once is enough';
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];

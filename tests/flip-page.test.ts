@@ -440,6 +440,153 @@ describe('Dead weight toward the ceiling on a phone', () => {
     expect(drawFaintArrow).not.toHaveBeenCalled();
   });
 
+  /** The three things that say where to go on the screen, each as a push toward the ceiling that is not over yet. */
+  const PUSHES = {
+    joypad: (kind: 'pointerdown' | 'pointerup') => { thumb(kind, 0, -0.9); },
+    finger: (kind: 'pointerdown' | 'pointerup') => { point(kind, 0, -4); },
+    mouse: (kind: 'pointerdown' | 'pointerup') => { point(kind, 0, -4, 'mouse'); },
+  } as const;
+  const WAYS = Object.keys(PUSHES) as (keyof typeof PUSHES)[];
+  /** The page needs a frame between two events of the pointer, or it never sees that the first push was over. */
+  const steerBy = (by: keyof typeof PUSHES): void => {
+    document.body.classList.toggle('touch', by !== 'mouse');
+    document.body.classList.toggle('joypad-away', by === 'finger');
+    play(1); // The camera has to get there first.
+  };
+
+  it.each(WAYS)('comes with two taps, however short they are and however fast they follow: %s', (by) => {
+    for (const held of [0.02, 0.1, 0.2, 0.5]) for (const pause of [0.05, 0.2, 0.4]) {
+      start();
+      openUp(30);
+      steerBy(by);
+      press();
+      play(0.5);
+      PUSHES[by]('pointerdown'); play(held); PUSHES[by]('pointerup');
+      play(pause);
+      expect(game.rig.slamming, `after one of ${held} s`).toBe(false);
+      PUSHES[by]('pointerdown'); play(held); PUSHES[by]('pointerup');
+      playUntil(() => game.rig.slamming || game.rig.grounded);
+      expect(game.rig.slamming, `${held} s, and ${pause} s between them`).toBe(true);
+    }
+  });
+
+  it.each(WAYS)('leaves a driver who waits for the arrow 0.6 s to answer it: %s', (by) => {
+    for (const isTap of [true, false]) {
+      start();
+      openUp(30);
+      steerBy(by);
+      press();
+      play(0.1);
+      vi.mocked(drawFaintArrow).mockClear();
+      PUSHES[by]('pointerdown');
+      play(0.1);
+      if (isTap) PUSHES[by]('pointerup');
+      playUntil(() => vi.mocked(drawFaintArrow).mock.calls.length > 0);
+      play(0.6);
+      if (!isTap) { PUSHES[by]('pointerup'); play(0.12); }
+      PUSHES[by]('pointerdown');
+      play(0.15);
+      expect(game.rig.slamming, isTap ? 'after a tap' : 'after a long push').toBe(true);
+      PUSHES[by]('pointerup');
+    }
+  });
+
+  it.each(WAYS)('does not come with a push to the side between the two: %s', (by) => {
+    const SIDE = { joypad: () => { thumb('pointerdown', 0.9, 0); }, finger: () => { point('pointerdown', 4, 0); }, mouse: () => { point('pointerdown', 4, 0, 'mouse'); } } as const;
+    openUp(30);
+    steerBy(by);
+    press();
+    play(0.5);
+    for (const push of [() => { PUSHES[by]('pointerdown'); }, SIDE[by], () => { PUSHES[by]('pointerdown'); }]) {
+      push();
+      play(0.12);
+      expect(game.rig.slamming).toBe(false);
+      PUSHES[by]('pointerup');
+      play(0.1);
+    }
+    // That was the first one of a new pair.
+    PUSHES[by]('pointerdown');
+    play(0.12);
+    expect(game.rig.slamming).toBe(true);
+    PUSHES[by]('pointerup');
+  });
+
+  it('does not come from a thumb that slides out of up and back without letting go', () => {
+    press();
+    play(0.3);
+    thumb('pointerdown', 0, -0.9);
+    for (const x of [0.75, 0, -0.75, 0, 0.9, 0]) { play(0.12); thumb('pointermove', x, x === 0 ? -0.9 : -0.6); }
+    hang();
+    expect([isWhole(), game.rig.slamming]).toEqual([true, false]);
+    thumb('pointerup', 0, -0.9);
+  });
+
+  it('does not come from a finger that a second one brushes, because the first one has not let go', () => {
+    const second = (kind: 'pointerdown' | 'pointerup'): void => {
+      const rig = rigOnScreen();
+      find('#game').dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: rig.x + 60, clientY: rig.y, pointerId: 12, pointerType: 'touch', isPrimary: false }));
+    };
+    openUp(30);
+    steerBy('finger');
+    press();
+    play(0.5);
+    point('pointerdown', 0, -4);
+    play(0.2);
+    second('pointerdown');
+    play(0.1);
+    second('pointerup');
+    play(0.3);
+    expect([game.rig.press, game.rig.slamming]).toEqual(['aimed', false]);
+    point('pointerup', 0, -4);
+  });
+
+  it.each(['touch', 'mouse'])('leaves a press that is still down after the landing to the drill: %s', (pointerType) => {
+    steerBy(pointerType === 'mouse' ? 'mouse' : 'finger');
+    game.flip.wait = 0;
+    press();
+    play(0.4);
+    point('pointerdown', 0, -3, pointerType);
+    hang();
+    expect([isWhole(), game.rig.slamming]).toEqual([true, false]);
+    playUntil(() => isOpen(ROOF - 2), 3);
+    expect(game.cargo[1]).toBe(3);
+    point('pointerup', 0, -3, pointerType);
+  });
+
+  it('does not follow from a finger that drills on into a cave', () => {
+    for (let i = 1; i < 12; i++) setCell(game.world, COLUMN, ROOF - i, CELL.empty);
+    for (const i of [12, 13]) setCell(game.world, COLUMN, ROOF - i, oreCell(1));
+    game.upgrades.drill = 6;
+    steerBy('finger');
+    placeRig(game, COLUMN + 0.5, ROOF + 2);
+    play(1);
+    press();
+    play(0.1);
+    point('pointerdown', 0, -3);
+    playUntil(() => isOpen(ROOF), 3);
+    playUntil(() => game.rig.grounded, 2);
+    expect([Math.floor(game.rig.y), isOpen(ROOF - 12), game.rig.slamming]).toEqual([ROOF - 11, false, false]);
+    point('pointerup', 0, -3);
+  });
+
+  it.each(['the joypad', 'a finger'])('does not come with a push that goes on through the turn, and one more only begins a pair: %s', (from) => {
+    const isFinger = from === 'a finger';
+    if (isFinger) steerBy('finger');
+    placeRig(game, COLUMN + 0.5, ROW - 1);
+    const push = (kind: 'pointerdown' | 'pointerup'): void => { PUSHES[isFinger ? 'finger' : 'joypad'](kind); };
+    push('pointerdown');
+    play(0.12);
+    press();
+    playUntil(() => game.flip.pull < 0 && fallen(game) > SLAM.minFall + 0.2);
+    push('pointerup');
+    play(0.1);
+    expect([game.rig.again, game.rig.slamming]).toEqual([0, false]);
+    push('pointerdown');
+    play(0.12);
+    expect([game.rig.again > 0, game.rig.slamming]).toEqual([true, false]);
+    push('pointerup');
+  });
+
   it('has no arrow before the rig has fallen 3 tiles, because a second push does nothing until then', () => {
     press();
     play(0.1);
@@ -529,6 +676,7 @@ describe('Dead weight toward the ceiling of a chamber', () => {
   it('comes with one press of a finger right above the rig', () => {
     document.body.classList.add('joypad-away');
     play(1);
+    game.rig.mercy = 5; // A hit of the Vise would end the push.
     press();
     play(0.2);
     point('pointerdown', 0, -3);
@@ -599,6 +747,31 @@ describe('a finger on the game while the rig is upside down', () => {
     point('pointerdown', 0, -2);
     playUntil(() => isOpen(ROW - 7), 2);
     point('pointerup', 0, -2);
+  });
+
+  it('does not drill at once with a new press on the ceiling, as on the ground', () => {
+    openUp(6);
+    press();
+    hang();
+    play(0.3);
+    point('pointerdown', 0, -2);
+    play(0.2);
+    expect(game.rig.action.kind).toBe('free');
+    play(0.1);
+    expect(game.rig.action.kind).toBe('digging');
+    point('pointerup', 0, -2);
+  });
+
+  it('steers toward the ground from the first frame of every press, also right after another one', () => {
+    document.body.classList.remove('touch', 'joypad-away');
+    for (const x of [-1, 1]) setCell(game.world, COLUMN + x, ROW, CELL.empty);
+    for (const press of [1, 2]) {
+      point('pointerdown', 4, 0, 'mouse');
+      play(1 / 60);
+      expect(game.rig.driving, `press ${press}`).toBe(true);
+      point('pointerup', 4, 0, 'mouse');
+    }
+    play(0.5); // A tap goes on for a moment, and the next test has another rig.
   });
 
   it('lets go of the drill when gravity turns, so a press below the rig does not fly it into something', () => {
@@ -837,8 +1010,8 @@ describe('the words about Wrong way up', () => {
 
   it.each([
     ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space', 'Press down for Dead weight, also while you fall up. After a fall'],
-    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice in a row while you fall up. In the chamber of a boss, once is enough. After a fall'],
-    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice in a row while you fall up. In the chamber of a boss, once is enough. After a fall'],
+    ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice while you fall up, and let go in between. In the chamber of a boss, once is enough. After a fall'],
+    ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice while you fall up, and let go in between. In the chamber of a boss, once is enough. After a fall'],
   ])('stand on the Controls page for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly, slam) => {
     for (const count of [0, 3, 4]) {
       localStorage.clear();

@@ -113,7 +113,7 @@ describe('the radio in every run', () => {
     expect(bossStory(3).join('\n')).toMatch(/keeps one hinge of the Vise.*wire it into your engine.*Down is only a habit.*Below ground.*Hold on to something/s);
     for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/hinge still work.*Q to fall up/);
     for (const text of [...NUMBERS.map((number) => say(number, 'hinge')), MOVES.flip.does]) {
-      expect(text).toMatch(/(ballast|Dead weight).*up there.*press Down once, or push up twice in a row on a touchscreen\./i);
+      expect(text).toMatch(/(ballast|Dead weight).*up there.*press Down once\. On a touchscreen, push up, let go, and push up again soon\./i);
       expect(text).toMatch(new RegExp(`Below ground.*press Q.*second round button.*${FLIP.seconds} seconds you fall up.*everything loose.*on the ceiling.*Press again to stop early.*needs ${FLIP.wait} seconds`, 's'));
       expect(text).toMatch(/twice the fuel of flying/);
     }

@@ -74,10 +74,12 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
  * On a boss there is no ground to dig by accident, so any finger on the rig or below it drills at once. There, x and y
  * are the tiles from where the rig is now. A finger that digs or drills and rests goes on with that there, because the
  * throat of the Listener takes in a rig from beside it.
+ * While the rig falls up, a finger right above it pushes it on at once, so a short tap does too. Once the rig is on the
+ * ceiling, a finger that is still down drills.
  */
 export function nextDig(
   dig: Dig, x: number, y: number, dt: number,
-  { isStanding, isOnBoss, canSlam, moved }: Pick<RigMotion, 'isStanding' | 'isOnBoss' | 'canSlam'> & { readonly moved: number },
+  { isStanding, isOnBoss, canSlam, moved, pull = 1 }: Pick<RigMotion, 'isStanding' | 'isOnBoss' | 'canSlam'> & { readonly moved: number; readonly pull?: Pull },
 ): Dig {
   const fromDown = 180 - degreesFromUp(x, y);
   const isAway = Math.hypot(x, y) >= NEAR;
@@ -86,7 +88,9 @@ export function nextDig(
   if (isOnBoss && (dig.kind === 'down' || dig.kind === 'boss') && moved <= DIG_REST) return { kind: 'boss' };
   if (isOnBoss) return !isAway || fromDown <= (dig.kind === 'boss' ? DIG_OUT : BESIDE) ? { kind: 'boss' } : OFF;
   switch (dig.kind) {
-    case 'new': return isAway && fromDown <= DIG_IN ? { kind: 'waiting', left: DIG_WAIT, inAir: 0 } : OFF;
+    case 'new':
+      if (!isAway || fromDown > DIG_IN) return OFF;
+      return pull < 0 && !isStanding ? { kind: 'slam', phase: canSlam ? 'press' : 'fall' } : { kind: 'waiting', left: DIG_WAIT, inAir: 0 };
     case 'off': return dig;
     case 'waiting':
       if (moved > MAX_SLIP && fromDown > DIG_IN + DIG_WOBBLE) return OFF;
@@ -100,7 +104,7 @@ export function nextDig(
     case 'down': return isLeaving ? OFF : dig;
     case 'slam':
       if (isLeaving) return OFF;
-      if (isStanding) return { kind: 'slam', phase: 'rest' };
+      if (isStanding) return pull < 0 ? { kind: 'down' } : { kind: 'slam', phase: 'rest' };
       return canSlam ? dig : { kind: 'slam', phase: 'fall' };
     case 'boss': return OFF;
     default: {
@@ -124,6 +128,9 @@ export function steerControls(x: number, y: number, dig: Dig, before: Controls =
   const sideways = fromUp > UP_ONLY - (wasSideways ? STEADY : 0) && fromUp < 180 - (wasSideways ? DIG_IN : BESIDE);
   return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP + (before.up ? STEADY : 0), down: false };
 }
+
+/** A finger that is down, but asks for nothing right now. It has not let go. */
+const RESTS: Controls = { ...NO_INPUT, byScreen: true };
 
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 const isMoving = (c: Controls): boolean => c.left || c.right || c.up || c.down;
@@ -224,6 +231,8 @@ export class Steer {
   /** Whether the last press came from a finger or a pen. */
   private byFinger = false;
   private pull: Pull = 1;
+  /** Whether a finger asked for something in the last frame, or still rested. */
+  private wasOn = false;
   private presses = 0;
   private seconds = 0;
   /** The press that sent the joypad away, and for how many seconds after it a thumb can still reach for the joypad. */
@@ -304,13 +313,21 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull }: RigMotion, dt: number): Controls {
+  update(rig: RigOnScreen, motion: RigMotion, dt: number): Controls {
+    // A tap goes on after the finger has lifted, and the next one can come before that ends. The rig must see that it did.
+    const isNext = motion.pull < 0 && this.wasOn && this.press?.dig.kind === 'new';
+    const controls = isNext ? NO_INPUT : this.steer(rig, motion, dt);
+    this.wasOn = controls.byScreen === true;
+    return controls;
+  }
+
+  private steer(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull }: RigMotion, dt: number): Controls {
     this.rig = rig;
     this.turn(pull);
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
     const { press } = this;
     if (!press || press !== this.reach.after) this.reach.left -= dt;
-    if (!press) return NO_INPUT;
+    if (!press) return this.pair ? RESTS : NO_INPUT;
     if (press.lifted !== null) {
       press.lifted += dt;
       if (press.isDone || press.lifted > REMEMBER) { this.release(); return NO_INPUT; }
@@ -323,21 +340,22 @@ export class Steer {
     const { at } = press;
     const seen = isOnBoss ? rig : press.rig;
     // A press that was meant for the joypad does nothing on a boss either.
-    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, ((at.y - seen.y) / seen.tile) * pull, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at) });
+    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, ((at.y - seen.y) / seen.tile) * pull, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at), pull });
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
     const keepsBraking = fallSpeed > 0 && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
     const isWaiting = press.lifted === null && press.age < secondsToWait(press);
-    if (isWaiting && !keepsBraking && fallSpeed <= HARD_FALL) return NO_INPUT;
+    const rests = press.wasInPair ? RESTS : NO_INPUT;
+    if (isWaiting && !keepsBraking && fallSpeed <= HARD_FALL) return rests;
     if (!keepsBraking && !press.isMissed) {
       press.controls = steerControls(x, y, press.dig, press.controls);
       press.brakeAt = press.at;
     }
     // This can still be a pinch or a double-tap. Then it slows the fall for a moment, which does no harm, but it must not turn the rig.
-    if (isWaiting) return { ...NO_INPUT, up: press.controls.up };
+    if (isWaiting) return { ...rests, up: press.controls.up };
     if (isMoving(press.controls)) this.count(press, isDigging, dt);
-    else if (press.lifted !== null) this.release();
-    if (this.press) this.show(press, rig);
-    return press.controls;
+    else if (press.lifted !== null) { this.release(); return NO_INPUT; }
+    this.show(press, rig);
+    return { ...press.controls, byScreen: true };
   }
 
   /**

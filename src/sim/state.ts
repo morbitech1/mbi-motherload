@@ -103,10 +103,11 @@ export interface Rig {
   fallFrom: number;
   /**
    * What the key for down did. `new` was pressed in this flight, and `old` is still held from before it. `aimed` is a push
-   * on the screen that only says where the driver wants to go. A key that goes down meanwhile still counts.
+   * on the screen that only says where the driver wants to go. It lasts until the thumb lets go, wherever it slides. A key
+   * that goes down meanwhile still counts.
    */
   press: 'none' | 'old' | 'aimed' | 'new';
-  /** Seconds in which a second push on the screen toward the ceiling lets the weight down. */
+  /** Seconds in which a second push on the screen toward the ceiling lets the weight down. They run once the first one is over. */
   again: number;
   /** The rig falls with its weight down, and breaks what it lands on. */
   slamming: boolean;
@@ -332,8 +333,8 @@ export interface Controls {
   readonly up: boolean;
   readonly down: boolean;
   /**
-   * Whether `down` comes only from the joypad or from a press on the game. Those say where to go on the screen, so while
-   * the rig falls up, one push can mean just that. A key for Down means Down.
+   * Whether a thumb pushes the joypad or a finger presses on the game, in any direction, and no key for Down is down. They
+   * say where to go on the screen, so while the rig falls up, one push up can mean just that. A key for Down means Down.
    */
   readonly byScreen?: boolean;
 }
@@ -472,7 +473,7 @@ export function forgetPresses({ rig: { action }, cut, flip }: Pick<Game, 'rig' |
 
 /** Ends the fall where the rig is. The next slam takes another press of Down. */
 export function endFall(rig: Rig): void {
-  Object.assign(rig, { fallFrom: rig.y, slamming: false });
+  Object.assign(rig, { fallFrom: rig.y, slamming: false, again: 0 });
   if (rig.press === 'new') rig.press = 'old';
 }
 
