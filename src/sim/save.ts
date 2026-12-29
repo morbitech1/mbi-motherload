@@ -1,5 +1,5 @@
 import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
-import { BOSS_KINDS, bossKind, bossPay, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
+import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
@@ -145,8 +145,7 @@ export function parseBoss(data: Record<string, unknown>): BossOfRun | null {
   if (!kind || strength >= ROUNDS) return null;
   return {
     bossNumber: numberOf(kind, strength), bossKinds: BOSS_KINDS.length,
-    // Every boss of an earlier map has fallen, and so has this one if it is stronger than the first time.
-    beatenBefore: Math.max(BOSS_KINDS.indexOf(kind) + Math.min(strength, 1), count(data['beatenBefore'], BOSS_KINDS.length)),
+    beatenBefore: Math.max(fallenBefore(kind, strength), count(data['beatenBefore'], BOSS_KINDS.length)),
     bossPay: Math.max(bossPay(kind, strength), count(data['bossPay'])),
   };
 }

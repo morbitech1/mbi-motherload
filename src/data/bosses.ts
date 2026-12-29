@@ -1,6 +1,6 @@
 import { pick } from '../util';
 
-/** The bosses come in this order, and then again from the start. A new one goes at the end. */
+/** The maps of the bosses open in this order. A new one goes at the end. */
 export const BOSS_KINDS = ['keeper', 'choir', 'listener'] as const;
 export type BossKind = (typeof BOSS_KINDS)[number];
 
@@ -46,6 +46,9 @@ export interface Terms {
   /** The echoes for the boss of this run. */
   readonly bossPay: number;
 }
+
+/** How many bosses must have fallen before a driver can choose this one at this strength. */
+export const fallenBefore = (kind: BossKind, strength: number): number => BOSS_KINDS.indexOf(kind) + Math.min(strength, 1);
 
 /** Whether the boss of a run had fallen before. Then the driver knows it, and has its move already. */
 export const isReturn = (number: number, kinds = NOW, beatenBefore = winsToday(number, kinds)): boolean =>

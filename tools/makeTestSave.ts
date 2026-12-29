@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossTitle, numberOf, ROUNDS, strengthOf } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossTitle, fallenBefore, numberOf, ROUNDS, strengthOf } from '../src/data/bosses';
 import { ITEM_IDS } from '../src/data/items';
 import { MAPS } from '../src/data/maps';
 import { PART_IDS, PARTS } from '../src/data/parts';
@@ -9,7 +9,7 @@ import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { radioOf } from '../src/data/radio';
 import { fuelHome } from '../src/sim/home';
 import { refreshBoard } from '../src/sim/jobs';
-import { beatenInTurn, isMapOpen, loadProfile, newRun, openStrengths, saveProfile } from '../src/sim/profile';
+import { beatenInTurn, loadProfile, newRun, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { look } from '../src/sim/sight';
 import { depthMeters, maxFuel, maxHull, rigRow, type Game } from '../src/sim/state';
@@ -145,8 +145,9 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   saveProfile(store, { ...loadProfile(store), echoes: number('kept', 0, 1e9) ?? 0, perks, runsEnded: beaten, bosses: beatenInTurn(beaten) });
   const profile = loadProfile(store);
   const kind = bossKind(boss);
-  if (!isMapOpen(profile, kind) || strengthOf(boss) >= openStrengths(profile.bosses[kind])) throw new WrongOption(`--beaten ${beaten} is too few for the ${bossTitle(boss)}`);
-  const g = newRun(number('seed', 0, 2 ** 31 - 1) ?? 1, profile, kind, strengthOf(boss));
+  // With a small --beaten, the run knows of more wins than the profile, as after the loss of a profile.
+  const bossesBeaten = Math.max(profile.bossesBeaten, fallenBefore(kind, strengthOf(boss)));
+  const g = newRun(number('seed', 0, 2 ** 31 - 1) ?? 1, { ...profile, bossesBeaten }, kind, strengthOf(boss));
   const tier = number('tier', 1, TIERS) ?? 1;
   for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, TIERS) ?? tier) - 1;
   Object.assign(g.items, amounts('items', o.items, ITEM_IDS, () => MAX_ITEM_STACK));

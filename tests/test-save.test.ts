@@ -88,13 +88,19 @@ describe('the script for test saves', () => {
     expect((await made('--strength', '2')).g).toMatchObject({ boss: { kind: 'keeper' }, bossPay: 625 });
   });
 
+  it('makes a run that knows of more wins than the profile', async () => {
+    for (const [args, fallen] of [[['--map', 'listener'], 2], [['--map', 'choir', '--strength', '3'], 2], [['--boss', '3'], 1]] as const) {
+      const { save, g } = await made(...args, '--beaten', '0');
+      const opened = loadGame(storeOf(save));
+      expect([g.beatenBefore, opened.kind === 'loaded' && opened.game.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([fallen, fallen, 0]);
+    }
+  });
+
   it.each([
     [['--map', 'moon'], /--map takes keeper, choir, listener, not "moon"/],
     [['--strength', '5'], /--strength takes a whole number from 1 to 4/],
     [['--map', 'choir', '--boss', '1'], /--boss already says/],
-    [['--map', 'listener', '--beaten', '1'], /--beaten 1 is too few for the Listener/],
-    [['--map', 'choir', '--strength', '3', '--beaten', '4'], /--beaten 4 is too few for the Choir at strength 3/],
-  ])('refuses a map or strength that the driver could not have: %s', async (args, says) => {
+  ])('refuses a map or strength that is not there: %s', async (args, says) => {
     expect(await make(...args)).toBe(1);
     expect(said.join('\n')).toMatch(says);
   });
