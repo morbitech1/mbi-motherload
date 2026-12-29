@@ -161,6 +161,15 @@ describe('a charge', () => {
     expect(g.cut.wait).toBe(CUT.wait);
   });
 
+  it('costs the wait if the first tile is gas or magma, because it did open that', () => {
+    for (const cell of [CELL.magma, CELL.gas]) {
+      const g = ready();
+      setCell(g.world, COLUMN + 1, ROW, cell);
+      cut(g);
+      expect([openIn(g).length, g.cut.wait]).toEqual([2, CUT.wait]);
+    }
+  });
+
   it('stops at rock that the drill does not cut, and only a drill for it gets through', () => {
     for (const [i, { minDrill, name }] of ROCKS.entries()) {
       for (const drill of [minDrill - 1, minDrill]) {
