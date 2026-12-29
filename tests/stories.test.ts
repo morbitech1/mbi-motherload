@@ -57,6 +57,11 @@ describe('the radio in every run', () => {
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(3, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(4, 'd470')).toMatch(/fall on a white one/);
+    // Who beats the Keeper again and again has no splinter before the Choir has fallen.
+    const starts = (beaten: number): string => radioFor(3, 3, beaten).find(({ id }) => id === 'start')?.text ?? '';
+    expect(starts(1)).toMatch(/ballast.*Press down while you fall in a deep shaft/);
+    expect(starts(1)).not.toMatch(/splinter/);
+    expect(starts(2)).toMatch(/splinter/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.

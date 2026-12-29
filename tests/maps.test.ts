@@ -4,7 +4,7 @@ import { BOSS_KINDS, BOSS_NAMES, bossStrength, strengthOf, type BossKind } from 
 import { MAPS } from '../src/data/maps';
 import { bossStory } from '../src/data/stories';
 import { STRATA } from '../src/data/strata';
-import { cashIn, loadProfile } from '../src/sim/profile';
+import { cashIn, loadProfile, newRun } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame } from '../src/sim/state';
 import { begin, button, currentGame, menuTitle, play, reload, tap } from './page';
@@ -330,6 +330,20 @@ describe('the table of maps', () => {
     for (const kind of kinds) expect(MAPS[kind].layers.map(({ fromRow }) => fromRow), kind).toEqual(STRATA.map(({ fromRow }) => fromRow));
     const names = kinds.flatMap((kind) => [MAPS[kind].name, ...MAPS[kind].layers.map(({ name }) => name)]);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('names the layers in the list of outposts', () => {
+    openTitle({ bossesBeaten: 2, bossWins: { 3: 3 } });
+    for (const kind of BOSS_KINDS) {
+      const g = begin(newRun(3, loadProfile(localStorage), kind, 0));
+      const [, second, third] = MAPS[kind].layers.map(({ name }) => name);
+      g.outposts.push({ x: 9, row: 100 }, { x: 4, row: 200 });
+      play(0.5);
+      tap('KeyE');
+      expect(menuTitle()).toBe('Outposts');
+      expect([...document.querySelectorAll('#screen button[data-key^="outpost-"] .dim')].map((line) => line.textContent?.split(',')[0])).toEqual([third, second]);
+      tap('Escape');
+    }
   });
 
   it('gives a run the map of its boss, also when that boss came back in an older version', () => {
