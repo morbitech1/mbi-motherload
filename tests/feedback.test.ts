@@ -14,7 +14,7 @@ import { previewHost } from '../worker/redirect';
 import { makeStore } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, down, menuTitle, mouseClick, place, play, reload, tap, up } = await import('./page');
+const { begin, button, currentGame, down, menuTitle, mouseClick, newGame, place, play, reload, tap, up } = await import('./page');
 
 const HERE = window.location.origin;
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
@@ -252,7 +252,7 @@ A lot more.
       expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 34, runsEnded: 2, endedSeeds: [] });
       expect({ ...localStorage }).toEqual(after);
     }
-    button('new').click();
+    newGame();
     play(1.2);
     tap('Escape');
     button('title').click();
@@ -605,6 +605,8 @@ describe('writing a report', () => {
     place('bug', 0, 80, 380);
     place('improvement', 400, 80, 380);
     place('send', 0, 300, 800);
+    const body = document.querySelector('#screen .menu-body');
+    if (body) body.getBoundingClientRect = () => new DOMRect(0, 60, 800, 400);
     expect([document.activeElement, button('copy').hidden]).toEqual([button('bug'), true]);
     tap('ArrowDown');
     expect(document.activeElement).toBe(button('send'));

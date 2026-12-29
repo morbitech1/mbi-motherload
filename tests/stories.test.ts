@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, SLAM, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
@@ -20,6 +20,10 @@ const say = (number: number, id: string): string => radioFor(number).find((messa
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
 describe('the radio in every run', () => {
+  it('never says that a boss gets stronger by itself', () => {
+    for (const number of NUMBERS) expect(all(number)).not.toMatch(/stronger|than the last time|always does|each time/i);
+  });
+
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
@@ -60,6 +64,11 @@ describe('the radio in every run', () => {
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
     expect(say(3, 'd470')).toMatch(/ballast.*back.*blast cap/);
     expect(say(4, 'd470')).toMatch(/fall on a white one/);
+    // Who beats the Keeper again and again has no splinter before the Choir has fallen.
+    const starts = (beaten: number): string => radioFor(3, 3, beaten).find(({ id }) => id === 'start')?.text ?? '';
+    expect(starts(1)).toMatch(/ballast.*Press down while you fall in a deep shaft/);
+    expect(starts(1)).not.toMatch(/splinter/);
+    expect(starts(2)).toMatch(/splinter/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.
@@ -132,10 +141,15 @@ describe('the bosses in turn', () => {
     expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener']);
     expect(NUMBERS.slice(0, 6).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
-    expect([0, 1, 2, 3, 4, 40].map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000]);
   });
 
-  it('have a quarter more health and are 7% faster each time around, up to the fourth', () => {
+  it('pay a quarter more for each strength, rounded up to fives', () => {
+    expect(BOSS_KINDS.map((kind) => [0, 1, 2, 3].map((strength) => bossPay(kind, strength)))).toEqual([
+      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750],
+    ]);
+  });
+
+  it('have a quarter more health and are 7% faster with each strength, up to the fourth', () => {
     const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => BOSS_KINDS.map(() => round));
     const strengths = expected.map((_, number) => bossStrength(number));
     for (const [i, { health, pace }] of strengths.entries()) {

@@ -33,7 +33,7 @@ const until = (title: string): Promise<void> => vi.waitFor(() => { expect(menuTi
 
 function testCode(seed: number, note = '', change: Partial<Game> = {}): Promise<string> {
   const store = makeStore();
-  saveProfile(store, { ...loadProfile(store), echoes: 50, bossesBeaten: 0 });
+  saveProfile(store, { ...loadProfile(store), echoes: 50 });
   saveGame(store, Object.assign(createGame(seed), change));
   return sealSave({ ...collectSave(store, true), note });
 }
