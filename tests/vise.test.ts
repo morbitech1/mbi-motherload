@@ -5,7 +5,7 @@ import { bossHealth, bossPlatforms, dangerAt, drillsBoss, isHalfBeaten } from '.
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
-import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { bossDamage, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
   across, biteOf, decoyOf, isCrackLit, isHot, isSliding, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
@@ -21,10 +21,11 @@ const count = (events: readonly GameEvent[], kind: GameEvent['kind']): number =>
 /** The chamber is the same in every world, and it takes long to make one. So all of these games share it. */
 const { world, rng: _, ...rest } = plainGame(1, bossAt('vise'));
 
-/** A rig that hangs in the chamber while the jaws rest. It has all the hull and fuel that a test needs. */
+/** A rig that hangs in the chamber while the jaws rest. It has all the hull and fuel that a test needs, and the shield that leaves every hit as the rules say. */
 function meet(seed = 1, x = 20.5, y = CEILING + 7): { readonly g: Game; readonly v: Vise } {
   const g: Game = { ...structuredClone(rest), seed, world, rng: makeRng(seed) };
   Object.assign(g.rig, { x, y, hull: 1e6, fuel: 1e6, vx: 0, vy: 0, grounded: false });
+  g.upgrades.cooling = 4;
   const v = viseOf(g);
   v.mode = 'fighting';
   v.turn = { kind: 'rest', left: 99 };
@@ -675,6 +676,32 @@ function breakJaw(side: Side = 0): { readonly g: Game; readonly v: Vise; readonl
   const events = run(g, 0.3, toward(side));
   return { g, v, events };
 }
+
+describe('the shield against the Vise', () => {
+  const hits = {
+    vise: () => { const it = meet(1, 17, CEILING + 6); close(it.v, biteFor({ gap: 3, crack: 0 })); return it; },
+    tooth: () => { const it = meet(); it.v.shots.push({ side: 1, row: Math.floor(it.g.rig.y), x: it.g.rig.x + 3, warn: 0.1 }); return it; },
+    hinge: () => atHinge(0, { heat: VISE.hotSeconds + 0.1 }),
+  };
+  const USUAL = { vise: VISE.biteDamage, tooth: VISE.spitDamage, hinge: VISE.heatDamage };
+
+  it.each(['vise', 'tooth', 'hinge'] as const)('blocks its share of every hit: %s', (cause) => {
+    for (let tier = 0; tier <= 6; tier++) {
+      const { g } = hits[cause]();
+      g.upgrades.cooling = tier;
+      const hurt = hold(g, g.rig.y, 6, { left: cause === 'hinge' }, () => g.rig.hull < 1e6).flatMap((e) => (e.kind === 'hurt' ? [e] : []));
+      expect(hurt, `tier ${tier + 1}`).toEqual([{ kind: 'hurt', cause, amount: bossDamage(g, USUAL[cause]) }]);
+    }
+  });
+
+  it('is not needed to live through one bite with the fourth hull', () => {
+    const { g } = hits.vise();
+    Object.assign(g.upgrades, { cooling: 0, hull: 3 });
+    g.rig.hull = maxHull(g);
+    hold(g, g.rig.y, 6, {}, () => g.rig.hull < maxHull(g));
+    expect([g.status.kind, maxHull(g), maxHull(g) - g.rig.hull]).toEqual(['active', 105, 100]);
+  });
+});
 
 describe('a broken jaw', () => {
   it('hangs still, and the other one goes on faster and all the way across', () => {

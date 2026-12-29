@@ -11,7 +11,7 @@ import { bossPlatforms } from './boss';
 import { readyCut, stepCut } from './cut';
 import { armSlam, slam, watchPress } from './slam';
 import {
-  baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, wreck,
+  baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, pastShield, wreck,
   type Controls, type DigDirection, type Game,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -155,12 +155,12 @@ function tryDig(g: Game, input: Controls, dt: number): void {
 }
 
 function heatDamage(g: Game, base: number): number {
-  return base * (1 - partValue(g, 'cooling'));
+  return base * pastShield(g);
 }
 
 const magmaDamage = (g: Game): number => heatDamage(g, 46);
 
-/** The first hull that some tiles of magma leave enough of, with the cooling and the upgrades of the driver. */
+/** The first hull that some tiles of magma leave enough of, with the shield and the upgrades of the driver. */
 export const hullForMagma = (g: Game, tiles: number): Tier | null =>
   PARTS.hull.tiers.find(({ value }) => value * MAGMA_SHARE >= tiles * damageTaken(g, magmaDamage(g))) ?? null;
 

@@ -72,6 +72,8 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
     + '<circle cx="6.5" cy="14.5" r="3" fill="#f2b14a"/><circle cx="17.5" cy="8.5" r="3" fill="#f2b14a"/><path class="cut" d="M4.6 12.6l3.8 3.8M15.6 6.6l3.8 3.8" fill="none" stroke-width="1.5"/>',
   unbitten: '<path d="M1.5 1.5h21V5l-3 3.5L16.5 5l-3 3.5h-3L7.5 5l-3 3.5L1.5 5zM1.5 22.5h21V20l-3-3-3 3-3-3h-3l-3 3-3-3-3 3z" fill="#fffaf0"/>'
     + '<path d="M6 15.5c-.3-4 1.8-5.5 5-5.5s5.2 1.5 5 5.5z" fill="#3fae9f"/><circle class="hole" cx="12.8" cy="12.6" r="1.3" fill="#ffe3a1"/>',
+  curtain: '<path d="M1.5 3h21" fill="none" stroke-width="2"/><path d="M3 4.5h18v14.8l-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2L3 19.3z" fill="#cfe9ec"/>'
+    + '<path class="cut" d="M6.2 6.5v11M17.8 6.5v11" fill="none"/><path class="hole" d="M12 6.5l3.2 4.8L12 17.5l-3.2-6.2z" fill="#d93a72"/>',
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'
     + '<path d="M7.5 12.5h9M10.5 9 7 12.5l3.5 3.5M13.5 9 17 12.5 13.5 16" fill="none" stroke="#f2b14a" stroke-width="2"/>',
   sale: '<path d="M12 2.5v18.5M7.5 21.5h9" fill="none" stroke-width="2"/><path d="M4.5 6.5 19.5 4.5" fill="none" stroke-width="1.6"/>'

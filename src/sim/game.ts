@@ -5,8 +5,9 @@ import { hasMove } from '../data/moves';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
-import { radioOf, type RadioMessage, type RadioTrigger } from '../data/radio';
+import { radioOf, SHIELD_NEWS, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
+import { isInArena } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, makeNoise, stepBoss, wouldWasteCharge } from './boss';
@@ -15,7 +16,7 @@ import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outpost
 import { stepPitch } from './pitch';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
-import { cargoUnits, hasWon, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
+import { cargoUnits, hasWon, isThin, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
 import { getCell, openWaysHome, setCell } from './world';
 
@@ -34,15 +35,27 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
 const newMoves = (g: Game): readonly RadioMessage[] =>
   radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
 
+/** The word about the shield, for a run whose boss hits harder than before and whose driver does not know. */
+const shieldNews = (g: Game): RadioMessage | null => (isThin(g) && g.boss.mode !== 'fallen' && !g.radioLog.includes(SHIELD_NEWS.id) ? SHIELD_NEWS : null);
+
+const isInFight = (g: Game): boolean => g.boss.mode === 'fighting' && isInArena(g);
+
+/** The same in the middle of a fight. There the panel of the radio could cover a sign, so the pause menu says it, and nothing moves meanwhile. */
+export const newsInFight = (g: Game): RadioMessage | null => (isInFight(g) ? shieldNews(g) : null);
+
 /** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
 export function startRadio(g: Game): void {
   sendRadio(g, (t) => t.kind === 'start');
   g.radioLog.push(...newMoves(g).map(({ id }) => id));
+  heardRadio(g, SHIELD_NEWS); // This run never had anything else.
 }
 
-/** Tells about a move that came into the game after this run had started. It comes again in the next session, until `heardRadio`. */
+/** Tells about the shield, or a move, that came into the game after this run had started. It comes again in the next session, until `heardRadio`. */
 export function resumeRadio(g: Game): void {
-  if (g.status.kind === 'active') g.events.push(...newMoves(g).map((message) => ({ kind: 'radio', message }) as const));
+  if (g.status.kind !== 'active') return;
+  const news = isInFight(g) ? null : shieldNews(g);
+  if (news) g.events.push({ kind: 'radio', message: news });
+  g.events.push(...newMoves(g).map((message) => ({ kind: 'radio', message }) as const));
 }
 
 /** The driver had the time to read a message. The others are in the log since they were sent. */

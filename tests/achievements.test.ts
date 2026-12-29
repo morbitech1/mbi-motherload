@@ -247,6 +247,10 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     almost: wearViseDown,
     now: breakLastJaw,
   },
+  curtain: {
+    almost: wearKeeperDown,
+    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+  },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
     now: (d) => d.visit(WORLD.width - 1, 19),
@@ -372,10 +376,34 @@ describe('every achievement', () => {
     expect(later.got.filter((got) => got === id)).toEqual([id]);
   });
 
+  it('is only for the first shield if it is about that, and any boss counts', () => {
+    for (const [bossNumber, wear, end] of [[0, CASES.beat.almost, CASES.beat.now], [1, wearChoirDown, breakLastBell], [2, wearListenerDown, CASES.listener.now], [3, wearViseDown, breakLastJaw]] as const) {
+      for (const cooling of [0, 1, 4, 6]) {
+        const d = new Driver(makeStore(), plainGame(1, bossNumber));
+        d.g.upgrades.cooling = cooling;
+        wear(d);
+        end(d);
+        expect(d.g.boss.mode).toBe('fallen');
+        expect(d.has('curtain'), `boss ${bossNumber}, shield ${cooling + 1}`).toBe(cooling === 0);
+      }
+    }
+  });
+
+  it('about every part does not wait for the seventh tier of the shield', () => {
+    const d = new Driver();
+    for (const id of PART_IDS) d.g.upgrades[id] = 2;
+    d.look();
+    expect(d.has('allParts')).toBe(true);
+    expect(d.has('topPart')).toBe(false);
+    d.g.upgrades.cooling = 6;
+    d.look();
+    expect(d.has('topPart')).toBe(true);
+  });
+
   it('has a name and a text of its own', () => {
     const texts = ACHIEVEMENT_IDS.flatMap((id) => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how]);
     expect(new Set(texts).size).toBe(ACHIEVEMENT_IDS.length * 2);
-    for (const id of ACHIEVEMENT_IDS) expect(ACHIEVEMENTS[id].how, id).toMatch(/^You .*\.$/);
+    for (const id of ACHIEVEMENT_IDS) expect(ACHIEVEMENTS[id].how, id).toMatch(/^(You|Beat|Break) .*\.$/);
   });
 });
 
@@ -389,7 +417,8 @@ describe('the text of an achievement', () => {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
       case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSS_NAMES[goal.boss]}`];
-      case 'bossBeaten': return [`beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without === 'charge' ? ['No charge'] : goal.without === 'shock' ? ['never hit you'] : [])];
+      case 'bossBeaten': return [`beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without === 'charge' ? ['No charge'] : goal.without === 'shock' ? ['never hit you'] : goal.without === 'bite' ? ['never let it bite the rig in the whole fight', 'Short cut into a wrong tooth counts'] : [])];
+      case 'thinShield': return ['a boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
       case 'edges': return [meters(goal.row)];
       case 'tiles': return [`${formatInt(goal.count)} tiles`];
       case 'everyOre': return [word(ORES.length)];
@@ -414,7 +443,7 @@ describe('the text of an achievement', () => {
   it.each(ACHIEVEMENT_IDS)('says for %s what its rule asks for, and no other number', (id) => {
     const { how, goal } = ACHIEVEMENTS[id];
     const wanted = facts(goal);
-    for (const fact of wanted) expect(how).toContain(fact);
+    for (const fact of wanted) expect(how.toLowerCase()).toContain(fact.toLowerCase());
     for (const [number] of how.matchAll(/\d[\d,.]*\d|\d/g)) expect(wanted.join(' ')).toContain(number);
   });
 });

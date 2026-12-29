@@ -1,4 +1,5 @@
 import type { SaveStore } from '../sim/save';
+import { isField } from './dom';
 
 /** Whether the player uses a touchscreen. The styles read the same class. */
 export const usesTouch = (): boolean => document.body.classList.contains('touch');
@@ -87,7 +88,8 @@ export const MAX_SLIP = 12;
 /** Starts with what the device mainly has, then follows what the player really uses. */
 export function watchTouch(): void {
   setTouch(window.matchMedia('(pointer: coarse)').matches);
-  window.addEventListener('keydown', () => setTouch(false), { capture: true });
+  // A phone has keys too, but only to write with.
+  window.addEventListener('keydown', (e) => { if (!isField(e.target)) setTouch(false); }, { capture: true });
 
   const starts = new Map<number, Touch>();
   window.addEventListener('touchstart', (e) => {

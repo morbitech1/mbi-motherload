@@ -356,6 +356,27 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
 /** What is left of some damage with the permanent upgrades of the driver. */
 export const damageTaken = (g: Game, amount: number): number => amount * (1 - perkValue(g.perks, 'armor'));
 
+/** What gets through the shield, from 0 to 1. */
+export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g, 'cooling');
+
+/** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
+const USUAL_SHIELD = 4;
+/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
+const HIT_LIMIT = 100;
+/** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
+export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 40 } as const satisfies Readonly<Record<BossKind, number>>;
+
+/** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
+export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
+  Math.min(HIT_LIMIT, usual * (pastShield(g) / (1 - pick(PARTS.cooling.tiers, USUAL_SHIELD).value)));
+
+/** What the hardest hit of the boss in this run would cost this driver with some tier of the shield. */
+export const hardestHit = (g: Game, shield: number): number =>
+  damageTaken(g, bossDamage({ upgrades: { ...g.upgrades, cooling: shield } }, HARDEST_HITS[g.boss.kind]));
+
+/** With the usual tier or a better one, no hit costs more than it did before the shield worked against bosses. */
+export const isThin = ({ upgrades }: Pick<Game, 'upgrades'>): boolean => upgrades.cooling < USUAL_SHIELD;
+
 export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
   const taken = damageTaken(g, amount);
@@ -380,7 +401,7 @@ export function hitRig(g: Game, by: BossHit, damage: number, pushX: number, push
   rig.vx = pushX;
   rig.vy = pushY;
   endFall(rig);
-  damageRig(g, damage, by);
+  damageRig(g, bossDamage(g, damage), by);
   return true;
 }
 

@@ -3,8 +3,10 @@
   "name": "gravelheart",
   "compatibility_date": "2026-12-27",
   "assets": { "directory": "./dist" },
-  // Runs only for a path without a file, and leads /<number> to the preview of that pull request.
-  "main": "./worker/redirect.ts",
+  // Runs only for a path without a file. It leads /<number> to the preview of that pull request, and takes feedback.
+  "main": "./worker/main.ts",
+  // The repository that gets the feedback. The token for it is a secret in the dashboard, see README.md.
+  "vars": { "FEEDBACK_REPO": "morbitech1/mbi-motherload" },
   // Gives every preview an address. The previews themselves come from .github/workflows/ci.yml.
   "preview_urls": true
 }

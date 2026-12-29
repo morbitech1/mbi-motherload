@@ -29,7 +29,7 @@ function start(): void {
   localStorage.clear();
   document.body.classList.remove('touch', 'lefty', 'joypad-away');
   game = begin(plainGame(1, bossAt('vise')));
-  Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 4, engine: 4 });
+  Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 4, engine: 4, cooling: 4 });
   Object.assign(game.rig, { x: 20.5, y: CEILING + 7, hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
   v = viseOf(game);
