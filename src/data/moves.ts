@@ -1,7 +1,7 @@
-import { BOSS_KINDS, type BossKind } from './bosses';
+import { BOSS_KINDS, bossKind, isReturn, type BossKind } from './bosses';
 
 /** What a driver can do in every run after a boss has fallen. A new move goes at the end, with the boss it comes from. */
-export const MOVE_IDS = ['slam'] as const;
+export const MOVE_IDS = ['slam', 'pitch'] as const;
 export type MoveId = (typeof MOVE_IDS)[number];
 
 export interface Move {
@@ -13,10 +13,12 @@ export interface Move {
 
 export const MOVES = {
   slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost.' },
+  pitch: { name: 'Perfect pitch', from: 'choir', does: 'Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. It says nothing about gas or magma. In a fight, it turns red and points to where the next hit comes from.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
-export const hasMove = (bossesBeaten: number, id: MoveId): boolean => bossesBeaten > BOSS_KINDS.indexOf(MOVES[id].from);
+/** `wins` is by today's count, see `winsToday`. */
+export const hasMove = (wins: number, id: MoveId): boolean => wins > BOSS_KINDS.indexOf(MOVES[id].from);
 
 /** The moves that a win over this boss brings. A boss that comes back brings none. */
-export const movesFrom = (bossNumber: number): readonly Move[] =>
-  MOVE_IDS.filter((id) => BOSS_KINDS.indexOf(MOVES[id].from) === bossNumber).map((id) => MOVES[id]);
+export const movesFrom = (bossNumber: number, bossKinds?: number): readonly Move[] =>
+  (isReturn(bossNumber, bossKinds) ? [] : MOVE_IDS.map((id) => MOVES[id]).filter(({ from }) => from === bossKind(bossNumber, bossKinds)));

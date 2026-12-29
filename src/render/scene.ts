@@ -19,6 +19,7 @@ import type { Area, Places } from './pointerPlaces';
 import { drawPointers } from './pointers';
 import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
+import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
 import { drawBallast, drawRig } from './rigArt';
 import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
 import { drawSky } from './sky';
@@ -37,13 +38,29 @@ export interface HiddenLight {
 }
 
 function drawBoss(ctx: Ctx, g: Game, time: number): void {
-  if (g.boss.kind === 'keeper') drawKeeper(ctx, g.boss, time);
-  else drawChoir(ctx, g.boss, bossHealth(g), time);
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': drawKeeper(ctx, boss, time); return;
+    case 'choir': drawChoir(ctx, boss, bossHealth(g), time); return;
+    case 'listener': drawListener(ctx, boss, time); return;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
-  if (g.boss.kind === 'keeper') drawKeeperAttacks(ctx, g.boss, time);
-  else drawChoirAttacks(ctx, g.boss, time);
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': drawKeeperAttacks(ctx, boss, time); return;
+    case 'choir': drawChoirAttacks(ctx, boss, time); return;
+    case 'listener': drawListenerLip(ctx, boss); return;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 export class Scene {
@@ -222,7 +239,8 @@ export class Scene {
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
     const chamberVisible = top + canvas.height > WORLD.soilRows * tile;
-    if (chamberVisible) drawHeart(ctx, time);
+    // The ground is packed around the Listener, so no crystal shows there.
+    if (chamberVisible && g.boss.kind !== 'listener') drawHeart(ctx, time);
     if (top < tile) {
       const from = Math.max(0, Math.floor(left / tile));
       const to = Math.min(WORLD.width - 1, Math.floor((left + canvas.width) / tile));
@@ -243,6 +261,8 @@ export class Scene {
     this.drawGlow(g, left, top, time);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
+    // These go over the darkness, or nobody could tell what comes.
+    if (chamberVisible && g.boss.kind === 'listener') drawListenerSigns(ctx, g, g.boss, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text);
 
@@ -253,11 +273,14 @@ export class Scene {
     }
   }
 
-  /** Draws something that moves. Remembered ground shows only what stays where it is, so this stops at the edge of the light. */
+  /**
+   * Draws something that moves. Remembered ground shows only what stays where it is, so this stops at the edge of the light.
+   * The Listener has a light of its own.
+   */
   private drawInSight(g: Game, draw: () => void): void {
     const { ctx } = this;
     ctx.save();
-    if (!isChamberLit(g)) {
+    if (!isChamberLit(g) && g.boss.kind !== 'listener') {
       const { across, upDown } = lightOf(g);
       ctx.beginPath();
       ctx.ellipse(g.rig.x, g.rig.y, across, upDown, 0, 0, Math.PI * 2);

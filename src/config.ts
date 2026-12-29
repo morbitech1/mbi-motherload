@@ -72,6 +72,8 @@ export const DIG = {
   /** Every this many rows the ground gets one step harder. */
   rowsPerHardness: 80,
   minSeconds: 0.12,
+  /** Loose ground takes this share of the time that soil takes. */
+  looseShare: 0.4,
 } as const;
 
 export const SIGHT = {
@@ -82,6 +84,12 @@ export const SIGHT = {
   minUpDown: 6.5,
   /** What is left of any lamp far below its depth, from the middle of the rig. */
   leastReach: 2,
+  /** No lamp reaches further than this through the dust of the Listener. The half tile is the rig's own. */
+  dustReach: 3.5,
+  /** So many rows above its chamber the dust begins. */
+  dustRows: 6,
+  /** The open throat of the Listener glows this far. */
+  throatGlow: 3,
   /** How far away magma shows by its own glow. */
   glowRadius: 5,
   /** The player hears that it gets dark once the lamp has less of its light than this. */

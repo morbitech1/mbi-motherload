@@ -1,7 +1,7 @@
 import { RIG, SLAM, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, lerp, pick } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game } from './state';
 
 /**
@@ -92,7 +92,7 @@ export interface Choir extends BossState {
   notes: Note[];
 }
 
-export const bellHealth = (bossNumber: number): number => CHOIR.bellHp * bossStrength(bossNumber).health;
+export const bellHealth = (bossNumber: number, bossKinds?: number): number => CHOIR.bellHp * bossStrength(bossNumber, bossKinds).health;
 const isWhole = (bell: Bell): boolean => bell.hp > 0;
 export const wholeBells = (c: Choir): readonly Bell[] => c.bells.filter(isWhole);
 /** The bell that is not up in its place, or on its way there. There is at most one. */
@@ -106,13 +106,13 @@ const isDown = (bell: Bell): boolean => isWhole(bell) && (bell.place.kind === 'f
 
 const HALF = (CHOIR.bells - 1) / 2;
 
-export function createChoir(bossNumber: number): Choir {
+export function createChoir(bossNumber: number, bossKinds?: number): Choir {
   const center = WORLD.width / 2;
   return {
     kind: 'choir', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0,
     center, turn: { kind: 'rest', left: 2.2 }, attacksMade: 0, dropsLeft: 2, ringing: 0, notes: [],
     bells: Array.from({ length: CHOIR.bells }, (_, i): Bell => (
-      { x: center + (i - HALF) * CHOIR.spacing, y: CHOIR.hangY, hp: bellHealth(bossNumber), place: { kind: 'hang' } })),
+      { x: center + (i - HALF) * CHOIR.spacing, y: CHOIR.hangY, hp: bellHealth(bossNumber, bossKinds), place: { kind: 'hang' } })),
   };
 }
 
@@ -138,9 +138,29 @@ export const outlinesAt = (c: Choir, x: number): readonly Platform[] =>
 export const choirPlatforms = (c: Choir, isSlamming: boolean): readonly Platform[] =>
   wholeBells(c).filter(({ place }) => (place.kind === 'fall' ? place.ridden : place.kind === 'stuck' || isSlamming)).map(bellBody);
 
+/** Everything of the Choir that can still hit the rig: the bell over it, the floor, the bell that is about to sing, and its notes. */
+export function choirDangers(g: Game, c: Choir): readonly Danger[] {
+  const { rig } = g;
+  const dangers = c.notes.flatMap((note) => flying(g, note) ?? []);
+  const middle = (bell: Bell): Pick<Danger, 'x' | 'y'> => ({ x: bell.x, y: bell.y - CHOIR.height / 2 });
+  for (const bell of wholeBells(c)) {
+    const { place } = bell;
+    if (place.kind !== 'aim' && place.kind !== 'shake' && place.kind !== 'fall') continue;
+    if (place.kind === 'fall' && place.ridden) continue;
+    // It follows the rig only while it takes aim. After that, a rig that has moved away is safe.
+    if (place.kind !== 'aim' && Math.abs(bell.x - rig.x) > CHOIR.halfWidth + 1.5) continue;
+    const wait = place.kind === 'fall' ? 0 : place.left + (place.kind === 'aim' ? CHOIR.shakeSeconds : 0);
+    dangers.push({ ...middle(bell), soon: wait + fallSeconds(rig.y - bell.y, place.kind === 'fall' ? place.vy : 0, 60), what: bell });
+  }
+  if (isQuiet(c)) dangers.push({ x: rig.x, y: FLOOR, soon: c.turn.kind === 'hush' ? c.turn.left : 0, what: c.turn });
+  const singer = c.turn.kind === 'sing' ? c.bells[c.turn.bell] : undefined;
+  if (singer) dangers.push({ ...middle(singer), soon: c.turn.left + Math.hypot(rig.x - singer.x, rig.y - singer.y) / 5, what: c.turn });
+  return dangers;
+}
+
 /** 1 with every bell, and less with each one that is broken and each time the Choir comes back. */
 function pace(g: Game, c: Choir): number {
-  return pick([0.66, 0.82, 1], wholeBells(c).length - 1) * bossStrength(g.bossNumber).pace;
+  return pick([0.66, 0.82, 1], wholeBells(c).length - 1) * bossStrength(g.bossNumber, g.bossKinds).pace;
 }
 
 /** How long a sign of an attack lasts now. */
@@ -206,7 +226,7 @@ export function slamBell(g: Game, c: Choir, crown: number): void {
     if (place.slammed) { g.events.push({ kind: 'hitWasted', why: 'It takes one slam while it is down' }); return; }
     place.slammed = true;
     g.events.push({ kind: 'bossHurt', x: rig.x, y: crown });
-    hurtBell(g, c, bell, bellHealth(g.bossNumber) * CHOIR.slamShare);
+    hurtBell(g, c, bell, bellHealth(g.bossNumber, g.bossKinds) * CHOIR.slamShare);
     return;
   }
   if (isSinging(c, bell)) {
@@ -407,7 +427,7 @@ export function stepChoir(g: Game, c: Choir, drilling: boolean, dt: number): voi
     if (isInArena(g)) c.mode = 'fighting';
     return;
   }
-  if (hasLeft(g)) { Object.assign(c, { ...createChoir(g.bossNumber), saidHalf: c.saidHalf }); return; }
+  if (hasLeft(g)) { Object.assign(c, { ...createChoir(g.bossNumber, g.bossKinds), saidHalf: c.saidHalf }); return; }
 
   c.ringing = Math.max(0, c.ringing - dt);
   const edge = CHOIR.spacing * HALF + CHOIR.halfWidth;

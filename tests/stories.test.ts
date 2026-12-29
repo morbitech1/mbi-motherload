@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, SLAM, WORLD } from '../src/config';
-import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS } from '../src/data/bosses';
+import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
 import { fallDamage } from '../src/sim/rig';
 import { createGame } from '../src/sim/state';
-import { choirOf, keeperOf, plainGame, putInCell, run } from './helpers';
+import { bossAt, choirOf, keeperOf, listenerOf, plainGame, putInCell, run } from './helpers';
 
 /** The bosses of a driver who wins and wins. */
-const NUMBERS = [0, 1, 2, 3, 4, 5, 40, 41] as const;
+const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
+/** What the driver has to know as soon as a boss wakes up. */
+const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
+  keeper: /back.*spines.*slams/s,
+  choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
+  listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
+};
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
@@ -30,11 +36,18 @@ describe('the radio in every run', () => {
       expect(say(number, 'd255')).toMatch(/bubbles/);
       expect(say(number, 'tremor')).toMatch(/tunnels/i);
       expect(say(number, 'wake')).toContain(`the ${bossName(number)}`);
-      expect(say(number, 'wake')).toMatch(bossKind(number) === 'keeper' ? /back.*spines.*slams/s : /white.*sings.*gap.*drop.*hum stops.*in the air/s);
+      expect(say(number, 'wake')).toMatch(WARNINGS[bossKind(number)]);
     }
     expect(say(1, 'd400')).toMatch(/hull first.*bell takes a third/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
-    for (const number of [1, 3, 5]) for (const id of ['d255', 'd470']) expect(say(number, id), `${number} ${id}`).toMatch(/tuning fork/i);
+    // Only the Choir answers one.
+    for (const number of NUMBERS) for (const id of ['d255', 'd470']) expect(/tuning fork/i.test(say(number, id)), `${number} ${id}`).toBe(bossKind(number) === 'choir');
+    // It is dark there, and only a noise brings it out. A run that has the reward and no bait would be a long one.
+    for (const number of [2, 5]) {
+      expect(say(number, 'd255')).toMatch(/keep a few charges/i);
+      expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*a fifth more/is);
+    }
+    expect(say(2, 'd470')).toMatch(/blind.*3 tiles.*drill, your ballast, or a charge.*Driving and flying are quiet/);
   });
 
   it('tells about the ballast of Quill once the driver has it, and how to use it', () => {
@@ -42,14 +55,23 @@ describe('the radio in every run', () => {
     expect(say(1, 'start')).toMatch(/press down while you fall in a deep shaft.*ballast/);
     for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*Press down while you fall in a deep shaft/);
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
-    expect(say(2, 'd470')).toMatch(/ballast.*back.*blast cap/);
-    expect(say(3, 'd470')).toMatch(/fall on a white one/);
+    expect(say(3, 'd470')).toMatch(/ballast.*back.*blast cap/);
+    expect(say(4, 'd470')).toMatch(/fall on a white one/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.
     for (const number of NUMBERS) for (const id of number === 0 ? ['ballast'] : ['ballast', 'd45']) expect(say(number, id), `${number} ${id}`).toContain(`about ${Math.round(fallDamage(RIG.terminalFall))} hull`);
     // A run with the first boss only has it in the message for a driver who has the move, but is in an old run.
     expect(radioFor(0).filter(({ text }) => /ballast/.test(text)).map(({ trigger }) => trigger.kind)).toEqual(['move']);
+  });
+
+  it('tells about the splinter once the driver has it, and what it does not do', () => {
+    expect(bossStory(1).join('\n')).toMatch(/splinter of the bell.*points at the good things.*not warn you of the bad ones/s);
+    for (const number of NUMBERS.slice(2)) expect(say(number, 'start'), `boss ${number}`).toMatch(/splinter/);
+    expect(say(2, 'start')).toMatch(/not away from magma or gas/);
+    for (const number of NUMBERS) expect(say(number, 'splinter')).toMatch(/within 15 tiles.*nothing good nearby.*3 seconds, at most every 20.*nothing about gas or magma.*red.*next hit/s);
+    // The first two runs only have it in the message for a driver who has the move, but is in an old run.
+    for (const number of [0, 1]) expect(radioFor(number).filter(({ text }) => /splinter/.test(text)).map(({ id }) => id)).toEqual(['splinter']);
   });
 
   it('says before the fight what a win costs and what it pays', () => {
@@ -63,9 +85,9 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS.slice(1)) expect(all(number), `boss ${number}`).not.toMatch(old);
   });
 
-  it('is short once the driver has met both bosses', () => {
+  it('is short once the driver has met every boss', () => {
     const length = (number: number): number => radioFor(number).reduce((sum, { text }) => sum + text.length, 0);
-    for (const number of NUMBERS.slice(2)) expect(length(number)).toBeLessThan(length(1) * 0.7);
+    for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 
   it('comes from the set of the run', () => {
@@ -83,8 +105,7 @@ describe('the radio in every run', () => {
       expect(all(number)).not.toMatch(/as long as you like/);
       expect(bossStory(number).join(' ')).toMatch(/next (claim|one)/);
     }
-    expect(bossStory(2)).not.toEqual(bossStory(0));
-    expect(bossStory(3)).not.toEqual(bossStory(1));
+    for (const number of BOSS_KINDS.keys()) expect(bossStory(number + BOSS_KINDS.length)).not.toEqual(bossStory(number));
   });
 
   it('has only plain letters, and no name that it does not explain', () => {
@@ -93,15 +114,16 @@ describe('the radio in every run', () => {
 });
 
 describe('the bosses in turn', () => {
-  it('are the Keeper and the Choir, and then both again', () => {
-    expect(NUMBERS.slice(0, 6).map(bossKind)).toEqual([...BOSS_KINDS, ...BOSS_KINDS, ...BOSS_KINDS]);
-    expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map(bossKind));
-    expect(NUMBERS.map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000]);
+  it('are the Keeper, the Choir, and the Listener, and then all of them again', () => {
+    expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener']);
+    expect(NUMBERS.slice(0, 6).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
+    expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
+    expect([0, 1, 2, 3, 4, 40].map(bossReward)).toEqual([500, 750, 1_000, 1_000, 1_000, 1_000]);
   });
 
   it('have a quarter more health and are 7% faster each time around, up to the fourth', () => {
-    const strengths = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(bossStrength);
-    const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => [round, round]);
+    const expected = [[1, 1], [1.25, 0.93], [1.5, 0.86], [1.75, 0.79], [1.75, 0.79]].flatMap((round) => BOSS_KINDS.map(() => round));
+    const strengths = expected.map((_, number) => bossStrength(number));
     for (const [i, { health, pace }] of strengths.entries()) {
       expect(health, `boss ${i}`).toBeCloseTo(expected[i]![0]!, 6);
       expect(pace, `boss ${i}`).toBeCloseTo(expected[i]![1]!, 6);
@@ -117,8 +139,9 @@ describe('the bosses in turn', () => {
     expect(bossStrength(0)).toEqual({ health: 1, pace: 1 });
     expect(bossStrength(1)).toEqual({ health: 1, pace: 1 });
     expect(bossStrength(1_001)).toEqual(bossStrength(BOSS_KINDS.length * ROUNDS - 1));
-    expect(keeperOf(createGame(1, undefined, 2)).hp).toBeGreaterThan(keeperOf(createGame(1)).hp);
-    expect(choirOf(createGame(1, undefined, 3)).bells[0]!.hp).toBeGreaterThan(choirOf(createGame(1, undefined, 1)).bells[0]!.hp);
+    expect(keeperOf(createGame(1, undefined, bossAt('keeper', 1))).hp).toBeGreaterThan(keeperOf(createGame(1)).hp);
+    expect(listenerOf(createGame(1, undefined, bossAt('listener', 1))).hp).toBeGreaterThan(listenerOf(createGame(1, undefined, 2)).hp);
+    expect(choirOf(createGame(1, undefined, bossAt('choir', 1))).bells[0]!.hp).toBeGreaterThan(choirOf(createGame(1, undefined, 1)).bells[0]!.hp);
   });
 
   it('come after the rig faster each time around, if it is the Keeper', () => {
@@ -133,7 +156,7 @@ describe('the bosses in turn', () => {
       return 30 - k.x;
     };
     for (const share of [1, 0.3]) {
-      const speeds = [0, 2, 4, 6].map((number) => walk(number, share));
+      const speeds = [0, 1, 2, 3].map((round) => walk(bossAt('keeper', round), share));
       speeds.slice(1).forEach((speed, i) => expect(speed).toBeGreaterThan(speeds[i]! * 1.05));
     }
   });
@@ -148,7 +171,7 @@ describe('the bosses in turn', () => {
       k.hp *= share;
       return run(g, 60).some((e) => e.kind === 'bossWindup' && e.attack === 'rockfall');
     };
-    for (const number of [0, 2, 4, 6]) expect([0.52, 0.48].map((share) => isAngry(number, share)), `boss ${number}`).toEqual([false, true]);
+    for (const number of [0, 1, 2, 3].map((round) => bossAt('keeper', round))) expect([0.52, 0.48].map((share) => isAngry(number, share)), `boss ${number}`).toEqual([false, true]);
   });
 
   it('attack more often each time around', () => {
@@ -157,6 +180,6 @@ describe('the bosses in turn', () => {
       Object.assign(g.rig, { x: 8, y: WORLD.soilRows + WORLD.chamberRows - 0.4, fuel: 1e9, hull: 1e9, mercy: 1e9 });
       return run(g, 60).filter((e) => e.kind === 'bossWindup').length;
     };
-    expect(attacks(2 * ROUNDS - 2)).toBeGreaterThan(attacks(0));
+    expect(attacks(bossAt('keeper', ROUNDS - 1))).toBeGreaterThan(attacks(0));
   });
 });

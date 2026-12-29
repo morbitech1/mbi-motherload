@@ -60,6 +60,12 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
   choir: `${bell(12, 21.5, 19, '#d93a72')}<path class="cut" d="M12.5 2.5 9.5 8l4.5 4-4 4 2.5 5.5" fill="none" stroke-width="1.8"/>`,
   offbeat: `<path d="M1.5 21.5 3 17l2 3 2-4.5 2.5 4 2.5-4 2.5 4L17 15.5 19 20l2-3 1.5 4.5z" fill="#ff9a4a"/>`
     + `<path class="gap" d="M4 12.5h16" fill="none" stroke-width="1.4" stroke-dasharray="2 2"/>${bell(12, 10.5, 9, '#ff9dbb')}`,
+  rumble: '<path d="M1.5 21.5V15l4 1.5 3-2.5 3.5 3 3.5-3 3 2.5 4-1.5v6.5z" fill="#8a5a90"/>'
+    + '<path d="M4 10c1.5-2 3-2 4 0s2.5 2 4 0 2.5-2 4 0 2.5 2 4 0M6.5 5c1.2-1.6 2.4-1.6 3.5 0s2.8 1.6 4 0 2.4-1.6 3.5 0" fill="none" stroke="#c9bfae" stroke-width="2"/>',
+  listener: '<path d="M2 21.5V9C2 4 5 2 7.5 1.5L8.5 6v15.5zM22 21.5V9c0-5-3-7-5.5-7.5L15.5 6v15.5z" fill="#c9bfae"/>'
+    + '<path d="M8.5 6.5l3 1.5-3 1.5zM15.5 6.5l-3 1.5 3 1.5zM8.5 11l2.5 1.3-2.5 1.3zM15.5 11 13 12.3l2.5 1.3z" fill="#fffaf0" stroke-width="0.8"/><path class="hole" d="M8.5 21.5c0-6 7-6 7 0z" fill="#ff7a4a"/>',
+  untouched: '<path d="M1.5 21.5V17h5l1.5-4.5h8l1.5 4.5h5v4.5z" fill="#8a5a90"/><path class="cut" d="M9 21.5l1-5.5M15 21.5l-1-5.5" fill="none"/>'
+    + '<path d="M16 2.5c2.8.2 4.3 2 4 5.5H8.5C8.3 4.2 10.2 2.2 13 2.2c1 0 2 .1 3 .3z" fill="#3fae9f"/><path d="M1.5 4h4M3 7h3" fill="none" stroke="#f2b14a" stroke-width="1.8"/>',
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'
     + '<path d="M7.5 12.5h9M10.5 9 7 12.5l3.5 3.5M13.5 9 17 12.5 13.5 16" fill="none" stroke="#f2b14a" stroke-width="2"/>',
   sale: '<path d="M12 2.5v18.5M7.5 21.5h9" fill="none" stroke-width="2"/><path d="M4.5 6.5 19.5 4.5" fill="none" stroke-width="1.6"/>'

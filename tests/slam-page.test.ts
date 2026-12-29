@@ -417,7 +417,7 @@ describe('the words about Dead weight', () => {
   it.each([[0, 0], [1, 1], [2, 1], [3, 1], [6, 1]])('come over the radio in a run with boss %d that is older than the move, times %d', (bossNumber, times) => {
     start(14, bossNumber);
     placeRig(game, 20, -RIG.halfHeight);
-    game.radioLog.push('start');
+    game.radioLog.push('start', 'splinter');
     reload();
     expect(heard('continue', READ)).toEqual(times > 0 ? [expect.stringMatching(TOLD)] : []);
     reload('kill');
@@ -468,7 +468,7 @@ describe('the words about Dead weight', () => {
       reload('kill');
       // A second message would come once the first one is gone.
       expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*[Pp]ress down while you fall in a deep shaft/)]);
-      expect(currentGame().radioLog).toEqual(['start', 'ballast']);
+      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter'] : ['start', 'ballast']);
       reload();
       expect(heard('continue', 2)).toEqual([]);
     }

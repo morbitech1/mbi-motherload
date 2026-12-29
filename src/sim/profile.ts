@@ -1,4 +1,5 @@
 import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
+import { BOSS_KINDS, OLD_BOSS_KINDS, winsToday } from '../data/bosses';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
@@ -22,7 +23,7 @@ export interface Profile {
   readonly echoes: number;
   readonly perks: Readonly<Record<PerkId, number>>;
   readonly runsEnded: number;
-  /** The next run gets the boss with this number. A run that is lost does not change it. */
+  /** The next run gets the boss with this number, by today's count. A run that is lost does not change it. */
   readonly bossesBeaten: number;
   /** Seeds of the runs that were cashed in. A save with one of these no longer opens. */
   readonly endedSeeds: readonly number[];
@@ -67,6 +68,18 @@ export function readStored(store: SaveStore): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Wins by how many bosses there were then, because the same number means another boss once a new one comes. Each
+ * version of the game writes only its own count, so an older one in another tab cannot skip the boss that is next.
+ */
+const WINS_KEY = 'bossWins';
+
+/** The wins of each version, as pairs of the number of bosses and a count. Before the third boss, the count stood on its own. */
+const winsIn = (data: Record<string, unknown>): readonly (readonly [kinds: number, wins: number])[] => [
+  [OLD_BOSS_KINDS, count(data['bossesBeaten'])],
+  ...Object.entries(isRecord(data[WINS_KEY]) ? data[WINS_KEY] : {}).map(([kinds, wins]) => [count(Number(kinds)), count(wins)] as const),
+];
+
 /** A damaged value counts as 0, so the rest of the profile survives. */
 export function loadProfile(store: SaveStore): Profile {
   const data = readStored(store);
@@ -80,7 +93,7 @@ export function loadProfile(store: SaveStore): Profile {
     perks,
     runsEnded: count(data['runsEnded']),
     // A profile from before bosses were counted says it with the achievement.
-    bossesBeaten: Math.max(count(data['bossesBeaten']), achievements.beat ? 1 : 0),
+    bossesBeaten: Math.max(achievements.beat ? 1 : 0, ...winsIn(data).map(([kinds, wins]) => winsToday(wins, kinds))),
     endedSeeds: numbers(data['endedSeeds']),
     achievements,
     oresSold: kinds(data['oresSold'], ORES.length),
@@ -94,6 +107,8 @@ export function loadProfile(store: SaveStore): Profile {
  */
 export function saveProfile(store: SaveStore, profile: Profile): boolean {
   const data = readStored(store);
+  const { bossesBeaten, ...rest } = profile;
+  const winsOf = (kinds: number): number => Math.max(0, ...winsIn(data ?? {}).filter(([of]) => of === kinds).map(([, wins]) => wins));
   const others = (key: string): Record<string, unknown> => (isRecord(data?.[key]) ? data[key] : {});
   const levels = others('perks');
   const perks = { ...levels, ...profile.perks };
@@ -102,9 +117,11 @@ export function saveProfile(store: SaveStore, profile: Profile): boolean {
     const old = store.getItem(KEY);
     if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
     store.setItem(KEY, JSON.stringify({
-      ...data, ...profile,
+      ...data, ...rest,
       perks,
-      bossesBeaten: Math.max(profile.bossesBeaten, count(data?.['bossesBeaten'])),
+      // This one is for a version from before the third boss.
+      bossesBeaten: Math.max(Math.min(bossesBeaten, OLD_BOSS_KINDS), winsOf(OLD_BOSS_KINDS)),
+      [WINS_KEY]: { ...others(WINS_KEY), [BOSS_KINDS.length]: Math.max(bossesBeaten, winsOf(BOSS_KINDS.length)) },
       achievements: { ...others('achievements'), ...profile.achievements },
       oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
       relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
@@ -164,7 +181,7 @@ export function cashIn(store: SaveStore, g: Game): boolean {
     echoes: profile.echoes + keptEchoes(g),
     runsEnded: profile.runsEnded + 1,
     // The number of the boss and not one more than before, so a second tab with the same boss cannot skip the next one.
-    bossesBeaten: Math.max(profile.bossesBeaten, g.boss.mode === 'fallen' ? g.bossNumber + 1 : 0),
+    bossesBeaten: Math.max(profile.bossesBeaten, g.boss.mode === 'fallen' ? winsToday(g.bossNumber + 1, g.bossKinds) : 0),
     endedSeeds: [...profile.endedSeeds, g.seed],
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);

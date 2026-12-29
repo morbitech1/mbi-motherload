@@ -1,18 +1,20 @@
 import { FUSE_SECONDS, RIG } from '../config';
-import { bossKind } from '../data/bosses';
+import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
-import { bellHealth, choirBlast, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, CEILING, FLOOR, type BlastHit, type Platform } from './arena';
-import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import type { Game } from './state';
+import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
+import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import type { Charge, Game } from './state';
 
-export type Boss = Keeper | Choir;
+export type Boss = Keeper | Choir | Listener;
 
-export function createBoss(number: number): Boss {
-  const kind = bossKind(number);
+export function createBoss(number: number, kinds?: number): Boss {
+  const kind = bossKind(number, kinds);
   switch (kind) {
-    case 'keeper': return createKeeper(number);
-    case 'choir': return createChoir(number);
+    case 'keeper': return createKeeper(number, kinds);
+    case 'choir': return createChoir(number, kinds);
+    case 'listener': return createListener(number, kinds);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -22,12 +24,28 @@ export function createBoss(number: number): Boss {
 
 /** Where the rig can stand on the boss, or what it hits there while it slams. */
 export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platform[] {
-  return boss.kind === 'keeper' ? keeperPlatforms(boss) : choirPlatforms(boss, isSlamming);
+  switch (boss.kind) {
+    case 'keeper': return keeperPlatforms(boss);
+    case 'choir': return choirPlatforms(boss, isSlamming);
+    case 'listener': return listenerPlatforms(boss);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
 export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
-  return boss.kind === 'keeper' ? shellAt(boss, x) : outlinesAt(boss, x);
+  switch (boss.kind) {
+    case 'keeper': return shellAt(boss, x);
+    case 'choir': return outlinesAt(boss, x);
+    case 'listener': return listenerPlatforms(boss);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** A charge falls this far while its fuse burns. */
@@ -37,11 +55,65 @@ const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
  * The boss sees a charge coming that is set in this row, if the blast then hits something whose top is below the row
  * that this returns. So nobody can bomb a boss from where it cannot hit back.
  */
-export function chargeLimit({ boss }: Game, y: number): number {
+export function chargeLimit(g: Game, y: number): number {
+  const { boss } = g;
   const row = y + RIG.halfHeight + FUSE_FALL;
-  // A bell can drop through the whole chamber before the blast. The Keeper only jumps, so where it is now counts.
-  if (boss.kind === 'choir') return row;
-  return boss.y - KEEPER.halfHeight <= row ? FLOOR : CEILING;
+  switch (boss.kind) {
+    // It only jumps, so where it is now counts.
+    case 'keeper': return boss.y - KEEPER.halfHeight <= row ? FLOOR : CEILING;
+    // A bell can drop through the whole chamber before the blast.
+    case 'choir': return row;
+    // It can come up anywhere. It is blind, but it hears a charge that falls for long, and one from the shaft above.
+    case 'listener': return boss.mode === 'fighting' && !isInArena(g) ? CEILING : row;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
+}
+
+/** Something in the chamber was loud, at this place and with the ground at this row. Only the Listener cares. */
+export function makeNoise(g: Game, what: Noise, x: number, row: number): void {
+  if (g.boss.kind === 'listener') hear(g, g.boss, what, x, row);
+}
+
+/** Whether the boss is on its way to swallow this charge. Its fuse waits for that. */
+export const isBossBait = ({ boss }: Game, charge: Charge): boolean => boss.kind === 'listener' && isBait(boss, charge);
+
+function dangersOf(g: Game): readonly Danger[] {
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': return keeperDangers(g, boss);
+    case 'choir': return choirDangers(g, boss);
+    case 'listener': return listenerDangers(g, boss);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
+}
+
+/** What the red arrow points to, and since when, in the time of the run. */
+export interface Aim extends Danger { readonly since: number }
+
+/** The arrow only leaves something for another thing that hits this many seconds earlier. Without this, it would switch back and forth between two shards. */
+const SOONER = 0.2;
+/** Nobody can follow an arrow that turns faster than this, so it stays for so many seconds, also with what has just passed. */
+const HOLD = 0.35;
+/** But a hit that comes this soon gets the arrow at once. */
+const CLOSE = 0.3;
+
+/** Where the next hit comes from, or null while nothing can hit the rig. `last` is what this was before. */
+export function dangerAt(g: Game, last: Aim | null = null): Aim | null {
+  if (g.boss.mode !== 'fighting') return null;
+  const dangers = [...dangersOf(g)].sort((a, b) => a.soon - b.soon);
+  const [first] = dangers;
+  const same = last && dangers.find(({ what }) => what === last.what);
+  if (!first) return null;
+  // Right after a hit, nothing can hit the rig for a moment.
+  const isHeld = last && g.playTime - last.since < HOLD && Math.max(first.soon, g.rig.mercy) > CLOSE;
+  if (last && (isHeld || (same && same.soon - first.soon < SOONER))) return { ...(same ?? last), since: last.since };
+  return { ...first, since: g.playTime };
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */
@@ -49,24 +121,53 @@ export const canDrillBoss = (g: Game): boolean => g.rig.onBoss && g.boss.mode ==
 
 /** What is left of the boss, as shares from 0 to 1. A boss of several parts has one for each. */
 export function bossHealth(g: Game): readonly number[] {
-  const { boss, bossNumber } = g;
-  return boss.kind === 'keeper' ? [boss.hp / keeperHealth(bossNumber)] : boss.bells.map((bell) => bell.hp / bellHealth(bossNumber));
+  const { boss, bossNumber, bossKinds } = g;
+  switch (boss.kind) {
+    case 'keeper': return [boss.hp / keeperHealth(bossNumber, bossKinds)];
+    case 'choir': return boss.bells.map((bell) => bell.hp / bellHealth(bossNumber, bossKinds));
+    case 'listener': return [boss.hp / listenerHealth(bossNumber, bossKinds)];
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Whether the fight is about half won. A message says what changes then. */
 export function isHalfBeaten(g: Game): boolean {
   const { boss } = g;
-  return boss.kind === 'keeper' ? isEnraged(g, boss) : wholeBells(boss).length < boss.bells.length;
+  switch (boss.kind) {
+    case 'keeper': return isEnraged(g, boss);
+    case 'choir': return wholeBells(boss).length < boss.bells.length;
+    case 'listener': return isFrantic(g, boss);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Whether a charge set now would do nothing to the boss. Its health bar is gray then. */
 export const wouldWasteCharge = (g: Game): boolean =>
   g.boss.mode === 'fighting' && (g.boss.braced > 0 || g.charges.length > 0);
 
+function blastHit(g: Game, x: number, y: number, radius: number, damage: number): BlastHit | null {
+  const { boss } = g;
+  switch (boss.kind) {
+    case 'keeper': return keeperBlast(g, boss, x, y, radius, damage);
+    case 'choir': return choirBlast(g, boss, x, y, radius, damage);
+    case 'listener': return listenerBlast(g, boss, x, y, radius, damage);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
+}
+
 export function blastBoss(g: Game, x: number, y: number, radius: number, damage: number, seenBelow = FLOOR): void {
   const { boss } = g;
   if (boss.mode !== 'fighting' || boss.braced > 0) return;
-  const hit: BlastHit | null = boss.kind === 'keeper' ? keeperBlast(g, boss, x, y, radius, damage) : choirBlast(g, boss, x, y, radius, damage);
+  const hit = blastHit(g, x, y, radius, damage);
   if (!hit) return;
   boss.braced = BRACE_SECONDS;
   if (hit.top > seenBelow) g.events.push({ kind: 'blastSeen' });
@@ -79,8 +180,8 @@ export function slamBoss(g: Game, row: number): void {
   if (boss.mode !== 'fighting') return;
   g.events.push({ kind: 'bossSlammed', x: rig.x, y: row });
   if (boss.kind === 'choir') { slamBell(g, boss, row); return; }
-  // To the Keeper, this is one more blast. It braces, so nobody can hammer it.
-  if (boss.braced > 0) g.events.push({ kind: 'hitWasted', why: 'The Keeper is braced' });
+  // To the others, this is one more blast. They brace, so nobody can hammer them.
+  if (boss.braced > 0) g.events.push({ kind: 'hitWasted', why: `The ${bossName(g.bossNumber, g.bossKinds)} is braced` });
   else blastBoss(g, rig.x, row, 1, CAP_DAMAGE);
 }
 
@@ -90,6 +191,13 @@ export function stepBoss(g: Game, drilling: boolean, dt: number): void {
   boss.hurtFlash = Math.max(0, boss.hurtFlash - dt);
   boss.braced = Math.max(0, boss.braced - dt);
   if (boss.mode === 'fallen') return;
-  if (boss.kind === 'keeper') stepKeeper(g, boss, drilling, dt);
-  else stepChoir(g, boss, drilling, dt);
+  switch (boss.kind) {
+    case 'keeper': stepKeeper(g, boss, drilling, dt); return;
+    case 'choir': stepChoir(g, boss, drilling, dt); return;
+    case 'listener': stepListener(g, boss, drilling, dt); return;
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }

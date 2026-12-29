@@ -7,6 +7,7 @@ import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
 import { PART_IDS } from '../src/data/parts';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
 import { Scene } from '../src/render/scene';
 import { lowestMiddle, tileSize, townLift } from '../src/render/view';
@@ -1153,6 +1154,8 @@ describe('the places of the controls', () => {
     });
   });
 
+  /** Every boss for the first time, and again. */
+  const MEETINGS = [...Array(BOSS_KINDS.length * 2).keys()];
   const WINDOWS = [[1280, 720], [1366, 650], [1440, 700], [1920, 950], [1920, 800], [2560, 1080], [1280, 560], [1024, 768], [800, 600], [768, 1024], [844, 390], [667, 331], [390, 844]] as const;
   it.each(WINDOWS)('leave the bells, the beam, the rig, and the floor of a fight clear on a computer, at %i x %i', (width, height) => {
     takeJobs();
@@ -1174,7 +1177,7 @@ describe('the places of the controls', () => {
 
     const small = getComputedStyle(find('.echoes')).display === 'none';
     const slots = document.querySelectorAll('.slot').length - 1; // The outpost kit and the tuning fork share a place.
-    for (const text of ['wake', 'half', 'fall'].flatMap((id) => [0, 1, 2, 3].map((number) => `Quill ${radioFor(number).find((message) => message.id === id)?.text}`))) {
+    for (const text of ['wake', 'half', 'fall'].flatMap((id) => MEETINGS.map((number) => `Quill ${radioFor(number).find((message) => message.id === id)?.text}`))) {
       find('#radio').textContent = text;
       const wide = (selector: string): number => { const { left, right } = box(selector, screen, 0); return right - left; };
       const boxes = new Map([
@@ -1211,7 +1214,7 @@ describe('the places of the controls', () => {
       return [selector, box(selector, screen, Math.max(lines(count, selector), selector === '#banner' && !usesTouch() ? 36 + 16 : 0) + 4)];
     });
   }
-  const LAST_WORDS = [0, 1, 2, 3].map((number) => radioFor(number).find((message) => message.id === 'fall')?.text ?? '');
+  const LAST_WORDS = MEETINGS.map((number) => radioFor(number).find((message) => message.id === 'fall')?.text ?? '');
 
   it.each(WINDOWS)('leave a place of its own to an achievement that comes with a win, on a computer, at %i x %i', (width, height) => {
     game.echoes = 123;

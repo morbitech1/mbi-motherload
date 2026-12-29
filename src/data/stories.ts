@@ -16,15 +16,25 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
   choir: [[
     'The last bell cracks from rim to crown. The hum that you have heard since your first shift stops, and this time nothing comes through the floor.',
     'Quill says nothing for a while. "I always thought the Keeper was guarding the heart," they say. "Now I think it was the lid."',
+    'You bring up a splinter of the bell, stuck in the grille. Quill glues it to your dashboard, and it turns by itself. "It points at the good things," they say. "It will not warn you of the bad ones."',
     'Then something far below the chamber answers. It is one note, lower than your gauges go. The dust on the dashboard moves in rings.',
     'Tallow & Finch files the claim as empty. Bellwether has the next one ready before the rig is parked. "It hums," Bellwether says. "I have stopped asking head office about it."',
   ], [
     'The third bell breaks, and the chamber is quiet. You count to ten before you touch the controls.',
     'Quill has started to write the notes down. "It is the same song every time," they say. "It only gets faster." Your next claim is already on the board.',
   ]],
+  listener: [[
+    'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber.',
+    'It kept what it caught. You count a church bell, two alarm clocks, a brass horn, and a dispatch radio with a cracked dial. The radio still works.',
+    'You hold the microphone to it. It plays old calls, one after the other, all of them from Quill and none of them answered. Quill is quiet for a long time. "So somebody did listen," they say.',
+    'Tallow & Finch files the claim as empty and asks for the church bell. Bellwether has the next one ready. "The surveyors measured the chamber twice," Bellwether says. "The second time, it was narrower."',
+  ], [
+    'It sinks back into the loose ground, and the rumble stops for good. You switch off the drill and hear nothing at all.',
+    '"It learned nothing," Quill says. "It still comes when you knock." Bellwether has your next claim ready, and it is already humming.',
+  ]],
 };
 
 /** Stands over every page but the last. */
-export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note' };
+export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept' };
 
-export const bossStory = (number: number): readonly string[] => pick(STORIES[bossKind(number)], Number(isReturn(number)));
+export const bossStory = (number: number, kinds?: number): readonly string[] => pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds)));

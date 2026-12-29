@@ -19,7 +19,7 @@ import { slam } from '../src/sim/slam';
 import { createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
+import { bossAt, DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
 
 /** The shaft that the rig falls down, and the row of its floor. */
 const COLUMN = 10;
@@ -597,7 +597,7 @@ describe('a driver who slams the whole way', () => {
 describe('a slam on the Keeper', () => {
   /** The rig in the air over the back of the Keeper, which stands still and does nothing. */
   function over(tiles: number): Game {
-    const g = plainGame(1, 2);
+    const g = plainGame(1, bossAt('keeper', 1));
     Object.assign(g.upgrades, { hull: 5, tank: 5 });
     Object.assign(g.rig, { hull: maxHull(g), fuel: 1e9 });
     placeRig(g, 20, FLOOR - 4);
@@ -616,7 +616,7 @@ describe('a slam on the Keeper', () => {
     const k = keeperOf(g);
     const events = fall(g);
     expect(events.filter((e) => e.kind === 'bossSlammed')).toEqual([{ kind: 'bossSlammed', x: g.rig.x, y: k.y - KEEPER.halfHeight }]);
-    expect(keeperHealth(2) - k.hp).toBeCloseTo(50, 0);
+    expect(keeperHealth(bossAt('keeper', 1)) - k.hp).toBeCloseTo(50, 0);
     expect(ITEMS.cap.effect).toMatchObject({ bossDamage: 50 });
     expect(k.braced).toBeCloseTo(BRACE_SECONDS, 1);
     expect(lostHull(g)).toBe(0);

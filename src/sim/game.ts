@@ -9,9 +9,10 @@ import { radioFor, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargeLimit, chargePlatforms, isHalfBeaten, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
+import { stepPitch } from './pitch';
 import { isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
 import { cargoUnits, hasWon, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
@@ -21,7 +22,7 @@ import { getCell, openWaysHome, setCell } from './world';
 // ---- Radio -----------------------------------------------------------------
 
 function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
-  for (const message of radioFor(g.bossNumber)) {
+  for (const message of radioFor(g.bossNumber, g.bossKinds)) {
     if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
     g.radioLog.push(message.id);
     g.cash += message.bonus ?? 0;
@@ -31,7 +32,7 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
 
 /** Messages about moves that the driver has and has not heard of in this run. */
 const newMoves = (g: Game): readonly RadioMessage[] =>
-  radioFor(g.bossNumber).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
+  radioFor(g.bossNumber, g.bossKinds).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
 
 /** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
 export function startRadio(g: Game): void {
@@ -71,6 +72,7 @@ function explode(g: Game, { x, y, radius, bossDamage, maxRock, seenBelow }: Char
   g.events.push({ kind: 'explosion', x, y, radius });
   if (held) g.events.push({ kind: 'rockHeld', rock: held });
   blastBoss(g, x, y, radius, bossDamage, seenBelow);
+  if (y <= seenBelow) makeNoise(g, 'blast', x, cy + radius + 1);
 }
 
 /** Lets a charge fall straight down, and says whether it lies on something. */
@@ -87,7 +89,7 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
 
 function stepCharges(g: Game, dt: number): void {
   for (const charge of [...g.charges]) {
-    charge.fuse = Math.max(0, charge.fuse - dt);
+    if (!isBossBait(g, charge)) charge.fuse = Math.max(0, charge.fuse - dt);
     if (!dropCharge(g, charge, dt) || charge.fuse > 0) continue;
     g.charges.splice(g.charges.indexOf(charge), 1);
     explode(g, charge);
@@ -161,7 +163,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   stepTremor(g, dt);
-  if (g.status.kind === 'active') stepGear(g);
+  if (g.status.kind === 'active') { stepGear(g); stepPitch(g, dt); }
   sendRadio(g, (t) => (t.kind === 'jobsDone' && isLineDone(g, t.job)) || (t.kind === 'gearDone' && isGearDone(g, t.part)));
   const row = rigRow(g);
   noteDepth(g, row);
@@ -193,9 +195,10 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
-      if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber)} is braced. One blast at a time`);
+      if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber, g.bossKinds)} is braced. One blast at a time`);
       g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, seenBelow: chargeLimit(g, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });
+      makeNoise(g, 'charge', rig.x, rig.y + RIG.halfHeight);
       break;
     case 'fling':
       if (atSurface) return refuse('You are already up top');

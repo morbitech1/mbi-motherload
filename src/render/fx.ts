@@ -3,6 +3,7 @@ import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
 import { STRATA, stratumIndexAt } from '../data/strata';
+import { isRumbling } from '../sim/listener';
 import type { Game, GameEvent } from '../sim/state';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
@@ -19,6 +20,8 @@ interface Particle {
 interface Label { x: number; y: number; line: number; text: string; color: string; age: number; life: number }
 
 const MAX_PARTICLES = 700;
+/** How much the ground shakes while the Listener moves right under the rig. */
+const RUMBLE = 0.05;
 
 /** Particles, floating labels and camera shake. Visual only, so it may use Math.random. */
 export class Effects {
@@ -139,6 +142,22 @@ export class Effects {
         this.addShake(0.35);
         return;
       case 'shock': this.addShake(0.3); return;
+      case 'burst':
+        this.burst(event.x, event.y - 1, 50, ['#b58aa0', '#8a5a90', '#efe6d2'], 7);
+        // A driver who finds no hollow can call it to the same place again.
+        if (event.isNew) this.label(event.x, event.y - 1.5, 'New hollow', '#efe6d2', 1.8);
+        this.addShake(0.35);
+        return;
+      case 'snap':
+        this.burst(event.x, event.y - 0.5, 18, ['#fffaf0', '#efe6d2'], 5, { gravity: 5 });
+        this.addShake(0.15);
+        return;
+      case 'caveIn': this.smoke(event.x, event.y - 1, 14, 'rgba(150,120,140,0.5)'); return;
+      case 'swallowed':
+        this.burst(event.x, event.y, 40, ['#fff0c0', '#ffb04a', '#ff6a2e'], 7, { gravity: 2, drag: 3 });
+        this.label(event.x, event.y - 1.2, 'Swallowed, a fifth more damage', '#ffe9a8', 1.8);
+        this.addShake(0.3);
+        return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });
         this.addShake(0.6);
@@ -161,6 +180,8 @@ export class Effects {
       case 'radio':
       case 'bossWindup':
       case 'shocked':
+      case 'caught':
+      case 'pitch':
         return;
       default: {
         const _exhaustive: never = event;
@@ -179,7 +200,7 @@ export class Effects {
     } else if (event.kind === 'explosion') {
       this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
     } else if (event.kind === 'blastSeen' || event.kind === 'hitWasted' || event.kind === 'rockHeld') {
-      const why = event.kind === 'blastSeen' ? 'Too high. It saw that coming' : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
+      const why = event.kind === 'blastSeen' ? `Too high. It ${g.boss.kind === 'listener' ? 'heard that fall' : 'saw that coming'}` : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
       // The charge itself can be far below, off the screen.
       this.label(x, y - 0.7, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
@@ -208,6 +229,16 @@ export class Effects {
       const dy = rig.action.dir === 'down' ? 0.42 : 0.05;
       this.burst(rig.x + dx, rig.y + dy, 1, [s.light, s.pebble], 3, { life: 0.35 });
     }
+  }
+
+  /** The ground shakes a bit while the Listener moves in it, and dust falls around the rig. The closer it is, the more. */
+  emitRumble({ boss, rig }: Game, dt: number): void {
+    if (boss.kind !== 'listener' || boss.mode !== 'fighting' || !isRumbling(boss)) return;
+    const near = nearness(Math.abs(boss.x - rig.x));
+    if (Math.random() < dt * 14 * near) {
+      this.burst(rig.x + (Math.random() - 0.5) * 6, rig.y - 1 - Math.random() * 1.5, 1, ['#b58aa0', '#d8c3b0'], 0.4, { gravity: 5, life: 0.7 });
+    }
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.shakePower = Math.max(this.shakePower, RUMBLE * near);
   }
 
   step(dt: number): void {

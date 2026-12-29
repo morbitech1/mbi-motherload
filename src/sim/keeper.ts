@@ -1,8 +1,8 @@
 import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp } from '../util';
-import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Platform } from './arena';
-import { hitRig, partValue, win, type Game } from './state';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { hitRig, partValue, win, type Game, type Rig } from './state';
 
 export const KEEPER = {
   halfWidth: 2.4,
@@ -37,12 +37,16 @@ export interface Keeper extends BossState {
 }
 
 const REST_Y = FLOOR - KEEPER.halfHeight;
+/** Columns a second. */
+const WAVE_SPEED = 9;
+/** The body itself is a danger to a rig within this many columns of its side. */
+const CLOSE_BY = 1.2;
 
-export const keeperHealth = (bossNumber: number): number => KEEPER.maxHp * bossStrength(bossNumber).health;
+export const keeperHealth = (bossNumber: number, bossKinds?: number): number => KEEPER.maxHp * bossStrength(bossNumber, bossKinds).health;
 
-export function createKeeper(bossNumber: number): Keeper {
+export function createKeeper(bossNumber: number, bossKinds?: number): Keeper {
   return {
-    kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber), facing: -1,
+    kind: 'keeper', mode: 'asleep', x: WORLD.width / 2, y: REST_Y, hp: keeperHealth(bossNumber, bossKinds), facing: -1,
     attack: { kind: 'stalk', left: 2.5 }, attacksMade: 0, saidHalf: false, hurtFlash: 0, braced: 0,
     shards: [], waves: [], rocks: [],
   };
@@ -91,10 +95,59 @@ export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: nu
   };
 }
 
-export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.bossNumber) / 2;
+export const isEnraged = (g: Game, k: Keeper): boolean => k.hp < keeperHealth(g.bossNumber, g.bossKinds) / 2;
+
+/** Whether the rig is as high as the body of the Keeper, so that it bumps into it from the side. */
+const isLevel = (rig: Rig, { y }: Keeper): boolean => rig.y + RIG.halfHeight > y - KEEPER.halfHeight + 0.35 && rig.y - RIG.halfHeight < y + KEEPER.halfHeight;
+
+/** Everything of the Keeper that can still hit the rig: its next attack, what the last ones left behind, and the Keeper itself. */
+export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
+  const { rig } = g;
+  const { attack, x, y } = k;
+  const back = y - KEEPER.halfHeight;
+  const beside = Math.abs(rig.x - x) - KEEPER.halfWidth;
+  const isOver = rig.onBoss || (beside < 0 && rig.y + RIG.halfHeight <= back + 0.35);
+  const dangers: Danger[] = [];
+  const spines = (soon: number): void => { if (isOver) dangers.push({ x: rig.x, y: back, soon, what: attack }); };
+  switch (attack.kind) {
+    case 'stalk': break;
+    case 'windup': {
+      const { next, left } = attack;
+      if (next === 'spines') spines(left);
+      else if (next === 'rockfall') dangers.push({ x: rig.x, y: CEILING, soon: left + 0.7, what: attack });
+      // Shards come from its middle. After a slam, a wave runs out from under it.
+      else dangers.push({ x, y, soon: left + (next === 'slam' ? 0.85 : 0) + Math.max(0, beside) / 8, what: attack });
+      break;
+    }
+    case 'slam':
+      // Its body hits a rig that is under it or close beside it. Further away, only the wave from the floor does.
+      dangers.push({ x, y: beside < CLOSE_BY ? y : FLOOR, soon: fallSeconds(REST_Y - y, attack.vy, 26) + Math.max(0, beside) / WAVE_SPEED, what: attack });
+      break;
+    case 'spines': spines(rig.onBoss ? 0 : fallSeconds(back - rig.y - RIG.halfHeight, rig.vy, RIG.gravity)); break;
+    default: {
+      const _exhaustive: never = attack;
+      return _exhaustive;
+    }
+  }
+  dangers.push(...k.shards.flatMap((shard) => flying(g, shard) ?? []));
+  for (const wave of k.waves) {
+    const ahead = (rig.x - wave.x) * wave.dir;
+    const soon = Math.max(0, ahead) / WAVE_SPEED;
+    // It only hits a rig that is down there by then.
+    const isDown = fallSeconds(FLOOR - 0.65 - rig.y - RIG.halfHeight, rig.vy, RIG.gravity) <= soon + 0.2;
+    if (ahead > -0.7 && soon <= wave.left && isDown) dangers.push({ x: wave.x, y: FLOOR - 0.35, soon, what: wave });
+  }
+  for (const rock of k.rocks) {
+    if (Math.abs(rock.x - rig.x) > 1.5 || rock.y > rig.y + 0.75) continue;
+    dangers.push({ x: rock.x, y: rock.y, soon: Math.max(0, rock.warn) + fallSeconds(rig.y - rock.y, rock.vy, 18), what: rock });
+  }
+  // It walks slowly, so this only counts for a rig right beside it.
+  if (!isOver && beside < CLOSE_BY && isLevel(rig, k)) dangers.push({ x, y, soon: Math.max(0, beside - 0.2) / 2, what: k });
+  return dangers;
+}
 
 /** Seconds until the next attack. A Keeper that comes back is faster. */
-const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber).pace });
+const rest = (g: Game, seconds: number): Attack => ({ kind: 'stalk', left: seconds * bossStrength(g.bossNumber, g.bossKinds).pace });
 
 /** Every attack shows for 0.7 seconds or more before it can hit. A slam and shards also take a while to arrive. */
 function chooseAttack(g: Game, k: Keeper): Attack {
@@ -148,7 +201,7 @@ function stepAttack(g: Game, k: Keeper, dt: number): void {
       const gap = rig.x - k.x;
       if (Math.abs(gap) > 0.6 && !rig.onBoss) {
         k.facing = gap > 0 ? 1 : -1;
-        const dx = k.facing * (isEnraged(g, k) ? 2.4 : 1.6) * dt / bossStrength(g.bossNumber).pace;
+        const dx = k.facing * (isEnraged(g, k) ? 2.4 : 1.6) * dt / bossStrength(g.bossNumber, g.bossKinds).pace;
         k.x = clamp(k.x + dx, KEEPER.halfWidth + 0.2, WORLD.width - KEEPER.halfWidth - 0.2);
       }
       if (attack.left <= 0) {
@@ -197,7 +250,7 @@ function stepHazards(g: Game, k: Keeper, dt: number): void {
   k.shards = k.shards.filter((s) => s.left > 0);
 
   for (const w of k.waves) {
-    w.x += w.dir * 9 * dt;
+    w.x += w.dir * WAVE_SPEED * dt;
     w.left -= dt;
     if (touches(g, w.x, FLOOR - 0.35, 0.3)) hitRig(g, 'keeper', 25, w.dir * 5, -7);
   }
@@ -218,7 +271,7 @@ export function stepKeeper(g: Game, k: Keeper, drilling: boolean, dt: number): v
     if (isInArena(g)) k.mode = 'fighting';
     return;
   }
-  if (hasLeft(g)) { Object.assign(k, { ...createKeeper(g.bossNumber), saidHalf: k.saidHalf }); return; }
+  if (hasLeft(g)) { Object.assign(k, { ...createKeeper(g.bossNumber, g.bossKinds), saidHalf: k.saidHalf }); return; }
 
   stepAttack(g, k, dt);
   stepHazards(g, k, dt);
@@ -232,6 +285,5 @@ export function stepKeeper(g: Game, k: Keeper, drilling: boolean, dt: number): v
     return;
   }
   const insideX = Math.abs(rig.x - k.x) < KEEPER.halfWidth + RIG.halfWidth * 0.6;
-  const insideY = rig.y + RIG.halfHeight > k.y - KEEPER.halfHeight + 0.35 && rig.y - RIG.halfHeight < k.y + KEEPER.halfHeight;
-  if (insideX && insideY) hitRig(g, 'keeper', 12, (rig.x < k.x ? -1 : 1) * 7, -5);
+  if (insideX && isLevel(rig, k)) hitRig(g, 'keeper', 12, (rig.x < k.x ? -1 : 1) * 7, -5);
 }

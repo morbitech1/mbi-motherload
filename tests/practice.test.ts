@@ -44,18 +44,20 @@ describe('the page with ?practice=choir', () => {
   });
 
   it('tells about the moves for the boss that it is about, also before the start', () => {
-    const tells = (): boolean => {
+    const tells = (move = 'Dead weight'): boolean => {
       const title = menuTitle();
       button('controls').click();
-      const has = screen().includes('Dead weight');
+      const has = screen().includes(move);
       button('ok').click();
       expect(menuTitle()).toBe(title);
       return has;
     };
-    expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
+    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Choir', true, false]);
+    button('boss').click();
+    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Listener', true, true]);
     button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
-    // The Keeper only comes back after the Choir.
+    // The Keeper only comes back after the others.
     button('round').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', true]);
     for (let i = 1; i < ROUNDS; i++) button('round').click();
@@ -102,6 +104,8 @@ describe('the page with ?practice=choir', () => {
       wreck(currentGame(), 'choir');
       play(3);
       expect(screen()).toContain('The Choir shook the rig to pieces.');
+      button('boss').click();
+      expect(menuTitle()).toBe('Practice: the Listener');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
       for (const meeting of ['second', 'third', 'fourth']) {
@@ -179,6 +183,7 @@ describe('the address', () => {
   it('names one of the bosses, or it is the real game', () => {
     expect(practiceBoss('?practice=keeper')).toBe(0);
     expect(practiceBoss('?practice=choir')).toBe(1);
+    expect(practiceBoss('?practice=listener')).toBe(2);
     expect(practiceBoss('?a=1&practice=choir')).toBe(1);
     for (const search of ['', '?', '?practice', '?practice=', '?practice=quill', '?practice=1', '?keeper']) expect(practiceBoss(search), search).toBeNull();
   });
@@ -208,11 +213,11 @@ describe('the store for practice', () => {
 });
 
 describe('the rig for practice', () => {
-  it.each([0, 1, 2, 3])('stands right above the chamber with the parts for boss %i, and digs into it in seconds', (number) => {
+  it.each([0, 1, 2, 3, 4, 5])('stands right above the chamber with the parts for boss %i, and digs into it in seconds', (number) => {
     const g = practiceGame(1, number);
     for (const id of PART_IDS) expect(g.upgrades[id]).toBe(4);
     expect([g.rig.fuel, g.rig.hull]).toEqual([maxFuel(g), maxHull(g)]);
-    expect(g.items.fork > 0).toBe(number % 2 === 1);
+    expect(g.items.fork > 0).toBe(number % 3 === 1);
     const events = run(g, 6, { down: true });
     expect(g.boss.mode).toBe('fighting');
     // Only what is about the boss, and no bonus for the way down.
@@ -220,7 +225,7 @@ describe('the rig for practice', () => {
     expect(messages.slice(0, 2)).toEqual(['d470', 'wake']);
     expect(messages).not.toContain('dark');
     expect(events.filter((e) => e.kind === 'job')).toEqual([]);
-    for (const [x, row] of [[0, 520], [39, 520], [0, 533], [39, 533]] as const) expect(sightAt(g, x, row)).toBe('lit');
+    for (const [x, row] of [[0, 520], [39, 520], [0, 533], [39, 533]] as const) expect(sightAt(g, x, row)).toBe(g.boss.kind === 'listener' ? 'unseen' : 'lit');
     expect(g.cash).toBe(20);
   });
 

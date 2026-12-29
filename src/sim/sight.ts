@@ -1,6 +1,7 @@
 import { RIG, SIGHT, WORLD } from '../config';
 import { LAMP_ROWS } from '../data/parts';
-import { clamp, lerp, pick } from '../util';
+import { clamp, lerp, pick, smoothstep } from '../util';
+import { spotSides, type Listener } from './listener';
 import { partValue, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid } from './world';
@@ -43,19 +44,39 @@ function shaftUnder({ rig, world }: Game): Light['shaft'] {
 export function lightOf(g: Game): Light {
   const tiles = partValue(g, 'lamp');
   const power = lampPower(g);
+  const dust = dustAt(g);
+  const throughDust = (reach: number): number => lerp(reach, Math.min(reach, SIGHT.dustReach), dust);
   return {
     // The half tile is the rig's own.
-    across: lerp(SIGHT.leastReach, tiles + 0.5, power),
-    upDown: lerp(SIGHT.leastReach, Math.max(SIGHT.minUpDown, 5 + tiles / 4), power),
+    across: throughDust(lerp(SIGHT.leastReach, tiles + 0.5, power)),
+    upDown: throughDust(lerp(SIGHT.leastReach, Math.max(SIGHT.minUpDown, 5 + tiles / 4), power)),
     shaft: shaftUnder(g),
   };
 }
 
-/** The chamber of the boss is one open room, so a rig in it sees all of it. */
+/** The Listener, while it keeps its chamber dark. */
+const darkener = ({ boss }: Game): Listener | null => (boss.kind === 'listener' && boss.mode !== 'fallen' ? boss : null);
+
+/** How thick the dust of the Listener is around the rig, from 0 to 1. */
+const dustAt = (g: Game): number => (darkener(g) ? smoothstep(WORLD.soilRows - SIGHT.dustRows, WORLD.soilRows, g.rig.y) : 0);
+
 export const inChamber = (g: Game): boolean => g.rig.y > WORLD.soilRows;
 
-/** The chamber also stays lit during a fight, because the rig can hide in the shaft above it. */
-export const isChamberLit = (g: Game): boolean => inChamber(g) || g.boss.mode === 'fighting';
+/**
+ * The chamber of a boss is one open room, so a rig in it sees all of it. It also stays lit during a fight, because
+ * the rig can hide in the shaft above it. Only the one of the Listener is packed and dark.
+ */
+export const isChamberLit = (g: Game): boolean => !darkener(g) && (inChamber(g) || g.boss.mode === 'fighting');
+
+/** The Listener shows wherever it is out of the ground, so the driver can find it. */
+function isInThroatGlow(g: Game, x: number, y: number): boolean {
+  const act = darkener(g)?.act;
+  if (act?.kind !== 'burst' && act?.kind !== 'gape') return false;
+  const { left, right } = spotSides(act.spot);
+  const across = Math.max(left - (x + 0.5), x + 0.5 - right, 0);
+  const down = Math.max(act.spot.top - (y + 0.5), y + 0.5 - act.spot.floor, 0);
+  return Math.hypot(across, down) <= SIGHT.throatGlow - 1.5;
+}
 
 /** Where a point lies in the lamp's light: 0 is the rig, and 1 is the edge. */
 export const lampDistance = (g: Game, { across, upDown }: Light, x: number, y: number): number =>
@@ -64,10 +85,10 @@ export const lampDistance = (g: Game, { across, upDown }: Light, x: number, y: n
 export const isInShaft = ({ shaft }: Light, x: number, y: number): boolean =>
   x >= shaft.x0 && x <= shaft.x1 && y >= shaft.y0 && y <= shaft.y1;
 
-/** Whether a cell has light of its own: the top of the ground, the chamber around the rig, and the outposts. */
+/** Whether a cell has light of its own: the top of the ground, the chamber around the rig, an open throat, and the outposts. */
 export const litWithoutLamp = (g: Game, x: number, y: number): boolean =>
   y < SIGHT.openRows
-  || (y >= WORLD.soilRows && isChamberLit(g))
+  || (y >= WORLD.soilRows && (isChamberLit(g) || isInThroatGlow(g, x, y)))
   || g.outposts.some((o) => Math.hypot(o.x - x, o.row - y) <= SIGHT.outpostRadius);
 
 /** Magma glows, so the driver sees it from here even where the lamp shows nothing. */
@@ -86,11 +107,19 @@ export function sightAt(g: Game, x: number, y: number, light = lightOf(g)): Sigh
 export function look(g: Game): void {
   const { rig, seen } = g;
   const { across, upDown, shaft } = lightOf(g);
-  if (inChamber(g)) seen.fill(1, WORLD.soilRows * WORLD.width);
+  if (inChamber(g) && isChamberLit(g)) seen.fill(1, WORLD.soilRows * WORLD.width);
   const see = (y: number, from: number, to: number): void => {
     seen.fill(1, y * WORLD.width + Math.max(0, from), y * WORLD.width + Math.min(WORLD.width - 1, to) + 1);
   };
   const bottom = WORLD.soilRows + WORLD.chamberRows - 1;
+  const act = darkener(g)?.act;
+  if (act?.kind === 'burst' || act?.kind === 'gape') {
+    const { left, right } = spotSides(act.spot);
+    const far = SIGHT.throatGlow;
+    for (let y = Math.max(0, act.spot.top - far); y <= Math.min(bottom, act.spot.floor + far); y++) {
+      for (let x = Math.max(0, left - far); x < Math.min(WORLD.width, right + far); x++) if (isInThroatGlow(g, x, y)) see(y, x, x);
+    }
+  }
   const last = Math.min(bottom, Math.floor(rig.y + upDown - 0.5));
   for (let y = Math.max(0, Math.ceil(rig.y - upDown - 0.5)); y <= last; y++) {
     const half = across * Math.sqrt(1 - ((y + 0.5 - rig.y) / upDown) ** 2);

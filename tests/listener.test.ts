@@ -1,0 +1,1003 @@
+import { describe, expect, it } from 'vitest';
+import { FUSE_SECONDS, RIG, SIGHT, WORLD } from '../src/config';
+import { bossStrength } from '../src/data/bosses';
+import { CAP_DAMAGE, ITEMS, type ItemId } from '../src/data/items';
+import { PARTS } from '../src/data/parts';
+import { radioFor } from '../src/data/radio';
+import { BRACE_SECONDS, CEILING, FLOOR } from '../src/sim/arena';
+import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
+import { step, useItem } from '../src/sim/game';
+import { hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, spotSides, type Act, type Listener, type Noise, type Spot } from '../src/sim/listener';
+import { loadGame, serialize } from '../src/sim/save';
+import { lightOf, look, sightAt } from '../src/sim/sight';
+import { maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { bossAt, DT, listenerOf, plainGame, putInCell, run, until } from './helpers';
+import { enterChamber, simulate, STYLES } from './listenerPilot';
+
+/** The rows of the hollow in most of these tests, and the floor under it. */
+const [TOP, FLOOR_ROW] = [CEILING + 4, CEILING + 9];
+const ON_FLOOR = FLOOR_ROW - RIG.halfHeight;
+
+const open = (g: Game, from: number, to: number, top = TOP, bottom = FLOOR_ROW - 1): void => {
+  for (let y = top; y <= bottom; y++) for (let x = from; x <= to; x++) setCell(g.world, x, y, CELL.empty);
+};
+const pack = (g: Game): void => { g.world.cells.fill(CELL.loose, CEILING * WORLD.width); };
+
+/** A packed chamber with one long hollow, from column 5 to column 25. The rig stands in it, and the Listener is awake. */
+function inFight(x = 15.5, bossNumber = 2, seed = 1): Game {
+  const g = plainGame(seed, bossNumber);
+  Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4, engine: 4, lamp: 4 });
+  pack(g);
+  open(g, 5, 25);
+  Object.assign(g.rig, { x, y: ON_FLOOR, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
+  g.deepestRow = WORLD.soilRows;
+  g.radioLog.push('d470', 'wake', 'half');
+  run(g, 2 * DT);
+  expect(g.boss.mode).toBe('fighting');
+  act(g, { kind: 'roam', left: 1e6 });
+  return g;
+}
+
+/** Makes the Listener do this now. */
+function act(g: Game, next: Act): Listener {
+  const l = listenerOf(g);
+  l.act = next;
+  return l;
+}
+
+/** Drives at the ground beside the rig until the drill is in it. */
+const startDig = (g: Game, input: Partial<Controls>): number => until(g, () => g.rig.action.kind === 'digging', input, 2);
+
+const spot = (column: number, floor = FLOOR_ROW): Spot => ({ column, floor, top: floor - LISTENER.rows });
+const kindOf = (g: Game): string => listenerOf(g).act.kind;
+const spotOf = (g: Game): Spot => {
+  const { act: now } = listenerOf(g);
+  if (!('spot' in now)) throw new Error(`it has no place while it does ${now.kind}`);
+  return now.spot;
+};
+const hits = (events: readonly GameEvent[]): number => events.filter(({ kind }) => kind === 'caught').length;
+const kinds = (events: readonly GameEvent[]): readonly string[] => events.map(({ kind }) => kind);
+const load = (text: string): Game => {
+  const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`the save did not load: ${JSON.stringify(loaded)}`);
+  return loaded.game;
+};
+function use(g: Game, id: ItemId): void {
+  g.items[id] = 1;
+  expect(useItem(g, id)).toBe(true);
+}
+
+describe('the chamber of the Listener', () => {
+  it('is packed with loose ground and has six hollows, each in its own part of the map', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { world } = plainGame(seed, 2);
+      const cells = [...world.cells.slice(CEILING * WORLD.width)];
+      expect(new Set(cells)).toEqual(new Set([CELL.loose, CELL.empty]));
+      const empty = cells.filter((cell) => cell === CELL.empty).length;
+      expect(empty).toBeGreaterThanOrEqual(6 * 3 * 4);
+      expect(empty).toBeLessThanOrEqual(6 * 3 * 7);
+      // Every quarter of the map has one, so the way to one is never long.
+      for (let from = 0; from < WORLD.width; from += WORLD.width / 4) {
+        expect(cells.some((cell, i) => cell === CELL.empty && i % WORLD.width >= from && i % WORLD.width < from + WORLD.width / 4), `seed ${seed}`).toBe(true);
+      }
+      // The rows at the top stay packed, so nobody falls into a hollow from the shaft.
+      expect(cells.slice(0, 2 * WORLD.width).every((cell) => cell === CELL.loose)).toBe(true);
+    }
+  });
+
+  it('takes the drill less time than the soil above it, and gives nothing', () => {
+    const time = (cell: number): number => {
+      const g = inFight(25.5);
+      setCell(g.world, 26, FLOOR_ROW - 1, cell);
+      startDig(g, { right: true });
+      return until(g, () => g.rig.action.kind !== 'digging', {}, 5);
+    };
+    expect(time(CELL.loose)).toBeLessThan(time(CELL.soil) * 0.6);
+    const g = inFight(25.5);
+    const { cash } = g;
+    run(g, 1, { right: true });
+    expect(g.stats.tilesDug).toBeGreaterThan(0);
+    expect([g.cash, g.cargo.reduce((sum, units) => sum + (units ?? 0), 0)]).toEqual([cash, 0]);
+  });
+
+  it('is dark: the best lamp shows 3 tiles to each side there, and no lamp shows more', () => {
+    for (const lamp of PARTS.lamp.tiers.keys()) {
+      const g = inFight(15.5);
+      g.upgrades.lamp = lamp;
+      g.seen.fill(0);
+      look(g);
+      const row = Math.floor(g.rig.y);
+      const lit = Array.from({ length: WORLD.width }, (_, x) => x).filter((x) => sightAt(g, x, row) === 'lit');
+      if (lamp === PARTS.lamp.tiers.length - 1) expect([lit[0], lit.at(-1)]).toEqual([12, 18]);
+      else expect([lit[0]! >= 12, lit.at(-1)! <= 18], `lamp ${lamp}`).toEqual([true, true]);
+      expect(sightAt(g, 15, row - 4)).toBe('unseen');
+    }
+    // The other bosses live in a room that a rig sees all of.
+    expect(sightAt(inOtherChamber(0), 39, 533)).toBe('lit');
+  });
+
+  it('gets dark over the last rows of the shaft, not at once', () => {
+    const reach = (y: number): number => {
+      const g = plainGame(1, 2);
+      g.upgrades.lamp = 5;
+      putInCell(g, 20, y);
+      return Math.round(lightOf(g).across * 10);
+    };
+    const far = [CEILING - SIGHT.dustRows - 1, CEILING - 5, CEILING - 4, CEILING - 3, CEILING - 2, CEILING - 1].map(reach);
+    expect(far).toEqual([...far].sort((a, b) => b - a));
+    expect(new Set(far).size).toBeGreaterThan(4);
+    expect(far.at(-1)).toBeGreaterThanOrEqual(SIGHT.dustReach * 10);
+  });
+
+  it('shows the Listener wherever it is out of the ground, and what is around it stays on the map', () => {
+    const g = inFight(6.5);
+    open(g, 28, 36);
+    g.seen.fill(0);
+    for (const next of [{ kind: 'burst', left: 1e6, spot: spot(32), stuck: true, again: false, blind: false }, { kind: 'gape', left: 1e6, spot: spot(32) }] satisfies Act[]) {
+      act(g, next);
+      run(g, DT);
+      for (const [x, y] of [[31, FLOOR_ROW - 1], [33, TOP + 1], [32, FLOOR_ROW]] as const) expect(sightAt(g, x, y), `${next.kind} ${x}`).toBe('lit');
+      expect(sightAt(g, 38, FLOOR_ROW - 1)).toBe('unseen');
+    }
+    act(g, { kind: 'roam', left: 1e6 });
+    run(g, DT);
+    expect(sightAt(g, 32, FLOOR_ROW - 1)).toBe('remembered');
+  });
+
+  it('is lit once it has fallen', () => {
+    const g = inFight();
+    hurtListener(g, listenerOf(g), 1e6);
+    expect(sightAt(g, 39, 533)).toBe('lit');
+  });
+});
+
+function inOtherChamber(bossNumber: number): Game {
+  const g = plainGame(1, bossNumber);
+  Object.assign(g.rig, { x: 20, y: FLOOR - RIG.halfHeight, grounded: true });
+  run(g, DT);
+  return g;
+}
+
+describe('the Listener as it wakes up', () => {
+  const enter = (edit: (g: Game) => void = () => {}): Game => {
+    const g = plainGame(1, 2);
+    Object.assign(g.upgrades, { drill: 4, hull: 4, tank: 4 });
+    open(g, 5, 25);
+    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
+    edit(g);
+    run(g, 2 * DT);
+    return g;
+  };
+
+  it('hears nothing until the driver has read what comes over the radio', () => {
+    for (const number of [2, 5]) {
+      const text = radioFor(number).find(({ id }) => id === 'wake')?.text ?? '';
+      // That is about 250 words a minute.
+      expect(LISTENER.wakeSeconds, text).toBeGreaterThanOrEqual(text.length / 25);
+    }
+    const g = enter();
+    expect(g.boss.mode).toBe('fighting');
+    expect(g.radioLog).toContain('wake');
+    use(g, 'cap');
+    const events: GameEvent[] = [];
+    let t = 0;
+    for (; kindOf(g) === 'wake'; t += DT) {
+      step(g, { ...NO_INPUT, right: t > 3 }, DT);
+      events.push(...g.events.splice(0));
+      expect(listenerOf(g).heard).toBeNull();
+      expect(dangerAt(g)).toBeNull();
+    }
+    expect(t).toBeCloseTo(LISTENER.wakeSeconds, 1);
+    expect(kinds(events)).toEqual(expect.arrayContaining(['explosion', 'dug']));
+    expect(kinds(events)).not.toContain('bossWindup');
+    expect(kindOf(g)).toBe('roam');
+  });
+
+  it('takes a moment only when the driver has met it before in this run', () => {
+    const g = enter((it) => { it.radioLog.push('wake'); });
+    expect(until(g, () => kindOf(g) !== 'wake')).toBeCloseTo(LISTENER.againSeconds, 1);
+  });
+
+  it('goes on where it was after a reload', () => {
+    const g = enter();
+    run(g, 4);
+    const copy = load(serialize(g));
+    expect(copy.boss).toEqual(g.boss);
+    expect(until(copy, () => kindOf(copy) !== 'wake')).toBeCloseTo(LISTENER.wakeSeconds - 4, 1);
+  });
+});
+
+describe('what the Listener hears', () => {
+  const heardBy = (g: Game, seconds: number, input: Partial<Controls> = {}): Noise | undefined => {
+    run(g, seconds, input);
+    return listenerOf(g).heard?.what;
+  };
+
+  it('is the drill, the ballast, a charge, and its blast', () => {
+    const drill = inFight(25.5);
+    startDig(drill, { right: true });
+    expect(heardBy(drill, DT)).toBe('drill');
+    expect([kindOf(drill), listenerOf(drill).heard]).toEqual(['come', { x: expect.closeTo(25.6, 1), floor: FLOOR_ROW, what: 'drill' }]);
+
+    const slam = inFight();
+    slam.bossesBeaten = 2;
+    pack(slam);
+    open(slam, 15, 15, CEILING + 1);
+    Object.assign(slam.rig, { x: 15.5, y: CEILING + 2, grounded: false, fallFrom: CEILING + 1, press: 'none' });
+    run(slam, DT);
+    until(slam, () => slam.rig.grounded || slam.boss.kind === 'listener' && listenerOf(slam).heard !== null, { down: true });
+    expect(listenerOf(slam).heard).toMatchObject({ what: 'slam', x: 15.5 });
+
+    const charge = inFight();
+    use(charge, 'cap');
+    expect(listenerOf(charge).heard).toEqual({ x: 15.5, floor: FLOOR_ROW, what: 'charge' });
+
+    const blast = inFight();
+    use(blast, 'cap');
+    // As if the charge had been set before the Listener could hear it.
+    act(blast, { kind: 'roam', left: 1e6 }).heard = null;
+    until(blast, () => blast.charges.length === 0);
+    expect(listenerOf(blast).heard).toMatchObject({ what: 'blast', x: 15.5 });
+  });
+
+  it('is not the engine: driving, flying, and landing are quiet', () => {
+    const g = inFight(8.5);
+    for (const [input, seconds] of [[{ right: true }, 1], [{ up: true }, 0.6], [{}, 1.5], [{ left: true, up: true }, 0.5], [{}, 1.5]] as const) {
+      expect(heardBy(g, seconds, input)).toBeUndefined();
+    }
+    expect(g.rig.grounded).toBe(true);
+    expect(kindOf(g)).toBe('roam');
+  });
+
+  it('is the last loud thing: a new noise draws it away until it shows where it comes up', () => {
+    const g = inFight(25.5);
+    listenerOf(g).x = 2;
+    startDig(g, { right: true });
+    until(g, () => g.rig.action.kind !== 'digging');
+    expect(kindOf(g)).toBe('come');
+    Object.assign(g.rig, { x: 10.5, y: ON_FLOOR, grounded: true });
+    use(g, 'cap');
+    expect(listenerOf(g).heard).toMatchObject({ what: 'charge', x: 10.5 });
+    until(g, () => kindOf(g) === 'rise');
+    expect(spotOf(g)).toEqual(spot(10));
+    // Now it has made up its mind.
+    Object.assign(g.rig, { x: 5.4 });
+    startDig(g, { left: true });
+    run(g, 2 * DT);
+    expect([kindOf(g), spotOf(g).column]).toEqual(['rise', 10]);
+  });
+
+  it('is nothing from the shaft above, so nobody calls it from where it cannot hit back', () => {
+    const g = inFight();
+    putInCell(g, 30, CEILING - 1);
+    use(g, 'cap');
+    run(g, DT);
+    expect([kindOf(g), listenerOf(g).heard]).toEqual(['roam', null]);
+  });
+});
+
+describe('where and when it comes up', () => {
+  it('shows its sign for more than a second, at the noise, and the arrow points there from below', () => {
+    const g = inFight(25.5);
+    listenerOf(g).x = 20;
+    startDig(g, { right: true });
+    run(g, DT);
+    expect(dangerAt(g)).toBeNull();
+    until(g, () => kindOf(g) === 'rise');
+    expect(spotOf(g)).toEqual(spot(25));
+    const danger = dangerAt(g);
+    expect(danger).toMatchObject({ x: 25.5 });
+    expect(danger?.y).toBeGreaterThan(FLOOR_ROW);
+    expect(until(g, () => kindOf(g) === 'burst')).toBeCloseTo(LISTENER.riseSeconds, 1);
+    expect(LISTENER.riseSeconds).toBeGreaterThan(1);
+  });
+
+  it('never shows a sign for less than three quarters of a second, however often it was beaten', () => {
+    for (const round of [0, 1, 2, 3, 9]) for (const share of [1, 0.1]) {
+      const g = inFight(15.5, bossAt('listener', round));
+      const l = act(g, { kind: 'listen', left: LISTENER.listenSeconds - LISTENER.settleSeconds });
+      l.hp = listenerHealth(g.bossNumber) * share;
+      use(g, 'cap');
+      expect(kindOf(g)).toBe('rise');
+      expect(until(g, () => kindOf(g) === 'burst'), `round ${round}, ${share}`).toBeGreaterThanOrEqual(LISTENER.minSign - 2 * DT);
+    }
+    expect(bossStrength(bossAt('listener', 9)).pace * LISTENER.quickSeconds).toBeLessThan(LISTENER.minSign);
+  });
+
+  it.each([[13.5, 0], [14.2, 1], [15.5, 1], [16.8, 1], [17.5, 0]])('hits a rig at column %d %d times, from the place in columns 14 to 16', (x, times) => {
+    const g = inFight(x);
+    const { hull } = g.rig;
+    act(g, { kind: 'rise', left: DT, spot: spot(15), blind: true });
+    expect(hits(run(g, LISTENER.burstSeconds + 0.1))).toBe(times);
+    expect(hull - g.rig.hull).toBeCloseTo(times * LISTENER.damage, 0);
+    // The first hit never breaks a rig with parts of the middle tier.
+    expect(LISTENER.damage * 3).toBeLessThan(PARTS.hull.tiers[3]!.value);
+  });
+
+  it('does not reach a rig that has flown over the place', () => {
+    const g = inFight(15.5);
+    open(g, 10, 20, CEILING);
+    Object.assign(g.rig, { y: TOP, grounded: false });
+    act(g, { kind: 'rise', left: DT, spot: spot(15), blind: true });
+    expect(hits(run(g, 0.1, { up: true }))).toBe(0);
+  });
+
+  it('opens three columns and four rows, and leaves the ground above the chamber alone', () => {
+    const g = inFight(8.5);
+    act(g, { kind: 'rise', left: DT, spot: { column: 33, floor: CEILING + 2, top: CEILING }, blind: false });
+    run(g, 0.05);
+    const { left, right } = spotSides(spot(33));
+    expect(right - left).toBe(3);
+    for (let x = left - 1; x <= right; x++) for (let y = CEILING - 1; y <= CEILING + 2; y++) {
+      expect(getCell(g.world, x, y) === CELL.empty, `${x} ${y}`).toBe(x >= left && x < right && y >= CEILING && y < CEILING + 2);
+    }
+    act(g, { kind: 'rise', left: DT, spot: spot(33, FLOOR), blind: false });
+    run(g, 0.05);
+    for (let y = FLOOR - 5; y < FLOOR; y++) expect(getCell(g.world, 33, y) === CELL.empty, `row ${y}`).toBe(y >= FLOOR - LISTENER.rows);
+  });
+
+  it('gets to both edges of the map', () => {
+    for (const x of [0.5, WORLD.width - 0.5]) {
+      const g = inFight();
+      open(g, 0, WORLD.width - 1);
+      Object.assign(g.rig, { x, y: ON_FLOOR });
+      use(g, 'cap');
+      until(g, () => kindOf(g) === 'burst');
+      const { left, right } = spotSides(spotOf(g));
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(WORLD.width);
+      expect(x > left && x < right).toBe(true);
+    }
+  });
+});
+
+describe('its throat', () => {
+  const hang = (x = 15.5): Game => {
+    const g = inFight(x);
+    act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false });
+    g.rig.mercy = LISTENER.burstSeconds + 0.1;
+    run(g, LISTENER.burstSeconds + 0.05);
+    return g;
+  };
+
+  it('opens for 4 seconds in a hollow, and not in packed ground', () => {
+    const g = hang(8.5);
+    expect(kindOf(g)).toBe('gape');
+    expect(LISTENER.gapeSeconds).toBe(4);
+    expect(until(g, () => kindOf(g) !== 'gape')).toBeCloseTo(4, 0);
+    const packed = inFight(8.5);
+    act(packed, { kind: 'rise', left: DT, spot: spot(32), blind: false });
+    expect(run(packed, LISTENER.burstSeconds + 0.05)).toContainEqual({ kind: 'burst', x: 32.5, y: FLOOR_ROW, stuck: false, isNew: true });
+    expect(kindOf(packed)).toBe('sink');
+  });
+
+  it.each([[6, 'gape'], [5, 'sink']])('needs %d of the 9 cells over the floor to be open: then it goes on to %s', (cells, next) => {
+    const g = inFight(8.5);
+    for (let i = 0; i < cells; i++) setCell(g.world, 31 + (i % 3), FLOOR_ROW - 1 - Math.floor(i / 3), CELL.empty);
+    act(g, { kind: 'rise', left: DT, spot: spot(32), blind: false });
+    run(g, LISTENER.burstSeconds + 0.05);
+    expect(kindOf(g)).toBe(next);
+  });
+
+  it('opens at the second noise in the hole that it made itself, so a driver without a hollow can make one', () => {
+    const g = inFight(8.5);
+    act(g, { kind: 'rise', left: DT, spot: spot(32), blind: false });
+    run(g, LISTENER.burstSeconds + LISTENER.sinkSeconds + 0.1);
+    expect(kindOf(g)).toBe('roam');
+    // At the edge of the hole, where the drill can call it.
+    Object.assign(g.rig, { x: 33.5, y: ON_FLOOR, vx: 0, grounded: true });
+    listenerOf(g).act.left = 1e6;
+    startDig(g, { right: true });
+    until(g, () => kindOf(g) === 'burst');
+    expect(listenerOf(g).act).toMatchObject({ stuck: true });
+  });
+
+  it('is the only place where the drill hurts it, and only while it is open', () => {
+    const hurt = (g: Game, seconds: number, input: Partial<Controls>): number => {
+      const { hp } = listenerOf(g);
+      run(g, seconds, input);
+      return hp - listenerOf(g).hp;
+    };
+    const g = hang();
+    run(g, 0.3);
+    expect(g.rig.onBoss).toBe(true);
+    expect(hurt(g, 1, { down: true }) / (LISTENER.drillDamagePerSecond * PARTS.drill.tiers[4]!.value)).toBeCloseTo(1, 1);
+    expect(hurt(g, 0.5, {})).toBe(0);
+    expect(hurt(hang(8.5), 1, { down: true })).toBe(0);
+  });
+
+  it.each([1, 2, 3, 4])('opens for a driver who goes by the first words over the radio in the first row, in world %d', (seed) => {
+    const g = enterChamber(seed, 4);
+    until(g, () => kindOf(g) === 'roam');
+    // Makes a noise, moves away, comes back once it is gone, and makes the next noise in the hole.
+    startDig(g, { right: true });
+    until(g, () => kindOf(g) === 'come');
+    until(g, () => kindOf(g) === 'rise', { right: true });
+    const { column } = spotOf(g);
+    expect(dangerAt(g)).toMatchObject({ x: column + 0.5 });
+    const first: GameEvent[] = [];
+    for (let t = 0; t < 3 && kindOf(g) !== 'sink'; t += DT) { step(g, { ...NO_INPUT, right: g.rig.x < column + 3 }, DT); first.push(...g.events.splice(0)); }
+    expect(first).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: true, stuck: false }));
+    expect(hits(first)).toBe(0);
+    until(g, () => kindOf(g) === 'roam');
+    listenerOf(g).act.left = 1e6;
+    until(g, () => g.rig.action.kind === 'digging', { left: true });
+    const second: GameEvent[] = [];
+    for (let t = 0; t < 4 && kindOf(g) !== 'gape'; t += DT) { step(g, NO_INPUT, DT); second.push(...g.events.splice(0)); }
+    expect(second).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: true }));
+    expect(kindOf(g)).toBe('gape');
+  });
+
+  it('makes a hole that is a hollow wherever it comes up, and says "new" for no other place', () => {
+    for (let floor = CEILING; floor <= FLOOR; floor++) {
+      const g = inFight(8.5);
+      pack(g);
+      Object.assign(listenerOf(g), { act: { kind: 'come', left: DT }, heard: { x: 32.5, floor, what: 'drill' }, x: 32.5 });
+      const events = run(g, 2 * DT);
+      until(g, () => kindOf(g) === 'rise');
+      const place = spotOf(g);
+      for (let t = 0; t < 2 && kindOf(g) !== 'sink'; t += DT) { step(g, NO_INPUT, DT); events.push(...g.events.splice(0)); }
+      expect(events, `floor ${floor}`).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: true, stuck: false }));
+      // The same place again: now it hangs there.
+      act(g, { kind: 'rise', left: DT, spot: place, blind: false });
+      expect(run(g, 0.1), `floor ${floor}`).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: true }));
+    }
+    // A hole that is too low is no hollow, like one in a save from before this rule.
+    const g = inFight(8.5);
+    pack(g);
+    act(g, { kind: 'rise', left: DT, spot: { column: 32, floor: CEILING + 1, top: CEILING }, blind: false });
+    expect(run(g, 0.1)).toContainEqual(expect.objectContaining({ kind: 'burst', isNew: false, stuck: false }));
+  });
+
+  it('snaps shut on a rig that stays, warns before that, and lets go of one that leaves in time', () => {
+    const stays = hang();
+    until(stays, () => dangerAt(stays) !== null);
+    const { act: now } = listenerOf(stays);
+    expect(now.kind).toBe('gape');
+    expect(now.left).toBeCloseTo(LISTENER.closeSeconds, 1);
+    expect(now.left).toBeGreaterThan(0.8);
+    const events = run(stays, LISTENER.closeSeconds + 0.1);
+    expect(kinds(events)).toContain('snap');
+    expect(hits(events)).toBe(1);
+
+    const leaves = hang();
+    until(leaves, () => dangerAt(leaves) !== null);
+    const after = run(leaves, LISTENER.closeSeconds + 0.1, { left: true });
+    expect(kinds(after)).toContain('snap');
+    expect(hits(after)).toBe(0);
+  });
+
+  it.each([-3, -2, 2, 3])('buries the hollow when it goes, but not the only way up from a rig %d columns beside it', (beside) => {
+    const g = inFight(15.5 + beside);
+    pack(g);
+    // The shaft comes down in the middle of the hollow, and there is no other way out.
+    open(g, 12, 18, CEILING, CEILING + 4);
+    open(g, 15, 15, CEILING - 3, CEILING - 1);
+    Object.assign(g.rig, { y: CEILING + 5 - RIG.halfHeight });
+    act(g, { kind: 'gape', left: DT, spot: spot(15, CEILING + 5) });
+    expect(kinds(run(g, 2 * DT))).toContain('caveIn');
+    const reached = new Set<number>([Math.floor(g.rig.y) * WORLD.width + Math.floor(g.rig.x)]);
+    for (const cell of reached) for (const next of [cell - 1, cell + 1, cell - WORLD.width, cell + WORLD.width]) if (g.world.cells[next] === CELL.empty) reached.add(next);
+    expect(reached.has((CEILING - 1) * WORLD.width + 15)).toBe(true);
+    // The rest of the hollow is gone.
+    const filled = [...g.world.cells.slice((CEILING + 1) * WORLD.width, (CEILING + 5) * WORLD.width)].filter((cell) => cell === CELL.loose).length - 4 * (WORLD.width - 7);
+    expect(filled).toBeGreaterThanOrEqual(10);
+  });
+
+  it('does not bury a rig that is in the hollow', () => {
+    const inside = hang();
+    inside.rig.mercy = 1e9;
+    run(inside, LISTENER.gapeSeconds + 0.2);
+    expect(getCell(inside.world, 15, FLOOR_ROW - 1)).toBe(CELL.empty);
+  });
+});
+
+describe('when the rumble stops', () => {
+  const listening = (): Game => {
+    const g = inFight();
+    act(g, { kind: 'roam', left: DT });
+    run(g, 1.5 * DT);
+    expect(kindOf(g)).toBe('listen');
+    return g;
+  };
+
+  it('listens for 2 seconds, and says so', () => {
+    const g = listening();
+    expect(isRumbling(listenerOf(g))).toBe(false);
+    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(2, 1);
+    expect(isRumbling(listenerOf(g))).toBe(true);
+  });
+
+  it('comes up right under the rig at any noise then, not at the noise', () => {
+    const g = listening();
+    use(g, 'cap');
+    run(g, LISTENER.settleSeconds + 0.1);
+    expect(kindOf(g)).toBe('listen');
+    // The rig has driven away from its charge, but the blast is loud.
+    Object.assign(g.rig, { x: 9.5 });
+    until(g, () => kindOf(g) !== 'listen', {}, 2);
+    expect(kindOf(g)).toBe('rise');
+    expect(spotOf(g).column).toBe(9);
+    expect(until(g, () => kindOf(g) === 'burst')).toBeLessThan(1);
+  });
+
+  describe.each([[1, 'a slow drill'], [2, 'a better drill'], [4, 'a fast drill']] as const)('with drill %d, %s', (drill, _) => {
+    const digAt = (listened: number): Game => {
+      const g = inFight(25.5);
+      g.upgrades.drill = drill;
+      act(g, { kind: 'listen', left: LISTENER.listenSeconds - listened });
+      startDig(g, { right: true });
+      return g;
+    };
+
+    it('forgives a dig from before the rumble stopped, or from the first half second, to its end', () => {
+      for (const listened of [0, LISTENER.settleSeconds - 0.1]) {
+        const g = digAt(listened);
+        // Without this, only a fast drill is done before the Listener hears again.
+        if (g.rig.action.kind === 'digging' && drill < 4) expect(g.rig.action.duration).toBeGreaterThan(LISTENER.settleSeconds + 0.2);
+        until(g, () => g.rig.action.kind !== 'digging' || kindOf(g) !== 'listen');
+        expect([kindOf(g), g.rig.action.kind], `${listened}`).toEqual(['listen', 'free']);
+        // The next dig counts.
+        listenerOf(g).act.left = 1;
+        startDig(g, { right: true });
+        run(g, 2 * DT);
+        expect(kindOf(g)).toBe('rise');
+      }
+    });
+
+    it('hears a dig that starts later, at once', () => {
+      const g = digAt(LISTENER.settleSeconds + 0.05);
+      run(g, 2 * DT);
+      expect(kindOf(g)).toBe('rise');
+    });
+  });
+
+  it('forgives a dig that lasts longer than it listens, and hears it as bait after that', () => {
+    const g = inFight(25.5);
+    g.upgrades.drill = 0;
+    startDig(g, { right: true });
+    if (g.rig.action.kind === 'digging') g.rig.action = { ...g.rig.action, duration: 5 };
+    act(g, { kind: 'listen', left: LISTENER.listenSeconds });
+    expect(until(g, () => kindOf(g) !== 'listen')).toBeCloseTo(LISTENER.listenSeconds, 1);
+    run(g, 2 * DT);
+    expect([kindOf(g), listenerOf(g).heard?.what]).toEqual(['come', 'drill']);
+  });
+
+  it('does not wait forever: a rig that makes no sound twice in a row has it under its wheels, with its throat shut', () => {
+    const g = inFight();
+    g.rig.mercy = 1e9;
+    act(g, { kind: 'roam', left: DT });
+    let listened = 0;
+    let was = 'roam';
+    const took = until(g, () => {
+      const now = kindOf(g);
+      if (now === 'listen' && was !== 'listen') listened += 1;
+      was = now;
+      return now === 'rise';
+    });
+    expect([listened, spotOf(g).column]).toEqual([LISTENER.patience, 15]);
+    expect(took).toBeLessThan(12);
+    until(g, () => kindOf(g) === 'burst');
+    until(g, () => kindOf(g) !== 'burst');
+    expect(kindOf(g)).toBe('sink');
+  });
+
+  it('says of each hit whether it came for a noise or for the engine, also after a reload', () => {
+    for (const [blind, cause] of [[false, 'listener'], [true, 'hum']] as const) {
+      const g = inFight();
+      act(g, { kind: 'rise', left: DT, spot: spot(15), blind });
+      Object.assign(g.rig, { mercy: 0.1, hull: 1 });
+      run(g, 0.05);
+      expect(kindOf(g)).toBe('burst');
+      const copy = load(serialize(g));
+      expect(run(copy, 0.2)).toContainEqual({ kind: 'wrecked', cause });
+      expect(run(g, 0.2)).toContainEqual({ kind: 'wrecked', cause });
+    }
+  });
+
+  it('goes to a blast that it hears then, and not under a rig in the shaft', () => {
+    for (const [isInShaft, kind, column] of [[true, 'come', 10], [false, 'rise', 15]] as const) {
+      const g = inFight();
+      if (isInShaft) putInCell(g, 30, CEILING - 2);
+      act(g, { kind: 'listen', left: 1 });
+      makeNoise(g, 'blast', 10.5, FLOOR_ROW);
+      expect(kindOf(g)).toBe(kind);
+      until(g, () => kindOf(g) === 'rise');
+      expect(spotOf(g).column).toBe(column);
+    }
+  });
+
+  it('does not come for a rig in the shaft, however long that is quiet', () => {
+    const g = inFight();
+    putInCell(g, 30, CEILING - 2);
+    act(g, { kind: 'roam', left: 0.1 });
+    let listened = 0;
+    let was = '';
+    for (let t = 0; t < 40; t += DT) {
+      step(g, NO_INPUT, DT);
+      const now = kindOf(g);
+      if (now === 'listen' && was !== 'listen') listened += 1;
+      expect(now === 'roam' || now === 'listen', now).toBe(true);
+      was = now;
+    }
+    expect(listened).toBeGreaterThan(LISTENER.patience + 1);
+    // Once it is back in the chamber, the silence counts.
+    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR });
+    until(g, () => kindOf(g) === 'rise');
+  });
+
+  it('reaches a rig that hides in the air', () => {
+    const g = inFight();
+    open(g, 10, 20, CEILING);
+    Object.assign(g.rig, { y: CEILING + 1.5, grounded: false });
+    const l = act(g, { kind: 'listen', left: DT });
+    l.quiet = LISTENER.patience - 1;
+    run(g, 2 * DT);
+    expect(kindOf(g)).toBe('rise');
+    expect(spotOf(g).top).toBeLessThan(g.rig.y);
+  });
+});
+
+describe('a charge as bait', () => {
+  const swallowed = (id: ItemId, edit: (g: Game) => void = () => {}): readonly [damage: number, events: readonly GameEvent[]] => {
+    const g = inFight();
+    edit(g);
+    use(g, id);
+    Object.assign(g.rig, { x: 8.5 });
+    const events: GameEvent[] = [];
+    const { hp } = listenerOf(g);
+    for (let t = 0; t < 8 && kindOf(g) !== 'gape'; t += DT) events.push(...run(g, DT / 2));
+    return [hp - listenerOf(g).hp, events];
+  };
+
+  it.each(['cap', 'breach'] as const)('is swallowed, and a %s does a fifth more damage in there', (id) => {
+    const { effect } = ITEMS[id];
+    const damage = effect.kind === 'blast' ? effect.bossDamage : 0;
+    // Also when the Listener has the whole map to cross, which takes longer than the fuse.
+    for (const x of [15, 39]) {
+      const [lost, events] = swallowed(id, (g) => { listenerOf(g).x = x; });
+      expect(lost).toBeCloseTo(1.2 * damage);
+      expect(kinds(events)).toContain('swallowed');
+      expect(kinds(events)).not.toContain('explosion');
+    }
+    expect((WORLD.width - 16) / LISTENER.speed + LISTENER.riseSeconds).toBeGreaterThan(FUSE_SECONDS);
+  });
+
+  it('only waits for the Listener while that is on its way to it', () => {
+    const g = inFight();
+    listenerOf(g).x = 39;
+    use(g, 'cap');
+    run(g, 0.2);
+    expect(g.charges[0]?.fuse).toBeCloseTo(FUSE_SECONDS, 5);
+    // Another noise draws the Listener away.
+    Object.assign(g.rig, { x: 25.6 });
+    startDig(g, { right: true });
+    run(g, 2 * DT);
+    const before = g.charges[0]?.fuse ?? 0;
+    run(g, 0.2);
+    expect(g.charges[0]?.fuse).toBeLessThan(before);
+    until(g, () => g.charges.length === 0, {}, 5);
+  });
+
+  it('does not wait if it lies somewhere else than the one that the Listener heard', () => {
+    const g = inFight();
+    listenerOf(g).x = 39;
+    use(g, 'cap');
+    // Several can lie there from before the fight. In a fight there is only one at a time.
+    g.charges.push(...g.charges.map((charge) => ({ ...charge, x: 25.5 })));
+    run(g, 0.2);
+    const [heard, other] = g.charges.map(({ fuse }) => fuse);
+    expect(heard).toBeCloseTo(FUSE_SECONDS, 5);
+    expect(other).toBeLessThan(FUSE_SECONDS - 0.15);
+  });
+
+  it('does nothing if the Listener has just swallowed one', () => {
+    const [damage, events] = swallowed('cap', (g) => { listenerOf(g).braced = 0; });
+    expect(damage).toBeCloseTo(1.2 * CAP_DAMAGE);
+    expect(kinds(events)).not.toContain('hitWasted');
+    const g = inFight();
+    use(g, 'cap');
+    act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false }).braced = BRACE_SECONDS;
+    const { hp } = listenerOf(g);
+    const after = run(g, 0.05);
+    expect(after).toContainEqual({ kind: 'hitWasted', why: 'The Listener is braced' });
+    expect(listenerOf(g).hp).toBe(hp);
+  });
+
+  it('braces it, so a second charge in the same throat only wastes itself', () => {
+    const g = inFight();
+    const { hp } = listenerOf(g);
+    use(g, 'breach');
+    Object.assign(g.rig, { x: 8.5 });
+    until(g, () => kindOf(g) === 'gape');
+    const one = hp - listenerOf(g).hp;
+    expect(one).toBeGreaterThan(0);
+    Object.assign(g.rig, { x: 15.5, y: ON_FLOOR, vx: 0, vy: 0, grounded: true });
+    // Tries all the time, for as long as the blast of the first one lasts.
+    let sets = 0;
+    g.items.breach = 9;
+    for (let t = 0; t < BRACE_SECONDS - LISTENER.burstSeconds - 0.1; t += DT) { if (useItem(g, 'breach')) sets++; step(g, NO_INPUT, DT); }
+    expect(kindOf(g)).toBe('gape');
+    expect([sets, hp - listenerOf(g).hp]).toEqual([0, one]);
+    // A driver who waits can use the next one.
+    until(g, () => kindOf(g) === 'roam');
+    expect(useItem(g, 'breach')).toBe(true);
+  });
+
+  it('is not enough to win on its own: that takes at least 8 breaching charges, and the four that a rig carries leave work for the drill', () => {
+    const { effect } = ITEMS.breach;
+    const damage = effect.kind === 'blast' ? effect.bossDamage * LISTENER.inside : 0;
+    expect(Math.ceil(LISTENER.hp / damage)).toBeGreaterThanOrEqual(8);
+    // It is still worth more as bait than anywhere else.
+    expect(LISTENER.inside).toBeGreaterThan(1);
+  });
+
+  it('hurts it a fifth more in its open throat than beside it', () => {
+    const blastAt = (x: number): number => {
+      const g = inFight(x);
+      act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+      run(g, 0.1);
+      use(g, 'cap');
+      const { hp } = listenerOf(g);
+      until(g, () => g.charges.length === 0, {}, 5);
+      return hp - listenerOf(g).hp;
+    };
+    expect(blastAt(15.5)).toBeCloseTo(1.2 * CAP_DAMAGE);
+    expect(blastAt(17.5)).toBe(CAP_DAMAGE);
+    expect(blastAt(23.5)).toBe(0);
+  });
+
+  it('lies on the open throat, and on nothing while the Listener moves', () => {
+    const g = inFight();
+    const top = (next: Act): readonly number[] => listenerPlatforms(act(g, next)).map((platform) => platform.top);
+    expect(top({ kind: 'gape', left: 1, spot: spot(15) })).toEqual([FLOOR_ROW]);
+    expect(top({ kind: 'rise', left: 1, spot: spot(15), blind: false })).toEqual([]);
+    expect(top({ kind: 'burst', left: 0.1, spot: spot(15), stuck: true, again: false, blind: false })).toEqual([]);
+    expect(top({ kind: 'sink', left: 1, spot: spot(15), again: false })).toEqual([]);
+  });
+
+  it('does nothing if it falls in from the shaft, and the Listener says why', () => {
+    const g = inFight();
+    open(g, 15, 15, CEILING - 3, TOP);
+    Object.assign(g.rig, { x: 15.5, y: CEILING - 0.6, grounded: false });
+    act(g, { kind: 'rise', left: 1, spot: spot(15), blind: false });
+    use(g, 'breach');
+    const { hp } = listenerOf(g);
+    const events = run(g, 1.2, { up: true });
+    expect(kinds(events)).toContain('blastSeen');
+    expect(listenerOf(g).hp).toBe(hp);
+  });
+
+  it('is not the only weight that counts: the ballast on its throat hits like one blast cap', () => {
+    const g = inFight();
+    g.bossesBeaten = 2;
+    open(g, 15, 15, CEILING, TOP);
+    act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+    Object.assign(g.rig, { x: 15.5, y: CEILING + 1, vy: 0, grounded: false, fallFrom: CEILING + 1, press: 'none' });
+    const { hp } = listenerOf(g);
+    const events: GameEvent[] = [];
+    run(g, DT);
+    for (let t = 0; t < 2 && !events.some(({ kind }) => kind === 'bossSlammed'); t += DT) { step(g, { ...NO_INPUT, down: true }, DT); events.push(...g.events.splice(0)); }
+    expect(kinds(events)).toContain('bossSlammed');
+    // The drill has already begun.
+    expect((hp - listenerOf(g).hp) / CAP_DAMAGE).toBeCloseTo(1, 1);
+  });
+});
+
+describe('below half of its health', () => {
+  const missed = (share: number, spotAt = 32): Game => {
+    const g = inFight();
+    g.rig.mercy = 1e9;
+    listenerOf(g).hp = listenerHealth(g.bossNumber) * share;
+    act(g, { kind: 'rise', left: DT, spot: spot(spotAt), blind: false });
+    until(g, () => kindOf(g) === 'sink' || kindOf(g) === 'gape');
+    until(g, () => kindOf(g) !== 'sink');
+    return g;
+  };
+
+  it('comes a second time after a miss, under the rig, but not a third time', () => {
+    expect(kindOf(missed(0.6))).toBe('roam');
+    const g = missed(0.4);
+    expect([kindOf(g), spotOf(g).column]).toEqual(['rise', 15]);
+    until(g, () => kindOf(g) === 'sink');
+    until(g, () => kindOf(g) !== 'sink');
+    expect(kindOf(g)).toBe('roam');
+  });
+
+  it('does not come a second time for a rig in the shaft', () => {
+    const g = missed(0.4);
+    expect(kindOf(g)).toBe('rise');
+    act(g, { kind: 'sink', left: 0.1, spot: spot(32), again: true });
+    putInCell(g, 30, CEILING - 2);
+    until(g, () => kindOf(g) !== 'sink');
+    expect(kindOf(g)).toBe('roam');
+  });
+
+  it('does not do that after it hung in a hollow, so there is time to get away', () => {
+    const g = missed(0.4, 20);
+    expect(kindOf(g)).toBe('gape');
+    until(g, () => kindOf(g) === 'sink');
+    until(g, () => kindOf(g) !== 'sink');
+    expect(kindOf(g)).toBe('roam');
+  });
+});
+
+describe('a fight that has no end in sight', () => {
+  it('starts again with a full bar and a packed chamber when the rig leaves, and is over for a while', () => {
+    const g = inFight();
+    listenerOf(g).hp = 10;
+    putInCell(g, 20, CEILING - 14);
+    run(g, 2 * DT);
+    expect([g.boss.mode, bossHealth(g)]).toEqual(['asleep', [1]]);
+    expect([...g.world.cells.slice(CEILING * WORLD.width)]).toEqual([...plainGame(g.seed, 2).world.cells.slice(CEILING * WORLD.width)]);
+  });
+
+  it('has bait even without fuel for the drill to waste, without charges, and without any ground left: the ballast', () => {
+    const g = inFight(15.5);
+    g.bossesBeaten = 2;
+    g.items.cap = 0;
+    g.items.breach = 0;
+    open(g, 0, WORLD.width - 1, CEILING, FLOOR - 1);
+    Object.assign(g.rig, { x: 15.5, y: FLOOR - 6, vy: 0, grounded: false, fallFrom: FLOOR - 6, press: 'none' });
+    run(g, DT);
+    until(g, () => g.rig.grounded, { down: true });
+    expect(listenerOf(g).heard?.what).toBe('slam');
+    Object.assign(g.rig, { x: 9.5 });
+    until(g, () => kindOf(g) === 'gape');
+    until(g, () => kindOf(g) === 'sink');
+    // And there is ground for the drill again.
+    expect([...g.world.cells.slice(CEILING * WORLD.width)].filter((cell) => cell === CELL.loose).length).toBeGreaterThan(10);
+  });
+
+  it('is won by the drill in its throat, and the run ends', () => {
+    const g = inFight();
+    act(g, { kind: 'gape', left: 1e6, spot: spot(15) });
+    listenerOf(g).hp = 20;
+    const events = run(g, 1, { down: true });
+    expect(kinds(events)).toContain('bossFell');
+    expect([g.boss.mode, g.status.kind]).toEqual(['fallen', 'won']);
+    expect(dangerAt(g)).toBeNull();
+  });
+});
+
+describe('a save in the fight with the Listener', () => {
+  it('goes on exactly as it was, from every act', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = enterChamber(seed, 4);
+      listenerOf(g).hp = listenerHealth(g.bossNumber) * (seed % 2 === 0 ? 0.4 : 1);
+      for (let i = 0; i < 40 / DT; i++) {
+        Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+        const t = i * DT;
+        // One of the drivers only sets charges, and two only wait.
+        step(g, seed > 3 ? NO_INPUT : { ...NO_INPUT, left: t % 7 < 1.5, right: t % 7 > 3 && t % 7 < 4.5, down: t % 7 > 6.8 }, DT);
+        g.events.length = 0;
+        const { act: now, heard } = listenerOf(g);
+        const names = [now.kind, ...(heard ? [`heard ${heard.what}`] : []), ...('stuck' in now ? [`stuck ${now.stuck}`] : []), ...('again' in now ? [`again ${now.again}`] : []), ...('blind' in now ? [`blind ${now.blind}`] : [])];
+        const fresh = names.filter((name) => !seen.has(name));
+        if (seed < 5 && i % 900 === 0) { g.items.cap = 1; useItem(g, 'cap'); }
+        if (fresh.length === 0) continue;
+        for (const name of fresh) seen.add(name);
+        const [one, two] = [load(serialize(g)), load(serialize(g))];
+        expect(two.boss, fresh.join()).toEqual(g.boss);
+        run(one, 1.5, { right: true });
+        run(two, 1.5, { right: true });
+        const three = load(serialize(two));
+        run(one, 1.5, { left: true });
+        run(three, 1.5, { left: true });
+        expect(three.boss, fresh.join()).toEqual(one.boss);
+        expect(three.rig, fresh.join()).toEqual(one.rig);
+        expect([...three.world.cells], fresh.join()).toEqual([...one.world.cells]);
+      }
+    }
+    for (const name of ['wake', 'roam', 'listen', 'come', 'rise', 'burst', 'gape', 'sink', 'stuck true', 'stuck false', 'again true', 'again false', 'blind true', 'blind false', 'heard drill', 'heard charge']) {
+      expect(seen, name).toContain(name);
+    }
+  });
+
+  const ACTS: readonly Act[] = [
+    { kind: 'wake', left: 7 },
+    { kind: 'roam', left: 3 },
+    { kind: 'listen', left: 1.2 },
+    { kind: 'come', left: 0.3 },
+    ...[false, true].flatMap((is): readonly Act[] => [
+      { kind: 'rise', left: 0.6, spot: spot(20), blind: is },
+      { kind: 'burst', left: 0.2, spot: spot(20), stuck: !is, again: is, blind: is },
+      { kind: 'sink', left: 0.5, spot: spot(20), again: is },
+    ]),
+    { kind: 'gape', left: 2, spot: spot(20) },
+  ];
+  it.each(ACTS)('brings back all that it knows in $kind', (now) => {
+    const g = inFight();
+    const all = { x: 11.5, hp: 700, braced: 1.5, quiet: 1, goal: 33, saidHalf: true, heard: { x: 9.5, floor: FLOOR_ROW, what: 'slam' } } as const;
+    Object.assign(act(g, now), all);
+    const { boss } = load(serialize(g));
+    expect(boss).toMatchObject({ ...all, act: now });
+    expect(boss).toEqual(g.boss);
+  });
+
+  it('loses only the trip when the fight in it makes no sense, and nothing at all over a small thing', () => {
+    const g = inFight();
+    act(g, { kind: 'rise', left: 1, spot: spot(20), blind: false });
+    const after = (edit: (fight: Record<string, unknown>) => void): readonly [string, boolean, string] => {
+      const data = JSON.parse(serialize(g));
+      edit(data.fight);
+      const loaded = load(JSON.stringify(data));
+      return [loaded.boss.mode, loaded.rig.y < 0, kindOf(loaded)];
+    };
+    expect(after(() => {})).toEqual(['fighting', false, 'rise']);
+    expect(after((fight) => { delete fight['quiet']; delete fight['heard']; })).toEqual(['fighting', false, 'rise']);
+    for (const bad of [{ kind: 'nap', left: 1 }, { kind: 'rise', left: 1 }, { kind: 'roam', left: 'x' }, null, 7]) {
+      expect(after((fight) => { fight['act'] = bad; }), JSON.stringify(bad)).toEqual(['asleep', true, 'wake']);
+    }
+    expect(after((fight) => { fight['heard'] = { x: 3, floor: 530, what: 'song' }; })).toEqual(['asleep', true, 'wake']);
+  });
+
+  it('keeps a place from a damaged save inside the chamber', () => {
+    const g = inFight();
+    act(g, { kind: 'rise', left: 0.1, spot: spot(20), blind: false });
+    const data = JSON.parse(serialize(g));
+    Object.assign(data.fight.act.spot, { column: 999, floor: 9999, top: -50 });
+    const loaded = load(JSON.stringify(data));
+    if (loaded.boss.mode === 'fighting') {
+      const { column, floor, top } = spotOf(loaded);
+      expect([column < WORLD.width - 1, floor <= FLOOR, top >= CEILING]).toEqual([true, true, true]);
+      run(loaded, 1);
+    }
+    for (let x = 0; x < WORLD.width; x++) expect(getCell(loaded.world, x, CEILING - 1)).toBe(CELL.soil);
+  });
+});
+
+describe('a simulated driver', () => {
+  const SEEDS = 12;
+  const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS): { readonly won: number; readonly lost: number; readonly seconds: number; readonly clean: number } => {
+    const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), STYLES[style], limit));
+    return {
+      won: all.filter(({ won }) => won).length, lost: all.filter(({ lost }) => lost).length,
+      seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, clean: all.filter(({ won, hits: times }) => won && times === 0).length,
+    };
+  };
+
+  it('who listens and moves mostly wins with good parts, in one or two minutes, and sometimes without a hit', () => {
+    const { won, seconds, clean } = fights('careful', 4);
+    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
+    expect(seconds).toBeGreaterThan(50);
+    expect(seconds).toBeLessThan(130);
+    // One of the achievements asks for that.
+    expect(clean).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('who listens and moves has a chance with middling parts', () => {
+    const { won } = fights('careful', 3);
+    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.25);
+    expect(won).toBeLessThan(SEEDS * 0.9);
+  }, 30_000);
+
+  it('who listens and moves nearly always wins with the best parts', () => {
+    expect(fights('careful', 5).won).toBeGreaterThanOrEqual(SEEDS * 0.9);
+  }, 30_000);
+
+  it('who is slow and misses signs mostly loses with middling parts', () => {
+    expect(fights('clumsy', 3).won).toBeLessThan(SEEDS * 0.5);
+  }, 30_000);
+
+  it('who is slow and misses signs mostly wins with the best parts', () => {
+    expect(fights('clumsy', 5).won).toBeGreaterThan(SEEDS * 0.5);
+  }, 30_000);
+
+  it('who brings four breaching charges as bait wins sooner', () => {
+    const { won, seconds } = fights('bomber', 4);
+    expect(won).toBeGreaterThanOrEqual(SEEDS * 0.75);
+    expect(seconds).toBeLessThan(60);
+  }, 30_000);
+
+  it('who stands and drills loses, also with the best parts', () => {
+    for (const tier of [3, 5]) expect(fights('careless', tier, 300, 8), `tier ${tier}`).toMatchObject({ won: 0, lost: 8 });
+  }, 30_000);
+
+  it.each(['silent', 'noisy'] as const)('who is always %s does not win', (style) => {
+    expect(fights(style, 5, 120, 6).won).toBe(0);
+  }, 30_000);
+});

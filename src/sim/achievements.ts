@@ -1,5 +1,4 @@
 import { WORLD } from '../config';
-import { bossKind } from '../data/bosses';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../data/achievements';
 import { JOB_KINDS } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
@@ -9,7 +8,7 @@ import { isJobReady } from './jobs';
 import { kitPrice } from './outposts';
 import { loadProfile, saveProfile, withUnlocks } from './profile';
 import { holdsSave, type SaveStore } from './save';
-import { keptEchoes, maxHull, rigRow, type Game } from './state';
+import { keptEchoes, maxHull, rigRow, type Feats, type Game } from './state';
 
 /** Copies from the profile, so a frame without news never reads the browser's storage. What a run has to remember is in `Game.feats`. */
 export interface Watch {
@@ -38,11 +37,14 @@ interface News {
 }
 const NO_NEWS: News = { backFrom: 0, softLanding: false, bossFell: false, bestEcho: 0 };
 
+/** What the run remembers about something that must not happen in a fight. */
+const SPOILED_BY = { charge: 'blasted', shock: 'shocked', hit: 'caught' } as const satisfies Record<string, keyof Feats>;
+
 function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
   switch (goal.kind) {
     case 'depth': return g.deepestRow >= goal.row;
-    case 'bossAwake': return bossKind(g.bossNumber) === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
-    case 'bossBeaten': return bossKind(g.bossNumber) === goal.boss && (goal.without ? news.bossFell && !g.feats[goal.without === 'charge' ? 'blasted' : 'shocked'] : g.boss.mode === 'fallen');
+    case 'bossAwake': return g.boss.kind === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
+    case 'bossBeaten': return g.boss.kind === goal.boss && (goal.without ? news.bossFell && !g.feats[SPOILED_BY[goal.without]] : g.boss.mode === 'fallen');
     case 'edges': return Math.min(g.feats.leftEdge, g.feats.rightEdge) >= goal.row;
     case 'sale': return g.stats.oreSold > 0;
     case 'tiles': return g.stats.tilesDug >= goal.count;
@@ -119,10 +121,11 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
     if (event.kind === 'hurt') feats.flung = false;
     if (event.kind === 'explosion') feats.blasted = true;
     if (event.kind === 'shocked') feats.shocked = true;
+    if (event.kind === 'caught') feats.caught = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
     if (event.kind === 'bossFell') bossFell = true;
   }
-  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false });
+  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false, caught: false });
 
   const row = rigRow(g);
   const column = Math.floor(rig.x);

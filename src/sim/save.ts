@@ -1,4 +1,5 @@
 import { DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { isKnownBoss, OLD_BOSS_KINDS } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
 import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
@@ -14,7 +15,9 @@ import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { KEEPER, keeperHealth, type Attack, type Keeper } from './keeper';
+import { LISTENER, listenerHealth, type Act, type Listener, type Spot } from './listener';
 import type { Outpost } from './outposts';
+import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, wreck, type Charge, type Feats, type Game, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
@@ -82,6 +85,8 @@ export function serialize(g: Game): string {
     feats: g.feats,
     playTime: g.playTime,
     bossNumber: g.bossNumber,
+    bossKinds: g.bossKinds,
+    pitch: g.pitch,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
@@ -117,6 +122,9 @@ function list(source: Record<string, unknown>, key: string): readonly unknown[] 
 /** A whole number from 0 up. Anything else counts as 0. */
 export const count = (v: unknown, most = Number.MAX_SAFE_INTEGER): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.floor(v))) : 0;
+
+/** A run and a win from before the third boss do not say how many there were. */
+export const parseBossKinds = (v: unknown): number => (Number.isSafeInteger(v) ? Math.max(OLD_BOSS_KINDS, Number(v)) : OLD_BOSS_KINDS);
 
 /** Copies counts by position. Ores or relics added after the save was made start at 0. */
 function fillCounts(target: number[], source: readonly unknown[]): void {
@@ -366,15 +374,66 @@ function parseChoir(c: Record<string, unknown>, health: number): Choir {
   };
 }
 
-const parseFight = (fight: Record<string, unknown>, { boss, bossNumber }: Game): Boss =>
-  (boss.kind === 'keeper' ? parseKeeper(fight, keeperHealth(bossNumber)) : parseChoir(fight, bellHealth(bossNumber)));
+function parseSpot(value: Record<string, unknown>): Spot {
+  const floor = Math.floor(num(value, 'floor', CEILING + 1, FLOOR));
+  return { column: Math.floor(num(value, 'column', LISTENER.side, WORLD.width - 1 - LISTENER.side)), floor, top: Math.floor(num(value, 'top', CEILING, floor - 1)) };
+}
+
+function parseAct(value: Record<string, unknown>): Act {
+  const { kind } = value;
+  const left = num(value, 'left');
+  switch (kind) {
+    case 'wake':
+    case 'roam':
+    case 'listen':
+    case 'come': return { kind, left };
+    case 'rise': return { kind, left, spot: parseSpot(record(value, 'spot')), blind: value['blind'] === true };
+    case 'burst': return { kind, left, spot: parseSpot(record(value, 'spot')), stuck: value['stuck'] === true, again: value['again'] === true, blind: value['blind'] === true };
+    case 'gape': return { kind, left, spot: parseSpot(record(value, 'spot')) };
+    case 'sink': return { kind, left, spot: parseSpot(record(value, 'spot')), again: value['again'] === true };
+    default: throw new SaveError('unknown act of the Listener');
+  }
+}
+
+function parseHeard(value: unknown): Listener['heard'] {
+  if (!isRecord(value)) return null;
+  const { what } = value;
+  if (what !== 'drill' && what !== 'slam' && what !== 'charge' && what !== 'blast') throw new SaveError('unknown noise');
+  return { x: num(value, 'x', 0, WORLD.width), floor: Math.floor(num(value, 'floor', CEILING, FLOOR)), what };
+}
+
+const parseListener = (l: Record<string, unknown>, health: number): Listener => ({
+  ...parseBossState(l), kind: 'listener', x: num(l, 'x', 0, WORLD.width), hp: num(l, 'hp', 0, health), act: parseAct(record(l, 'act')),
+  heard: parseHeard(l['heard']), quiet: count(l['quiet'], LISTENER.patience), goal: num(l, 'goal', 0, WORLD.width),
+});
+
+function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
+  switch (boss.kind) {
+    case 'keeper': return parseKeeper(fight, keeperHealth(bossNumber, bossKinds));
+    case 'choir': return parseChoir(fight, bellHealth(bossNumber, bossKinds));
+    case 'listener': return parseListener(fight, listenerHealth(bossNumber, bossKinds));
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
+}
+
+function parsePitch(source: Record<string, unknown>): Pitch {
+  const [wait, left] = [num(source, 'wait', 0, PITCH.every), num(source, 'left', 0, PITCH.shows)];
+  if (source['find'] === null) return { wait, left: 0, find: null };
+  const find = record(source, 'find');
+  const { what } = find;
+  if (what !== 'relic' && what !== 'echo' && what !== 'ore') throw new SaveError('unknown find');
+  return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
+}
 
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
-    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false,
+    flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false,
   };
 }
 
@@ -422,7 +481,9 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
 
   // A save from before the second boss has the Keeper.
-  const g = createGame(num(data, 'seed'), parsePerks(data['perks']), count(data['bossNumber']));
+  const [bossNumber, bossKinds] = [count(data['bossNumber']), parseBossKinds(data['bossKinds'])];
+  if (!isKnownBoss(bossNumber, bossKinds)) throw new SaveError('it is from a newer version of the game');
+  const g = createGame(num(data, 'seed'), parsePerks(data['perks']), bossNumber, bossKinds);
   const world = data['world'];
   if (typeof world !== 'string') throw new SaveError('world is not text');
   const cells = base64ToBytes(world);
@@ -466,7 +527,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   g.seen.set(parseSeen(data['seen'], g));
   g.tremorIn = num(data, 'tremorIn');
   g.playTime = num(data, 'playTime');
-  const known = new Set(radioFor(g.bossNumber).map((m) => m.id));
+  const known = new Set(radioFor(g.bossNumber, g.bossKinds).map((m) => m.id));
   for (const id of list(data, 'radioLog')) if (typeof id === 'string' && known.has(id)) g.radioLog.push(id);
   const stats = record(data, 'stats');
   g.stats.tilesDug = num(stats, 'tilesDug');
@@ -487,6 +548,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
     parseJobLevels(g, data);
   }
   parseGear(g, data);
+  // A run from before the move gets it as a new one does.
+  Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

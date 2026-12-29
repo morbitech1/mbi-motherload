@@ -10,6 +10,8 @@ export const CELL = {
   foundation: 5,
   bedrock: 6,
   echo: 10,
+  /** Soft ground in the chamber of the Listener. A version without the Listener cannot open a save that has it, which is right. */
+  loose: 11,
 } as const;
 /** Codes for ROCKS, by index. Boulders came first, so code 2 stays theirs. */
 const ROCK_CODES: readonly number[] = [2, 7, 8, 9];
@@ -19,6 +21,7 @@ const RELIC_BASE = 64;
 export type Tile =
   | { readonly kind: 'empty' }
   | { readonly kind: 'soil' }
+  | { readonly kind: 'loose' }
   | { readonly kind: 'rock'; readonly index: number; readonly rock: Rock }
   | { readonly kind: 'magma' }
   | { readonly kind: 'gas' }
@@ -39,6 +42,7 @@ const BEDROCK: Tile = { kind: 'bedrock' };
 const TABLE = new Map<number, Tile>([
   [CELL.empty, { kind: 'empty' }],
   [CELL.soil, { kind: 'soil' }],
+  [CELL.loose, { kind: 'loose' }],
   [CELL.magma, { kind: 'magma' }],
   [CELL.gas, { kind: 'gas' }],
   [CELL.foundation, { kind: 'foundation' }],
@@ -58,6 +62,7 @@ export const tileOf = (code: number): Tile => TABLE.get(code) ?? BEDROCK;
 export function isDiggable(tile: Tile, drillTier: number): boolean {
   switch (tile.kind) {
     case 'soil':
+    case 'loose':
     case 'ore':
     case 'relic':
     case 'echo':

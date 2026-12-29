@@ -1,5 +1,5 @@
 import { RIG, WORLD } from '../config';
-import { bossReward, type BossKind } from '../data/bosses';
+import { BOSS_KINDS, bossReward, winsToday, type BossKind } from '../data/bosses';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
 import type { JobKind } from '../data/jobs';
@@ -15,6 +15,8 @@ import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
 import { createBoss, type Boss } from './boss';
 import type { AttackKind } from './keeper';
+import { fillChamber } from './listener';
+import { newPitch, type Pitch } from './pitch';
 import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
 import { generateWorld, type World } from './world';
@@ -73,7 +75,8 @@ export interface Charge {
   readonly seenBelow: number;
 }
 
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossKind;
+/** What broke the rig. The Listener comes for a noise, or for the `hum` of the engine if there was none. */
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | 'hum' | BossKind;
 
 export type Status =
   | { readonly kind: 'active' }
@@ -102,6 +105,8 @@ export interface Feats {
   blasted: boolean;
   /** The shock of the Choir hit the rig since the Choir woke up. */
   shocked: boolean;
+  /** The Listener hit the rig since it woke up. */
+  caught: boolean;
 }
 
 export type GameEvent =
@@ -144,7 +149,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellLanded'; readonly x: number; readonly y: number }
   | { readonly kind: 'bellBroke'; readonly x: number; readonly y: number }
@@ -152,6 +157,18 @@ export type GameEvent =
   | { readonly kind: 'shock' }
   /** The shock hit the rig. */
   | { readonly kind: 'shocked' }
+  /** The Listener breaks out of the ground, over the floor at this row. `stuck` says that it hangs there with its throat open. */
+  | { readonly kind: 'burst'; readonly x: number; readonly y: number; readonly stuck: boolean; readonly isNew: boolean }
+  /** Its throat snaps shut. */
+  | { readonly kind: 'snap'; readonly x: number; readonly y: number }
+  /** It hit the rig. */
+  | { readonly kind: 'caught' }
+  /** A charge went off inside it. */
+  | { readonly kind: 'swallowed'; readonly x: number; readonly y: number }
+  /** The hollow in which it hung falls in. */
+  | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
+  /** The splinter on the dashboard has found something. */
+  | { readonly kind: 'pitch' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
   | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
@@ -184,12 +201,15 @@ export interface Game {
   readonly outposts: Outpost[];
   /** How many bosses the driver had beaten when this run began. It decides which one waits at the bottom. */
   readonly bossNumber: number;
+  /** How many kinds of boss there were when this run began. A run keeps its boss when the game gets a new one. */
+  readonly bossKinds: number;
   /**
-   * How many bosses the driver has beaten by now, which decides about their moves. The page sets it from the profile, because
-   * a run from before bosses had numbers counts as one with the first boss. It is not in the save.
+   * How many bosses the driver has beaten by now, by today's count, which decides about their moves. The page sets it from the
+   * profile, because a run from before bosses had numbers counts as one with the first boss. It is not in the save.
    */
   bossesBeaten: number;
   readonly boss: Boss;
+  readonly pitch: Pitch;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -236,8 +256,10 @@ export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight -
 export const depthMeters = (g: Game): number =>
   Math.max(0, Math.round((g.rig.y + RIG.halfHeight) * WORLD.metersPerRow));
 
-export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0): Game {
+export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0, bossKinds: number = BOSS_KINDS.length): Game {
   const world = generateWorld(seed);
+  const boss = createBoss(bossNumber, bossKinds);
+  if (boss.kind === 'listener') fillChamber(world, seed);
   const g: Game = {
     seed,
     world,
@@ -263,12 +285,14 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     rocksCut: ROCKS.map(() => 0),
     outposts: [],
     bossNumber,
-    bossesBeaten: bossNumber,
-    boss: createBoss(bossNumber),
+    bossKinds,
+    bossesBeaten: winsToday(bossNumber, bossKinds),
+    boss,
+    pitch: newPitch(),
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -307,7 +331,7 @@ export function endFall(rig: Rig): void {
 }
 
 /** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
-export function hitRig(g: Game, by: BossKind, damage: number, pushX: number, pushY: number): boolean {
+export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
   if (rig.mercy > 0) return false;
   rig.mercy = 0.9;

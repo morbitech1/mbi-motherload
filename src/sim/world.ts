@@ -56,6 +56,9 @@ export function oreIndexAt(row: number, rng: Rng): number {
   return 0;
 }
 
+/** The share of cells in a row that hold ore. */
+export const oreShareAt = (row: number): number => ramp(row, 1, 60, 0.17, 0.13);
+
 /** Average value of one unit of ore dug at this row. */
 export function oreValueAt(row: number): number {
   let total = 0;
@@ -89,7 +92,7 @@ function rollCell(row: number, rng: Rng): number {
   const roll = rng();
   let edge = ramp(row, 2, 30, 0.04, 0.09);
   if (roll < edge) return CELL.empty;
-  edge += ramp(row, 1, 60, 0.17, 0.13);
+  edge += oreShareAt(row);
   if (roll < edge) return oreCell(oreIndexAt(row, rng));
   edge += ramp(row, 45, 420, 0.04, 0.12);
   if (roll < edge) return rollRock(row, rng);
