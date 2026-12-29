@@ -12,12 +12,15 @@ const LIGHTS = [
   { y: 8.6, tall: 4.4, rgb: '190,130,255', speed: 0.07, salt: 11 },
 ] as const;
 /** The lights are painted this small, one pixel at a time from left to right, and the browser smooths them. */
-const SMALL = { width: 200, height: 72, rows: 14 } as const;
-let small: ReturnType<typeof makeCanvas> | null = null;
+const SMALL = { width: 120, height: 72, rows: 14 } as const;
+/** Seconds between two paintings. They move so slowly that nobody can see it, and it saves most of the time that they take. */
+const REPAINT = 0.1;
+let small: ReturnType<typeof makeCanvas> & { time: number; across: number } | null = null;
 
-/** Curtains of light that hang in the sky and wave. */
-function drawNorthernLights(ctx: Ctx, { w, horizon, camX, tile, time }: SkyView): void {
-  small ??= makeCanvas(SMALL.width, SMALL.height);
+function paintNorthernLights({ w, camX, tile, time }: SkyView): HTMLCanvasElement {
+  const across = w / tile;
+  if (small && small.across === across && Math.abs(time - small.time) < REPAINT) return small.canvas;
+  small = { ...(small ?? makeCanvas(SMALL.width, SMALL.height)), time, across };
   const { canvas, ctx: paint } = small;
   const unit = SMALL.height / SMALL.rows;
   paint.setTransform(1, 0, 0, 1, 0, 0);
@@ -31,7 +34,7 @@ function drawNorthernLights(ctx: Ctx, { w, horizon, camX, tile, time }: SkyView)
     light.addColorStop(1, `rgba(${rgb},0)`);
     paint.fillStyle = light;
     for (let i = 0; i < SMALL.width; i++) {
-      const at = (i / SMALL.width) * (w / tile) * 0.32 + camX * 0.02 + salt;
+      const at = (i / SMALL.width) * across * 0.32 + camX * 0.02 + salt;
       const fold = Math.sin(at * 1.3 + time * speed * 3) + Math.sin(at * 0.47 - time * speed * 2) * 1.4;
       const strength = 0.5 + 0.5 * Math.sin(at * 0.9 + salt - time * speed * 4);
       const fine = 0.7 + 0.3 * Math.sin(at * 11 + Math.sin(at * 4) * 3 + time * 0.5);
@@ -40,6 +43,13 @@ function drawNorthernLights(ctx: Ctx, { w, horizon, camX, tile, time }: SkyView)
       paint.fillRect(0, -tall * unit, 1, (tall + 0.6) * unit);
     }
   }
+  return canvas;
+}
+
+/** Curtains of light that hang in the sky and wave. */
+function drawNorthernLights(ctx: Ctx, view: SkyView): void {
+  const { w, horizon, tile } = view;
+  const canvas = paintNorthernLights(view);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   ctx.drawImage(canvas, 0, horizon - SMALL.rows * tile, w, SMALL.rows * tile);

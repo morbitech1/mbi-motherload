@@ -73,9 +73,11 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - When the fuel is just enough for the way to the surface, or to an outpost the rig can fly to, the game tells you to turn back. While you dig, that leaves you about 3 seconds to react. In a free fall down an old shaft it is only about 1 second, so fill up before you go back down.
 - Echoes are violet crystals, 500 m down and deeper. Only the drill can collect them. A crystal gives 1 echo at first and up to 60 at the bottom. Below 750 m it gives more, but only if your drill cuts the hard rock found there. They take no space, and town does not buy them.
 - When a run ends, you keep its echoes, and its save is erased. To end a run on purpose, open the pause menu and choose **Scuttle the rig**.
-- Beating the boss at the bottom also ends the run, at the moment it falls. That is a win: you keep the echoes you found and get 500 more. The second boss pays 750, and every one after that 1,000. There is no way back into the run. If the page closes before you have seen the ending, it comes at the next start. If you lose a run, the next one has the same boss.
-- The first boss is the Keeper, the second is the Choir, and the third is the Listener. After that all of them come again in turn. Each time around they have more health and attack faster, until you meet them for the fourth time.
-- A run keeps its boss when a new version of the game brings another one. If you had beaten the Keeper and the Choir more than once before the Listener came, the Listener is next, and you keep your echoes, achievements, and moves.
+- Beating the boss at the bottom also ends the run, at the moment it falls. That is a win: you keep the echoes you found and get more for the boss. There is no way back into the run. If the page closes before you have seen the ending, it comes at the next start.
+- Each boss has a map of its own, and **New game** lets you choose one: the Keeper waits in the Old Claim, the Choir in Bell Frost, and the Listener in Hush Moor. A win there pays 500, 750, or 1,000 echoes. The first map is open. Each of the others opens when you beat the boss of the map before it, and stays open.
+- The maps look and sound different, and their layers have other names. Ores, rocks, prices, and jobs are the same on all of them.
+- A boss has four strengths, and you choose one on the card of its map. The first is open, and each of the others opens when you beat this boss at the one before. Each step brings 25% more health and attacks that are 7% faster, and pays a quarter more. A boss never gets stronger by itself, and nothing changes the strength of a run that has begun.
+- When the bosses still came in turn, one after the other and then again from the first, a run from then keeps its boss, and its win pays no less than it promised. Your old wins count for the bosses in that order. With four wins, you have beaten the Keeper twice, and the Choir and the Listener once each.
 - A run from before this rule goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
 - Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward.
 - The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. A device also refuses a save with an older copy of a run it has had. If the game is open in two tabs, only the last one you started playing in saves.
@@ -111,7 +113,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 
 ## Move a save
 
-You can take your run, echoes, upgrades, and achievements to another device or another address of the game. Your wins over bosses come along, with the moves they brought. The settings for zoom and steering stay behind.
+You can take your run, echoes, upgrades, and achievements to another device or another address of the game. Your wins over bosses come along, with the moves, maps, and strengths they brought. The settings for zoom and steering stay behind.
 
 1. On the first device, select **Move a save** on the title or in the pause menu.
 2. Select **Download a file** or **Copy a code**. Both hold the same text, about 13,000 to 15,000 characters with a run in it, and more after a long run.
@@ -132,17 +134,17 @@ You can take your run, echoes, upgrades, and achievements to another device or a
 A test save starts the game at a point that you choose. It runs at `?test`, next to your own game, and never changes it. Echoes, upgrades, wins, and losses all count there. To leave, select **Back to your own game** on the title. If you open the same test save again, it starts over, also after you lost that run.
 
 ```
-npm run test-save -- --row 517 --tier 5 --boss 1 --items fork=3 --note "Fight the Choir."
+npm run test-save -- --row 517 --tier 5 --map choir --items fork=3 --note "Fight the Choir."
 npm run test-save -- --cash 5000 --kept 800 --beaten 1 --url http://localhost:5178/
 ```
 
-The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one boss beaten, and also prints a link that opens the save. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
+The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one win over the Keeper, and also prints a link that opens the save. `--strength 2` makes the boss stronger. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
 
 A test save holds only what differs from the ground that its seed makes, so its code has about 1,500 to 3,700 characters. After a change to `src/sim/world.ts`, older test saves may not open, and the game says so. Make them again with the same options.
 
 ## Practice a boss
 
-Add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start right above the chamber with a rig of tier 5 parts and a few items. The menu also lets you pick another boss and how strong it is. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
+Add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the address of the game, for example `http://localhost:5178/?practice=choir`. You start on the map of that boss, right above the chamber, with a rig of tier 5 parts and a few items. The menu also lets you pick another boss and one of its four strengths. Nothing counts in practice, and it does not change your save, your echoes, your achievements, or your settings.
 
 ## Find your way around the code
 
@@ -161,7 +163,7 @@ Add `?practice=keeper`, `?practice=choir`, or `?practice=listener` to the addres
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
-To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list, so add a new one at the end. A run and a profile say how many bosses there were when they were saved. An old run goes on with the boss it had. In an old profile, more wins than there were bosses count as one win over each, so the new boss is next. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
+To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, its story, its map in `src/data/maps.ts`, and the look of that map in `src/render/looks`. The maps open in the order of that list, so add a new one at the end. `tests/contrast.test.ts` says where the ground of a new map hides an ore, a rock, or a danger more than the Old Claim does. A run stores its boss by name and with its strength, and a profile stores the wins for each boss, so both stay as they are when a new boss comes. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
 
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
