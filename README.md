@@ -164,13 +164,13 @@ In the game, players can only practice against bosses that they have met. To pra
 
 To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves store ores by position, so do not reorder the list.
 
-A boss hurts the rig with `hitRig` in `src/sim/state.ts`, which takes the shield into account. The damage you give it is what the hit costs with tier 5 of the shield. In the code and in saves, the shield is called `cooling`, because older versions read those saves too.
-
 To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, and its story. Bosses come in the order of that list, so add a new one at the end. A run and a profile say how many bosses there were when they were saved. An old run goes on with the boss it had. In an old profile, more wins than there were bosses count as one win over each, so the new boss is next. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
 
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
+
+A boss hurts the rig with `hitRig` in `src/sim/state.ts`, which takes the shield into account. The damage you give it is what the hit costs with tier 5 of the shield. In the code and in saves, the shield is called `cooling`, because older versions read those saves too.
 
 In development, the browser console has a `dev` object. For example, `dev.game.cash = 5000` gives you money.
 
