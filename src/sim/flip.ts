@@ -37,7 +37,8 @@ function turn(g: Game, pull: Pull, by: TurnedBy, seconds = 0): void {
   Object.assign(flip, { left: pull < 0 ? seconds : 0, ...(by !== 'clock' && { by }) });
   if (flip.pull === pull) return;
   flip.pull = pull;
-  // What it stood on is over its head now, and a new fall begins. A key that is down was down before it, so it is no slam.
+  // What it stood on is over its head now, and a new fall begins. A thumb that pushed up the joypad pushes toward the feet
+  // of the rig now, and that is no new press for a slam.
   Object.assign(rig, { grounded: false, onBoss: false, press: 'old' });
   endFall(rig);
   g.events.push({ kind: 'turned', pull, by });

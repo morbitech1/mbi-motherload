@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BURN, FLIP, FUSE_SECONDS, RIG, TOWN_RESERVE, WORLD } from '../src/config';
+import { BURN, FLIP, FUSE_SECONDS, RIG, SLAM, TOWN_RESERVE, WORLD } from '../src/config';
 import { hasMove, MOVES } from '../src/data/moves';
 import { bossKind } from '../src/data/bosses';
 import { CEILING, FLOOR } from '../src/sim/arena';
@@ -10,6 +10,7 @@ import { buildOutpost, gateAt, outpostProblem } from '../src/sim/outposts';
 import { fallDamage, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf } from '../src/sim/sight';
+import { fallen } from '../src/sim/slam';
 import { baySize, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
@@ -459,9 +460,22 @@ describe('Dead weight toward the ceiling', () => {
     press(g, { down: true });
     expect(g.rig.slamming).toBe(false);
     // Still held, so it is the old press.
-    expect(kinds(run(g, 1.6, { down: true }))).not.toContain('slamReady');
+    expect(kinds(run(g, 2.2, { down: true }))).not.toContain('slamReady');
+    expect(fallen(g)).toBeGreaterThan(SLAM.minFall + 2);
     run(g, 0.05);
     expect(kinds(run(g, 0.3, { down: true }))).toContain('slamReady');
+  });
+
+  it.each(['up', 'down'] as const)('does not begin with a push that goes on through the turn: %s', (before) => {
+    const g = ready();
+    openUp(g, ROW - 40, ROW + 10);
+    placeRig(g, X, ROW - 20);
+    run(g, 0.2, { [before]: true });
+    expect(g.rig.slamming).toBe(false);
+    press(g, { [before]: true });
+    // The joypad follows the screen. So a thumb that pushed up pushes toward the feet of the rig now.
+    expect(kinds(run(g, 1.6, { down: true }))).not.toContain('slamReady');
+    expect(fallen(g)).toBeGreaterThan(SLAM.minFall + 2);
   });
 });
 
@@ -513,7 +527,8 @@ describe('a charge', () => {
   it('in the air turns over with the rig, and never gets into the ground', () => {
     const g = ready();
     openUp(g, ROW - 20);
-    placeRig(g, X, ROW - 12);
+    // It is still so fast after the turn that it hits the ground.
+    placeRig(g, X, ROW - 6);
     g.items.cap = 1;
     useItem(g, 'cap');
     chargeIn(g).fuse = 1e9;
@@ -526,7 +541,7 @@ describe('a charge', () => {
       heads.push(y);
       expect(isInGround(g, x, y)).toBe(false);
     }
-    expect(Math.max(...heads)).toBeLessThanOrEqual(ROW + 1 - HH);
+    expect(Math.max(...heads)).toBeCloseTo(ROW + 1 - HH, 5);
     expect(chargeIn(g)).toMatchObject({ on: -1, vy: 0 });
   });
 
