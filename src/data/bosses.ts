@@ -45,7 +45,10 @@ export interface Strength {
   readonly pace: number;
 }
 
+/** How strong the boss with this number is, from 0 up to the last of `ROUNDS`. */
+export const strengthOf = (number: number, kinds = NOW): number => Math.min(Math.floor(number / kinds), ROUNDS - 1);
+
 export function bossStrength(number: number, kinds = NOW): Strength {
-  const round = Math.min(Math.floor(number / kinds), ROUNDS - 1);
+  const round = strengthOf(number, kinds);
   return { health: 1 + round * ROUND.health, pace: 1 - round * ROUND.pace };
 }

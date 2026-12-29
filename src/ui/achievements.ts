@@ -45,7 +45,7 @@ export function achievementsView(store: SaveStore, onClose: () => void): MenuVie
   };
 }
 
-interface Notice {
+export interface Notice {
   /** Null for the quiet message about an older save. */
   readonly icon: AchievementId | null;
   readonly text: string;
@@ -94,6 +94,11 @@ export class AchievementBanner {
     this.left = 0;
     this.wait = 0;
     return this.line.splice(0);
+  }
+
+  /** For notices that `empty` took out before their time had come. */
+  putBack(notices: readonly Notice[]): void {
+    this.line.unshift(...notices);
   }
 
   /** Time stands still for a notice while it cannot be seen. */
