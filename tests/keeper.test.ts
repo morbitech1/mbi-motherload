@@ -75,7 +75,7 @@ describe('what Quill says in the fight', () => {
   });
 
   it('stays long enough to read it, because the next sign takes more time after a new one', () => {
-    const list = signs(onBack(1, ['wake']), 150, stay);
+    const list = signs(onBack(1, ['wake']), 300, stay);
     const ends = list.map(({ at }, i) => (list[i + 1]?.at ?? Infinity) - at);
     const taught = list.flatMap(({ said }, i) => (said === '' || i === list.length - 1 ? [] : [i]));
     expect(taught).toHaveLength(3);
@@ -212,7 +212,7 @@ const rubble = (free: Lane): Attack => ({ kind: 'windup', next: 'rubble', left: 
 
 describe('what the Keeper does to a rig on its back', () => {
   it('begins with the whole spines, and then takes any of the four, but none three times in a row', () => {
-    const moves = [1, 2, 3].map((seed) => signs(onBack(seed, SAID), 120, stay).map(({ kind }) => kind).filter((kind): kind is BackMove => BACK_MOVES.some((move) => move === kind)));
+    const moves = [1, 2, 3].map((seed) => signs(onBack(seed, SAID), 200, stay).map(({ kind }) => kind).filter((kind): kind is BackMove => BACK_MOVES.some((move) => move === kind)));
     for (const list of moves) {
       expect(list[0]).toBe('spines');
       expect(list.length).toBeGreaterThan(25);
@@ -315,7 +315,7 @@ describe('what the Keeper does to a rig on its back', () => {
       const g = facing({ kind: 'stalk', left: 0.1 }, at, up, game);
       const k = keeperOf(g);
       let hits = 0;
-      for (let t = 0; t < 25; t += DT) {
+      for (let t = 0; t < 32; t += DT) {
         k.hp = hp;
         // As if there were no walls.
         if (k.x > 28) { k.x -= 16; for (const it of [...k.rocks, ...k.waves, ...k.shards]) it.x -= 16; }
@@ -372,7 +372,7 @@ describe('what the Keeper does to a rig on its back', () => {
     }
   });
 
-  it('chooses by where the rig is: mostly half its spines or rocks for one on its back or above it, and the whole spines for one beside it', () => {
+  it('chooses by where the rig is: any but the leap about as often for one on its back or above it, and mostly the whole spines for one beside it', () => {
     const shares = (at: number, up: number): Readonly<Record<BackMove, number>> => {
       const counts = { spines: 0, half: 0, leap: 0, rubble: 0 };
       for (const seed of [1, 2]) {
@@ -389,8 +389,9 @@ describe('what the Keeper does to a rig on its back', () => {
       return counts;
     };
     for (const over of [shares(0, 0), shares(0, 2.5)]) {
-      expect(Math.min(over.half, over.rubble)).toBeGreaterThan(1.2 * over.spines);
-      expect(over.spines).toBeGreaterThan(2 * over.leap);
+      const often = [over.spines, over.half, over.rubble];
+      expect(Math.min(...often)).toBeGreaterThan(0.7 * Math.max(...often));
+      expect(Math.min(...often)).toBeGreaterThan(2 * over.leap);
     }
     const beside = shares(3, 1);
     expect(beside.spines).toBeGreaterThan(1.1 * beside.rubble);
@@ -507,23 +508,22 @@ describe('what the Keeper does to a rig on its back', () => {
     expect(keeperOf(g).y).toBeCloseTo(FLOOR - KEEPER.halfHeight + 0.5);
   });
 
-  it('puts half the spines under the rig most of the time, but not always', () => {
-    const sides = [1, 2, 3].flatMap((seed) => {
+  it.each([-1, 1] as const)('always puts half the spines under the rig: %d', (side) => {
+    const sides = [1, 2].flatMap((seed) => {
       const g = onBack(seed, SAID);
       const k = keeperOf(g);
       const list: boolean[] = [];
       for (let t = 0; t < 120; t += DT) {
         const before = k.attack;
-        Object.assign(g.rig, { x: k.x + 1, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
+        Object.assign(g.rig, { x: k.x + side, y: back(k) - RIG.halfHeight, vx: 0, vy: 0, mercy: 1 });
         step(g, NO_INPUT, DT);
         g.events.length = 0;
-        if (k.attack !== before && k.attack.kind === 'windup' && k.attack.next === 'spines' && k.attack.side) list.push(k.attack.side === 1);
+        if (k.attack !== before && k.attack.kind === 'windup' && k.attack.next === 'spines' && k.attack.side) list.push(k.attack.side === side);
       }
       return list;
     });
-    const under = sides.filter(Boolean).length / sides.length;
-    expect(under).toBeGreaterThan(0.6);
-    expect(under).toBeLessThan(0.9);
+    expect(sides.length).toBeGreaterThan(20);
+    expect(sides).not.toContain(false);
   });
 
   it('never leaves the lane of the rig free', () => {
@@ -663,16 +663,18 @@ describe('the ways to fight the Keeper', () => {
     ['0.25 tiles aside', stepping(0.25, 0.2)], ['half a tile aside and up', stepping(0.5, 0.5)], ['far aside', stepping(1.2, 0.2)],
     ['higher than the spines there', stepping(0.4, 1.5)], ['into the gap at the wall', stepping(0.24, 0.4, {}, true)],
   ])('does not win by a step over the edge at any sign, %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(4); });
+  it('does not win by drilling through all spines at the edge of its back, with an eye only for the dust', () => { expect(wins(STYLES.edge)).toBeLessThanOrEqual(4); });
   it('wins about two of three times for a driver who does what each sign asks for', () => {
     const won = wins(STYLES.careful);
     expect(won).toBeGreaterThanOrEqual(10);
-    expect(won).toBeLessThanOrEqual(19);
+    expect(won).toBeLessThanOrEqual(18);
   });
 
   describe('with the items of practice', () => {
     const items = PRACTICE_ITEMS;
     it.each([
       ['staying on its back whatever happens', { ...STYLES.careless, items }], ['a low hop', { ...STYLES.lowHop, items }], ['a high hop', { ...STYLES.highHop, items }],
+      ['drilling through all spines at the edge of its back', { ...STYLES.edge, items }],
       ['a step over the edge', stepping(0.4, 0.4, { items })], ['a step over the edge that is higher than the spines there', stepping(0.8, 1.5, { items })],
     ])('does not win by %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(6); });
     it('wins nearly always for a driver who does what each sign asks for', () => { expect(wins({ ...STYLES.careful, items })).toBeGreaterThanOrEqual(20); });

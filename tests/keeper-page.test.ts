@@ -164,6 +164,7 @@ describe('the signs of the Keeper', () => {
   it('come up on the real page, each with the event that brings its sound', () => {
     const heard = vi.spyOn(Sound.prototype, 'onEvent');
     const g = begin(facing({ kind: 'stalk', left: 0.01 }));
+    g.rng.state = 6; // All four come soon with these dice.
     const k = keeperOf(g);
     const seen = new Map<AttackKind, string>();
     for (let t = 0; t < 60 && seen.size < 4; t += 0.1) {

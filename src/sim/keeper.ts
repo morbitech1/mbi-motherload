@@ -288,7 +288,7 @@ const SIDE_ROCK = 0.2;
 const SPINES_OUT = 0.4;
 
 /** How often it does each of these to a rig on its back or right above it, and to one close beside that. */
-const ODDS: Readonly<Record<BackMove, number>> = { spines: 4, half: 9, leap: 1, rubble: 8 };
+const ODDS: Readonly<Record<BackMove, number>> = { spines: 8, half: 9, leap: 1, rubble: 8 };
 const ODDS_BESIDE: Readonly<Record<BackMove, number>> = { spines: 8, half: 2, leap: 1, rubble: 6 };
 
 /** Whether Quill has something to say about this attack, because it has not come in this run yet. */
@@ -337,11 +337,8 @@ function chooseBackAttack(g: Game, k: Keeper): Attack {
   switch (move) {
     case 'spines':
     case 'leap': return { kind: 'windup', next: move, left };
-    case 'half': {
-      const under: Side = rig.x < k.x ? -1 : 1;
-      // Now and then it is the other half, so a driver has to look.
-      return { kind: 'windup', next: 'spines', left, side: g.rng() < 0.75 ? under : under === 1 ? -1 : 1 };
-    }
+    // Always the half under the rig, so nobody can sit out the spines at one edge.
+    case 'half': return { kind: 'windup', next: 'spines', left, side: rig.x < k.x ? -1 : 1 };
     case 'rubble': {
       const free = LANES.filter((lane) => lane !== laneAt(k, rig.x));
       return { kind: 'windup', next: 'rubble', left, free: pick(free, Math.floor(g.rng() * free.length)) };

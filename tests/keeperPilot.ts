@@ -18,9 +18,10 @@ export interface Style {
   /**
    * What they do about a sign while they are over the Keeper: what it asks for, straight up and wait whatever
    * it is, off to the nearest side whatever it is, a hop when any spine glows and nothing else, a step over the edge
-   * whatever it is unless it jumps, or nothing at all.
+   * whatever it is unless it jumps, only a step into the lane without dust from their place at the edge of its back, or
+   * nothing at all.
    */
-  readonly answer: 'fitting' | 'up' | 'side' | 'hop' | 'step' | 'none';
+  readonly answer: 'fitting' | 'up' | 'side' | 'hop' | 'step' | 'edge' | 'none';
   /** How often they miss a sign completely. */
   readonly slips: number;
   /** A sign that means nothing to them. */
@@ -49,6 +50,8 @@ export const STYLES = {
   /** Up when the spines glow, down when they are in, and nothing about crouches and dust. */
   lowHop: { reaction: 0.3, varies: 0.08, answer: 'hop', slips: 0.05, hop: { height: 0.5 } },
   highHop: { reaction: 0.3, varies: 0.08, answer: 'hop', slips: 0.05, hop: { height: 2.4 } },
+  /** Drills on through all spines, as far out as they can stand. */
+  edge: { reaction: 0.3, varies: 0.08, answer: 'edge', slips: 0.05 },
   careless: { reaction: 0.3, varies: 0, answer: 'none', slips: 0 },
 } as const satisfies Record<string, Style>;
 
@@ -236,6 +239,7 @@ function plan(g: Game, style: Style, view: View, now: number, slips: boolean, me
   };
 
   if (style.answer === 'none') return land(0);
+  if (style.answer === 'edge') return land(outward * 1.9);
   if (style.answer === 'step' && style.step) {
     const { aside: past, up, isAtWall } = style.step;
     const wait = isAtWall ? lure() : null;
