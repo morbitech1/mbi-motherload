@@ -73,7 +73,7 @@ export const LISTENER = {
   /** Below half of its health, it starts this share of its attacks with a sign on a side from which it does not come. */
   feintShare: 0.75,
   burstSeconds: 0.3,
-  gapeSeconds: 4,
+  gapeSeconds: 3.5,
   /** For so long before its throat snaps shut, it trembles. */
   closeSeconds: 0.95,
   /** In this share of the times that it hangs there, it shakes its head once. That hits everything beside its throat, up to `shakeReach` columns away. */

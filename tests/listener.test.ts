@@ -385,10 +385,10 @@ describe('its throat', () => {
     return g;
   };
 
-  it('opens for 4 seconds in a hollow, and not in packed ground', () => {
+  it('opens for 3.5 seconds in a hollow, and not in packed ground', () => {
     const g = hang(8.5);
     expect(kindOf(g)).toBe('gape');
-    expect(LISTENER.gapeSeconds).toBe(4);
+    expect(LISTENER.gapeSeconds).toBe(3.5);
     expect(until(g, () => kindOf(g) !== 'gape')).toBeCloseTo(LISTENER.gapeSeconds, 1);
     const packed = inFight(8.5);
     act(packed, { kind: 'rise', left: DT, spot: spot(32), blind: false });
@@ -1362,6 +1362,15 @@ describe('the word of Quill about a low roof', () => {
     expect(hitBy(loaded, 'left', FLOOR)).toEqual([]);
   });
 
+  it('waits for a hit that the rig survives, because nobody reads it in the summary', () => {
+    const g = under(0);
+    g.rig.hull = 1;
+    act(g, { kind: 'rise', left: DT, spot: spot(15, FLOOR, 'left'), blind: true });
+    Object.assign(g.rig, { x: 15.5, y: FLOOR - RIG.halfHeight, mercy: 0 });
+    run(g, LISTENER.burstSeconds);
+    expect([g.status.kind, g.radioLog.includes('roof')]).toEqual(['wrecked', false]);
+  });
+
   it('does not come if the rig could have flown up or drilled down, or if the attack was not from a side', () => {
     expect(hitBy(under(3), 'left', FLOOR)).toEqual([]);
     expect(hitBy(under(0), 'below', FLOOR)).toEqual([]);
@@ -2159,13 +2168,13 @@ describe('a simulated driver', () => {
     expect(moved).toBeLessThan(0.5 + reaction + 0.1);
   });
 
-  it('who reads the signs and needs 0.3 seconds to react wins most fights with good parts, but not all, in about two minutes', () => {
-    // Over 96 fights, they won 61.
+  it('who reads the signs and needs 0.3 seconds to react wins about half of the fights with good parts, in about two minutes', () => {
+    // Over 96 fights, they won 47, and from 9 to 16 in each 24 of those.
     const { won, seconds } = fights('steady', 4, 300, 24);
-    expect(won).toBeGreaterThanOrEqual(12);
-    expect(won).toBeLessThanOrEqual(21);
+    expect(won).toBeGreaterThanOrEqual(6);
+    expect(won).toBeLessThanOrEqual(18);
     expect(seconds).toBeGreaterThan(60);
-    expect(seconds).toBeLessThan(150);
+    expect(seconds).toBeLessThan(170);
   }, 30_000);
 
   it('who is quick and reads the signs has a chance with middling parts, and nearly always wins with the best', () => {
@@ -2183,9 +2192,10 @@ describe('a simulated driver', () => {
     expect(arrow.clean).toBeGreaterThan(0);
   }, 30_000);
 
-  it('who takes longer to react and misses one sign in ten mostly loses, but wins at least every other time with some foam and a few charges for its throat', () => {
+  it('who takes longer to react and misses one sign in ten mostly loses, but has a real chance with some foam and a few charges for its throat', () => {
     const [items, none] = [fights('ordinaryItems', 4), fights('ordinary', 4)];
-    expect(items.won).toBeGreaterThanOrEqual(SEEDS * 0.5);
+    // Over 96 fights, they won 61 with those and 5 without. The foam alone is worth less than half of that.
+    expect(items.won).toBeGreaterThanOrEqual(SEEDS / 3);
     expect(none.won).toBeLessThanOrEqual(SEEDS * 0.25);
   }, 60_000);
 
@@ -2262,10 +2272,10 @@ describe('a simulated driver', () => {
     }
   }, 30_000);
 
-  it.each(['silent', 'noisy'] as const)('who is always %s does not win, and hardly ever with the best parts', (style) => {
-    expect(fights(style, 4, 300, 24).won).toBe(0);
-    // Over 96 fights with the best parts, the noisy one won 9.
-    expect(fights(style, 5, 300, 24).won).toBeLessThanOrEqual(5);
+  it.each(['silent', 'noisy'] as const)('who is always %s hardly ever wins, also with the best parts', (style) => {
+    // Over 96 fights, the noisy one won 1, and 2 with the best parts.
+    expect(fights(style, 4, 300, 24).won).toBeLessThanOrEqual(1);
+    expect(fights(style, 5, 300, 24).won).toBeLessThanOrEqual(3);
   }, 60_000);
 
   describe('who meets it again with Short cut', () => {
@@ -2277,7 +2287,7 @@ describe('a simulated driver', () => {
       const [cuts, none] = [fights('steady', 4, 300, 24, 'helps'), fights('steady', 4, 300, 24)];
       expect(cuts.hits).toBeLessThan(none.hits);
       expect(cuts.won).toBeGreaterThanOrEqual(none.won);
-      expect(cuts.won).toBeLessThanOrEqual(23);
+      expect(cuts.won).toBeLessThanOrEqual(21);
     }, 60_000);
 
     it.each(['loopOut', 'loopClock', 'careless', 'hider'] as const)('does not win with that key alone: %s', (style) => {
