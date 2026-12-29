@@ -245,6 +245,14 @@ export class RadioPanel {
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
 
+  /** Takes back what a fight has no room for. */
+  drop(kind: RadioMessage['trigger']['kind']): void {
+    this.queue = this.queue.filter(({ trigger }) => trigger.kind !== kind);
+    if (this.current?.message.trigger.kind !== kind) return;
+    this.current = null;
+    this.root.hidden = true;
+  }
+
   update(dt: number): void {
     if (!this.current) {
       const message = this.queue.shift();

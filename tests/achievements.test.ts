@@ -221,6 +221,10 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
     almost: wearListenerDown,
     now: (d) => { hurtListener(d.g, listenerOf(d.g), 1); d.look(); },
   },
+  curtain: {
+    almost: wearKeeperDown,
+    now: (d) => { hurtKeeper(d.g, 1); d.look(); },
+  },
   edges: {
     almost: (d) => { d.visit(0, 19); d.visit(WORLD.width - 2, 60); d.visit(WORLD.width - 1, 18); },
     now: (d) => d.visit(WORLD.width - 1, 19),
@@ -346,6 +350,30 @@ describe('every achievement', () => {
     expect(later.got.filter((got) => got === id)).toEqual([id]);
   });
 
+  it('is only for the first shield if it is about that, and any boss counts', () => {
+    for (const [bossNumber, wear, end] of [[0, CASES.beat.almost, CASES.beat.now], [1, wearChoirDown, breakLastBell], [2, wearListenerDown, CASES.listener.now]] as const) {
+      for (const cooling of [0, 1, 4, 6]) {
+        const d = new Driver(makeStore(), plainGame(1, bossNumber));
+        d.g.upgrades.cooling = cooling;
+        wear(d);
+        end(d);
+        expect(d.g.boss.mode).toBe('fallen');
+        expect(d.has('curtain'), `boss ${bossNumber}, shield ${cooling + 1}`).toBe(cooling === 0);
+      }
+    }
+  });
+
+  it('about every part does not wait for the seventh tier of the shield', () => {
+    const d = new Driver();
+    for (const id of PART_IDS) d.g.upgrades[id] = 2;
+    d.look();
+    expect(d.has('allParts')).toBe(true);
+    expect(d.has('topPart')).toBe(false);
+    d.g.upgrades.cooling = 6;
+    d.look();
+    expect(d.has('topPart')).toBe(true);
+  });
+
   it('has a name and a text of its own', () => {
     const texts = ACHIEVEMENT_IDS.flatMap((id) => [ACHIEVEMENTS[id].name, ACHIEVEMENTS[id].how]);
     expect(new Set(texts).size).toBe(ACHIEVEMENT_IDS.length * 2);
@@ -364,6 +392,7 @@ describe('the text of an achievement', () => {
       case 'depth': return [meters(goal.row)];
       case 'bossAwake': return [meters(WORLD.soilRows), `the ${BOSS_NAMES[goal.boss]}`];
       case 'bossBeaten': return [`beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.without === 'charge' ? ['No charge'] : goal.without === 'shock' ? ['never hit you'] : [])];
+      case 'thinShield': return ['a boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
       case 'edges': return [meters(goal.row)];
       case 'tiles': return [`${formatInt(goal.count)} tiles`];
       case 'everyOre': return [word(ORES.length)];

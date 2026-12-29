@@ -7,7 +7,7 @@ import { RIG, WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
 import { JOB_DEPTH } from '../src/data/jobs';
 import { PART_IDS } from '../src/data/parts';
-import { tremor } from '../src/sim/game';
+import { resumeRadio, tremor } from '../src/sim/game';
 import { fuelHome } from '../src/sim/home';
 import { loadProfile } from '../src/sim/profile';
 import { isInGround } from '../src/sim/rig';
@@ -61,6 +61,12 @@ describe('the script for test saves', () => {
     expect(said[1]).toBe('Seed 77, with the Choir at the bottom. The rig is 1,505\u00a0m down, at column 8.');
   });
 
+  it('knows the seventh tier, which only the shield has', async () => {
+    expect((await made('--tier', '6', '--cooling', '7')).g.upgrades).toEqual({ drill: 5, hull: 5, engine: 5, tank: 5, cooling: 6, bay: 5, lamp: 5 });
+    await make('--help');
+    expect(said.join('\n')).toContain('cooling is the shield, which has 7 tiers');
+  });
+
   it('makes a new rig in town without any option', async () => {
     const { save, g } = await made();
     expect(g).toMatchObject({ seed: 1, bossNumber: 0, cash: 20, echoes: 0, deepestRow: 0 });
@@ -98,6 +104,8 @@ describe('a wrong option', () => {
     ['--column 40', '--column takes a whole number from 0 to 39'],
     ['--tier 0', '--tier takes a whole number from 1 to 6'],
     ['--drill 7', '--drill takes a whole number from 1 to 6'],
+    ['--tier 7', '--tier takes a whole number from 1 to 6'],
+    ['--cooling 8', '--cooling takes a whole number from 1 to 7'],
     ['--cash lots', 'not "lots"'],
     ['--cash=-5', 'not "-5"'],
     ['--fuel 13', '--fuel takes a whole number from 1 to 12'],
@@ -203,6 +211,15 @@ describe('a rig that starts underground', () => {
     };
     expect(await heard('5')).toBe(true);
     expect(await heard('0')).toBe(false);
+  });
+
+  it('is a new run, so nobody tells it that the cooling became a shield', async () => {
+    for (const args of [[], ['--row', '300'], ['--tier', '3', '--row', '517']]) {
+      const { g } = await made(...args);
+      expect(g.upgrades.cooling).toBeLessThan(4);
+      resumeRadio(g);
+      expect(g.events, args.join(' ')).toEqual([]);
+    }
   });
 
   it('digs on into the chamber from the last row', async () => {

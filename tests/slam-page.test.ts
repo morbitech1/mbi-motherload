@@ -28,6 +28,7 @@ function find(selector: string): HTMLElement {
 function start(tiles = 14, bossNumber = 1): void {
   localStorage.clear();
   game = begin(plainGame(1, bossNumber));
+  game.radioLog.push('shield'); // Or the message about it comes before the one about the ballast.
   Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 1 });
   Object.assign(game.rig, { hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
@@ -468,7 +469,7 @@ describe('the words about Dead weight', () => {
       reload('kill');
       // A second message would come once the first one is gone.
       expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*[Pp]ress down while you fall in a deep shaft/)]);
-      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter'] : ['start', 'ballast']);
+      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter', 'shield'] : ['start', 'ballast', 'shield']);
       reload();
       expect(heard('continue', 2)).toEqual([]);
     }
