@@ -644,6 +644,8 @@ function stepBombs(g: Game, u: Understudy, dt: number): void {
       if ((ground - bomb.y) * pull <= 0) Object.assign(bomb, { y: ground, vy: 0, on: pull });
       return true;
     }
+    // Under it, while it falls back to its side, it waits like a charge of the driver. So a driver who turns over beside one can trick it.
+    if (u.act.kind === 'cross' && bomb.on !== pull) return true;
     bomb.fuse -= dt;
     if (bomb.fuse > 0) return true;
     g.events.push({ kind: 'bombBurst', x: bomb.x, y: bomb.y });

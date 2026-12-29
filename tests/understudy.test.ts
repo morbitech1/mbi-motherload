@@ -263,9 +263,12 @@ describe('a charge that the driver leaves behind', () => {
     expect(times.at(-1)).toBeCloseTo(U.leastDown, 1);
   });
 
-  it('can be one of its own too', () => {
-    const own: Bomb = { x: 20.3, y: DOWN, vy: 0, on: 1, fuse: 5 };
+  it('can be one of its own too, if the driver turns over while that lies there', () => {
+    const own: Bomb = { x: 20.3, y: DOWN, vy: 0, on: 1, fuse: 0.3 };
     const { g, u } = cross('plate', { bombs: [own] });
+    // It takes longer than that to come down.
+    run(g, 0.5, { right: true });
+    expect(u.bombs).toHaveLength(1);
     expect(knocks(play(g, () => ({ right: true }), () => isLying(u)))).toEqual(['own']);
     expect(u.bombs).toEqual([]);
   });

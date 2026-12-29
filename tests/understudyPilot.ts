@@ -32,6 +32,8 @@ export interface Style {
   readonly mines: number;
   /** Uses the items that practice gives: weld foam once the hull is low, and the charges before a turn. */
   readonly hasKit: boolean;
+  /** Turns over beside a charge of its own, so that it lands on that. */
+  readonly tricks: boolean;
   /** Sets every charge right beside it while it lies on its back. */
   readonly blasts: boolean;
   /** Where they stay while nothing happens: they stand, hang in the air, or stay in one column. */
@@ -41,7 +43,7 @@ export interface Style {
 }
 
 const careful: Style = {
-  reaction: 0.3, spread: 0, slips: 0.03, misses: [], duel: 'reads', turns: true, roof: 'reads', mines: 0, hasKit: false, blasts: false, height: 0, column: null, drills: true,
+  reaction: 0.3, spread: 0, slips: 0.03, misses: [], duel: 'reads', turns: true, roof: 'reads', mines: 0, hasKit: false, tricks: false, blasts: false, height: 0, column: null, drills: true,
 };
 export const STYLES = {
   careful,
@@ -230,6 +232,13 @@ export function plan(g: Game, style: Style, view: View | null, seen: View, miss:
       if (seen.trick === 'dash' && sees('dash')) return toColumn(g, clamp(seen.x - seen.dir * 1.9, FIRST, LAST));
       break;
     default: break;
+  }
+  if (style.tricks && style.turns && pull > 0 && flip.wait === 0 && rig.grounded && seen.way !== pull) {
+    // It lands where they stand now, if a charge of its own lies there.
+    const own = seen.bombs.filter(({ lies }) => lies).toSorted((a, b) => Math.abs(a.x - rig.x) - Math.abs(b.x - rig.x))[0];
+    if (own && Math.abs(own.x - rig.x) < 1.3) return { turn: true };
+    if (own && Math.abs(own.x - rig.x) < 4) return toColumn(g, own.x, 1);
+    if (seen.does === 'bombs' || (seen.does === 'sign' && seen.trick === 'bombs') || seen.bombs.length > 0) return {};
   }
   // Turning over stops whatever it is about to do. But what falls already falls back.
   const isGood = seen.way !== pull && Math.abs(seen.x - rig.x) < 2.5 && seen.does !== 'dash' && seen.rocks.every(({ lies }) => lies) && seen.bombs.every(({ x }) => Math.abs(x - rig.x) > 3);
