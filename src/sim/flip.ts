@@ -2,6 +2,7 @@ import { FLIP, TOWN_RESERVE } from '../config';
 import { hasMove } from '../data/moves';
 import { CEILING } from './arena';
 import { endFall, type Game, type Pull, type TurnedBy } from './state';
+import { UNDERSTUDY } from './understudy';
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
 export const canFlip = (g: Game): boolean => hasMove(g.bossesBeaten, 'flip') && g.status.kind === 'active' && g.rig.y > 0;
@@ -10,7 +11,7 @@ export const canFlip = (g: Game): boolean => hasMove(g.bossesBeaten, 'flip') && 
 export const isOwnTurn = ({ flip }: Pick<Game, 'flip'>): boolean => flip.pull < 0 && flip.by === 'driver';
 
 /** Seconds from the end of a turn to the next time. Everything that needs this asks here, so a boss can change it. */
-export const flipWait = (_g: Game): number => FLIP.wait;
+export const flipWait = ({ boss }: Game): number => (boss.kind === 'understudy' && boss.mode === 'fighting' ? UNDERSTUDY.flipWait : FLIP.wait);
 
 /** Why it would not turn over now, or null. The driver can always end what they began. */
 function problem(g: Game): string | null {

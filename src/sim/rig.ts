@@ -6,8 +6,8 @@ import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
-import type { Mouth, Platform } from './arena';
-import { bossMouth, bossPlatforms } from './boss';
+import { CEILING, type Mouth, type Platform } from './arena';
+import { bossMouth, bossPlatforms, hasGlass, isOverGlass } from './boss';
 import { readyCut, stepCut } from './cut';
 import { isOwnTurn, stepFlip, turnBack } from './flip';
 import { armSlam, slam, watchPress } from './slam';
@@ -63,6 +63,8 @@ export interface Landing { readonly row: number; readonly onBoss: boolean }
 export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[], pull: Pull): Landing | null {
   const back = platforms.find(({ left, right, top }) => x > left && x < right && feetBefore * pull <= top * pull + 0.3 && feet * pull >= top * pull);
   if (back) return { row: back.top, onBoss: true };
+  // Glass also closes the shaft over the chamber, for whatever falls up.
+  if (pull < 0 && hasGlass(g) && feetBefore >= CEILING - 0.3 && feet <= CEILING) return { row: CEILING, onBoss: false };
   const cell = Math.floor(feet);
   return rowHit(g, x, cell) ? { row: pull > 0 ? cell : cell + 1, onBoss: false } : null;
 }
@@ -81,7 +83,7 @@ export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.saf
 
 export function land(g: Game, speed: number): void {
   if (speed > 2) g.events.push({ kind: 'landed', speed });
-  damageRig(g, fallDamage(speed), 'fall');
+  if (!isOverGlass(g)) damageRig(g, fallDamage(speed), 'fall');
 }
 
 function moveY(g: Game, dy: number): void {
@@ -184,7 +186,9 @@ function tryDig(g: Game, input: Controls, dt: number): void {
     }
     const ty = Math.floor(rig.y + pull * (HH + SKIN));
     const tile = tileOf(getCell(world, cx, ty));
-    if (tile.kind === 'empty') {
+    if (isOverGlass(g)) {
+      g.events.push({ kind: 'blocked', x: cx + 0.5, y: pull > 0 ? ty : ty + 1, rock: null });
+    } else if (tile.kind === 'empty') {
       // Balanced on a ledge: slide over the gap so the rig drops in.
       rig.vx = clamp((cx + 0.5 - rig.x) * 8, -3, 3);
     } else if (isDiggable(tile, g.upgrades.drill)) {

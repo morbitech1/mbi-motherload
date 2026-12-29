@@ -26,7 +26,7 @@ export interface BossRecord {
   readonly strengths: number;
 }
 function eachBoss<T>(of: (kind: BossKind) => T): Readonly<Record<BossKind, T>> {
-  return { keeper: of('keeper'), choir: of('choir'), listener: of('listener'), vise: of('vise') };
+  return { keeper: of('keeper'), choir: of('choir'), listener: of('listener'), vise: of('vise'), understudy: of('understudy') };
 }
 
 /** What a driver keeps between runs. */

@@ -7,10 +7,10 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { radioOf, SHIELD_NEWS, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { isInArena } from './arena';
+import { CEILING, isInArena } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { dropKeeper, READ_HALF, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
@@ -79,7 +79,7 @@ function explode(g: Game, charge: Charge): void {
     const reach = i > radius ? 0 : radius;
     for (let tx = cx - reach; tx <= cx + reach; tx++) {
       const tile = tileOf(getCell(g.world, tx, ty));
-      if (tile.kind === 'foundation') continue;
+      if (tile.kind === 'foundation' || (ty < CEILING && hasGlass(g))) continue;
       if (tile.kind === 'rock' && tile.index > maxRock) {
         held = tile.rock;
         continue;

@@ -1,12 +1,15 @@
 import { CUT, RIG, WORLD } from '../config';
+import type { BossKind } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
 import { hasMove } from '../data/moves';
-import { bossHealth, drillsBoss } from '../sim/boss';
+import { CEILING, FLOOR } from '../sim/arena';
+import { bossHealth, drillsBoss, isOverGlass } from '../sim/boss';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
 import { canSmash, fallen, slamRows } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
+import { roomEdges } from '../ui/room';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
 import { clamp, hash2, lerp, smoothstep } from '../util';
 import type { Ctx } from './canvas';
@@ -22,7 +25,8 @@ import { drawChoir, drawChoirAttacks } from './choirArt';
 import { drawHeart, drawKeeper, drawKeeperAttacks } from './keeperArt';
 import { drawListener, drawListenerLip, drawListenerSigns } from './listenerArt';
 import { drawBallast, drawRig } from './rigArt';
-import { lampTile, lowestMiddle, textScale, tileSize, townLift, zoomRange } from './view';
+import { lampTile, lowestMiddle, roomMiddle, roomTile, textScale, tileSize, townLift, zoomRange } from './view';
+import { drawUnderstudyFight } from './understudyArt';
 import { drawVise, drawViseMarks, drawViseSigns } from './viseArt';
 import { LOOKS } from './looks';
 import { Terrain } from './terrain';
@@ -33,6 +37,9 @@ const MAX_SPRITE = 200;
 /** Seconds the zoom has to rest before new sprites get painted, and how many milliseconds of each frame that takes. */
 const REST = 0.2;
 const PAINT_TIME = 4;
+
+/** The ground is packed around the Listener, the Vise has bitten the crystal off, and the Understudy is made of it. */
+const HAS_CRYSTAL = { keeper: true, choir: true, listener: false, vise: false, understudy: false } as const satisfies Record<BossKind, boolean>;
 
 export interface HiddenLight {
   readonly lit: number;
@@ -46,6 +53,7 @@ function drawBoss(ctx: Ctx, g: Game, time: number): void {
     case 'choir': drawChoir(ctx, boss, bossHealth(g), time); return;
     case 'listener': drawListener(ctx, boss, time); return;
     case 'vise': drawVise(ctx, g, boss, time); return;
+    case 'understudy': return; // It goes over the darkness, with all of its signs.
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -59,7 +67,8 @@ function drawBossAttacks(ctx: Ctx, g: Game, time: number): void {
     case 'keeper': drawKeeperAttacks(ctx, boss, time); return;
     case 'choir': drawChoirAttacks(ctx, boss, time); return;
     case 'listener': drawListenerLip(ctx, boss); return;
-    case 'vise': return;
+    case 'vise':
+    case 'understudy': return;
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -122,19 +131,24 @@ export class Scene {
   }
 
   /** The tile size the player asks for, as far as this screen and the lamp allow it. */
-  private wanted(g: Game): number {
+  private asked(g: Game): number {
     const { min, max } = this.range(g);
     return clamp(this.standard * this.zoom, min, max);
+  }
+
+  /** The Understudy is always on the other side of the chamber, so the screen has to show both sides while it fights. */
+  private wanted(g: Game): number {
+    return isOverGlass(g) ? Math.min(this.asked(g), roomTile(this.canvas.height, roomEdges(), this.ratio, WORLD.chamberRows)) : this.asked(g);
   }
 
   /** Brings the camera closer by a factor, or further away when it is below 1. */
   zoomBy(factor: number, g: Game): void {
     const { min, max } = this.range(g);
-    this.zoom = clamp(this.wanted(g) * factor, min, max) / this.standard;
+    this.zoom = clamp(this.asked(g) * factor, min, max) / this.standard;
   }
 
   /** The zoom on the screen. The one the player asked for can be out of range, for example with a weaker lamp. */
-  zoomInUse(g: Game): number { return this.wanted(g) / this.standard; }
+  zoomInUse(g: Game): number { return this.asked(g) / this.standard; }
 
   /** How many columns the lamp lights and how many the screen shows, or null if it shows them all. */
   hiddenLight(g: Game): HiddenLight | null {
@@ -218,7 +232,8 @@ export class Scene {
     const { rig } = g;
     // Show more sky when the rig is in town.
     const rows = halfH * 2;
-    const { sides, bottom, clearRows } = coveredByControls();
+    const room = isOverGlass(g) ? roomEdges() : null;
+    const { sides, bottom, clearRows } = { ...coveredByControls(), ...room };
     const coveredRows = (bottom / window.innerHeight) * rows;
     const coveredColumns = (sides / window.innerWidth) * halfW * 2;
     const lift = lerp(-townLift(rows, coveredRows, clearRows), 0, smoothstep(0, 7, rig.y));
@@ -226,7 +241,9 @@ export class Scene {
     const first = halfW - coveredColumns;
     const last = WORLD.width - halfW + coveredColumns;
     const x = first > last ? WORLD.width / 2 : clamp(rig.x, first, last);
-    const y = clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, coveredRows));
+    const y = room
+      ? roomMiddle((CEILING + FLOOR) / 2, room, this.ratio, this.tile)
+      : clamp(rig.y + lift, -WORLD.skyCeiling, lowestMiddle(WORLD.soilRows + WORLD.chamberRows, rows, coveredRows));
     return [x, y];
   }
 
@@ -261,8 +278,7 @@ export class Scene {
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
     const chamberVisible = top + canvas.height > WORLD.soilRows * tile;
-    // The ground is packed around the Listener, and the Vise has bitten the crystal off.
-    if (chamberVisible && g.boss.kind !== 'listener' && g.boss.kind !== 'vise') drawHeart(ctx, time);
+    if (chamberVisible && HAS_CRYSTAL[g.boss.kind]) drawHeart(ctx, time);
     if (top < tile) {
       const from = Math.max(0, Math.floor(left / tile));
       const to = Math.min(WORLD.width - 1, Math.floor((left + canvas.width) / tile));
@@ -279,7 +295,9 @@ export class Scene {
     if (!hideRig) drawJobSites(ctx, g, time);
     drawOutposts(ctx, g, time);
     this.drawCharges(g, time);
-    if (!hideRig) this.drawRigAt(g, time, dt);
+    // The Understudy goes over the darkness, and the rig over the Understudy.
+    const isLast = chamberVisible && g.boss.kind === 'understudy' && g.boss.mode === 'fighting';
+    if (!hideRig && !isLast) this.drawRigAt(g, time, dt);
     if (chamberVisible) this.drawInSight(g, () => drawBossAttacks(ctx, g, time));
     fx.draw(ctx);
 
@@ -292,6 +310,8 @@ export class Scene {
       drawViseSigns(ctx, g, g.boss, time);
       drawViseMarks(ctx, g.boss, { left: left / tile, right: (left + canvas.width) / tile, panels: () => this.panelsInWorld(corner) }, text);
     }
+    if (chamberVisible && g.boss.kind === 'understudy') drawUnderstudyFight(ctx, g, g.boss, time);
+    if (!hideRig && isLast) this.drawRigAt(g, time, dt);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
 
@@ -368,6 +388,7 @@ export class Scene {
       tilt: this.tilt,
       tooth: hasMove(g.bossesBeaten, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
       charging,
+      finish: 'paint',
     });
     ctx.restore();
   }

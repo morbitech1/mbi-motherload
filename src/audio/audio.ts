@@ -3,6 +3,7 @@ import { CEILING } from '../sim/arena';
 import { drillsBoss } from '../sim/boss';
 import { isQuiet, wholeBells } from '../sim/choir';
 import { isRumbling } from '../sim/listener';
+import type { Guard, Trick } from '../sim/understudy';
 import { stratumIndexAt } from '../data/strata';
 import { clamp, nearness, pick } from '../util';
 
@@ -19,7 +20,7 @@ const MOODS: readonly { root: number; steps: readonly number[] }[] = [
 ];
 
 /** How high the growl before an attack ends. */
-const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, feint: 190, shake: 480, close: 60 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble' | 'bite' | 'spit' | 'grind' | 'heat'>, number>;
+const WINDUP = { slam: 180, shards: 180, rockfall: 180, spines: 420, drop: 260, sing: 640, hush: 40, rise: 300, feint: 190, shake: 480, close: 60 } as const satisfies Record<Exclude<Windup, 'half' | 'leap' | 'rubble' | 'bite' | 'spit' | 'grind' | 'heat' | Trick | Guard | 'whirl' | 'rev'>, number>;
 type Windup = Extract<GameEvent, { kind: 'bossWindup' }>['attack'];
 
 const isHush = ({ boss }: Game): boolean => boss.kind === 'choir' && boss.mode === 'fighting' && isQuiet(boss);
@@ -180,6 +181,14 @@ export class Sound {
       case 'spit': this.tone(520, 520, 0.05, 0.12, 'square'); this.tone(660, 660, 0.05, 0.12, 'square', 0.1); return;
       case 'grind': this.hiss(260, 1.1, 0.6); this.tone(60, 46, 1.1, 0.35, 'sawtooth'); return;
       case 'heat': this.tone(300, 1_100, 0.8, 0.16, 'triangle'); this.hiss(4_200, 0.8, 0.14); return;
+      // The two that count most sound nothing alike: a dry click for claws, and a heavy blow for the plate.
+      case 'claws': [0, 0.07].forEach((delay) => this.tone(1_500, 1_900, 0.05, 0.16, 'triangle', delay)); return;
+      case 'plate': this.tone(140, 70, 0.4, 0.5, 'square'); this.hiss(1_600, 0.2, 0.4); return;
+      case 'rocks': this.tone(70, 200, 0.7, 0.3, 'triangle'); return;
+      case 'bombs': [0, 0.2, 0.4, 0.6].forEach((delay) => this.tone(900, 900, 0.05, 0.12, 'square', delay)); return;
+      case 'dash':
+      case 'rev': this.tone(60, 260, 0.9, 0.28, 'sawtooth'); this.hiss(700, 0.9, 0.3); return;
+      case 'whirl': [0, 0.22, 0.4, 0.55, 0.67].forEach((delay, i) => this.tone(240 + i * 70, 300 + i * 70, 0.1, 0.2, 'triangle', delay)); return;
       default: this.tone(90, WINDUP[attack], 0.6, 0.26, 'sawtooth');
     }
   }
@@ -277,6 +286,9 @@ export class Sound {
       case 'toothSpat': this.tone(900, 240, 0.12, 0.16, 'triangle'); this.hiss(1_800, 0.12, 0.2); return;
       case 'toothBroke': this.hiss(3_200, 0.5, 0.6); this.tone(1_400, 200, 0.3, 0.3, 'square'); return;
       case 'jawBroke': this.hiss(1_200, 1.2, 0.9); this.tone(160, 24, 1.2, 0.6, 'sawtooth'); return;
+      case 'understudyLanded': this.hiss(420, 0.4, 0.7); this.tone(90, 40, 0.35, 0.5, 'sine'); return;
+      case 'knockedOver': this.hiss(1_400, 0.4, 0.7); this.tone(520, 90, 0.5, 0.4, 'square'); this.tone(784, 1_175, 0.2, 0.2, 'triangle', 0.1); return;
+      case 'bombBurst': this.hiss(1_000, 0.7, 0.8); this.tone(110, 30, 0.5, 0.6, 'sine'); return;
       case 'bitten':
       case 'caught': // The damage has a sound.
       case 'firstBlast':

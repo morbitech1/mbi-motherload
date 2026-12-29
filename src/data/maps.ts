@@ -59,6 +59,18 @@ export const MAPS: Readonly<Record<BossKind, ClaimMap>> = {
       { name: 'Grindstone', base: '#702512', dark: '#5b1504', light: '#813b24', pebble: '#ecc0a8', wall: '#180603', wallLight: '#260f0a' },
     ),
   },
+  understudy: {
+    name: 'Mirror Flats', place: 'Mirror Flats',
+    line: 'White salt without a wrinkle, and the town a second time in the sky.',
+    layers: layers(
+      { name: 'White salt', base: '#6f7074', dark: '#5d5e62', light: '#85868a', pebble: '#dcdde2', wall: '#1d1d20', wallLight: '#2a2a2e' },
+      { name: 'Chalk', base: '#646468', dark: '#525256', light: '#7a7a7e', pebble: '#d6d6dc', wall: '#19191b', wallLight: '#262629' },
+      { name: 'Pencil slate', base: '#55565b', dark: '#444549', light: '#6a6b70', pebble: '#c8c9d0', wall: '#141416', wallLight: '#202023' },
+      { name: 'Silver ash', base: '#4b4c51', dark: '#3a3b40', light: '#606166', pebble: '#c0c1c9', wall: '#101012', wallLight: '#1b1b1e' },
+      { name: 'Soot', base: '#414247', dark: '#313236', light: '#55565b', pebble: '#b6b7c0', wall: '#0d0d0f', wallLight: '#17171a' },
+      { name: 'Black glass', base: '#38393e', dark: '#292a2e', light: '#4c4d52', pebble: '#c4c5d0', wall: '#0a0a0c', wallLight: '#141416' },
+    ),
+  },
 };
 
 /** The ground of this map at a row. */

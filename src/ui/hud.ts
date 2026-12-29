@@ -6,7 +6,7 @@ import type { RadioMessage } from '../data/radio';
 import { layerAt, MAPS } from '../data/maps';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
-import { bossHealth, wouldWasteCharge } from '../sim/boss';
+import { bossHealth, isOverGlass, wouldWasteCharge } from '../sim/boss';
 import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt } from '../util';
 import { byId, h, onPress } from './dom';
@@ -182,6 +182,7 @@ export class Hud {
     this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.boss.classList.toggle('won', isWon);
+    this.boss.classList.toggle('two-sided', isOverGlass(g));
     const news = isWon ? '' : newsOf(g);
     setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${news ? bossName(g.bossNumber, g.bossKinds) + news : bossTitle(g.bossNumber, g.bossKinds)}`);
     this.boss.classList.toggle('listening', g.boss.kind === 'listener' && g.boss.mode === 'fighting' && g.boss.act.kind === 'listen');

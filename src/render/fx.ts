@@ -6,6 +6,7 @@ import { drillNeed } from '../data/rocks';
 import { isRumbling } from '../sim/listener';
 import { cellAt } from '../sim/rig';
 import type { Game, GameEvent } from '../sim/state';
+import type { Knock } from '../sim/understudy';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
 import { disc, type Ctx } from './canvas';
 
@@ -20,6 +21,10 @@ interface Particle {
 interface Label { x: number; y: number; text: string; color: string; age: number; life: number }
 
 const MAX_PARTICLES = 700;
+/** Why the Understudy lies on its back. */
+const KNOCKED = {
+  duel: 'You slammed first', roof: 'Hit on the roof', mine: 'It landed on your charge', own: 'It landed on its own charge',
+} as const satisfies Record<Knock, string>;
 /** How much the ground shakes while the Listener moves right under the rig. */
 const RUMBLE = 0.05;
 
@@ -202,6 +207,19 @@ export class Effects {
       case 'jawBroke':
         this.burst(event.x, event.y, 110, ['#ffb04a', '#9aa3ad', '#5c6672', '#f1ead6'], 9, { gravity: 6, life: 1.4, size: 0.13 });
         this.addShake(0.5);
+        return;
+      case 'understudyLanded':
+        for (const side of [-1, 1]) this.burst(event.x + side * 1.2, event.y + (event.y > WORLD.soilRows + 1 ? -0.2 : 0.2), 14, ['#d9dae1', '#8f9097'], 4, { life: 0.5 });
+        this.addShake(0.22);
+        return;
+      case 'knockedOver':
+        this.burst(event.x, event.y, 50, ['#ffffff', '#d9dae1', '#4fd1b5'], 7, { gravity: 3 });
+        this.label(event.x, event.y, KNOCKED[event.how], '#8ff0da', 1.8);
+        this.addShake(0.3);
+        return;
+      case 'bombBurst':
+        this.burst(event.x, event.y, 60, ['#fff0c0', '#ffb04a', '#ff6a2e', '#8f9097'], 8, { gravity: 3, drag: 2 });
+        this.addShake(0.3);
         return;
       case 'bossFell':
         this.burst(event.x, event.y, 160, ['#ff4f86', '#ffd0df', '#ffffff', '#ff8fb3'], 10, { gravity: 3, life: 1.8, size: 0.13 });

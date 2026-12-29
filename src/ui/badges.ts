@@ -49,6 +49,8 @@ const crystal = (x: number, top: number, bottom: number, half: number): string =
 
 /** The rig from the side, without its wheels. */
 const RIG = '<path d="M17 7.5 22.5 10.5 17 13.5z" fill="#c4c9d4"/><path d="M2 14C1.5 6.5 5 3 10 3s8.5 3.5 8 11z" fill="#3fae9f"/><circle class="hole" cx="12.5" cy="8.3" r="2.3" fill="#ffe3a1"/>';
+/** The same rig in stone, with nobody in it. */
+const STONE_RIG = '<path d="M17 7.5 22.5 10.5 17 13.5z" fill="#6b6c74"/><path d="M2 14C1.5 6.5 5 3 10 3s8.5 3.5 8 11z" fill="#a3a4ab"/><circle class="hole" cx="12.5" cy="8.3" r="2.3" fill="#26272e"/>';
 const wheel = (x: number, y: number): string => `<circle cx="${x}" cy="${y}" r="2" fill="#4a4356"/>`;
 const star = (x: number, y: number): string => `<path d="M${x} ${y - 2.8}l.9 1.8 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z" fill="#f2b14a" stroke="#f2b14a" stroke-width="0.5"/>`;
 
@@ -85,6 +87,14 @@ const BADGE_PATHS: Readonly<Record<AchievementId, string>> = {
     + '<path d="M6 15.5c-.3-4 1.8-5.5 5-5.5s5.2 1.5 5 5.5z" fill="#3fae9f"/><circle class="hole" cx="12.8" cy="12.6" r="1.3" fill="#ffe3a1"/>',
   thinVise: '<path d="M1.5 2h4v20h-4zM18.5 2h4v20h-4z" fill="#5c6672"/>'
     + `<path d="M5.5 2.8l4.5 2.4-4.5 2.4zM18.5 2.8 14 5.2l4.5 2.4z" fill="#fffaf0" stroke-width="0.8"/>${thinShield(12, 10.6)}`,
+  double: '<path d="M1.5 12h21" fill="none" stroke-width="1.4" stroke-dasharray="2 1.6"/>'
+    + `<g transform="translate(3.2 1.6) scale(0.62)">${RIG}</g><g transform="translate(3.2 22.4) scale(0.62 -0.62)">${STONE_RIG}</g>`,
+  understudy: `<g transform="translate(24 21) rotate(180) scale(1.05)">${STONE_RIG}</g><path class="cut" d="M1.5 22.2h21M4 4.5 6.5 7M20 4.5 17.5 7M12 1.8v3.4" fill="none" stroke-width="1.8"/>`,
+  unstruck: `<g transform="translate(2 8)">${RIG}</g>`
+    + '<path d="M3 2.5h18" fill="none" stroke="#ef6a5b" stroke-width="2.6"/><path d="M6 6.5h12" fill="none" stroke="#f2b14a" stroke-width="1.6" stroke-dasharray="2.4 2"/>',
+  tricked: `<g transform="translate(1.6 14.4) scale(0.86 -0.86)">${STONE_RIG}</g>`
+    + '<rect x="7" y="16.5" width="10" height="5.5" rx="1" fill="#ef6a5b"/><path class="cut" d="M10 17.7l4 3M14 17.7l-4 3" fill="none" stroke-width="1.4"/>',
+  thinUnderstudy: `<g transform="translate(1 23) scale(0.9 -0.9)">${STONE_RIG}</g>${thinShield(15.5, 8.6)}`,
   curtain: '<path d="M1.5 3h21" fill="none" stroke-width="2"/><path d="M3 4.5h18v14.8l-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2-2.25-2.2-2.25 2.2L3 19.3z" fill="#cfe9ec"/>'
     + '<path class="cut" d="M6.2 6.5v11M17.8 6.5v11" fill="none"/><path class="hole" d="M12 6.5l3.2 4.8L12 17.5l-3.2-6.2z" fill="#d93a72"/>',
   edges: '<path d="M1.5 3H5v18.5H1.5zM19 3h3.5v18.5H19z" fill="#8a94b0"/>'

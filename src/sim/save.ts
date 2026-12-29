@@ -16,6 +16,7 @@ import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } f
 import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side as BackSide } from './keeper';
 import { LISTENER, listenerHealth, SIDES as BURST_SIDES, type Act, type Listener, type Side as BurstSide, type Spot } from './listener';
+import { UNDERSTUDY, understudyHealth, type Act as Doing, type Guard, type Habit, type Trick, type Understudy } from './understudy';
 import { isWhole, jawHealth, SIDES as JAW_SIDES, VISE, type Bite, type Jaw, type Move, type Side as JawSide, type Turn as ViseTurn, type Vise } from './vise';
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
@@ -526,12 +527,62 @@ function parseVise(v: Record<string, unknown>, health: number): Vise {
   };
 }
 
+/** One of the words that this version knows. */
+function oneOf<T extends string>(value: unknown, known: readonly T[], what: string): T {
+  const found = known.find((word) => word === value);
+  if (found === undefined) throw new SaveError(`unknown ${what} of the Understudy`);
+  return found;
+}
+const TRICKS = ['rocks', 'bombs', 'dash'] as const satisfies readonly Trick[];
+const GUARDS = ['claws', 'plate'] as const satisfies readonly Guard[];
+const parseWay = (value: unknown): Pull => (value === -1 ? -1 : 1);
+
+function parseHabit<T extends string>(u: Record<string, unknown>, key: string, known: readonly T[]): Habit<T> {
+  const habit = record(u, key);
+  return habit['what'] === null ? { what: null, times: 0 } : { what: oneOf(habit['what'], known, key), times: count(habit['times'], 2) };
+}
+
+function parseDoing(value: Record<string, unknown>): Doing {
+  const { kind } = value;
+  switch (kind) {
+    case 'leap':
+    case 'flung': return { kind };
+    case 'wake':
+    case 'mirror':
+    case 'spent':
+    case 'down': return { kind, left: num(value, 'left') };
+    case 'sign': return { kind, trick: oneOf(value['trick'], TRICKS, 'trick'), left: num(value, 'left'), dir: parseWay(value['dir']) };
+    case 'bombs': return { kind, count: count(value['count'], 9), next: num(value, 'next') };
+    case 'dash': return { kind, left: num(value, 'left', 0, WORLD.width), dir: parseWay(value['dir']), toRock: num(value, 'toRock') };
+    case 'cross': return {
+      kind, age: num(value, 'age'), guard: oneOf(value['guard'], GUARDS, 'guard'), shows: num(value, 'shows'), meets: num(value, 'meets'), late: num(value, 'late'),
+      slideTo: num(value, 'slideTo', 0, WORLD.width), falls: value['falls'] === true, outdone: value['outdone'] === true,
+    };
+    case 'whirl': return { kind, left: num(value, 'left'), isFalse: value['isFalse'] === true };
+    case 'rev': return { kind, left: num(value, 'left'), dir: parseWay(value['dir']) };
+    case 'charge': return { kind, left: num(value, 'left', 0, WORLD.width * 2), dir: parseWay(value['dir']) };
+    default: throw new SaveError('unknown act of the Understudy');
+  }
+}
+
+const parseUnderstudy = (u: Record<string, unknown>, health: number): Understudy => ({
+  ...parseBossState(u), kind: 'understudy', hp: num(u, 'hp', 0, health), x: num(u, 'x', UNDERSTUDY.halfWidth, WORLD.width - UNDERSTUDY.halfWidth),
+  y: num(u, 'y', CEILING + UNDERSTUDY.halfHeight, FLOOR - UNDERSTUDY.halfHeight), vx: signed(u, 'vx', WORLD.width), vy: signed(u, 'vy', RIG.terminalFall),
+  facing: parseWay(u['facing']), way: parseWay(u['way']), rigWay: parseWay(u['rigWay']), act: parseDoing(record(u, 'act')),
+  rocks: records(u, 'rocks').map((r) => ({ x: num(r, 'x', 0, WORLD.width), y: num(r, 'y', CEILING, FLOOR), vy: signed(r, 'vy', RIG.terminalFall), dust: Math.max(0, signed(r, 'dust')) })),
+  bombs: records(u, 'bombs').map((b) => ({
+    x: num(b, 'x', 0, WORLD.width), y: num(b, 'y', CEILING, FLOOR), vy: signed(b, 'vy', RIG.terminalFall), on: b['on'] === 1 || b['on'] === -1 ? b['on'] : null, fuse: num(b, 'fuse', 0, UNDERSTUDY.bombLies),
+  })),
+  since: count(u['since']), fooled: count(u['fooled']), trick: parseHabit(u, 'trick', TRICKS), guard: parseHabit(u, 'guard', GUARDS), whirl: parseHabit(u, 'whirl', ['real', 'false']),
+});
+
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
   switch (boss.kind) {
     case 'keeper': return parseKeeper(fight, keeperHealth(bossNumber, bossKinds));
     case 'choir': return parseChoir(fight, bellHealth(bossNumber, bossKinds));
     case 'listener': return parseListener(fight, listenerHealth(bossNumber, bossKinds));
     case 'vise': return parseVise(fight, jawHealth(bossNumber, bossKinds));
+    case 'understudy': return parseUnderstudy(fight, understudyHealth(bossNumber, bossKinds));
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -579,6 +630,7 @@ function parseFeats(value: unknown): Feats {
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
     flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false, bitten: feats['bitten'] !== false,
+    struck: feats['struck'] !== false, tricked: feats['tricked'] === true,
   };
 }
 
