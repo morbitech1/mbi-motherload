@@ -24,7 +24,7 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'Quill has started to write the notes down. "It is the same song every time," they say. "It only gets faster." Your next claim is already on the board.',
   ]],
   listener: [[
-    'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber.',
+    'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber. One of its teeth is now on the front of your rig.',
     'It kept what it caught. You count a church bell, two alarm clocks, a brass horn, and a dispatch radio with a cracked dial. The radio still works.',
     'You hold the microphone to it. It plays old calls, one after the other, all of them from Quill and none of them answered. Quill is quiet for a long time. "So somebody did listen," they say.',
     'Tallow & Finch files the claim as empty and asks for the church bell. Bellwether has the next one ready. "The surveyors measured the chamber twice," Bellwether says. "The second time, it was narrower."',

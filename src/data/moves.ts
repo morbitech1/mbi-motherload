@@ -14,7 +14,7 @@ export interface Move {
 export const MOVES = {
   slam: { name: 'Dead weight', from: 'keeper', does: 'Press down while you fall. After 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost.' },
   pitch: { name: 'Perfect pitch', from: 'choir', does: 'Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. It says nothing about gas or magma. In a fight, it turns red and points to where the next hit comes from.' },
-  cut: { name: 'Short cut', from: 'listener', does: 'Press E below ground, or the small button at the joypad. You shoot 4 tiles in the direction you face, through ground or air. What the drill would collect goes into your cargo bay, and it takes as much fuel. Rock that your drill does not cut stops you. After that, it needs 8 seconds.' },
+  cut: { name: 'Short cut', from: 'listener', does: 'Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. What the drill would collect goes into your cargo bay, and it takes as much fuel. Rock that your drill does not cut stops you. After that, it needs 8 seconds.' },
 } as const satisfies Readonly<Record<MoveId, Move>>;
 
 /** `wins` is by today's count, see `winsToday`. */

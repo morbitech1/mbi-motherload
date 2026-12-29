@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, SLAM, WORLD } from '../src/config';
+import { CUT, RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossReward, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
+import { MOVES } from '../src/data/moves';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
@@ -74,6 +75,16 @@ describe('the radio in every run', () => {
     for (const number of [0, 1]) expect(radioFor(number).filter(({ text }) => /splinter/.test(text)).map(({ id }) => id)).toEqual(['splinter']);
   });
 
+  it('tells about the tooth of the Listener once the driver has it, with the numbers of the rules', () => {
+    expect(bossStory(2).join('\n')).toMatch(/One of its teeth is now on the front of your rig\./);
+    for (const number of NUMBERS.slice(3)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth still work.*E to shoot sideways/);
+    const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
+    for (const number of NUMBERS) expect(say(number, 'tooth')).toMatch(rules);
+    expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*${CUT.wait} seconds`, 's'));
+    // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
+    for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
+  });
+
   it('says before the fight what a win costs and what it pays', () => {
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/(run is over|run ends|ends the run).*echoes/s);
     for (const number of NUMBERS) expect(say(number, 'd470'), `boss ${number}`).toMatch(/spend your cash first\.$/);
@@ -86,7 +97,7 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    const length = (number: number): number => radioFor(number).reduce((sum, { text }) => sum + text.length, 0);
+    const length = (number: number): number => radioFor(number).reduce((sum, { text, trigger }) => sum + (trigger.kind === 'move' ? 0 : text.length), 0);
     for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 

@@ -137,7 +137,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
 
 /** Every run after that is short on words. */
 const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']>, Line>> = {
-  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast and your splinter still work. Press down while you fall in a deep shaft.'),
+  start: bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.'),
   d20: bellwether('100 meters. Bonus sent.'),
   d45: bellwether('Boulders from here. Use a Carbide helix, blast caps, or your ballast after a fall of 12 tiles, which costs about 8 hull. Or go around.'),
   dark: bellwether('You are below the depth of your lamp. The Works sells lamps that reach deeper.'),
@@ -181,7 +181,7 @@ const RETURNS = {
   listener: {
     d80: unknown('...it sleeps badly now. Walk softly.'),
     d255: quill('Gas pockets from here on. Watch for thin bubbles in the rock. Keep a few charges as bait if you mean to go to the bottom.'),
-    d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+    d470: quill('The Listener is below you again, and it comes up faster. Make a noise in a hollow, move away, and drill its throat. It hears your tooth cut ground. A charge hurts it a fifth more from the inside. A win ends the run and pays a lot of echoes, so spend your cash first.'),
     wake: quill(LISTENER_WAKES),
     half: quill('Half of it is gone. When it misses now, it comes again at once, right under you.'),
     fall: quill('It let go. You can use the drill again without looking down.'),
@@ -198,7 +198,12 @@ const SPLINTER: RadioMessage = {
   ...quill('There is a splinter of the last bell on your dashboard. Below ground, it turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. It shows for 3 seconds, at most every 20. It says nothing about gas or magma. In a fight it turns red, and points to where the next hit comes from.'),
 };
 
-const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER];
+const TOOTH: RadioMessage = {
+  id: 'tooth', trigger: { kind: 'move', move: 'cut' },
+  ...quill('There is a tooth on the front of your rig. You know whose. I would not pull at it. Below ground, press E, or the round button above the joypad. You shoot 4 tiles in the direction you face, through ground or air. It fills the cargo bay and takes fuel like the drill. Rock too hard for your drill stops you. After that, the tooth needs 8 seconds.'),
+};
+
+const MOVE_MESSAGES: readonly RadioMessage[] = [BALLAST, SPLINTER, TOOTH];
 
 const retell = (lines: Readonly<Record<MessageId, Line>>): readonly RadioMessage[] => [...FIRST.map((message) => ({ ...message, ...lines[message.id] })), ...MOVE_MESSAGES];
 
