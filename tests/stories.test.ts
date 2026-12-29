@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, SLAM, WORLD } from '../src/config';
+import { CUT, RIG, SLAM, WORLD } from '../src/config';
 import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, ROUNDS, type BossKind } from '../src/data/bosses';
+import { MOVES } from '../src/data/moves';
 import { radioFor, type RadioMessage } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import type { Attack } from '../src/sim/keeper';
@@ -9,12 +10,13 @@ import { createGame } from '../src/sim/state';
 import { bossAt, choirOf, keeperOf, listenerOf, plainGame, putInCell, run } from './helpers';
 
 /** The bosses of a driver who wins and wins. */
-const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 39, 40, 41] as const;
+const NUMBERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 40, 41, 42, 43] as const;
 /** What the driver has to know as soon as a boss wakes up. */
 const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   keeper: /back.*drill.*fly up.*spines/s,
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*move away.*red arrow.*comes up.*hollow.*drill its throat.*quiet when the rumble stops.*not for long.*engine/is,
+  vise: /jaws close.*white light.*safe.*orange tooth.*Short cut.*close.*drill the hinge/is,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
@@ -27,7 +29,12 @@ describe('the radio in every run', () => {
   it('sends the same messages at the same moments with the same bonuses', () => {
     const rules = (number: number): readonly Omit<RadioMessage, 'text' | 'from'>[] =>
       radioFor(number).map(({ id, trigger, bonus }) => ({ id, trigger, ...(bonus !== undefined && { bonus }) }));
-    for (const number of NUMBERS) expect(rules(number)).toEqual(rules(0));
+    for (const number of NUMBERS) {
+      // Only the last jaw of the Vise has rules of its own, and they come right after the ones for the first jaw.
+      const ids = rules(number).map(({ id }) => id);
+      expect(ids.indexOf('last'), `boss ${number}`).toBe(bossKind(number) === 'vise' ? ids.indexOf('half') + 1 : -1);
+      expect(rules(number).filter(({ id }) => id !== 'last')).toEqual(rules(0));
+    }
     expect(new Set(radioFor(0).map((message) => message.id)).size).toBe(radioFor(0).length);
   });
 
@@ -46,11 +53,12 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS) expect(say(number, 'd400'), `boss ${number}`).toMatch(/shield/);
     expect(say(0, 'd400')).toMatch(/hits hard.*thin one.*real fight/);
     expect(say(1, 'd400')).toMatch(/shield first.*thin one.*bell takes a third of your hull, or more/s);
+    expect(say(3, 'd400')).toMatch(/shield first.*thin one.*bite takes nearly half of your hull, or more/s);
     expect(say(1, 'half')).toMatch(/bell in the floor is no safer than the floor/);
     // Only the Choir answers one.
     for (const number of NUMBERS) for (const id of ['d255', 'd470']) expect(/tuning fork/i.test(say(number, id)), `${number} ${id}`).toBe(bossKind(number) === 'choir');
     // It is dark there, and only a noise brings it out. A run that has the reward and no bait would be a long one.
-    for (const number of [2, 5]) {
+    for (const number of [2, bossAt('listener', 1)]) {
       expect(say(number, 'd255')).toMatch(/keep a few charges/i);
       expect(say(number, 'd470')).toMatch(/noise.*move away.*throat.*charge.*a fifth more/is);
     }
@@ -62,13 +70,15 @@ describe('the radio in every run', () => {
     expect(say(1, 'start')).toMatch(/press down while you fall in a deep shaft.*ballast/);
     for (const number of NUMBERS.slice(2)) expect(say(number, 'start')).toMatch(/ballast.*Press down while you fall in a deep shaft/);
     expect(say(1, 'd470')).toMatch(/white one is about to sing.*Fall on its crown.*ballast/);
-    expect(say(3, 'd470')).toMatch(/ballast.*back.*blast cap/);
-    expect(say(4, 'd470')).toMatch(/fall on a white one/);
+    expect(say(bossAt('keeper', 1), 'd470')).toMatch(/ballast.*back.*blast cap/);
+    expect(say(bossAt('choir', 1), 'd470')).toMatch(/fall on a white one/);
     // Who beats the Keeper again and again has no splinter before the Choir has fallen.
     const starts = (beaten: number): string => radioFor(3, 3, beaten).find(({ id }) => id === 'start')?.text ?? '';
     expect(starts(1)).toMatch(/ballast.*Press down while you fall in a deep shaft/);
     expect(starts(1)).not.toMatch(/splinter/);
-    expect(starts(2)).toMatch(/splinter/);
+    expect(starts(2)).toMatch(/ballast.*splinter.*Press down while you fall in a deep shaft/);
+    expect(starts(2)).not.toMatch(/tooth/);
+    expect(starts(3)).toMatch(/ballast.*splinter.*tooth.*Press down while you fall in a deep shaft/);
     // The first shelves are where it helps most.
     for (const number of NUMBERS.slice(1)) expect(say(number, 'd45')).toContain(`ballast${number === 1 ? ' does it too,' : ''} after a fall of ${SLAM.smashFall} tiles`);
     // A smash costs hull, and a driver who does not know that can lose the run with it.
@@ -84,6 +94,28 @@ describe('the radio in every run', () => {
     for (const number of NUMBERS) expect(say(number, 'splinter')).toMatch(/within 15 tiles.*nothing good nearby.*3 seconds, at most every 20.*nothing about gas or magma.*red.*next hit/s);
     // The first two runs only have it in the message for a driver who has the move, but is in an old run.
     for (const number of [0, 1]) expect(radioFor(number).filter(({ text }) => /splinter/.test(text)).map(({ id }) => id)).toEqual(['splinter']);
+  });
+
+  it('tells about the tooth of the Listener once the driver has it, with the numbers of the rules', () => {
+    expect(bossStory(2).join('\n')).toMatch(/One of its teeth is now on the front of your rig\./);
+    expect(say(3, 'start')).toMatch(/tooth of the Listener is on the front of your rig now.*sideways/);
+    for (const number of NUMBERS.slice(4)) expect(say(number, 'start'), `boss ${number}`).toMatch(/tooth still work.*E to shoot sideways/);
+    const rules = new RegExp(`${CUT.tiles} tiles.*ground or air.*cargo bay.*half the fuel.*too hard for your drill.*${CUT.wait} seconds`, 's');
+    for (const number of NUMBERS) expect(say(number, 'tooth')).toMatch(rules);
+    expect(MOVES.cut.does).toMatch(new RegExp(`${CUT.tiles} tiles.*half the fuel.*${CUT.wait} seconds`, 's'));
+    expect(CUT.fuel).toBe(0.5);
+    // Drivers who cannot have it yet hear nothing of it but that message, which they never get.
+    for (const number of [0, 1, 2]) expect(radioFor(number).filter(({ text }) => /tooth/.test(text)).map(({ id }) => id)).toEqual(['tooth']);
+  });
+
+  it('tells about the teeth of the Vise when they start to slide, and about the light of the last jaw when it is alone', () => {
+    for (const number of [bossAt('vise'), bossAt('vise', 1)]) {
+      expect(say(number, 'half')).toMatch(/arrows.*white light.*slide one step/);
+      expect(say(number, 'half')).not.toMatch(/orange/);
+      expect(say(number, 'last')).toMatch(/One jaw left.*all the way across.*orange light only comes on while you are in the white one/);
+      // Both are short, because the fight goes on behind them.
+      for (const id of ['half', 'last']) expect(say(number, id).length, id).toBeLessThan(120);
+    }
   });
 
   it('says before the fight what a win costs and what it pays', () => {
@@ -108,9 +140,11 @@ describe('the radio in every run', () => {
   });
 
   it('is short once the driver has met every boss', () => {
-    // The one about the shield only comes to a run from before it, and those about a sign only come with the Keeper.
-    const length = (number: number): number => radioFor(number).filter(({ id, trigger }) => id !== 'shield' && (trigger.kind !== 'bossSign' || bossKind(number) === 'keeper')).reduce((sum, { text }) => sum + text.length, 0);
-    for (const number of NUMBERS.slice(3)) expect(length(number)).toBeLessThan(length(1) * 0.7);
+    // The ones about the moves and the shield only come to a run from before them, and those about a sign only come with the Keeper.
+    const length = (number: number): number => radioFor(number)
+      .filter(({ trigger: { kind } }) => kind !== 'move' && kind !== 'shield' && (kind !== 'bossSign' || bossKind(number) === 'keeper'))
+      .reduce((sum, { text }) => sum + text.length, 0);
+    for (const number of NUMBERS.slice(4)) expect(length(number)).toBeLessThan(length(1) * 0.7);
   });
 
   it('comes from the set of the run', () => {
@@ -137,15 +171,15 @@ describe('the radio in every run', () => {
 });
 
 describe('the bosses in turn', () => {
-  it('are the Keeper, the Choir, and the Listener, and then all of them again', () => {
-    expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener']);
-    expect(NUMBERS.slice(0, 6).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
+  it('are the Keeper, the Choir, the Listener, and the Vise, and then all of them again', () => {
+    expect(BOSS_KINDS).toEqual(['keeper', 'choir', 'listener', 'vise']);
+    expect(NUMBERS.slice(0, 8).map((number) => bossKind(number))).toEqual([...BOSS_KINDS, ...BOSS_KINDS]);
     expect(NUMBERS.map((number) => createGame(1, undefined, number).boss.kind)).toEqual(NUMBERS.map((number) => bossKind(number)));
   });
 
   it('pay a quarter more for each strength, rounded up to fives', () => {
     expect(BOSS_KINDS.map((kind) => [0, 1, 2, 3].map((strength) => bossPay(kind, strength)))).toEqual([
-      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750],
+      [500, 625, 750, 875], [750, 940, 1_125, 1_315], [1_000, 1_250, 1_500, 1_750], [1_250, 1_565, 1_875, 2_190],
     ]);
   });
 

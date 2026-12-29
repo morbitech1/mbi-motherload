@@ -34,7 +34,25 @@ export type RigAction =
       readonly fromY: number;
       readonly duration: number;
       elapsed: number;
+    }
+  /** Shoots sideways, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
+  | {
+      kind: 'charging';
+      readonly dir: -1 | 1;
+      /** Tiles still to go. */
+      left: number;
+      elapsed: number;
+      /** It has cut a tile or gone about a whole one. A charge that something stops before that costs no wait. */
+      counts: boolean;
     };
+
+/** The move that charges sideways. */
+export interface Cut {
+  /** Seconds until it is ready. They only run while the rig does not charge. */
+  wait: number;
+  /** Seconds in which the last press of its key still counts. */
+  asked: number;
+}
 
 export interface Rig {
   /** Center of the rig, in tiles. */
@@ -75,8 +93,10 @@ export interface Charge {
   readonly seenBelow: number;
 }
 
-/** What broke the rig. The Listener comes for a noise, or for the `hum` of the engine if there was none. */
-export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | 'hum' | BossKind;
+/** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth` or burns the rig at its `hinge`. */
+export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge';
+/** What broke the rig. */
+export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossHit;
 
 export type Status =
   | { readonly kind: 'active' }
@@ -107,6 +127,8 @@ export interface Feats {
   shocked: boolean;
   /** The Listener hit the rig since it woke up. */
   caught: boolean;
+  /** The jaws of the Vise closed on the rig since it woke up. */
+  bitten: boolean;
 }
 
 export type GameEvent =
@@ -151,7 +173,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'bite' | 'spit' | 'grind' | 'heat' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   /** A rock broke on the back of the Keeper. */
   | { readonly kind: 'rubble'; readonly x: number; readonly y: number }
@@ -171,6 +193,22 @@ export type GameEvent =
   | { readonly kind: 'swallowed'; readonly x: number; readonly y: number }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
+  /** The rig shoots off sideways, from here. */
+  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 1 }
+  /** Something stops it, or it does not even begin, and this is why. */
+  | { readonly kind: 'cutStopped'; readonly why: string }
+  /** The jaws of the Vise meet, at this place. */
+  | { readonly kind: 'jawsShut'; readonly x: number; readonly y: number }
+  /** Its teeth hit the rig. */
+  | { readonly kind: 'bitten' }
+  /** A tooth leaves the wall. */
+  | { readonly kind: 'toothSpat'; readonly x: number; readonly y: number }
+  /** The rig broke through the cracked tooth. */
+  | { readonly kind: 'toothBroke'; readonly x: number; readonly y: number }
+  /** One of its two jaws is broken. */
+  | { readonly kind: 'jawBroke'; readonly x: number; readonly y: number }
+  /** The wait is over. */
+  | { readonly kind: 'cutReady' }
   /** The splinter on the dashboard has found something. */
   | { readonly kind: 'pitch' }
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
@@ -214,6 +252,7 @@ export interface Game extends Terms {
   bossesBeaten: number;
   readonly boss: Boss;
   readonly pitch: Pitch;
+  readonly cut: Cut;
   readonly radioLog: string[];
   /** Permanent upgrades this run started with. */
   readonly perks: PerkLevels;
@@ -295,10 +334,11 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     bossesBeaten: terms.beatenBefore,
     boss,
     pitch: newPitch(),
+    cut: { wait: 0, asked: 0 },
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false, bitten: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -328,7 +368,7 @@ const USUAL_SHIELD = 4;
 /** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
 const HIT_LIMIT = 100;
 /** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
-export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30 } as const satisfies Readonly<Record<BossKind, number>>;
+export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50 } as const satisfies Readonly<Record<BossKind, number>>;
 
 /** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
 export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>
@@ -358,7 +398,7 @@ export function endFall(rig: Rig): void {
 }
 
 /** Hurts and pushes the rig, unless it was hit a moment ago. Returns whether it did. */
-export function hitRig(g: Game, by: BossKind | 'hum', damage: number, pushX: number, pushY: number): boolean {
+export function hitRig(g: Game, by: BossHit, damage: number, pushX: number, pushY: number): boolean {
   const { rig } = g;
   if (rig.mercy > 0) return false;
   rig.mercy = 0.9;
@@ -385,7 +425,8 @@ export function win(g: Game, x: number, y: number): void {
   rig.mercy = 0;
   rig.slamming = false;
   // A dig has no end anymore, so the rig goes back to where it started.
-  if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY, action: { kind: 'free' } });
+  if (rig.action.kind === 'digging') Object.assign(rig, { x: rig.action.fromX, y: rig.action.fromY });
+  rig.action = { kind: 'free' };
   g.events.push({ kind: 'bossFell', x, y });
 }
 

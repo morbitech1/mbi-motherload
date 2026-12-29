@@ -8,6 +8,7 @@ import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import type { Platform } from './arena';
 import { bossPlatforms } from './boss';
+import { readyCut, stepCut } from './cut';
 import { armSlam, slam, watchPress } from './slam';
 import {
   baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, pastShield, wreck,
@@ -103,7 +104,7 @@ function tileSeconds(g: Game, row: number, tile: Tile): number {
   if (tile.kind === 'loose') return soilSeconds(g, row) * DIG.looseShare;
   return soilSeconds(g, row) * (tile.kind === 'rock' && isDiggable(tile, g.upgrades.drill) ? pick(ROCK_SLOWDOWN, g.upgrades.drill - tile.rock.minDrill) : 1);
 }
-/** Liters that go into digging a tile, or into breaking it with the weight. */
+/** Liters that go into digging a tile, or into breaking it with the weight or a charge. */
 export const digFuel = (g: Game, row: number, tile: Tile): number => burnRate(g, BURN.dig) * tileSeconds(g, row, tile);
 
 function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile, dt: number): void {
@@ -169,7 +170,8 @@ export function openHeat(g: Game, kind: 'magma' | 'gas', tx: number, ty: number)
   damageRig(g, kind === 'magma' ? magmaDamage(g) : heatDamage(g, 30 + ty * 0.16), kind);
 }
 
-function finishDig(g: Game, tx: number, ty: number): void {
+/** Takes a tile out of the ground, with all that comes of it. */
+export function finishDig(g: Game, tx: number, ty: number): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
@@ -290,13 +292,18 @@ function burnFuel(g: Game, dt: number): void {
 }
 
 export function stepRig(g: Game, input: Controls, dt: number): void {
-  watchPress(g.rig, input);
-  if (g.rig.action.kind === 'digging') {
-    g.rig.thrusting = false;
-    g.rig.driving = false;
-    stepDig(g, dt);
-  } else {
-    stepFlight(g, input, dt);
+  const { rig } = g;
+  watchPress(rig, input);
+  readyCut(g, input, dt);
+  if (rig.action.kind !== 'free') Object.assign(rig, { thrusting: false, driving: false });
+  switch (rig.action.kind) {
+    case 'digging': stepDig(g, dt); break;
+    case 'charging': stepCut(g, dt); break;
+    case 'free': stepFlight(g, input, dt); break;
+    default: {
+      const _exhaustive: never = rig.action;
+      return _exhaustive;
+    }
   }
   armSlam(g);
   burnFuel(g, dt);

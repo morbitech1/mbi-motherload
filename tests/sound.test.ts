@@ -20,6 +20,12 @@ function soundOf(event: GameEvent, g = createGame(1), times = 1): string {
   return played.join();
 }
 
+it('gives a charge, its end, and its return a sound', () => {
+  const sounds = ([{ kind: 'cut', x: 10, y: 60, dir: 1 }, { kind: 'cutStopped', why: '' }, { kind: 'cutReady' }] as const).map((event) => soundOf(event));
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(3);
+});
+
 it('lets the ice of Bell Frost ring softly under the drill, but not at every tile, on no other map, and not in the fight', () => {
   const dug: GameEvent = { kind: 'dug', x: 10, y: 60 };
   const [old, ice, moor] = [0, 1, 2].map((boss) => createGame(1, undefined, boss)) as [Game, Game, Game];
@@ -44,6 +50,17 @@ it('gives everything that a slam does a sound of its own', () => {
   expect(new Set(sounds).size).toBe(events.length);
   // This one comes with a slam, for every tile that had something in it.
   expect(soundOf({ kind: 'lost', what: 'Cobalt', ...at })).toBe('');
+});
+
+it('gives each sign and each blow of the Vise a sound of its own', () => {
+  const at = { x: 10, y: 525 };
+  const events: readonly GameEvent[] = [
+    ...(['bite', 'spit', 'grind', 'heat'] as const).map((attack) => ({ kind: 'bossWindup', attack }) as const),
+    { kind: 'jawsShut', ...at }, { kind: 'toothSpat', ...at }, { kind: 'toothBroke', ...at }, { kind: 'jawBroke', ...at },
+  ];
+  const sounds = events.map((event) => soundOf(event));
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(events.length);
 });
 
 it('gives every sign of the Keeper a sound of its own, and one to the rocks that break on its back', () => {

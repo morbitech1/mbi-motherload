@@ -11,14 +11,17 @@ import { KEEPER } from '../src/sim/keeper';
 import { loadGame, serialize } from '../src/sim/save';
 import { createGame, maxFuel, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
+import { across, backOf, HINGE, slotTop, VISE, type Bite, type Side } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
-import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until } from './helpers';
+import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, run, until, viseOf } from './helpers';
 import { enterKeeper, simulateKeeper, STYLES, type Style } from './keeperPilot';
 
 const EMPTY = { foam: 0, cap: 0, breach: 0 };
 /** As many as fit into the bay of a rig. */
 const FULL = { foam: MAX_ITEM_STACK, cap: MAX_ITEM_STACK, breach: MAX_ITEM_STACK } as const;
 const health = (g: Game): number => bossHealth(g).reduce((sum, share) => sum + share, 0) / bossHealth(g).length;
+
+type Place = readonly [x: number, y: number];
 
 /** A fight in an empty chamber, with a rig that nothing hurts. */
 function inFight(bossNumber = 0): Game {
@@ -37,6 +40,15 @@ function blast(g: Game, damage: number, seenBelow?: number): number {
   const { hp } = k;
   blastBoss(g, k.x, k.y, 1, damage, seenBelow);
   return hp - k.hp;
+}
+
+/** Opens the hinge of one jaw of the Vise, and returns where the rig stands in front of it. */
+function openHinge(g: Game, side: Side): Place {
+  const v = viseOf(g);
+  const bite: Bite = { first: side, meet: 20, gap: 1, cracked: side, crack: 4, shows: 0, guard: null, lag: 4, way: 12, crank: 4, stop: 0, grind: null, caught: false, opened: side };
+  for (const jaw of v.jaws) jaw.out = 13;
+  v.turn = { kind: 'hinge', left: VISE.hingeSeconds, side, bite, next: 99, last: null, heat: 0 };
+  return [across(side, backOf(v.jaws[side]) + HINGE.sticksOut + RIG.halfWidth), slotTop(bite, bite.crack) + VISE.slotRows - RIG.halfHeight];
 }
 
 describe('each charge that hurts a boss makes the next ones weaker', () => {
@@ -96,6 +108,22 @@ describe('each charge that hurts a boss makes the next ones weaker', () => {
     first.place = { kind: 'hang' };
     const last = c.bells.at(-1);
     if (last) expect(hit(last)).toBeCloseTo(140 * 0.65 * CHOIR.blastShare);
+  });
+
+  it('also at the hinge of the other jaw of the Vise, but not if it hits the teeth', () => {
+    const g = inFight(bossAt('vise'));
+    const v = viseOf(g);
+    const hit = (x: number, y: number): readonly number[] => {
+      const before = v.jaws.map(({ hp }) => hp);
+      v.braced = 0;
+      blastBoss(g, x, y, 1, BREACH_DAMAGE);
+      return v.jaws.map(({ hp }, side) => (before[side] ?? 0) - hp);
+    };
+    v.turn = { kind: 'rest', left: 9 };
+    expect(hit(v.jaws[0].out, FLOOR - 1)).toEqual([0, 0]);
+    expect(g.events).toContainEqual({ kind: 'hitWasted', why: expect.stringMatching(/hinge/) });
+    expect(hit(...openHinge(g, 0))).toEqual([expect.closeTo(140 * VISE.blastShare), 0]);
+    expect(hit(...openHinge(g, 1))).toEqual([0, expect.closeTo(140 * 0.65 * VISE.blastShare)]);
   });
 
   it('but a slam does not, and never gets weaker', () => {
@@ -191,8 +219,6 @@ describe('a save in the middle of a fight', () => {
   });
 });
 
-type Place = readonly [x: number, y: number];
-
 /**
  * Sets every charge of a full bay on the boss, one after the other, and never drills. `placeOf` says where the next one
  * hits, or null while none would. Nothing hurts this rig, so no driver gets more out of the charges.
@@ -250,6 +276,15 @@ describe('ten breaching charges and ten blast caps that all hit', () => {
     });
     expect(hits).toBe(ALL);
     expect(left).toBeGreaterThan(3 / 5);
+  });
+
+  it('leave more than two thirds of the Vise, and break neither jaw', () => {
+    const g = createGame(1, undefined, bossAt('vise'));
+    const v = viseOf(g);
+    const { hits, left } = bombard(g, () => (v.mode === 'fighting' ? openHinge(g, 0) : null));
+    expect(hits).toBe(ALL);
+    expect(left).toBeGreaterThan(2 / 3);
+    expect(v.jaws[0].hp).toBeGreaterThan(0);
   });
 });
 

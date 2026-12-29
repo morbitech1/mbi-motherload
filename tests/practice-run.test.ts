@@ -10,7 +10,7 @@ import { loadGame, saveGame } from '../src/sim/save';
 import { createGame, maxFuel, maxHull, wreck, type Game, type WreckCause } from '../src/sim/state';
 import { collectSave, sealSave } from '../src/sim/transfer';
 import { openPage } from '../src/ui/slot';
-import { makeStore, putInCell } from './helpers';
+import { bossAt, makeStore, putInCell } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
 const { begin, button, currentGame, menuTitle, play, playUntil, reload, tap } = await import('./page');
@@ -165,8 +165,8 @@ describe('where practice is', () => {
   });
 
   it('lets the driver choose among the bosses and strengths met, and begins with the boss of the map to play next', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(4), lastMap: 'choir' });
-    noteMeeting(localStorage, createGame(3, undefined, 4));
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(4), keeper: { wins: 2, strengths: 2 } }, lastMap: 'choir' });
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     reload('kill');
     button('practice').click();
     expect(menuTitle()).toBe('Practice: the Choir');
@@ -176,7 +176,7 @@ describe('where practice is', () => {
     button('strength-1').click();
     expect(chosenStrength()).toBe('1');
     button('strength-2').click();
-    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Keeper']);
+    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Vise', 'BossThe Keeper']);
     button('boss').click();
     // The driver has met the Listener only once.
     expect([menuTitle(), has('strength-1'), has('rig')]).toEqual(['Practice: the Listener', false, false]);
@@ -201,7 +201,7 @@ describe('where practice is', () => {
   });
 
   it('is about the boss of the run, also in a run from when there were two bosses', () => {
-    // By today's count, number 5 would be the Listener at its second meeting.
+    // By today's count, number 5 would be the Choir at its second strength.
     expect(meet(5, 2).boss.kind).toBe('choir');
     lose('choir');
     expect(button('practice').textContent).toContain('Practice against the Choir');

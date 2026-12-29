@@ -2,13 +2,14 @@ import { FUSE_SECONDS, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
 import { countBlast, fadedDamage } from './blasts';
 import { CAP_DAMAGE } from '../data/items';
-import { bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
-import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Danger, type Platform } from './arena';
-import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
-import { createListener, hear, isBait, isFrantic, listenerBlast, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
-import type { Charge, Game } from './state';
+import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
+import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, type Danger, type Platform } from './arena';
+import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
+import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, stepListener, type Listener, type Noise } from './listener';
+import type { Charge, DigDirection, Game } from './state';
+import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, wholeSides, type Vise } from './vise';
 
-export type Boss = Keeper | Choir | Listener;
+export type Boss = Keeper | Choir | Listener | Vise;
 
 export function createBoss(number: number, kinds?: number): Boss {
   const kind = bossKind(number, kinds);
@@ -16,6 +17,7 @@ export function createBoss(number: number, kinds?: number): Boss {
     case 'keeper': return createKeeper(number, kinds);
     case 'choir': return createChoir(number, kinds);
     case 'listener': return createListener(number, kinds);
+    case 'vise': return createVise(number, kinds);
     default: {
       const _exhaustive: never = kind;
       return _exhaustive;
@@ -29,6 +31,7 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
     case 'keeper': return keeperPlatforms(boss);
     case 'choir': return choirPlatforms(boss, isSlamming);
     case 'listener': return listenerPlatforms(boss);
+    case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -42,6 +45,7 @@ export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
     case 'keeper': return shellAt(boss, x);
     case 'choir': return outlinesAt(boss, x);
     case 'listener': return listenerPlatforms(boss);
+    case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -66,6 +70,8 @@ export function chargeLimit(g: Game, y: number): number {
     case 'choir': return row;
     // It can come up anywhere. It is blind, but it hears a charge that falls for long, and one from the shaft above.
     case 'listener': return boss.mode === 'fighting' && !isInArena(g) ? CEILING : row;
+    // Only a rig that broke into a jaw can set a charge at its hinge.
+    case 'vise': return FLOOR;
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -73,9 +79,39 @@ export function chargeLimit(g: Game, y: number): number {
   }
 }
 
-/** Something in the chamber was loud, at this place and with the ground at this row. Only the Listener cares. */
-export function makeNoise(g: Game, what: Noise, x: number, row: number): void {
-  if (g.boss.kind === 'listener') hear(g, g.boss, what, x, row);
+/** Something in the chamber was loud, at this place and with the ground at this row. It began `since` seconds ago. Only the Listener cares. */
+export function makeNoise(g: Game, what: Noise, x: number, row: number, since = 0): void {
+  if (g.boss.kind === 'listener') hear(g, g.boss, what, x, row, since);
+}
+
+/** Whether a rig in the middle of a charge would run into one of these with its next bit of way. It gets away from one that it is in already. */
+const runsInto = (bodies: readonly Body[], x: number, y: number, dir: -1 | 1): boolean =>
+  bodies.some(({ left, right, top, bottom }) => ((left + right) / 2 - x) * dir > 0
+    && x + RIG.halfWidth > left && x - RIG.halfWidth < right && y + RIG.halfHeight > top + 0.01 && y - RIG.halfHeight < bottom - 0.01);
+
+/**
+ * What a charging rig meets on the boss, asked before each bit of its way. x and y are where its middle would be then.
+ * `stop` ends the charge where the rig is, and says why. After `through`, the rig goes on, whatever the ground there is.
+ * A boss can also put the rig somewhere else, and that ends the charge too.
+ */
+export function chargeBoss(g: Game, x: number, y: number, dir: -1 | 1): 'stop' | 'through' | null {
+  const { boss } = g;
+  if (boss.mode !== 'fighting') return null;
+  const stopAt = (bodies: readonly Body[], what: string): 'stop' | null => {
+    if (!runsInto(bodies, x, y, dir)) return null;
+    g.events.push({ kind: 'cutStopped', why: `${what} does not give way` });
+    return 'stop';
+  };
+  switch (boss.kind) {
+    case 'keeper': return stopAt([keeperBody(boss)], 'The Keeper');
+    case 'choir': return stopAt(wholeBells(boss).map(bellBody), 'The bell');
+    case 'listener': return stopAt(listenerBody(boss), 'The Listener');
+    case 'vise': return chargeVise(g, boss, x, y, dir);
+    default: {
+      const _exhaustive: never = boss;
+      return _exhaustive;
+    }
+  }
 }
 
 /** Whether the boss is on its way to swallow this charge. Its fuse waits for that. */
@@ -87,6 +123,7 @@ function dangersOf(g: Game): readonly Danger[] {
     case 'keeper': return keeperDangers(g, boss);
     case 'choir': return choirDangers(g, boss);
     case 'listener': return listenerDangers(g, boss);
+    case 'vise': return viseDangers(g, boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -118,7 +155,15 @@ export function dangerAt(g: Game, last: Aim | null = null): Aim | null {
 }
 
 /** Whether the rig stands on a boss that its drill hurts. */
-export const canDrillBoss = (g: Game): boolean => g.rig.onBoss && g.boss.mode === 'fighting';
+export const canDrillBoss = (g: Game): boolean => g.rig.onBoss && g.boss.mode === 'fighting' && g.boss.kind !== 'vise';
+
+/** Which way the drill turns because it hurts a boss, or null. */
+export function drillsBoss(g: Game): DigDirection | null {
+  const { boss, rig } = g;
+  if (canDrillBoss(g)) return 'down';
+  if (boss.kind !== 'vise' || boss.mode !== 'fighting' || !isAtHinge(g, boss)) return null;
+  return rig.facing < 0 ? 'left' : 'right';
+}
 
 /** What is left of the boss, as shares from 0 to 1. A boss of several parts has one for each. */
 export function bossHealth(g: Game): readonly number[] {
@@ -127,6 +172,7 @@ export function bossHealth(g: Game): readonly number[] {
     case 'keeper': return [boss.hp / keeperHealth(bossNumber, bossKinds)];
     case 'choir': return boss.bells.map((bell) => bell.hp / bellHealth(bossNumber, bossKinds));
     case 'listener': return [boss.hp / listenerHealth(bossNumber, bossKinds)];
+    case 'vise': return boss.jaws.map((jaw) => jaw.hp / jawHealth(bossNumber, bossKinds));
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -141,12 +187,16 @@ export function isHalfBeaten(g: Game): boolean {
     case 'keeper': return isEnraged(g, boss);
     case 'choir': return wholeBells(boss).length < boss.bells.length;
     case 'listener': return isFrantic(g, boss);
+    case 'vise': return isWorn(g, boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
     }
   }
 }
+
+/** Whether only one jaw of the Vise is left. That one has rules of its own, and a message says them. */
+export const isOnLastJaw = ({ boss }: Game): boolean => boss.kind === 'vise' && wholeSides(boss).length === 1;
 
 /** Whether a charge set now would do nothing to the boss. Its health bar is gray then. */
 export const wouldWasteCharge = (g: Game): boolean =>
@@ -158,6 +208,7 @@ function blastHit(g: Game, x: number, y: number, radius: number, damage: number)
     case 'keeper': return keeperBlast(g, boss, x, y, radius, damage);
     case 'choir': return choirBlast(g, boss, x, y, radius, damage);
     case 'listener': return listenerBlast(g, boss, x, y, radius, damage);
+    case 'vise': return viseBlast(g, boss, x, y, radius, damage);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -191,6 +242,7 @@ export function slamBoss(g: Game, row: number): void {
   if (boss.mode !== 'fighting') return;
   g.events.push({ kind: 'bossSlammed', x: rig.x, y: row });
   if (boss.kind === 'choir') { slamBell(g, boss, row); return; }
+  if (boss.kind === 'vise') { g.events.push({ kind: 'hitWasted', why: 'It does not feel that. Only its hinges are soft' }); return; }
   // To the others, this is one more blast. They brace, so nobody can hammer them.
   // But it is no charge. So it stays as strong as it is, and the next charge does too.
   if (boss.braced > 0) g.events.push({ kind: 'hitWasted', why: `The ${bossName(g.bossNumber, g.bossKinds)} is braced` });
@@ -207,6 +259,7 @@ export function stepBoss(g: Game, drilling: boolean, dt: number): void {
     case 'keeper': stepKeeper(g, boss, drilling, dt); return;
     case 'choir': stepChoir(g, boss, drilling, dt); return;
     case 'listener': stepListener(g, boss, drilling, dt); return;
+    case 'vise': stepVise(g, boss, dt); return;
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;

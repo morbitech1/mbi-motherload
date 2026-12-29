@@ -1,14 +1,14 @@
 import { pick } from '../util';
 
 /** The maps of the bosses open in this order. A new one goes at the end. */
-export const BOSS_KINDS = ['keeper', 'choir', 'listener'] as const;
+export const BOSS_KINDS = ['keeper', 'choir', 'listener', 'vise'] as const;
 export type BossKind = (typeof BOSS_KINDS)[number];
 
 /** Comes after "the" in every text. */
-export const BOSS_NAMES: Readonly<Record<BossKind, string>> = { keeper: 'Keeper', choir: 'Choir', listener: 'Listener' };
+export const BOSS_NAMES: Readonly<Record<BossKind, string>> = { keeper: 'Keeper', choir: 'Choir', listener: 'Listener', vise: 'Vise' };
 
 /** Echoes for a win over each boss at the first strength. */
-const PAY: Readonly<Record<BossKind, number>> = { keeper: 500, choir: 750, listener: 1_000 };
+const PAY: Readonly<Record<BossKind, number>> = { keeper: 500, choir: 750, listener: 1_000, vise: 1_250 };
 /** Each strength above the first pays this much more of that. */
 const PAY_STEP = 0.25;
 /** The same from when the bosses came in turn: for the first win, for the second, and for every one after that. */

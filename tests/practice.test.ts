@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
-import { BOSS_KINDS, ROUNDS } from '../src/data/bosses';
+import { bossKind, BOSS_KINDS, ROUNDS } from '../src/data/bosses';
 import { PART_IDS } from '../src/data/parts';
 import { hurtBell } from '../src/sim/choir';
 import { practiceGame } from '../src/sim/practice';
@@ -58,6 +58,8 @@ describe('the page with ?practice=choir', () => {
     button('boss').click();
     expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Listener', true, true]);
     button('boss').click();
+    expect([menuTitle(), tells('Perfect pitch'), tells('Short cut')]).toEqual(['Practice: the Vise', true, true]);
+    button('boss').click();
     expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
     // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
     button('strength-2').click();
@@ -109,6 +111,8 @@ describe('the page with ?practice=choir', () => {
       expect(screen()).toContain('The Choir shook the rig to pieces.');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Listener');
+      button('boss').click();
+      expect(menuTitle()).toBe('Practice: the Vise');
       button('boss').click();
       expect(menuTitle()).toBe('Practice: the Keeper');
       const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];
@@ -226,6 +230,7 @@ describe('the address', () => {
     expect(practiceBoss('?practice=keeper')).toBe(0);
     expect(practiceBoss('?practice=choir')).toBe(1);
     expect(practiceBoss('?practice=listener')).toBe(2);
+    expect(practiceBoss('?practice=vise')).toBe(3);
     expect(practiceBoss('?a=1&practice=choir')).toBe(1);
     for (const search of ['', '?', '?practice', '?practice=', '?practice=quill', '?practice=1', '?keeper']) expect(practiceBoss(search), search).toBeNull();
   });
@@ -258,11 +263,11 @@ describe('the store for practice', () => {
 });
 
 describe('the rig for practice', () => {
-  it.each([0, 1, 2, 3, 4, 5])('stands right above the chamber with the parts for boss %i, and digs into it in seconds', (number) => {
+  it.each([0, 1, 2, 3, 4, 5, 6, 7])('stands right above the chamber with the parts for boss %i, and digs into it in seconds', (number) => {
     const g = practiceGame(1, number);
     for (const id of PART_IDS) expect(g.upgrades[id]).toBe(4);
     expect([g.rig.fuel, g.rig.hull]).toEqual([maxFuel(g), maxHull(g)]);
-    expect(g.items.fork > 0).toBe(number % 3 === 1);
+    expect(g.items.fork > 0).toBe(bossKind(number) === 'choir');
     const events = run(g, 6, { down: true });
     expect(g.boss.mode).toBe('fighting');
     // Only what is about the boss, and no bonus for the way down.

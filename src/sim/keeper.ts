@@ -2,7 +2,7 @@ import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { signId } from '../data/radio';
 import { approach, clamp, pick } from '../util';
-import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game, type Rig } from './state';
 
 export const KEEPER = {
@@ -143,6 +143,9 @@ export function hurtKeeper(g: Game, k: Keeper, amount: number): void {
   }
 }
 
+export const keeperBody = ({ x, y }: Keeper): Body =>
+  ({ left: x - KEEPER.halfWidth, right: x + KEEPER.halfWidth, top: y - KEEPER.halfHeight, bottom: y + KEEPER.halfHeight });
+
 /** A Keeper that was beaten in the air falls to the floor. */
 export function dropKeeper(k: Keeper, dt: number): void {
   if (k.y >= REST_Y) return;
@@ -154,7 +157,7 @@ export function dropKeeper(k: Keeper, dt: number): void {
 
 /** What a blast here does to the Keeper. Null if it does not reach it, which is one tile outside the blast square. */
 export function keeperBlast(g: Game, k: Keeper, x: number, y: number, radius: number, damage: number): BlastHit | null {
-  const body = { left: k.x - KEEPER.halfWidth, right: k.x + KEEPER.halfWidth, top: k.y - KEEPER.halfHeight, bottom: k.y + KEEPER.halfHeight };
+  const body = keeperBody(k);
   if (blastGap(x, y, body) > radius + 1) return null;
   return {
     top: body.top,
@@ -415,9 +418,15 @@ function release(g: Game, k: Keeper, attack: Windup): Attack {
   }
 }
 
-/** Moves the body up or down, with the rig that stands on it. */
+/** Moves the body up or down, with the rig that stands on it. A charge over its back ends when it jumps, or it would jump into the rig. */
 function lift(g: Game, k: Keeper, y: number): void {
-  if (g.rig.onBoss) g.rig.y += y - k.y;
+  const { rig } = g;
+  const isOnBack = Math.abs(rig.x - k.x) < KEEPER.halfWidth && Math.abs(k.y - KEEPER.halfHeight - rig.y - RIG.halfHeight) < 0.35;
+  if (rig.action.kind === 'charging' && y < k.y && isOnBack) {
+    g.events.push({ kind: 'cutStopped', why: 'The Keeper jumped' });
+    Object.assign(rig, { action: { kind: 'free' }, y: k.y - KEEPER.halfHeight - RIG.halfHeight, grounded: true, onBoss: true });
+  }
+  if (rig.onBoss) rig.y += y - k.y;
   k.y = y;
 }
 

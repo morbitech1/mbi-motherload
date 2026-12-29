@@ -664,6 +664,17 @@ describe('the ways to fight the Keeper', () => {
     ['higher than the spines there', stepping(0.4, 1.5)], ['into the gap at the wall', stepping(0.24, 0.4, {}, true)],
   ])('does not win by a step over the edge at any sign, %s', (_, style) => { expect(wins(style)).toBeLessThanOrEqual(4); });
   it('does not win by drilling through all spines at the edge of its back, with an eye only for the dust', () => { expect(wins(STYLES.edge)).toBeLessThanOrEqual(4); });
+  it('does not win by leaving with Short cut at every sign, even for a driver who does the right thing while that is not ready', () => {
+    const cutter: Style = { ...STYLES.careful, cuts: { way: 'out', at: ['spines', 'half', 'crouch', 'dust'] } };
+    let cuts = 0;
+    const won = Array.from({ length: 12 }, (_, i) => {
+      const g = enterKeeper(i + 1, 4);
+      g.bossesBeaten = 3;
+      return simulateKeeper(g, cutter, 300, () => { cuts += g.events.filter(({ kind }) => kind === 'cut').length; }).won;
+    }).filter(Boolean).length;
+    expect(cuts).toBeGreaterThan(12);
+    expect(won).toBeLessThanOrEqual(4);
+  });
   it('wins about two of three times for a driver who does what each sign asks for', () => {
     const won = wins(STYLES.careful);
     expect(won).toBeGreaterThanOrEqual(10);

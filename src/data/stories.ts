@@ -24,7 +24,7 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'Quill has started to write the notes down. "It is the same song every time," they say. "I caught myself humming it at lunch." Your next claim is already on the board.',
   ]],
   listener: [[
-    'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber.',
+    'The throat goes slack, and the loose ground settles around it. The dust sinks. For the first time, your lamp reaches the far wall of the chamber. One of its teeth is now on the front of your rig.',
     'It kept what it caught. You count a church bell, two alarm clocks, a brass horn, and a dispatch radio with a cracked dial. The radio still works.',
     'You hold the microphone to it. It plays old calls, one after the other, all of them from Quill and none of them answered. Quill is quiet for a long time. "So somebody did listen," they say.',
     'Tallow & Finch files the claim as empty and asks for the church bell. Bellwether has the next one ready. "The surveyors measured the chamber twice," Bellwether says. "The second time, it was narrower."',
@@ -32,10 +32,20 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'It sinks back into the loose ground, and the rumble stops for good. You switch off the drill and hear nothing at all.',
     '"It learned nothing," Quill says. "It still comes when you knock." Bellwether has your next claim ready, and it is already humming.',
   ]],
+  vise: [[
+    'The last hinge snaps, and both jaws hang still. The dust sinks. The surveyors were right both times. The chamber is forty tiles wide, whenever it is open.',
+    'Behind the broken teeth lies what it bit off over the years. There are drill bits, lamp posts, and the back half of a tow truck. The door has the name of your company on it.',
+    '"So it did go underground once," Quill says. Bellwether says nothing for a while. "It never came back," they say. "After that, we made the rule."',
+    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money.',
+    'Bellwether has the next claim ready. "The surveyors dropped a stone into this one," they say. "They are still waiting for the sound."',
+  ], [
+    'The last hinge snaps, and the walls are only walls again. You measure the chamber yourself. It is forty tiles wide.',
+    '"Write it down quickly," Quill says. Bellwether has your next claim ready, and it is already humming.',
+  ]],
 };
 
 /** Stands over every page but the last. */
-export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept' };
+export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept', vise: 'What it bit off' };
 
 export const bossStory = (number: number, kinds?: number, beatenBefore?: number): readonly string[] =>
   pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds, beatenBefore)));
