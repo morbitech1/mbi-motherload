@@ -395,9 +395,9 @@ describe('a driver who waits in the orange row', () => {
     ['of both jaws', {}], ['with teeth that slide', { isWorn: true }], ['of the last jaw', { isLast: true }],
     ['at strength 4', { round: 3 }], ['of the last jaw at strength 4', { round: 3, isLast: true }], ['with a full bay', { isFull: true }],
     ['close to a wall', { fromWall: 5 }], ['of the last jaw, 10 tiles from its wall', { isLast: true, fromWall: 10 }], ['of the last jaw, 5 tiles from its wall', { isLast: true, fromWall: 5 }],
-  ] as const)('gets to a late light in a bite %s, also if it takes them 0.8 seconds to see it and to pick a way', (_, kind) => {
-    // The jaws stop for another time in each bite, so a few come sooner. It is 38 of 40 or more now, and two less are still fine.
-    expect(inTime(lateLights(kind), 0.8)).toBeGreaterThanOrEqual(0.9);
+  ] as const)('gets to a late light in a bite %s, also if it takes them a second to see it and to pick a way', (_, kind) => {
+    // The jaws stop for another time in each bite, so a few come sooner.
+    expect(inTime(lateLights(kind), 1)).toBeGreaterThanOrEqual(0.9);
   });
 
   it('sees it with the same way left to the teeth of the last jaw, also close to its wall', () => {
@@ -477,6 +477,39 @@ describe('a driver who waits in the orange row', () => {
       const events = follow(g, bite, 'gap', 1);
       expect([isCrackLit(bite), count(events, 'toothCracked')], `${far} tiles`).toEqual([isLit, isLit ? 1 : 0]);
     }
+  });
+
+  it('sees no light of the last jaw in a bite if they are not in the white one before its teeth are close', () => {
+    for (const [far, isLit] of [[9, true], [7.5, true], [6.5, false], [3, false]] as const) {
+      const { g, v } = meet();
+      v.jaws[1].hp = 0;
+      const bite = biteFor({ first: 0, gap: 3, meet: g.rig.x, way: 1, crank: 99 });
+      bite.shows = g.rig.x - RIG.halfWidth - VISE.rest - 10;
+      close(v, bite);
+      const isClose = (): boolean => g.rig.x - RIG.halfWidth - v.jaws[0].out <= far;
+      const outside = middleOf(bite, bite.gap) + VISE.slotRows;
+      g.rig.y = outside;
+      hold(g, outside, 5, {}, isClose);
+      expect([isClose(), isCrackLit(bite)]).toEqual([true, false]);
+      g.rig.y = middleOf(bite, bite.gap);
+      const events = follow(g, bite, 'gap', 5, () => v.turn.kind === 'part');
+      expect(count(events, 'toothCracked'), `${far} tiles`).toBe(isLit ? 1 : 0);
+      // The white light keeps them safe all the same.
+      expect(events.filter((e) => e.kind === 'hurt')).toEqual([]);
+    }
+  });
+
+  it('still gets that light close to the wall of the last jaw, where its teeth are close from the start', () => {
+    const { g, v } = meet(1, 7.5);
+    v.jaws[1].hp = 0;
+    const bite = biteFor({ first: 0, gap: 3, meet: VISE.leastWay, way: 0.1, crank: 0.5 });
+    bite.shows = VISE.leastWay - VISE.rest - 10;
+    close(v, bite);
+    // It is just outside of the white light when the jaw comes.
+    g.rig.y = middleOf(bite, bite.gap) + VISE.slotRows / 2 + 0.1;
+    hold(g, g.rig.y, 0.05);
+    expect(isCrackLit(bite)).toBe(false);
+    expect(count(follow(g, bite, 'gap', 5, () => v.turn.kind === 'part'), 'toothCracked')).toBe(1);
   });
 
   it('hears nothing like that if the light is there from the start, or if it never comes', () => {

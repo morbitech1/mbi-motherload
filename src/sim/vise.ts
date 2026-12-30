@@ -775,7 +775,11 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
   const wasLit = isCrackLit(bite);
   const step = Math.min(bite.crank, VISE.speed * haste(g, v) * dt);
   bite.way += step;
-  if (isHidden) bite.shows = Math.max(bite.shows, bite.way + LATER);
+  if (isHidden && bite.shows < NEVER) {
+    // Whoever gets there too late waits for the next bite. Otherwise, it would be best to stay out of the light until the teeth are close.
+    const left = tilesTo(bite.first, bite, across(bite.first, bite.meet));
+    bite.shows = left < VISE.lateTiles[0] - 1 ? NEVER : Math.max(bite.shows, bite.way + LATER);
+  }
   // The teeth are at a rig close to their wall long before the jaws meet, so it sees the light sooner.
   else if (bite.shows < NEVER && tilesTo(bite.cracked, bite, across(bite.cracked, g.rig.x)) <= VISE.lateTiles[0]) bite.shows = Math.min(bite.shows, bite.way);
   bite.crank -= step;
