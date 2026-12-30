@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { Spread } from './tests/spread.ts';
 
 // Goes into index.html, for the reports that players send. GitHub gives the commit when it builds the game.
 process.env['VITE_COMMIT'] ??= 'local';
@@ -11,5 +12,6 @@ export default defineConfig({
     testTimeout: 30_000,
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    sequence: { sequencer: Spread },
   },
 });
