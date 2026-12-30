@@ -55,6 +55,15 @@ export function reload(how: 'close' | 'kill' = 'close'): void {
 /** The map that the player has chosen in practice. */
 export const chosenMap = (): string | null => document.querySelector<HTMLElement>('#screen .map.selected button')?.dataset['key']?.slice('map-'.length) ?? null;
 
+/** Whether the start in practice does something. */
+export const starts = (): boolean => button('start').getAttribute('aria-disabled') === null;
+
+/** What the start in practice waits for, as a screen reader has it. */
+export function tip(): string | null {
+  const id = button('start').getAttribute('aria-describedby');
+  return id === null ? null : document.getElementById(id)?.textContent ?? 'missing';
+}
+
 /** Lets the page run for some seconds of game time. */
 export function play(seconds: number): void {
   for (let t = 0; t < seconds; t += 1 / 60) {

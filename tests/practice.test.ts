@@ -33,10 +33,9 @@ for (const [key, value] of stored()) STORED.set(key, value);
 window.history.replaceState(null, '', '/?practice=choir');
 // The page reads the address while it loads.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, chosenMap, currentGame, down, menuTitle, play, tap } = await import('./page');
+const { begin, button, chosenMap, currentGame, down, menuTitle, play, starts, tap, tip } = await import('./page');
 
 const screen = (): string => document.querySelector('#screen')?.textContent ?? '';
-const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
 /** Whether an achievement is on the screen, or waits for a place there. */
 const hasBanner = (): boolean => !document.querySelector<HTMLElement>('#banner')!.hidden;
 const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell of c.bells) hurtBell(currentGame(), c, bell, 1e6); };
@@ -44,8 +43,8 @@ const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell
 describe('the page with ?practice=choir', () => {
   it('opened on the practice menu with the map of that boss, waits for a strength, and says that nothing counts', () => {
     expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
-    expect([has('start'), document.querySelector('.strength-row .chosen')]).toEqual([false, null]);
-    expect(screen()).toContain('Choose a strength to start.');
+    expect([starts(), document.querySelector('.strength-row .chosen')]).toEqual([false, null]);
+    expect(tip()).toBe('Choose a strength to start.');
     expect(screen()).toContain('Nothing counts here, and your save stays as it is.');
   });
 
@@ -115,11 +114,14 @@ describe('the page with ?practice=choir', () => {
       wreck(currentGame(), 'choir');
       play(3);
       expect(screen()).toContain('The Choir shook the rig to pieces.');
-      expect([has('start'), document.querySelector('.strength-row .chosen')?.textContent]).toEqual([true, '1']);
+      expect([starts(), document.querySelector('.strength-row .chosen')?.textContent]).toEqual([true, '1']);
       button('map-keeper').click();
-      // It is about the last try, and the next one is something else.
-      expect(screen()).not.toContain('The Choir shook the rig to pieces.');
+      // The line about the last try stays, or the menu would move. The next one is something else.
+      expect(screen()).toContain('The Choir shook the rig to pieces.');
       expect([chosenMap(), button('start').textContent]).toEqual(['keeper', 'Start']);
+      button('map-choir').click();
+      expect([chosenMap(), button('start').textContent]).toEqual(['choir', 'Try again']);
+      button('map-keeper').click();
       const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];
       for (const [i, line] of says.entries()) {
         button(`strength-${i + 1}`).click();

@@ -34,7 +34,7 @@ import { mapsView, openCard, type MapChoice } from './ui/maps';
 import { MenuHost, type MenuView } from './ui/menu';
 import { Moves } from './ui/moves';
 import { perksView } from './ui/perks';
-import { everyBoss, metAs, practiceBoss, practiceStore, practiceView, settled, type Practice, type PracticeChoice } from './ui/practice';
+import { everyBoss, isAgain, metAs, practiceBoss, practiceStore, practiceView, settled, type LastTry, type Practice, type PracticeChoice } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { shieldText } from './ui/shield';
@@ -321,8 +321,7 @@ function startPractice(p: Practice): void {
 }
 
 /** Takes the place of the title in practice, with the chosen map behind it. */
-function showPractice(p: Practice, note?: string): void {
-  let said = note;
+function showPractice(p: Practice, last?: LastTry): void {
   let chosen = p;
   const choose = (next: Practice): void => {
     practice = chosen = { ...next, ...settled(toPractice(), next) };
@@ -334,15 +333,14 @@ function showPractice(p: Practice, note?: string): void {
   radio.clear();
   choose(p);
   openMenu(() => practiceView({
-    practice: chosen, met: toPractice(), note: said,
+    practice: chosen, met: toPractice(), last,
     choose: (next) => {
       choose(next);
-      said = undefined;
       menu.refresh();
     },
     start: () => startPractice(chosen),
-    controls: () => openMenu(() => controlsView(() => showPractice(chosen))),
-    feedback: feedbackButton(`Practice menu. ${said ?? ''}`.trim(), () => showPractice(chosen, said)),
+    controls: () => openMenu(() => controlsView(() => showPractice(chosen, last))),
+    feedback: feedbackButton(isAgain(chosen, last) ? `Practice menu. ${last.result}` : 'Practice menu.', () => showPractice(chosen, last)),
     onClose: asked === null ? p.leave : undefined,
     leaveText: asked === null ? 'Back' : 'Back to the real game',
   }));
@@ -993,9 +991,9 @@ function drainEvents(): boolean {
       case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show(landingAdvice(landing)); break;
       case 'bossFell':
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
-        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
+        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, { ...tried, result: `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.` }));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`))); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, { ...tried, result: `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}` }))); break;
       default: break;
     }
   }

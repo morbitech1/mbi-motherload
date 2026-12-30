@@ -2,10 +2,10 @@ import { BOSS_KINDS, ROUNDS, type BossKind } from '../data/bosses';
 import { PART_IDS, PARTS } from '../data/parts';
 import type { Met, Parts } from '../sim/met';
 import type { SaveStore } from '../sim/save';
-import { h } from './dom';
-import { choiceCard, lockedCard, strengthRow } from './maps';
+import { h, roomyText, withTip } from './dom';
+import { aboutStrength, choiceCard, lockedCard, strengthRow } from './maps';
 import type { MenuView } from './menu';
-import { SIDE_KEY, STEERING_KEY } from './touch';
+import { SIDE_KEY, STEERING_KEY, usesTouch } from './touch';
 import { TURN_KEYS } from './turnHint';
 import { ZOOM_KEY } from './zoom';
 
@@ -35,6 +35,12 @@ export interface PracticeChoice {
   readonly strength: number | null;
 }
 
+/** The last try since the player came to this menu, and what came of it. */
+export interface LastTry extends PracticeChoice {
+  readonly isOwnRig: boolean;
+  readonly result: string;
+}
+
 /** What the player practices, and where that came from. */
 export interface Practice extends PracticeChoice {
   /** Whether the parts are those from the last fight with this boss, if the game remembers them. */
@@ -44,6 +50,10 @@ export interface Practice extends PracticeChoice {
   /** Goes back to where the player came from. */
   readonly leave: () => void;
 }
+
+/** Whether a start now is another try at the same fight. */
+export const isAgain = (now: Practice, last: LastTry | undefined): last is LastTry =>
+  last !== undefined && last.map === now.map && last.strength === now.strength && last.isOwnRig === now.isOwnRig;
 
 /** For the address, which offers every boss at every strength. */
 export const everyBoss = (met: readonly Met[]): readonly Met[] =>
@@ -67,8 +77,7 @@ export interface PracticeHooks {
   readonly practice: Practice;
   /** The bosses to choose from. */
   readonly met: readonly Met[];
-  /** What came of the last try. */
-  readonly note: string | undefined;
+  readonly last: LastTry | undefined;
   readonly choose: (next: Practice) => void;
   /** Runs on Escape. */
   readonly onClose: (() => void) | undefined;
@@ -79,34 +88,54 @@ export interface PracticeHooks {
   readonly leaveText: string;
 }
 
-/** The maps, then the strengths, then the start. It only comes when the player has chosen both, and its place is free until then. */
-export function practiceView({ practice, met, note, choose, start, controls, feedback, onClose, leaveText }: PracticeHooks): MenuView {
-  const { map, strength, isOwnRig, leave } = practice;
-  const open = openOn(met, map);
-  const parts = metAs(met, map)?.parts ?? null;
-  const items = map === 'choir' ? 'jerrycans, weld foam, charges, and tuning forks' : 'jerrycans, weld foam, and charges';
+/** What is still to choose, or null. */
+function waitsFor({ map, strength }: PracticeChoice): string | null {
   const missing = [map === null ? 'a map' : '', strength === null ? 'a strength' : ''].filter(Boolean).join(' and ');
+  return missing === '' ? null : `Choose ${missing} to start.`;
+}
+
+function strengthLine(met: readonly Met[], choice: PracticeChoice): string {
+  // A phone shows no tip before a tap, so it says the same here.
+  const waits = usesTouch() ? waitsFor(choice) : null;
+  const open = openOn(met, choice.map);
+  return aboutStrength(choice.strength, waits ?? (choice.map !== null && open < ROUNDS ? `To practice against strength ${open + 1}, meet it in a run.` : ''));
+}
+
+/** What the player gets for a fight on this map. */
+function rigLine(met: readonly Met[], map: BossKind | null, isOwnRig: boolean): string {
+  if (map === null) return '';
+  const parts = metAs(met, map)?.parts;
+  return `You get ${map === 'choir' ? 'jerrycans, weld foam, charges, and tuning forks' : 'jerrycans, weld foam, and charges'}. ${parts && isOwnRig ? `The tiers of your parts: ${tiersOf(parts)}.` : 'Every part of your rig has tier 5.'} Your permanent upgrades count too.`;
+}
+
+/**
+ * The maps, then the strengths, and the buttons at the bottom. The start is gray until the player has chosen both.
+ * Everything that a choice can bring has its place from the beginning, so nothing moves.
+ */
+export function practiceView({ practice, met, last, choose, start, controls, feedback, onClose, leaveText }: PracticeHooks): MenuView {
+  const { map, strength, isOwnRig, leave } = practice;
+  const maps = met.map(({ kind }) => kind);
+  const open = openOn(met, map);
+  const hasParts = Boolean(metAs(met, map)?.parts);
+  const waits = waitsFor(practice);
+  const choices = [null, ...maps].flatMap((on) => [null, ...Array(ROUNDS).keys()].filter((i) => i === null || i < openOn(met, on)).map((i) => ({ map: on, strength: i })));
   return {
     title: 'Practice', className: 'maps practice', onClose,
     body: [
-      note ? h('p', {}, note) : null,
-      h('div', { class: 'map-list' }, ...BOSS_KINDS.map((kind) => (metAs(met, kind)
+      last ? h('p', {}, last.result) : null,
+      h('div', { class: 'map-list' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
         ? choiceCard(kind, kind === map, () => choose({ ...practice, map: kind }))
         : lockedCard(kind, h('span', { class: 'dim' }, 'Boss not met yet'))))),
       h('p', { class: 'row-name' }, 'Strength'),
-      strengthRow('strength', strength, open, map === null ? '' : `To practice against strength ${open + 1}, meet it in a run.`, (next) => choose({ ...practice, strength: next })),
-      h('div', { class: 'start-place' }, missing === ''
-        ? h('button', { class: 'wide primary', key: 'start', onClick: start }, note ? 'Try again' : 'Start')
-        : h('p', {}, `Choose ${missing} to start.`)),
-      parts
-        ? h('button', { class: 'wide choice', key: 'rig', onClick: () => choose({ ...practice, isOwnRig: !isOwnRig }) }, h('span', {}, 'Parts'), h('span', { class: 'price' }, isOwnRig ? 'As in your last fight' : 'All of tier 5'))
+      strengthRow('strength', strength, open, roomyText(strengthLine(met, practice), choices.map((it) => strengthLine(met, it))), (next) => choose({ ...practice, strength: next })),
+      met.some(({ parts }) => parts)
+        ? h('button', { class: 'wide choice', key: 'rig', disabled: !hasParts, onClick: () => choose({ ...practice, isOwnRig: !isOwnRig }) },
+          h('span', {}, 'Parts'), h('span', { class: 'price' }, hasParts && isOwnRig ? 'As in your last fight' : 'All of tier 5'))
         : null,
-      h('p', { class: 'dim' }, [
-        'Nothing counts here, and your save stays as it is.',
-        map === null ? '' : `You get ${items}. ${parts && isOwnRig ? `The tiers of your parts: ${tiersOf(parts)}.` : 'Every part of your rig has tier 5.'} Your permanent upgrades count too.`,
-        met.length < BOSS_KINDS.length ? 'Once you have met the boss of a map in a run, you can choose that map here.' : '',
-      ].filter(Boolean).join(' ')),
-      h('div', { class: 'side-by-side' },
+      h('p', { class: 'dim' }, `Nothing counts here, and your save stays as it is.${met.length < BOSS_KINDS.length ? ' A map opens here once you have met its boss in a run.' : ''}`),
+      roomyText(rigLine(met, map, isOwnRig), maps.flatMap((kind) => [rigLine(met, kind, true), rigLine(met, kind, false)])),
+      h('div', { class: 'actions' },
+        withTip({ class: waits === null ? 'wide primary' : 'wide', key: 'start', waits, onClick: start }, isAgain(practice, last) ? 'Try again' : 'Start'),
         h('button', { class: 'wide', key: 'controls', onClick: controls }, 'Controls'), feedback, h('button', { class: 'wide', key: 'leave', onClick: leave }, leaveText)),
     ],
   };
