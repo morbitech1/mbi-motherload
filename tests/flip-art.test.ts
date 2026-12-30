@@ -6,7 +6,7 @@ import { drawRig } from '../src/render/rigArt';
 import { Scene } from '../src/render/scene';
 import { askFlip } from '../src/sim/flip';
 import { look } from '../src/sim/sight';
-import type { Charge, Game } from '../src/sim/state';
+import type { Charge, Game, GameEvent } from '../src/sim/state';
 import { plainGame, putInCell, run } from './helpers';
 import { contextOf, recordDrawing, type Call } from './recorder';
 
@@ -40,6 +40,41 @@ function tallness(calls: readonly Call[], g: Game): number {
   const scale = calls.slice(at).find(({ name }) => name === 'scale');
   return Number(scale?.args[1]);
 }
+
+describe('words at the rig', () => {
+  /** Where the words stand in each frame, from their first to their last, as rows below the middle of the rig. */
+  function rows(g: Game, event: GameEvent): readonly number[] {
+    const fx = new Effects();
+    fx.onRigEvent(g, event);
+    const ctx = contextOf(document.createElement('canvas'));
+    const seen: number[] = [];
+    for (let i = 0; i < 400; i++) {
+      ctx.calls.length = 0;
+      fx.drawLabels(ctx, 1);
+      const at = ctx.calls.find(({ name }) => name === 'translate');
+      if (!at) return seen;
+      seen.push(Number(at.args[1]) - g.rig.y);
+      fx.step(1 / 60, g.flip.pull);
+    }
+    throw new Error('the words never went away');
+  }
+
+  it.each<GameEvent>([
+    { kind: 'hitWasted', why: 'It saw the charge. Slam into its claws first' }, { kind: 'hurt', cause: 'understudy', amount: 12 }, { kind: 'flipStopped', why: 'Not enough fuel' },
+    { kind: 'job', text: 'Copper 3 of 5', ready: false }, { kind: 'firstBlast' },
+  ])('are above it on the ground and below it on the ceiling, where the bars of the screen would cover them: $kind', (event) => {
+    const onCeiling = rows(hanging(), event);
+    const onGround = rows(plainGame(1, 4), event);
+    for (const seen of [onCeiling, onGround]) {
+      expect(seen.length).toBeGreaterThan(60);
+      // Words always rise.
+      expect(seen.at(-1)!).toBeLessThan(seen[0]! - 0.5);
+    }
+    expect(Math.max(...onGround)).toBeLessThan(-RIG.halfHeight);
+    expect(Math.min(...onCeiling)).toBeGreaterThan(RIG.halfHeight);
+    expect(Math.max(...onCeiling)).toBeLessThan(3);
+  });
+});
 
 describe('the rig on the ceiling', () => {
   it('is drawn upside down, and rolls over in a quarter of a second', () => {
