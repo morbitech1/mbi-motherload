@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
 import { FLIP, RIG, SLAM } from '../src/config';
-import { radioFor } from '../src/data/radio';
+import { radioFor, radioOf, SHIELD_NEWS } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
 import { drawFaintArrow, drawTurnClock } from '../src/render/rigArt';
 import { CEILING, FLOOR } from '../src/sim/arena';
@@ -48,7 +48,10 @@ function start(bossNumber = WITH): void {
   clock += 1000;
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   localStorage.clear();
-  game = begin(plainGame(1, bossNumber));
+  game = plainGame(1, bossNumber);
+  // A hint waits for the radio, and that has a lot to say at the start of a run.
+  game.radioLog.push(SHIELD_NEWS.id, ...radioOf(game).filter(({ trigger }) => !trigger.kind.startsWith('boss')).map(({ id }) => id));
+  begin(game);
   Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 4 });
   Object.assign(game.rig, { hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
@@ -278,6 +281,7 @@ describe('the button', () => {
     press();
     play(0.1);
     expect(game.flip.pull).toBe(-1);
+    play(FLIP.sure);
     find(THUMB).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     play(0.1);
     expect(game.flip.pull).toBe(-1);
@@ -317,20 +321,19 @@ describe('the button', () => {
     expect(sign(slot).looks).not.toContain('asked');
   });
 
-  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('takes a press of %s back with a second one during the same dig, and the dots go away', (_, key, name) => {
+  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('keeps a press of %s when the driver presses again during the same dig', (_, key, name) => {
     game.upgrades.drill = 0;
     down('ArrowDown');
     playUntil(() => game.rig.action.kind === 'digging');
     up('ArrowDown');
-    const looks = [1, 2, 3, 4].map(() => {
+    for (let i = 0; i < 2; i++) {
       tap(key);
       play(0.1);
-      return sign(`.hotbar .move[title="${name}"]`).looks;
-    });
-    expect(looks).toEqual(['ready asked', 'ready', 'ready asked', 'ready']);
+      expect(sign(`.hotbar .move[title="${name}"]`).looks).toBe('ready asked');
+    }
     playUntil(() => game.rig.action.kind !== 'digging');
     play(0.6);
-    expect([game.flip.pull, game.cut.wait]).toEqual([1, 0]);
+    expect([game.flip.pull, game.cut.wait > 0]).toEqual(name === 'Short cut' ? [1, true] : [-1, false]);
   });
 
   it('does not begin anything after a reload that the driver asked for before it', () => {
@@ -460,13 +463,30 @@ describe('Dead weight toward the ceiling on a phone', () => {
       openUp(30);
       steerBy(by);
       press();
-      play(0.5);
+      playUntil(() => fallen(game) > SLAM.minFall); // Before that, no arrow asks for the second one.
       PUSHES[by]('pointerdown'); play(held); PUSHES[by]('pointerup');
       play(pause);
       expect(game.rig.slamming, `after one of ${held} s`).toBe(false);
       PUSHES[by]('pointerdown'); play(held); PUSHES[by]('pointerup');
       playUntil(() => game.rig.slamming || game.rig.grounded);
       expect(game.rig.slamming, `${held} s, and ${pause} s between them`).toBe(true);
+    }
+  });
+
+  it.each(WAYS)('comes with a fast double tap on a screen with 240 frames a second too: %s', (by) => {
+    const playFast = (frames: number): void => { for (let i = 0; i < frames; i++) playSlowFrame(1 / 240); };
+    // Every second frame is one without a step, so the gap has to fall into each kind. With a slow frame, it can end before the page draws again.
+    for (const held of [13, 14]) for (const pause of by === 'finger' ? [1, 10, 11] : [0, 1, 10, 11]) {
+      start();
+      openUp(30);
+      steerBy(by);
+      press();
+      playUntil(() => fallen(game) > SLAM.minFall + 0.5);
+      PUSHES[by]('pointerdown'); playFast(held); PUSHES[by]('pointerup');
+      playFast(pause);
+      PUSHES[by]('pointerdown'); playFast(13); PUSHES[by]('pointerup');
+      play(0.2);
+      expect(game.rig.slamming, `down for ${held} frames, and ${pause} between them`).toBe(true);
     }
   });
 
@@ -817,6 +837,9 @@ describe('a finger on the game while the rig is upside down', () => {
 });
 
 describe('what tells the driver that they are upside down', () => {
+  // A message from the last run can still be there.
+  beforeEach(() => { playUntil(() => message() === ''); });
+
   it('is a clock around the rig, which says when the last second begins', () => {
     const clocks = (): readonly (readonly [share: number, isEnding: boolean])[] => vi.mocked(drawTurnClock).mock.calls.map(([, , share, isEnding]) => [share, isEnding]);
     vi.mocked(drawTurnClock).mockClear();
@@ -888,6 +911,51 @@ describe('what tells the driver that they are upside down', () => {
     tap('KeyQ');
     play(0.2);
     expect([message(), game.flip.pull]).toEqual(['', -1]);
+  });
+
+  it('is a message that waits for the radio, and that nobody has seen until then', () => {
+    const isTalking = (): boolean => !find('#radio').hidden;
+    const WORDS = { ...SHIELD_NEWS, text: 'A few words.' };
+    const talk = (): void => { game.events.push({ kind: 'radio', message: WORDS }); };
+    openUp(2); // No hard landing, or the message about that comes first.
+    talk();
+    play(0.1);
+    for (let turn = 0; turn < 4; turn++) {
+      game.flip.wait = 0;
+      tap('KeyQ');
+      play(FLIP.sure + 0.1);
+      expect([isTalking(), message(), localStorage.getItem('gravelheart.turned')]).toEqual([true, '', null]);
+      tap('KeyQ');
+      play(0.5);
+    }
+    // The radio ends during the next turn.
+    playUntil(() => !isTalking());
+    talk();
+    play(5);
+    game.flip.wait = 0;
+    tap('KeyQ');
+    play(0.1);
+    expect([isTalking(), message()]).toEqual([true, '']);
+    playUntil(() => !isTalking());
+    expect([game.flip.pull, message()]).toEqual([-1, 'You are upside down. Down drills into the ceiling. To fly away from it, press Up.']);
+    // It goes for the next message, and does not come back once the turn is over.
+    talk();
+    play(0.1);
+    expect([game.flip.pull, isTalking(), message()]).toEqual([-1, true, '']);
+    playUntil(() => !isTalking());
+    play(0.1);
+    expect([game.flip.pull, message()]).toEqual([1, '']);
+  });
+
+  it('leaves the message about a hard landing where it is when the turn ends, because that is still true', () => {
+    openUp(12);
+    tap('KeyQ');
+    playUntil(() => message().startsWith('Hard landing'));
+    tap('KeyQ');
+    play(0.1);
+    expect([game.flip.pull, message()]).toEqual([1, 'Hard landing. Fly away from the ceiling to brake.']);
+    playUntil(() => message() !== 'Hard landing. Fly away from the ceiling to brake.');
+    expect(message()).not.toContain('You are upside down');
   });
 
   it('is a message that comes at three turns at most, even if nobody can ever read it to the end', () => {

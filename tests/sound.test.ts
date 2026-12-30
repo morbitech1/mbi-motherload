@@ -32,6 +32,9 @@ it('gives a turn, the way back, its last second, and its return a sound of their
   ] as const).map((event) => soundOf(event));
   expect(sounds).not.toContain('');
   expect(new Set(sounds).size).toBe(sounds.length);
+  // The README says that three beeps warn of the fall back. An item that is used has one.
+  const parts = (event: GameEvent): number => soundOf(event).split(',').length;
+  expect(parts({ kind: 'turnEnds' })).toBe(3 * parts({ kind: 'itemUsed', id: 'cap' }));
 });
 
 it('lets the ice of Bell Frost ring softly under the drill, but not at every tile, on no other map, and not in the fight', () => {

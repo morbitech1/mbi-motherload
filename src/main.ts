@@ -43,7 +43,7 @@ import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
-import { HINT_SECONDS, turnHint, turnHintWasRead } from './ui/turnHint';
+import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen } from './ui/turnHint';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
@@ -154,7 +154,7 @@ watchZoom(canvas, zoomBy);
 const isPlaying = (): boolean => (phase === 'playing' || phase === 'won') && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
-const stick = new Stick((controls) => { input.stick = controls; }, send({ kind: 'dock' }));
+const stick = new Stick((asks) => { input.stick.set({ isOn: asks(1).byScreen === true, asks }); }, send({ kind: 'dock' }));
 const hud = new Hud({
   onItem: (id) => send({ kind: 'item', id })(),
   onDock: send({ kind: 'dock' }),
@@ -945,7 +945,7 @@ function warnAboutFuel(dt: number): void {
 
 /** Says at the first turns which way the drill goes, for as long as that is so. */
 function tellOfTurn(isUpsideDown: boolean): void {
-  if (turnedHint !== null) toast.dropHint(turnedHint);
+  if (turnedHint !== null && toast.dropHint(turnedHint)) turnHintWasSeen(store);
   turnedHint = isUpsideDown ? turnHint(store) : null;
   if (turnedHint !== null) toast.hint(turnedHint, HINT_SECONDS, () => turnHintWasRead(store));
 }
@@ -1007,7 +1007,7 @@ function frame(now: number): void {
     const { rig: { action, grounded, press, vy }, flip: { pull } } = game;
     const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull }, dt);
     // If gravity turns within this frame, the finger waits for the next one.
-    input.pointer = (now) => (now === pull ? steered : NO_INPUT);
+    input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls(game), STEP);
@@ -1038,7 +1038,7 @@ function frame(now: number): void {
   }
   if (!menu.isOpen) fx.step(dt, game.flip.pull);
   if (phase !== 'playing') toast.dropHint(); // It is about a run that is over, or that waits behind the title.
-  toast.update(dt, menu.isOpen);
+  toast.update(dt, menu.isOpen, radio.isOn);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing' && phase !== 'won');

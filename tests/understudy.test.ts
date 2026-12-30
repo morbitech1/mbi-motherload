@@ -230,8 +230,12 @@ describe('when they meet in the air', () => {
   });
 
   it('stays where it is if the driver turns back before it has let go', () => {
-    const { g, u } = cross('plate');
-    run(g, 0.05);
+    // From high up they are close, so it waits for longer until it lets go. A press right after the first one does not count.
+    const { g, u } = meet(nextGuard('plate'));
+    Object.assign(g.rig, { y: UP + 5.2, grounded: false });
+    askFlip(g);
+    run(g, FLIP.sure + 2 * DT);
+    expect(u.act).toMatchObject({ kind: 'cross', falls: false });
     askFlip(g);
     run(g, DT);
     expect([g.flip.pull, u.way, u.act.kind]).toEqual([1, -1, 'mirror']);
@@ -249,16 +253,17 @@ describe('when they meet in the air', () => {
     }
   });
 
-  it('goes home and hurts nobody if the driver turns to its side and back at once', () => {
-    for (const wait of [DT, 0.1, 0.25]) {
+  it('goes home and hurts nobody if the driver turns away from its side and back soon', () => {
+    for (const wait of [0.02, 0.1, 0.2]) {
       const { g, u } = meet({ way: 1, y: standsAt(1), act: { kind: 'whirl', left: 1, isFalse: false } }, 20);
       u.x = 24;
       askFlip(g);
-      run(g, DT + wait);
-      expect([g.flip.pull, u.act.kind]).toEqual([-1, 'mirror']);
+      run(g, FLIP.sure + wait);
+      // It is on its own side now, and may begin its next attack.
+      expect([g.flip.pull, ['mirror', 'sign'].includes(u.act.kind)]).toEqual([-1, true]);
       askFlip(g);
       run(g, DT);
-      expect([g.flip.pull, u.act.kind], `after ${wait} s`).toEqual([1, 'whirl']);
+      expect([g.flip.pull, u.act.kind], `after ${FLIP.sure + wait} s`).toEqual([1, 'whirl']);
       expect(hurts(play(g, () => ({ left: g.rig.x > u.x, right: g.rig.x < u.x }), () => u.act.kind === 'mirror'))).toEqual([]);
       expect(u.way).toBe(-1);
     }
@@ -280,7 +285,8 @@ describe('when they meet in the air', () => {
     const shown: string[] = [];
     for (let i = 0; i < 40; i++) {
       Object.assign(u, { act: { kind: 'mirror', left: 1e9 }, way: g.flip.pull > 0 ? -1 : 1, rocks: [], bombs: [] });
-      Object.assign(g.flip, { wait: 0 });
+      // As if the last turn began a while ago.
+      Object.assign(g.flip, { wait: 0, left: g.flip.pull < 0 ? FLIP.seconds - 1 : 0 });
       Object.assign(g.rig, { y: FLOOR - 7, vy: 0 });
       askFlip(g);
       run(g, DT);
@@ -697,11 +703,11 @@ describe('half beaten', () => {
     }
   });
 
-  it('a turn and a turn back at once do not send it home either', () => {
+  it('a turn and a turn back soon do not send it home either', () => {
     const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: DT / 2, isFalse: false } });
     run(g, 2 * DT);
     askFlip(g);
-    run(g, 0.2);
+    run(g, FLIP.sure + 2 * DT);
     askFlip(g);
     const events = play(g, () => ({}), () => u.act.kind !== 'leap');
     expect(g.flip.pull).toBe(1);

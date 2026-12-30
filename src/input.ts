@@ -49,22 +49,59 @@ function commandFor(code: string, key: string): Command | null {
   }
 }
 
+/** Whether a key, a thumb, or a finger is down, and what it asks for. */
+interface Push<T> {
+  readonly isOn: boolean;
+  readonly asks: T;
+}
+
+/**
+ * What one key, the joypad, or the pointer does. A fast tap, or the gap between two of them, can begin and end between two
+ * steps of the game. So each change waits here until a step has seen it.
+ */
+export class Pushes<T> {
+  private next: Push<T>[] = [];
+  constructor(private now: Push<T>) {}
+
+  get isOn(): boolean { return (this.next.at(-1) ?? this.now).isOn; }
+
+  set(push: Push<T>): void {
+    // A thumb that only moves on is still the same push.
+    const isSame = push.isOn === this.isOn;
+    if (isSame && this.next.length === 0) { this.now = push; return; }
+    if (isSame) this.next.pop();
+    this.next.push(push);
+  }
+
+  /** What is on for the next step. */
+  read(): Push<T> {
+    this.now = this.next.shift() ?? this.now;
+    return this.now;
+  }
+
+  /** Something has changed for a push that is still on. */
+  change(asks: T): void { this.now = { ...this.now, asks }; }
+}
+
+type Ask = (pull: Pull) => Controls;
+const nothing = (): Pushes<Ask> => new Pushes<Ask>({ isOn: false, asks: () => NO_INPUT });
+
 /**
  * Tracks held keys and passes single presses on. `isPlaying` is false while a menu is open. Held keys
  * count through a menu too, so a rig that was flying when you paused still flies when you resume.
  */
 export class Input {
-  private readonly held = new Map<string, HeldKey>();
+  private readonly held = new Map<string, Pushes<HeldKey>>();
   private pull: Pull = 1;
   /** What the joypad on a touchscreen asks for. It adds to the keys. */
-  stick: (pull: Pull) => Controls = () => NO_INPUT;
+  readonly stick = nothing();
   /** What a finger or the mouse on the game asks for. */
-  pointer: (pull: Pull) => Controls = () => NO_INPUT;
+  readonly pointer = nothing();
 
   constructor(isPlaying: () => boolean, onCommand: (command: Command) => void) {
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (HELD[e.code] && !this.held.has(e.code)) this.held.set(e.code, 'new');
+      if (HELD[e.code] && !this.held.get(e.code)?.isOn) this.press(e.code, isPlaying() && !e.defaultPrevented);
       // A key that just closed a menu has been used. Without this check it would open the menu again.
       if (e.defaultPrevented || !isPlaying()) return;
       if (HELD[e.code]) {
@@ -76,8 +113,16 @@ export class Input {
       e.preventDefault();
       if (!e.repeat || command.kind === 'zoom') onCommand(command);
     });
-    window.addEventListener('keyup', (e) => this.held.delete(e.code));
+    window.addEventListener('keyup', (e) => this.held.get(e.code)?.set({ isOn: false, asks: 'new' }));
     window.addEventListener('blur', () => this.held.clear());
+  }
+
+  /** Only a press for the rig waits for a step. A tap in a menu is over when the game goes on. */
+  private press(code: string, isForRig: boolean): void {
+    const old = isForRig ? this.held.get(code) : undefined;
+    const key = old ?? new Pushes<HeldKey>({ isOn: !isForRig, asks: 'new' });
+    if (isForRig) key.set({ isOn: true, asks: 'new' });
+    this.held.set(code, key);
   }
 
   /**
@@ -87,17 +132,18 @@ export class Input {
   controls({ flip: { pull, left }, rig: { vy } }: Pick<Game, 'flip' | 'rig'>): Controls {
     const hasTurned = pull !== this.pull;
     this.pull = pull;
-    const [stick, pointer] = [this.stick(pull), this.pointer(pull)];
+    const [stick, pointer] = [this.stick.read().asks(pull), this.pointer.read().asks(pull)];
     const on = {
       left: stick.left || pointer.left, right: stick.right || pointer.right,
       up: stick.up || pointer.up, down: stick.down || pointer.down,
     };
     let byScreen = stick.byScreen === true || pointer.byScreen === true;
-    for (const [code, was] of this.held) {
+    for (const [code, pushes] of this.held) {
       const key = HELD[code];
-      if (!key) continue;
+      const { isOn, asks: was } = pushes.read();
+      if (!key || !isOn) continue;
       const now = key !== 'up' || pull > 0 ? 'works' : hasTurned ? 'waits' : was !== 'new' ? was : left <= FLIP.warn ? 'brakes' : 'works';
-      this.held.set(code, now);
+      pushes.change(now);
       if (now === 'works' || (now === 'brakes' && vy * pull > 0)) on[key] = true;
       if (key === 'down') byScreen = false;
     }

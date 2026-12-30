@@ -259,6 +259,8 @@ export class RadioPanel {
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
 
+  get isOn(): boolean { return this.current !== null; }
+
   /** Takes back what a fight has no room for. */
   drop(kind: RadioMessage['trigger']['kind']): void { this.keep(({ trigger }) => trigger.kind !== kind); }
 
@@ -316,23 +318,25 @@ export class Toast {
   /**
    * Good news, or something to know. It must not look like a refusal, and it waits until a message before it is gone. If
    * another message takes its place, it comes back after that one. `onRead` runs once it was there for its whole time.
+   * It never covers the radio, and waits for that too.
    */
   hint(text: string, seconds: number, onRead: () => void = () => {}): void {
     this.unread = { text, seconds, onRead };
-    if (this.left <= 0) this.showHint();
   }
 
-  /** Takes a hint away that is no longer true, or every hint. */
-  dropHint(text?: string): void {
+  /** Takes a hint away that is no longer true, or every hint. Returns whether it was on the screen. */
+  dropHint(text?: string): boolean {
     const isIt = (hint: Hint | null): boolean => hint !== null && (text === undefined || hint.text === text);
     if (isIt(this.unread)) this.unread = null;
-    if (this.left <= 0 || !isIt(this.shown)) return;
-    this.left = 0;
-    this.root.hidden = true;
+    const isThere = isIt(this.shown);
+    if (isThere) this.hide();
+    return isThere;
   }
 
-  private showHint(): void {
-    if (this.unread) this.set(this.unread.text, this.unread.seconds, this.unread);
+  private hide(): void {
+    this.left = 0;
+    this.shown = null;
+    this.root.hidden = true;
   }
 
   private set(text: string, seconds: number, hint: Hint | null): void {
@@ -344,13 +348,17 @@ export class Toast {
   }
 
   /** `isCovered` is whether a menu is over it. Nobody can read a hint then. */
-  update(dt: number, isCovered: boolean): void {
-    if (this.left <= 0 || (isCovered && this.shown)) return;
-    this.left -= dt;
-    if (this.left > 0) return;
-    this.root.hidden = true;
-    this.shown?.onRead();
-    if (this.unread === this.shown) this.unread = null;
-    this.showHint();
+  update(dt: number, isCovered: boolean, isRadioOn: boolean): void {
+    if (isRadioOn && this.shown) this.hide();
+    if (this.left > 0 && !(isCovered && this.shown)) {
+      this.left -= dt;
+      if (this.left <= 0) {
+        const { shown } = this;
+        this.hide();
+        shown?.onRead();
+        if (this.unread === shown) this.unread = null;
+      }
+    }
+    if (this.left <= 0 && this.unread && !isRadioOn) this.set(this.unread.text, this.unread.seconds, this.unread);
   }
 }

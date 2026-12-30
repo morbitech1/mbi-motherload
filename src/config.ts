@@ -46,7 +46,9 @@ export const SLAM = {
    * the thumb has let go, but not before the rig has fallen far enough.
    */
   twice: 0.9,
-  /** The arrow that asks for it goes this much sooner. A finger needs that long until the game knows that it is no pinch. */
+  /** The arrow that asks for it has to blink for so many seconds first, or the slam would come without a warning. */
+  blink: 0.15,
+  /** The arrow goes this much sooner. A finger needs that long until the game knows that it is no pinch. */
   tooLate: 0.1,
   /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
   sinkSpeed: 2,
@@ -81,6 +83,8 @@ export const FLIP = {
   fuel: 2,
   /** The same as for Short cut. */
   remember: 0.5,
+  /** A driver often presses twice when nothing happens at once. So a press does not end a turn that they began less than so many seconds ago. */
+  sure: 0.4,
   /** Out of the ground the rig is no faster than this, so the drop back to the ground alone does not hurt. */
   outSpeed: 9,
 } as const;

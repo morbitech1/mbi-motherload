@@ -47,19 +47,14 @@ describe.each(KEY_MOVES)('a press for a move during a dig: %s', (move) => {
     expect(began(run(g, 1), move)).toBe(false);
   });
 
-  it('is taken back by a second press during the same dig, and given again by a third one', () => {
-    for (const presses of [2, 3]) {
-      const g = digging();
-      const other = move === 'cut' ? 'flip' : 'cut';
-      for (let i = 0; i < presses; i++) { ask(g, move); run(g, 0.05); }
-      expect([isWaiting(g, move), isWaiting(g, other)]).toEqual([presses === 3, false]);
-      until(g, () => g.rig.action.kind !== 'digging', { left: true });
-      expect(began(run(g, 1, { left: true }), move)).toBe(presses === 3);
-    }
-    // The other move still waits.
+  it.each([2, 3, 4])('is the same as one press if an impatient driver presses %i times during the dig', (presses) => {
     const g = digging();
-    for (const asked of [...KEY_MOVES, move]) ask(g, asked);
-    expect(KEY_MOVES.filter((asked) => isWaiting(g, asked))).toEqual(KEY_MOVES.filter((asked) => asked !== move));
+    for (let i = 0; i < presses; i++) { ask(g, move); run(g, 0.1); }
+    expect(KEY_MOVES.filter((asked) => isWaiting(g, asked))).toEqual([move]);
+    until(g, () => g.rig.action.kind !== 'digging', { left: true });
+    expect(began(run(g, 0.5, { left: true }), move)).toBe(true);
+    expect(isWaiting(g, move)).toBe(false);
+    if (move === 'flip') expect(g.flip.pull).toBe(-1);
   });
 
   it('counts for a dig to the side too', () => {
