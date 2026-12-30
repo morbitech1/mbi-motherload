@@ -847,6 +847,17 @@ describe('beating the Understudy', () => {
     expect([later.has('understudy'), later.has('unstruck')]).toEqual([true, false]);
   });
 
+  it('with a trick is there after more than two of its own charges too', () => {
+    const d = new Driver(makeStore(), plainGame(1, 4));
+    wakeBoss(d);
+    for (let i = 0; i < 3; i++) trickUnderstudy(d);
+    expect(d.g.feats.tricked).toBe(3);
+    wearUnderstudyDown(d);
+    expect(d.has('tricked')).toBe(false);
+    endUnderstudy(d);
+    expect(d.has('tricked')).toBe(true);
+  });
+
   it('with a trick needs two of its own charges, because one happens by accident, and one from an earlier fight does not count', () => {
     const plain = new Driver(makeStore(), plainGame(1, 4));
     wakeBoss(plain);

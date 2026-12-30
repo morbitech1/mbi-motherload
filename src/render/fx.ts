@@ -3,6 +3,8 @@ import { layerAt } from '../data/maps';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
+import { CEILING, FLOOR } from '../sim/arena';
+import { isOverGlass } from '../sim/boss';
 import { isRumbling } from '../sim/listener';
 import { cellAt } from '../sim/rig';
 import type { Game, GameEvent, Pull } from '../sim/state';
@@ -59,15 +61,16 @@ export class Effects {
   get shake(): number { return this.shakePower; }
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
 
-  label(x: number, y: number, text: string, color: string, life = 1.3): void {
-    // It starts on the lowest free row, or it would cover another one. All labels rise at the same speed, so it stays clear of them.
+  /** `way` is up or down: where it goes if another label is in its place. */
+  label(x: number, y: number, text: string, color: string, life = 1.3, way: -1 | 1 = -1): void {
+    // It starts on the closest free row, or it would cover another one. All labels rise at the same speed, so it stays clear of them.
     const row = WORD_ROW * this.view.scale;
     const own = this.spanOf(x, text);
     let start = y;
-    for (const l of [...this.labels].sort((a, b) => b.y - a.y)) {
+    for (const l of [...this.labels].sort((a, b) => (a.y - b.y) * way)) {
       const other = this.spanOf(l.x, l.text);
       const isBeside = Math.abs(other.middle - own.middle) >= other.half + own.half;
-      if (!isBeside && Math.abs(l.y - start) < row * 0.99) start = l.y - row;
+      if (!isBeside && Math.abs(l.y - start) < row * 0.99) start = l.y + row * way;
     }
     this.labels.push({ x, y: start, text, color, age: 0, life });
   }
@@ -264,9 +267,14 @@ export class Effects {
     }
   }
 
-  /** Words at the rig. They rise from `up` above it. On the ceiling there is no room, so they rise from below and end there. */
-  private say({ rig, flip }: Game, text: string, color: string, life = 1.3, up = 0.7): void {
-    this.label(rig.x, flip.pull > 0 ? rig.y - up : rig.y + up + life * WORDS_RISE, text, color, life);
+  /**
+   * Words at the rig. They rise from `up` above it. In the upper half of a chamber that fills the screen, they rise from below
+   * and end under the rig instead, or the health bar of the boss would cover them.
+   */
+  private say(g: Game, text: string, color: string, life = 1.3, up = 0.7): void {
+    const { x, y } = g.rig;
+    if (isOverGlass(g) && y < (CEILING + FLOOR) / 2) this.label(x, y + up + life * WORDS_RISE, text, color, life, 1);
+    else this.label(x, y - up, text, color, life);
   }
 
   /** Effects that need the rig's position, or the ground of the map for the color of its dust. */

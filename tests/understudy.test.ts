@@ -418,6 +418,16 @@ describe('what it makes of a driver who slams without a look at its feet', () =>
     }
   });
 
+  it('it does not look where it lands beside that, unless a charge has taught it to', () => {
+    for (const wary of [false, true]) {
+      const { g, u, act } = cross('plate', { wary }, 20);
+      Object.assign(act, { slideTo: 24 });
+      g.charges.push(mineAt(20 + U.besideTiles));
+      const events = play(g, () => ({ down: true }), () => u.act.kind !== 'cross');
+      expect([knocks(events), u.careless], `wary: ${wary}`).toEqual([wary ? [] : ['mine'], true]);
+    }
+  });
+
   it('it lands beside their charge then, from every place, and on it otherwise', () => {
     for (const x of [0.9, 3, 5, 20, WORLD.width - 5, WORLD.width - 0.9]) {
       for (const slideTo of [null, x < 20 ? x + 4 : x - 4, x < 20 ? Math.max(1.5, x - 4) : Math.min(WORLD.width - 1.5, x + 4)]) {
@@ -467,6 +477,87 @@ it('a rig that flies toward it and turns over in the air can still slam into its
     if (u.act.kind === 'cross') Object.assign(u.act, { slideTo: null });
     expect(knocks(play(g, () => ({ down: true }), () => u.act.kind !== 'cross')), `${up} s up`).toEqual(['duel']);
   }
+});
+
+describe('where it lands', () => {
+  /** The rig turns over in this column, on the floor or at the end of a turn on the ceiling. The driver pushes no key. Charges lie in these columns. */
+  function lands(x: number, charges: readonly number[], { way = 1, off = 0, guard = 'claws', own = false, on = way, seed = 1, wary = true }: { way?: 1 | -1; off?: number; guard?: Guard; own?: boolean; on?: 1 | -1; seed?: number; wary?: boolean } = {}) {
+    const at = Math.min(LAST, Math.max(FIRST, x + off));
+    const { g, u } = meet({ ...nextGuard(guard), wary, x: at, way: way > 0 ? -1 : 1, y: standsAt(way > 0 ? -1 : 1), rigWay: way }, x, seed);
+    const y = on > 0 ? DOWN : UP;
+    Object.assign(g.rig, { y: way > 0 ? DOWN : UP });
+    Object.assign(g.flip, { pull: way, left: way > 0 ? 0 : DT });
+    if (own) u.bombs.push(...charges.map((c): Bomb => ({ x: c, y, vy: 0, on, fuse: 9 })));
+    else g.charges.push(...charges.map((c) => mineAt(c, { y, on, fuse: 9 })));
+    if (way > 0) askFlip(g);
+    run(g, 2 * DT);
+    expect([u.act.kind, u.way]).toEqual(['cross', way > 0 ? -1 : 1]);
+    const events = play(g, () => ({}), () => u.act.kind !== 'cross');
+    expect(u.way).toBe(way);
+    const { x: column } = events.find((e) => e.kind === 'understudyLanded')!;
+    return { column, knocks: knocks(events), wasted: wasted(events) };
+  }
+  /** Its middle does not get closer to the walls than this. */
+  const [FIRST, LAST] = [1.5, WORLD.width - 1.5];
+  /** From the left wall to the right one. */
+  const COLUMNS = [0.4, 1.1, 2.3, 4.6, 8, 14, 20, 26, 32, 35.4, 37.7, 38.9, 39.6];
+
+  it('it is always where the rig stood, or as close to that as the wall lets it, also from far away', () => {
+    for (const x of COLUMNS) {
+      for (const way of [1, -1] as const) {
+        for (const off of [-3, 0, 3]) {
+          for (const guard of ['claws', 'plate'] as const) expect(lands(x, [], { way, off, guard, wary: false }).column, `from ${x}, ${way}, ${off} tiles beside, ${guard}`).toBeCloseTo(Math.min(LAST, Math.max(FIRST, x)), 6);
+        }
+      }
+    }
+  });
+
+  it('a wary one sees every charge that it would land on, and no other: at both walls, on the floor and on the ceiling, its own too', () => {
+    let seen = 0;
+    let i = 0;
+    for (const x of COLUMNS) {
+      for (let charge = Math.max(0.4, x - 5); charge < Math.min(WORLD.width - 0.4, x + 5); charge += 0.35) {
+        i += 1;
+        const how = { way: i % 2 > 0 ? 1 : -1, off: [0, 2.5, -2.5][i % 3] ?? 0, guard: i % 5 < 3 ? 'claws' : 'plate', own: i % 4 < 2, seed: 1 + (i % 7) } as const;
+        const where = `from ${x}, a charge at ${charge.toFixed(2)}, ${JSON.stringify(how)}`;
+        const before = lands(x, [charge], { ...how, wary: false });
+        const isHit = Math.abs(charge - Math.min(LAST, Math.max(FIRST, x))) < U.mineReach;
+        expect(before.knocks, where).toEqual(isHit ? [how.own ? 'own' : 'mine'] : []);
+        const now = lands(x, [charge], how);
+        expect([now.knocks, now.wasted], where).toEqual([[], isHit ? [SAW_IT] : []]);
+        // It goes no farther away than it has to.
+        expect(Math.abs(now.column - charge), where).toBeGreaterThanOrEqual(U.mineReach);
+        expect(Math.abs(now.column - before.column), where).toBeLessThan(isHit ? U.mineReach * 2 + 0.2 : 0.001);
+        if (isHit) seen += 1;
+      }
+    }
+    expect(seen).toBeGreaterThan(80);
+  });
+
+  it('a wary one does not step from one charge onto another', () => {
+    for (const x of [0.6, 20, WORLD.width - 0.6]) {
+      for (const beside of [1.8, 3, U.besideTiles]) {
+        const charges = [x, x - beside, x + beside].filter((c) => c > 0.3 && c < WORLD.width - 0.3);
+        for (const own of [false, true]) {
+          const { column, knocks: how, wasted: why } = lands(x, charges, { own });
+          expect([how, why], `from ${x}, with others ${beside} tiles beside`).toEqual([[], [SAW_IT]]);
+          expect(Math.min(...charges.map((c) => Math.abs(c - column)))).toBeGreaterThanOrEqual(U.mineReach);
+        }
+      }
+    }
+  });
+
+  it('a charge on the other side of the chamber is not in its way, so it does not look at that', () => {
+    for (const x of [0.6, 20]) {
+      for (const own of [false, true]) {
+        for (const way of [1, -1] as const) {
+          const { column, knocks: how, wasted: why } = lands(x, [x], { way, own, on: way > 0 ? -1 : 1 });
+          expect([how, why], `from ${x}, ${way}, own: ${own}`).toEqual([[], []]);
+          expect(column).toBeCloseTo(Math.max(FIRST, x), 6);
+        }
+      }
+    }
+  });
 });
 
 describe('a charge that the driver leaves behind', () => {
@@ -520,22 +611,19 @@ describe('a charge that the driver leaves behind', () => {
     }
   });
 
-  it('works only once while it shows claws, and then it lands beside the next one and says so, until a slam hits its claws', () => {
+  it('works only once if its feet showed claws first, and then it lands beside the next one and says so, whatever they show, until a slam hits its claws', () => {
     for (const own of [false, true]) {
       const { g, u } = cross('claws', { wary: false }, 20);
-      const lay = (): void => { if (own) u.bombs.push({ x: 20, y: DOWN, vy: 0, on: 1, fuse: 9 }); else g.charges.push(mineAt(20)); };
-      lay();
+      if (own) u.bombs.push({ x: 20, y: DOWN, vy: 0, on: 1, fuse: 9 }); else g.charges.push(mineAt(20));
       // The driver keeps away, with no slam.
       expect(knocks(play(g, () => toward(g, 39), () => isLying(u))), `own: ${own}`).toEqual([own ? 'own' : 'mine']);
       expect(u.wary).toBe(true);
     }
-    for (const x of [0.9, 3, 20, WORLD.width - 0.9]) {
-      for (const own of [false, true]) {
-        const { g, u } = cross('claws', { wary: true }, x);
-        if (own) u.bombs.push({ x, y: DOWN, vy: 0, on: 1, fuse: 9 }); else g.charges.push(mineAt(x));
-        const events = play(g, () => ({}), () => u.act.kind !== 'cross');
-        expect([knocks(events), wasted(events), u.wary], `from column ${x}, own: ${own}`).toEqual([[], [SAW_IT], true]);
-      }
+    for (const guard of ['claws', 'plate'] as const) {
+      const { g, u } = cross(guard, { wary: true });
+      g.charges.push(mineAt(20));
+      const events = play(g, () => toward(g, 39), () => u.act.kind !== 'cross');
+      expect([knocks(events), wasted(events), u.wary], guard).toEqual([[], [SAW_IT], true]);
     }
     const hit = cross('claws', { wary: true });
     hit.g.charges.push(mineAt(20));
@@ -543,31 +631,32 @@ describe('a charge that the driver leaves behind', () => {
     expect(hit.u.wary).toBe(false);
   });
 
-  it('works behind its plate all the same, and that does not teach it anything', () => {
-    for (const wary of [true, false]) {
-      const { g, u } = cross('plate', { wary });
-      g.charges.push(mineAt(20));
-      const events = play(g, () => ({ right: true }), () => isLying(u));
-      expect([knocks(events), wasted(events), u.wary]).toEqual([['mine'], [], wary]);
-    }
+  it('teaches it nothing if its feet showed the plate first, because to keep away is right then', () => {
+    const { g, u } = cross('plate');
+    g.charges.push(mineAt(20));
+    expect(knocks(play(g, () => ({ right: true }), () => isLying(u)))).toEqual(['mine']);
+    expect(u.wary).toBe(false);
   });
 
-  it('works about every second time for a driver who hides in a corner and never slams', () => {
-    let worked = 0;
-    for (let seed = 1; seed <= 4; seed++) {
-      const { g, u } = meet({}, WORLD.width - 0.6, seed);
-      for (let turn = 0; turn < 10; turn++) {
-        Object.assign(u, { act: { kind: 'mirror', left: 1e9 }, x: WORLD.width - 2, way: -1, y: standsAt(-1), rigWay: 1 });
-        Object.assign(g.flip, { pull: 1, wait: 0, left: 0 });
-        Object.assign(g.rig, { x: WORLD.width - 0.6, y: DOWN, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
-        g.charges.splice(0, g.charges.length, mineAt(WORLD.width - 0.6));
-        askFlip(g);
-        run(g, DT);
-        if (knocks(play(g, () => ({ right: true }), () => u.act.kind !== 'cross')).includes('mine')) worked += 1;
+  it('works no more than three times for a driver who hides in a corner and never slams', () => {
+    for (const [home, spot] of [[WORLD.width - 0.6, WORLD.width - 0.6], [0.6, 2.6]] as const) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const { g, u } = meet({}, home, seed);
+        let worked = 0;
+        for (let turn = 0; turn < 10; turn++) {
+          Object.assign(u, { act: { kind: 'mirror', left: 1e9 }, x: home, way: -1, y: standsAt(-1), rigWay: 1 });
+          Object.assign(g.flip, { pull: 1, wait: 0, left: 0 });
+          Object.assign(g.rig, { x: home, y: DOWN, vx: 0, vy: 0, grounded: true, hull: maxHull(g), fuel: maxFuel(g) });
+          g.charges.splice(0, g.charges.length, mineAt(spot));
+          askFlip(g);
+          run(g, DT);
+          if (knocks(play(g, () => toward(g, home), () => u.act.kind !== 'cross')).includes('mine')) worked += 1;
+        }
+        // The same feet come twice in a row at most, so claws come at the third turn or sooner.
+        expect(worked, `in the corner at ${home}, seed ${seed}`).toBeGreaterThan(0);
+        expect(worked, `in the corner at ${home}, seed ${seed}`).toBeLessThan(4);
       }
     }
-    expect(worked).toBeGreaterThan(10);
-    expect(worked).toBeLessThan(28);
   });
 
   it('costs a driver nothing who sees the claws and is too far away or too late', () => {

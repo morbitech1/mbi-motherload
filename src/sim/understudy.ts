@@ -157,7 +157,7 @@ export type Act =
       readonly late: number;
       /** It slides to this column. Without one, it comes straight at the rig. */
       readonly slideTo: number | null;
-      /** Where the rig stood when it turned over. It lands there, so a charge that the driver leaves behind is in its way. */
+      /** Where the rig stood when it turned over. It lands there, or as close to it as the wall lets it, so a charge that the driver leaves behind is in its way. */
       readonly goal: number;
       /** It has let go of its side. */
       falls: boolean;
@@ -208,9 +208,9 @@ export interface Understudy extends BossState {
   /** The last slam of the driver in the air did not hit its claws. */
   careless: boolean;
   /**
-   * It landed on a charge while it showed claws. A driver can leave one there without a look at its feet, for example from
-   * a corner, where it slides away. So that works once, and then it looks where it lands, until a slam hits its claws.
-   * Behind its plate it sees nothing.
+   * It landed on a charge after its feet had shown claws. A driver can leave one there without a look at its feet, for example
+   * from a corner, where it slides away. So that works once, and then it looks where it lands, whatever its feet show, until a
+   * slam hits its claws. If they had shown the plate, it learns nothing: to leave a charge and keep away is right then.
    */
   wary: boolean;
   trick: Habit<Trick>;
@@ -224,6 +224,9 @@ export const understudyHealth = (bossNumber: number, bossKinds?: number): number
 
 /** Where its middle is while it stands on a side. */
 export const standsAt = (way: Pull): number => (way > 0 ? FLOOR - U.halfHeight : CEILING + U.halfHeight);
+/** The columns where its middle can be. It is wider than the rig, so it does not get as close to a wall. */
+const [FIRST, LAST] = [U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1];
+const within = (x: number): number => clamp(x, FIRST, LAST);
 const never = { what: null, times: 0 } as const;
 
 export function createUnderstudy(bossNumber: number, bossKinds?: number): Understudy {
@@ -352,9 +355,8 @@ function startCross(g: Game, u: Understudy): void {
   u.guard = choose(g, u.guard, [{ what: 'claws', share: 1 - plates }, { what: 'plate', share: plates }]);
   // Each plate is a new chance to get out of its way without a slam.
   if (u.guard.what === 'plate') u.careless = false;
-  const [first, last] = [U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1];
   const slide = between(g, isCornered(g) ? U.cornerSlide : U.slideTiles);
-  const dir = u.x - slide < first ? 1 : u.x + slide > last ? -1 : g.rng() < 0.5 ? -1 : 1;
+  const dir = u.x - slide < FIRST ? 1 : u.x + slide > LAST ? -1 : g.rng() < 0.5 ? -1 : 1;
   const isStraight = u.guard.what === 'plate' && g.rng() < U.straightChance;
   u.act = {
     kind: 'cross', age: 0, guard: u.guard.what ?? 'claws', shows: between(g, U.showSeconds), meets: between(g, U.meetSeconds),
@@ -377,8 +379,11 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   const now = guardOf(u);
   if (now && now !== before) g.events.push({ kind: 'bossWindup', attack: now });
 
-  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, landsBeside(g, u, act) ? beside(u, act.goal) : act.goal, U.backSpeed, dt);
-  else if (now && act.slideTo !== null) u.vx = steer(u, act.slideTo, U.slideSpeed, dt);
+  if (act.age > act.meets + U.passSeconds) {
+    const x = landing(g, u, act.goal);
+    // It is faster if it would not get there in time. A charge can lie on the way.
+    u.vx = steer(u, x, Math.max(U.backSpeed, Math.abs(x - u.x) / Math.max(dt, landsIn(u))), dt);
+  } else if (now && act.slideTo !== null) u.vx = steer(u, act.slideTo, U.slideSpeed, dt);
   else if (!act.falls) u.vx = chase(g, u);
   else u.vx = approach(u.vx, 0, RIG.airDrag * dt);
   walk(u, dt);
@@ -392,13 +397,22 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   if (act.age >= U.harmless && (act.falls || rig.slamming) && isTouching(g, u)) meet(g, u, U.duelDamage);
 }
 
-/** A charge lies where it wants to land, whether the driver left it there or it threw it itself. */
+/** The charges that it lands on in this column. */
 const chargesAt = <T extends { readonly x: number; readonly on: Pull | null }>(charges: readonly T[], x: number, way: Pull): readonly T[] =>
   charges.filter((charge) => charge.on === way && Math.abs(charge.x - x) < U.mineReach);
 
-/** It keeps away from where the rig stood. A wary one only does that if a charge lies there, or the driver could leave one where it lands then. */
-const landsBeside = (g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>): boolean => u.careless || (u.wary && act.guard === 'claws' && isMined(g, u, act));
-const isMined = (g: Game, u: Understudy, { goal }: Extract<Act, { kind: 'cross' }>): boolean => chargesAt<Charge | Bomb>([...g.charges, ...u.bombs], goal, u.way).length > 0;
+/** Whether a charge lies where it lands if it wants to go there, whether the driver left it or it threw it itself. */
+const isMined = (g: Game, u: Understudy, x: number): boolean => chargesAt<Charge | Bomb>([...g.charges, ...u.bombs], within(x), u.way).length > 0;
+
+/** Where it lands: where the rig stood, or beside that if it is careless. A wary one takes the closest place to that without a charge. */
+function landing(g: Game, u: Understudy, goal: number): number {
+  const x = u.careless ? beside(u, goal) : goal;
+  for (let far = 0; u.wary && far < WORLD.width; far += 0.1) {
+    const free = [x + far, x - far].find((at) => !isMined(g, u, at));
+    if (free !== undefined) return free;
+  }
+  return x;
+}
 
 /** A place away from there. If it is too close, it goes toward the middle of the chamber, because there is room. */
 function beside(u: Understudy, goal: number): number {
@@ -407,8 +421,11 @@ function beside(u: Understudy, goal: number): number {
   return goal + dir * U.besideTiles;
 }
 
-/** The speed that takes it to a column in the air, and stops it there. */
-const steer = (u: Understudy, x: number, speed: number, dt: number): number => (Math.abs(x - u.x) < speed * dt ? 0 : Math.sign(x - u.x) * speed);
+/** Seconds until it lands. */
+const landsIn = (u: Understudy): number => fallSeconds((standsAt(u.way) - u.y) * u.way, u.vy * u.way, RIG.gravity);
+
+/** The speed that takes it to a column in the air, and stops it right there. */
+const steer = (u: Understudy, x: number, speed: number, dt: number): number => clamp((x - u.x) / dt, -speed, speed);
 
 /** They touch. The weight of the rig wins against claws, and against nothing else. */
 function meet(g: Game, u: Understudy, damage: number): void {
@@ -438,7 +455,7 @@ const isAtHome = ({ act: { kind } }: Understudy): boolean => kind === 'mirror' |
 const chase = ({ rig }: Game, u: Understudy): number => clamp((rig.x - u.x) / U.lag, -U.speed, U.speed);
 
 function walk(u: Understudy, dt: number): void {
-  u.x = clamp(u.x + u.vx * dt, U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1);
+  u.x = within(u.x + u.vx * dt);
 }
 
 /** Falls the way of its feet, and says whether it has landed. */
@@ -467,7 +484,7 @@ function touchDown(g: Game, u: Understudy): void {
     return;
   }
   // It would have landed on that otherwise.
-  if (u.act.kind === 'cross' && isMined(g, u, u.act)) g.events.push({ kind: 'hitWasted', why: 'It saw the charge. Slam into its claws first' });
+  if (u.act.kind === 'cross' && isMined(g, u, u.act.goal)) g.events.push({ kind: 'hitWasted', why: 'It saw the charge. Slam into its claws first' });
   if (u.way !== g.flip.pull) { rest(g, u); return; }
   // It got what it came for, or it never wanted to come here and the driver turned back under it. Its roof is only there
   // for a driver who got out of the way of its own leap. Otherwise, to turn over and back would be the best way to win.
@@ -678,7 +695,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
 
 /** Where a dash will start from, once it has rolled back. Nothing falls behind this. */
 export const dashStart = (g: Game, { x }: Understudy, { left, dir }: Extract<Act, { kind: 'sign' }>): number =>
-  clamp(x - dir * U.dashRunUp * Math.min(1, left / dashSign(g)), U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1);
+  within(x - dir * U.dashRunUp * Math.min(1, left / dashSign(g)));
 
 /** Backs up before a dash, but not before the last loose rock is down. */
 function rollBack(g: Game, u: Understudy, { left, dir }: Extract<Act, { kind: 'sign' }>, dt: number): void {
