@@ -184,7 +184,9 @@ You can take your run, echoes, upgrades, and achievements to another device, bro
 4. The game shows what is in the save and what is on the device, and says what you would lose.
 5. Select **Replace it**, or **Open the save** if the device has nothing on it yet. Until then, nothing changes. To keep what is on the device, select **Copy what is here first**.
 
-- A link is the address of the page with the save after `#save=`. Browsers do not send that part to a server, so the save is in no log. The page takes it out of the address before it asks, so a reload, a bookmark, or the Back button does not open the save again. If a run is on the screen, the page stores it first.
+- A link is the address of the page with the save after `#save=`. Browsers do not send that part to a server, so no server gets the save from it. The page takes it out of the address before it asks, so a reload, a bookmark, or the Back button does not open the save again. If a run is on the screen, the page stores it first.
+- The history of the browser that opens a link may keep the whole link. If the browser shares its history with other devices, the link goes there too.
+- It does not matter what an app or a message puts around a link or a code, for example a bracket, a period, or more words. A code that is cut off or changed itself does not open.
 - Whoever has the link can open a copy of the save, as with the file and the code.
 - Browsers open links of this length, but many chat apps do not. Discord takes 2,000 characters in a message and Telegram 4,096. Desktop apps for Windows that are made with Electron open no link over 2,081. If a link does not open, send the file, or paste the whole link into the game.
 - The menu offers no link over 32,000 characters. On Windows, a program can hand no more than 32,767 to a browser. No save gets that long today.

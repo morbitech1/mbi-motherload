@@ -19,13 +19,21 @@ const { begin, button, currentGame, down, menuTitle, mouseClick, newGame, play, 
 
 /** What a player reads, so a no-break space is a space. */
 const wordsOf = (part: Element | null | undefined): string => (part?.textContent ?? '').replaceAll('\u00a0', ' ');
-const text = (selector = '.menu-body'): string => wordsOf(document.querySelector(`#screen ${selector}`));
+/** Without the hidden texts that only keep room. */
+function text(selector = '.menu-body'): string {
+  const part = document.querySelector(`#screen ${selector}`)?.cloneNode(true);
+  if (!(part instanceof Element)) return '';
+  for (const ghost of part.querySelectorAll('.ghost')) ghost.remove();
+  return wordsOf(part);
+}
 const keys = (): string[] => [...document.querySelectorAll<HTMLElement>('#screen .menu-body button')].map((b) => b.dataset['key'] ?? '');
 const field = (): HTMLInputElement => {
   const found = document.querySelector('#screen input[type="text"]');
   if (!(found instanceof HTMLInputElement)) throw new Error(`no field in ${menuTitle() ?? 'any menu'}`);
   return found;
 };
+/** What a player sees of the menu that exports, from the top. */
+const rowsSeen = (): (string | null)[] => [...document.querySelectorAll<HTMLElement>('#screen .menu-body :is(p, button, input):not(.ghost)')].map((part) => part.dataset['key'] ?? part.tagName);
 const until = (title: string): Promise<void> => vi.waitFor(() => { expect(menuTitle()).toBe(title); });
 const stored = (): ReadonlyMap<string, string> => new Map(Object.keys(localStorage).sort().map((key) => [key, localStorage.getItem(key) ?? '']));
 
@@ -143,7 +151,7 @@ describe('the menu that exports', () => {
     await until('Transfer progress');
     expect(text()).toContain('Make a copy of your run, echoes, upgrades, and achievements for another device or browser. A run that ends on a device never opens there again.');
     // The code and what a button did come only once they are needed.
-    expect(document.querySelectorAll('#screen .menu-body p, #screen input')).toHaveLength(1);
+    expect(rowsSeen()).toEqual(['P', 'file', 'link', 'copy', 'open', 'back']);
     button('copy').click();
     await vi.waitFor(() => { expect(text('.good')).toContain('Copied'); });
     // The same words as on the buttons of the other device.
@@ -178,17 +186,37 @@ describe('the menu that exports', () => {
     expect(window.location.href).toMatch(/\/game\/\?who=me#top$/);
   });
 
-  it('says what a button did in the place of the text above it, so the buttons stay where they are', async () => {
+  it('keeps every row and the room for every text, whatever a button did before', async () => {
     button('move').click();
     await until('Transfer progress');
-    for (const press of [() => copy('link'), () => copy('copy'), async () => button('file').click()]) {
-      await press();
-      await vi.waitFor(() => { expect(document.querySelector('#screen .menu-body')?.firstElementChild?.className).toBe('good'); });
-      expect(document.querySelectorAll('#screen .menu-body p, #screen input')).toHaveLength(1);
+    const body = (): HTMLElement => document.querySelector<HTMLElement>('#screen .menu-body')!;
+    /** All that takes room, with the hidden parts. Only the text that shows and the field in a row can differ. */
+    const room = (): unknown => [...body().children].map((row) => [row.className, [...row.querySelectorAll('.ghost, button')].map((part) => part.textContent).sort()]);
+    const [before, first] = [room(), text()];
+    const steps: readonly (readonly ['file' | 'link' | 'copy', isRefused: boolean])[] = [['file', false], ['link', false], ['copy', false], ['link', true], ['copy', true]];
+    const seen = new Set<string>([first]);
+    // Each of them comes after each other one.
+    for (const [key, isRefused] of steps.flatMap((one) => steps.flatMap((other) => [one, other]))) {
+      if (isRefused) copied.mockRejectedValue(new Error('denied'));
+      else copied.mockResolvedValue();
+      // The button that a field has replaced comes back with the next one.
+      if (button(key).disabled) button('file').click();
+      const calls = copied.mock.calls.length;
+      button(key).click();
+      await vi.waitFor(() => { expect(copied.mock.calls.length).toBe(calls + (key === 'file' ? 0 : 1)); });
+      await new Promise((resolve) => setTimeout(resolve));
+      const name = `${key}${isRefused ? ' refused' : ''}`;
+      expect(room(), name).toEqual(before);
+      expect(rowsSeen(), name).toEqual(['P', 'file', 'link', 'copy', 'open', 'back'].map((row) => (isRefused && row === key ? 'code' : row)));
+      expect(document.querySelector('#screen .roomy p')?.className, name).toBe(isRefused ? 'bad' : 'good');
+      seen.add(text());
     }
+    expect(seen.size).toBe(6);
+    // The first text has room for each of them.
+    expect([...body().querySelectorAll('.roomy:first-child .ghost')]).toHaveLength(6);
   });
 
-  it('shows the link or the code if the browser does not copy it, until it does', async () => {
+  it('puts the link or the code in the place of its button if the browser does not copy it, until it does', async () => {
     button('move').click();
     await until('Transfer progress');
     const code = await copy('copy');
@@ -197,15 +225,24 @@ describe('the menu that exports', () => {
       await copy(key);
       await vi.waitFor(() => { expect(text('.bad')).toBe(`The browser did not copy it. Select the ${name} and copy it yourself.`); });
       expect(document.querySelectorAll('#screen input')).toHaveLength(1);
+      expect(field().closest('.roomy')?.contains(button(key))).toBe(true);
+      // Nobody can see the button or press it, and it only keeps the room.
+      expect([getComputedStyle(button(key)).visibility, button(key).disabled]).toEqual(['hidden', true]);
       expect(field().labels?.[0]?.textContent).toBe(label);
       expect(field().readOnly).toBe(true);
       expect(field().value).toBe(value);
-      expect([field().selectionStart, field().selectionEnd]).toEqual([0, value.length]);
+      const selected = (): unknown => [document.activeElement === field(), field().selectionStart, field().selectionEnd];
+      expect(selected()).toEqual([true, 0, value.length]);
+      // The second click of a double-click lands in it.
+      field().setSelectionRange(5, 5);
+      field().click();
+      expect(selected()).toEqual([true, 0, value.length]);
     }
     copied.mockResolvedValue();
     await copy('link');
     await vi.waitFor(() => { expect(text('.good')).toContain('Copied'); });
     expect(document.querySelector('#screen :is(.bad, input)')).toBeNull();
+    expect(getComputedStyle(button('copy')).visibility).toBe('visible');
   });
 
   it('makes no link that is too long to trust, and says what to use instead', async () => {
@@ -235,6 +272,8 @@ describe('the menu that exports', () => {
     const link = linkTo(await sealSave(collectSave(store, false)));
     expect(link.length).toBeGreaterThan(25_000);
     expect(link.length).toBeLessThan(LONGEST_LINK - 500); // The game can have a long address.
+    // A command line of Windows takes no more, with the path of the browser in front of the link.
+    expect(LONGEST_LINK).toBeLessThan(32_767 - 260);
   });
 
   it('holds the run as it is on the screen when it opens from the pause menu, and goes back there', async () => {
@@ -837,7 +876,41 @@ describe('a link with a save', () => {
   });
 
   it.each([
+    ['a bracket and a period', (link: string) => `${link}).`],
+    ['what an app adds to every link', (link: string) => `${link}&fbclid=IwAR0abc_-123`],
+    ['the = written as %3D', (link: string) => link.replace('#save=', '#save%3D')],
+    ['the = written as %3d', (link: string) => link.replace('#save=', '#save%3d')],
+  ])('opens with %s, and goes out of the address', async (_, wrap) => {
+    openLink(wrap(await makeLink()));
+    expect(window.location.href).toBe(`${window.location.origin}/`);
+    await until('Open this save?');
+    button('back').click();
+  });
+
+  it('opens from the field also with what somebody has pasted around it', async () => {
+    const link = await makeLink();
+    for (const pasted of [`<${link}>`, `[save](${link})`, `${link} Have fun!`, `My save:\n${link}\nSent from my phone`]) {
+      await paste(pasted);
+      await until('Open this save?');
+      tap('Escape', 2);
+      expect(menuTitle()).toBe('Gravelheart');
+    }
+  });
+
+  it('is only a link with the # and the name as they are', async () => {
+    const link = await makeLink();
+    for (const other of [link.replace('#', '%23'), link.replace('#save=', '#saved='), link.replace('#save=', '#save%3E'), link.replace('#save=', '#')]) {
+      openLink(other);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(menuTitle()).toBe('Gravelheart');
+      expect(window.location.href).toBe(other);
+    }
+  });
+
+  it.each([
     ['cut off early', (link: string) => link.slice(0, 2_000)],
+    ['cut off before a bracket', (link: string) => `${link.slice(0, -5)})`],
+    ['signed with one other letter', (link: string) => link.slice(0, -1) + (link.endsWith('A') ? 'B' : 'A')],
     ['cut off in its signature', (link: string) => link.slice(0, -1)],
     ['changed', (link: string) => link.replace(/.(?=.{60}$)/, (letter) => (letter === 'a' ? 'b' : 'a'))],
   ])('says so if it is %s, goes out of the address, and changes nothing', async (_, spoil) => {

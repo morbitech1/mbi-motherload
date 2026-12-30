@@ -4,6 +4,8 @@ import { SETTINGS } from './practice';
 /** Comes before every key of the test slot, so a test save lies next to the driver's own game and never on it. */
 const PREFIX = 'test.';
 const LINK = '#save=';
+/** Some apps write the = of a link as %3D. */
+const LINKED = /^#save(?:=|%3[Dd])/;
 /**
  * The most characters that a link with a save may have. On Windows, a program hands a link to the browser on a command
  * line, which takes 32,767, and Chrome shows no address over 32,768. No save that the game makes today gets this far.
@@ -27,10 +29,10 @@ export const slotFor = (isTest: boolean): SaveStore => (isTest ? testStore(windo
 export const pageAddress = (isTest: boolean): string => window.location.pathname + (isTest ? '?test' : '');
 export const openPage = (isTest: boolean): void => window.location.assign(pageAddress(isTest));
 
-/** A link to this page that opens a save. A browser keeps what comes after the # to itself, so no server gets the save. */
+/** A link to this page that opens a save. A browser asks a server only for what comes before the #, so none gets the save. */
 export const linkTo = (code: string): string => window.location.origin + window.location.pathname + LINK + code;
 
-export const hasLinkedSave = (): boolean => window.location.hash.startsWith(LINK);
+export const hasLinkedSave = (): boolean => LINKED.test(window.location.hash);
 
 /** The end of the address if it holds a save, or null. It goes out of the address, so a reload does not ask for it again. */
 export function takeLinkedSave(): string | null {

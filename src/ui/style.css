@@ -243,6 +243,9 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .line :disabled { opacity: 0.6; }
 .line :is(input, textarea):focus-visible { outline: 3px solid var(--amber); outline-offset: 1px; }
 .line { display: block; margin-top: 12px; color: var(--dim); }
+/* In the place of a button, it is as high as that. */
+.roomy > .line { display: flex; align-items: center; gap: 12px; min-width: 0; margin-top: 8px; }
+.roomy > .line input { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; }
 .goals { display: grid; gap: 6px; }
 .goals > * { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
 .log { display: grid; gap: 2px; }
