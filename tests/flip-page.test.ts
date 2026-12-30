@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
 import { FLIP, RIG, SLAM } from '../src/config';
-import { radioFor } from '../src/data/radio';
+import { radioFor, radioOf, SHIELD_NEWS } from '../src/data/radio';
 import { Effects } from '../src/render/fx';
 import { drawFaintArrow, drawTurnClock } from '../src/render/rigArt';
 import { CEILING, FLOOR } from '../src/sim/arena';
@@ -48,7 +48,10 @@ function start(bossNumber = WITH): void {
   clock += 1000;
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
   localStorage.clear();
-  game = begin(plainGame(1, bossNumber));
+  game = plainGame(1, bossNumber);
+  // A hint waits for the radio, and that has a lot to say at the start of a run.
+  game.radioLog.push(SHIELD_NEWS.id, ...radioOf(game).filter(({ trigger }) => !trigger.kind.startsWith('boss')).map(({ id }) => id));
+  begin(game);
   Object.assign(game.upgrades, { hull: 4, tank: 4, drill: 4 });
   Object.assign(game.rig, { hull: maxHull(game), fuel: maxFuel(game) });
   game.tremorIn = 1e9;
@@ -834,6 +837,9 @@ describe('a finger on the game while the rig is upside down', () => {
 });
 
 describe('what tells the driver that they are upside down', () => {
+  // A message from the last run can still be there.
+  beforeEach(() => { playUntil(() => message() === ''); });
+
   it('is a clock around the rig, which says when the last second begins', () => {
     const clocks = (): readonly (readonly [share: number, isEnding: boolean])[] => vi.mocked(drawTurnClock).mock.calls.map(([, , share, isEnding]) => [share, isEnding]);
     vi.mocked(drawTurnClock).mockClear();
@@ -905,6 +911,51 @@ describe('what tells the driver that they are upside down', () => {
     tap('KeyQ');
     play(0.2);
     expect([message(), game.flip.pull]).toEqual(['', -1]);
+  });
+
+  it('is a message that waits for the radio, and that nobody has seen until then', () => {
+    const isTalking = (): boolean => !find('#radio').hidden;
+    const WORDS = { ...SHIELD_NEWS, text: 'A few words.' };
+    const talk = (): void => { game.events.push({ kind: 'radio', message: WORDS }); };
+    openUp(2); // No hard landing, or the message about that comes first.
+    talk();
+    play(0.1);
+    for (let turn = 0; turn < 4; turn++) {
+      game.flip.wait = 0;
+      tap('KeyQ');
+      play(FLIP.sure + 0.1);
+      expect([isTalking(), message(), localStorage.getItem('gravelheart.turned')]).toEqual([true, '', null]);
+      tap('KeyQ');
+      play(0.5);
+    }
+    // The radio ends during the next turn.
+    playUntil(() => !isTalking());
+    talk();
+    play(5);
+    game.flip.wait = 0;
+    tap('KeyQ');
+    play(0.1);
+    expect([isTalking(), message()]).toEqual([true, '']);
+    playUntil(() => !isTalking());
+    expect([game.flip.pull, message()]).toEqual([-1, 'You are upside down. Down drills into the ceiling. To fly away from it, press Up.']);
+    // It goes for the next message, and does not come back once the turn is over.
+    talk();
+    play(0.1);
+    expect([game.flip.pull, isTalking(), message()]).toEqual([-1, true, '']);
+    playUntil(() => !isTalking());
+    play(0.1);
+    expect([game.flip.pull, message()]).toEqual([1, '']);
+  });
+
+  it('leaves the message about a hard landing where it is when the turn ends, because that is still true', () => {
+    openUp(12);
+    tap('KeyQ');
+    playUntil(() => message().startsWith('Hard landing'));
+    tap('KeyQ');
+    play(0.1);
+    expect([game.flip.pull, message()]).toEqual([1, 'Hard landing. Fly away from the ceiling to brake.']);
+    playUntil(() => message() !== 'Hard landing. Fly away from the ceiling to brake.');
+    expect(message()).not.toContain('You are upside down');
   });
 
   it('is a message that comes at three turns at most, even if nobody can ever read it to the end', () => {

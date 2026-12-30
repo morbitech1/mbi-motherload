@@ -42,7 +42,7 @@ import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
-import { HINT_SECONDS, turnHint, turnHintWasRead } from './ui/turnHint';
+import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen } from './ui/turnHint';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
@@ -938,7 +938,7 @@ function warnAboutFuel(dt: number): void {
 
 /** Says at the first turns which way the drill goes, for as long as that is so. */
 function tellOfTurn(isUpsideDown: boolean): void {
-  if (turnedHint !== null) toast.dropHint(turnedHint);
+  if (turnedHint !== null && toast.dropHint(turnedHint)) turnHintWasSeen(store);
   turnedHint = isUpsideDown ? turnHint(store) : null;
   if (turnedHint !== null) toast.hint(turnedHint, HINT_SECONDS, () => turnHintWasRead(store));
 }
@@ -1031,7 +1031,7 @@ function frame(now: number): void {
   }
   if (!menu.isOpen) fx.step(dt, game.flip.pull);
   if (phase !== 'playing') toast.dropHint(); // It is about a run that is over, or that waits behind the title.
-  toast.update(dt, menu.isOpen);
+  toast.update(dt, menu.isOpen, radio.isOn);
 
   const near = running ? nearBuilding(game) : null;
   scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing' && phase !== 'won');
