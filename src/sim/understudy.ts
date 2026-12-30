@@ -207,6 +207,12 @@ export interface Understudy extends BossState {
   calm: number;
   /** The last slam of the driver in the air did not hit its claws. */
   careless: boolean;
+  /**
+   * It landed on a charge while it showed claws. A driver can leave one there without a look at its feet, for example from
+   * a corner, where it slides away. So that works once, and then it looks where it lands, until a slam hits its claws.
+   * Behind its plate it sees nothing.
+   */
+  wary: boolean;
   trick: Habit<Trick>;
   guard: Habit<Guard>;
   whirl: Habit<'real' | 'false'>;
@@ -224,7 +230,7 @@ export function createUnderstudy(bossNumber: number, bossKinds?: number): Unders
   return {
     kind: 'understudy', mode: 'asleep', saidHalf: false, hurtFlash: 0, braced: 0, blasted: 0,
     hp: understudyHealth(bossNumber, bossKinds), x: WORLD.spawnX + 7, y: standsAt(-1), vx: 0, vy: 0, facing: -1, way: -1, rigWay: 1,
-    act: { kind: 'wake', left: U.wakeSeconds }, rocks: [], bombs: [], since: 0, fooled: 0, calm: 0, careless: false, trick: never, guard: never, whirl: never,
+    act: { kind: 'wake', left: U.wakeSeconds }, rocks: [], bombs: [], since: 0, fooled: 0, calm: 0, careless: false, wary: false, trick: never, guard: never, whirl: never,
   };
 }
 
@@ -334,7 +340,7 @@ function knock(g: Game, u: Understudy, how: Knock): void {
   endFall(rig);
   rig.vy = -flip.pull * 3;
   if (how === 'roof') { lieDown(u, 'roof'); return; }
-  u.careless = false;
+  Object.assign(u, { careless: false, wary: false });
   // It flies ahead of the rig, to where the rig falls.
   Object.assign(u, { way: flip.pull, vx: 0, vy: flip.pull * RIG.terminalFall, act: { kind: 'flung' } });
 }
@@ -371,7 +377,7 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   const now = guardOf(u);
   if (now && now !== before) g.events.push({ kind: 'bossWindup', attack: now });
 
-  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, u.careless ? beside(u, act.goal) : act.goal, U.backSpeed, dt);
+  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, landsBeside(g, u, act) ? beside(u, act.goal) : act.goal, U.backSpeed, dt);
   else if (now && act.slideTo !== null) u.vx = steer(u, act.slideTo, U.slideSpeed, dt);
   else if (!act.falls) u.vx = chase(g, u);
   else u.vx = approach(u.vx, 0, RIG.airDrag * dt);
@@ -385,6 +391,14 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   // A rig that already flew toward it gets there before anybody could read its feet. Until it lets go, only a slam counts.
   if (act.age >= U.harmless && (act.falls || rig.slamming) && isTouching(g, u)) meet(g, u, U.duelDamage);
 }
+
+/** A charge lies where it wants to land, whether the driver left it there or it threw it itself. */
+const chargesAt = <T extends { readonly x: number; readonly on: Pull | null }>(charges: readonly T[], x: number, way: Pull): readonly T[] =>
+  charges.filter((charge) => charge.on === way && Math.abs(charge.x - x) < U.mineReach);
+
+/** It keeps away from where the rig stood. A wary one only does that if a charge lies there, or the driver could leave one where it lands then. */
+const landsBeside = (g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>): boolean => u.careless || (u.wary && act.guard === 'claws' && isMined(g, u, act));
+const isMined = (g: Game, u: Understudy, { goal }: Extract<Act, { kind: 'cross' }>): boolean => chargesAt<Charge | Bomb>([...g.charges, ...u.bombs], goal, u.way).length > 0;
 
 /** A place away from there. If it is too close, it goes toward the middle of the chamber, because there is room. */
 function beside(u: Understudy, goal: number): number {
@@ -443,15 +457,17 @@ function fall(u: Understudy, dt: number): boolean {
 /** What a landing sets off, and what comes after it. */
 function touchDown(g: Game, u: Understudy): void {
   g.events.push({ kind: 'understudyLanded', x: u.x, y: u.way > 0 ? FLOOR : CEILING });
-  const isUnder = ({ x, on }: { readonly x: number; readonly on: Pull | null }): boolean => on === u.way && Math.abs(x - u.x) < U.mineReach;
-  const mines = g.charges.filter(isUnder);
-  const own = u.bombs.filter(isUnder);
+  const mines = chargesAt(g.charges, u.x, u.way);
+  const own = chargesAt(u.bombs, u.x, u.way);
   if (mines.length > 0 || own.length > 0) {
+    if (u.act.kind === 'cross' && u.act.guard === 'claws') u.wary = true;
     for (const charge of mines) charge.fuse = 0;
     for (const bomb of own) bomb.fuse = 0;
     knock(g, u, mines.length > 0 ? 'mine' : 'own');
     return;
   }
+  // It would have landed on that otherwise.
+  if (u.act.kind === 'cross' && isMined(g, u, u.act)) g.events.push({ kind: 'hitWasted', why: 'It saw the charge. Slam into its claws first' });
   if (u.way !== g.flip.pull) { rest(g, u); return; }
   // It got what it came for, or it never wanted to come here and the driver turned back under it. Its roof is only there
   // for a driver who got out of the way of its own leap. Otherwise, to turn over and back would be the best way to win.
