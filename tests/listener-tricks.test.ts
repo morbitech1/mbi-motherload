@@ -43,7 +43,7 @@ describe('a driver with a cheap way to beat the Listener', () => {
       expect(meanLeft(all)).toBeGreaterThan(1 / 2);
     }, 30_000);
 
-    // With charges that all do full damage, they won 48 of 48 fights and 38 of 48. Now they win 11 and none.
+    // With charges that all do full damage, they won 48 of 48 fights and 38 of 48. Now they win 14 and none, with 400 seconds for each fight.
     it.each([['misses one sign in ten', 'ordinary', 0.6], ['is slow and misses three signs in ten', 'clumsy', 0.1]] as const)('and all the rest that fits, who has a charge make each noise and %s, still often loses', (_, style, most) => {
       const all = Array.from({ length: 8 }, (__, i) => simulate(enterChamber(i + 1, 4), { ...STYLES[style], items: FULL }, 300));
       expect(all.filter(({ won }) => won).length).toBeLessThanOrEqual(8 * most);

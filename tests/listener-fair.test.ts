@@ -7,7 +7,7 @@ import { enterChamber, fights, hasWayOut, SEEDS, simulate, STYLES, type Style } 
 // These fights take most of the time of all tests about the Listener, so they have two files that can run next to each other.
 describe('a driver who fights the Listener', () => {
   it('who reads the signs and needs 0.3 seconds to react wins about half of the fights with good parts, in about two minutes', () => {
-    // Over 96 fights, they won 57, and from 10 to 18 in each 24 of those.
+    // Over 96 fights, they won 62, and from 11 to 19 in each 24 of those.
     const { won, seconds } = fights('steady', 4, 300, 24);
     expect(won).toBeGreaterThanOrEqual(6);
     expect(won).toBeLessThanOrEqual(20);
@@ -32,7 +32,7 @@ describe('a driver who fights the Listener', () => {
 
   it('who takes longer to react and misses one sign in ten mostly loses, but has a real chance with some foam and a few charges for its throat', () => {
     const [items, none] = [fights('ordinaryItems', 4), fights('ordinary', 4)];
-    // Over 96 fights, they won 62 with those and 4 without. The foam alone is worth less than half of that.
+    // Over 96 fights, they won 59 with those and 5 without. The foam alone is worth less than half of that.
     expect(items.won).toBeGreaterThanOrEqual(SEEDS / 3);
     expect(none.won).toBeLessThanOrEqual(SEEDS * 0.25);
   }, 60_000);

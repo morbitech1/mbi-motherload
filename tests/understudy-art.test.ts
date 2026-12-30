@@ -109,6 +109,15 @@ describe('the signs of the Understudy', () => {
   });
 });
 
+describe('the charges that it throws', () => {
+  it('are in its hands from the sign on, and only as long as there is one left', () => {
+    /** The strokes of its two arms, over its roof. */
+    const arms = (act: Act): number => drawn(show({ act }).g).filter(({ name, args }) => name === 'lineTo' && Math.abs(Number(args[0])) === 0.35 && args[1] === -1.35).length;
+    expect(arms({ kind: 'sign', trick: 'bombs', left: 0.5, dir: 1 })).toBe(2);
+    expect([2, 1, 0].map((count) => arms({ kind: 'bombs', count, next: 0.3 }))).toEqual([2, 2, 0]);
+  });
+});
+
 describe('the copy', () => {
   it('has the parts and the dents of this rig', () => {
     const { g } = show();

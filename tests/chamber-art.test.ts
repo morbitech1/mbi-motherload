@@ -110,6 +110,19 @@ describe.each([
     expect(edges(calls).toSorted((a, b) => a - b)).toEqual(dx === 0 ? [left, right] : [top, bottom]);
   });
 
+  it.each([['for a noise', false], ['for the rig', true]] as const)('shows from its start where its body ends, with a frame, brighter red, and dashed edges past that, as it comes %s', (_, blind) => {
+    const calls = signs({ kind: 'rise', left: 3, spot: spotOn(side), blind });
+    const { left, right, top, bottom } = neckOf(spotOn(side));
+    const body = [left, top, right - left, bottom - top];
+    /** Whether the line at this place is dashed. */
+    const isDashed = (at: number): boolean => String(calls.slice(0, at).findLast(({ name }) => name === 'setLineDash')?.args[0] ?? '') !== '';
+    const frames = calls.flatMap(({ name, args }, i) => (name === 'strokeRect' ? [{ args, isDashed: isDashed(i) }] : []));
+    expect(frames).toEqual([{ args: body, isDashed: false }]);
+    expect(redOver(calls, neckOf(spotOn(side)))).toBe(true);
+    const lines = calls.flatMap((_call, i) => (edges(calls.slice(i, i + 2)).length > 0 ? [isDashed(i)] : []));
+    expect(lines).toEqual([true, true]);
+  });
+
   it('has cracks in the ground, but none in open air', () => {
     /** How many lines have more points than an arrowhead. */
     const cracks = (cell: number): number => {
@@ -135,6 +148,9 @@ describe.each([
     expect(redOver(calls, pathOf(spotOn(side)))).toBe(true);
     expect(redOver(calls, pathOf(spotOn(other)))).toBe(false);
     expect([heads(calls), edges(calls)]).toEqual([[], []]);
+    // Its red is the same as that of a real one. Only the lines are missing.
+    expect(redOver(calls, neckOf(spotOn(side)))).toBe(true);
+    expect(calls.filter(({ name }) => name === 'strokeRect')).toEqual([]);
   });
 });
 
