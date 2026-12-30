@@ -252,6 +252,8 @@ export type GameEvent =
   | { readonly kind: 'bitten' }
   /** A tooth leaves the wall. */
   | { readonly kind: 'toothSpat'; readonly x: number; readonly y: number }
+  /** The orange light comes on late, at the tooth that is here. */
+  | { readonly kind: 'toothCracked'; readonly x: number; readonly y: number }
   /** The rig broke through the cracked tooth. */
   | { readonly kind: 'toothBroke'; readonly x: number; readonly y: number }
   /** One of its two jaws is broken. */

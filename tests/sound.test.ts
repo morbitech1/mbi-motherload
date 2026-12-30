@@ -67,7 +67,7 @@ it('gives each sign and each blow of the Vise a sound of its own', () => {
   const at = { x: 10, y: 525 };
   const events: readonly GameEvent[] = [
     ...(['bite', 'spit', 'grind', 'heat'] as const).map((attack) => ({ kind: 'bossWindup', attack }) as const),
-    { kind: 'jawsShut', ...at }, { kind: 'toothSpat', ...at }, { kind: 'toothBroke', ...at }, { kind: 'jawBroke', ...at },
+    { kind: 'jawsShut', ...at }, { kind: 'toothSpat', ...at }, { kind: 'toothCracked', ...at }, { kind: 'toothBroke', ...at }, { kind: 'jawBroke', ...at },
   ];
   const sounds = events.map((event) => soundOf(event));
   expect(sounds).not.toContain('');

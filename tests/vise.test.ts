@@ -8,7 +8,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { bossDamage, bossEchoes, maxFuel, maxHull, NO_INPUT, wreck, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import {
-  across, biteOf, hurtJaw, isCrackLit, isHeld, isHot, isSliding, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
+  across, biteOf, hurtJaw, isCrackLit, isHeld, isHot, isNewLight, isSliding, jawHealth, SIDES, slotTop, tipsOf, VISE, wholeSides, type Bite, type Side, type Turn, type Vise,
 } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
@@ -348,6 +348,114 @@ describe('a driver who waits in the orange row', () => {
     expect(seen).toBe(12);
   });
 
+  /** Bites with a late light, from the moment when it comes on. Until then, the driver hangs in the gap. */
+  function lateLights({ round = 0, isWorn = false, isLast = false, isFull = false }, wanted = 40): readonly { readonly g: Game; readonly v: Vise; readonly bite: Bite; readonly events: readonly GameEvent[] }[] {
+    const found = [];
+    for (let seed = 1; found.length < wanted && seed < 400; seed++) {
+      const { g, v } = meet(seed, 14 + (seed % 13));
+      Object.assign(g, { bossNumber: bossAt('vise', round) });
+      if (isFull) g.cargo[0] = 1_000;
+      for (const jaw of v.jaws) jaw.hp = jawHealth(g.bossNumber) * (isWorn ? 0.6 : 1);
+      if (isLast) v.jaws[seed % 2 === 0 ? 0 : 1].hp = 0;
+      Object.assign(v, { turn: { kind: 'rest', left: 0 }, plan: ['bite'], led: { side: 0, times: 1 } });
+      step(g, NO_INPUT, DT);
+      const bite = biteOf(v);
+      if (!bite || !isLate(bite) || (isWorn && !bite.grind)) continue;
+      bite.guard = null;
+      let last: readonly GameEvent[] = [];
+      while (!isCrackLit(bite) && v.turn.kind !== 'part') last = follow(g, bite, 'gap', DT);
+      if (isCrackLit(bite)) found.push({ g, v, bite, events: last });
+    }
+    expect(found).toHaveLength(wanted);
+    return found;
+  }
+  /** Flies to one of the two lights and stays there, also if it slides. On the way to the orange one, they drive a bit to where its arrows run, as the other jaw may be close. */
+  function follow(g: Game, bite: Bite, light: 'gap' | 'crack', seconds: number, until = (): boolean => false): readonly GameEvent[] {
+    const events: GameEvent[] = [];
+    const from = g.rig.x;
+    for (let t = 0; t < seconds - DT / 2 && !until(); t += DT) {
+      step(g, { ...NO_INPUT, ...flyTo(g, middleOf(bite, bite[light]), true), ...(light === 'crack' && Math.abs(g.rig.x - from) < 2 ? toward(bite.cracked) : {}) }, DT);
+      events.push(...g.events.splice(0));
+    }
+    return events;
+  }
+  /** How many of them get to the orange row before its tooth is there, if they need so long to see the light and to pick a way. */
+  const inTime = (all: ReturnType<typeof lateLights>, seconds: number): number => all.filter(({ g, v, bite }) => {
+    const isThere = (): boolean => across(bite.cracked, g.rig.x) - RIG.halfWidth <= v.jaws[bite.cracked].out || v.turn.kind !== 'close';
+    const isIn = (): boolean => Math.abs(g.rig.y - middleOf(bite, bite.crack)) <= VISE.slotRows / 2 - RIG.halfHeight;
+    follow(g, bite, 'gap', seconds, isThere);
+    follow(g, bite, 'crack', 9, () => isThere() || isIn());
+    return isIn() && !isThere();
+  }).length / all.length;
+
+  it.each([
+    ['of both jaws', {}], ['with teeth that slide', { isWorn: true }], ['of the last jaw', { isLast: true }],
+    ['at strength 4', { round: 3 }], ['of the last jaw at strength 4', { round: 3, isLast: true }], ['with a full bay', { isFull: true }],
+  ] as const)('gets to a late light in a bite %s, also if it takes them 0.8 seconds to see it and to pick a way', (_, kind) => {
+    // The jaws stop for another time in each bite, so a few come sooner. It is 37 of 40 or more now, and one less is still fine.
+    expect(inTime(lateLights(kind), 0.8)).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('comes too late for that light after two and a half seconds', () => {
+    expect(inTime(lateLights({}), 2.5)).toBeLessThan(0.2);
+  });
+
+  it('sees and hears a late light come on, and the jaws wait then, and no tooth comes', () => {
+    for (const { g, v, bite, events } of lateLights({}, 12)) {
+      const at = { x: tipsOf(v, bite.cracked), y: middleOf(bite, bite.crack) };
+      expect(events).toContainEqual({ kind: 'toothCracked', ...at });
+      expect(isNewLight(bite)).toBe(true);
+      const outs = v.jaws.map(({ out }) => out);
+      bite.guard = 0;
+      let waited = 0;
+      while (isNewLight(bite)) {
+        expect([v.jaws.map(({ out }) => out), v.shots]).toEqual([outs, []]);
+        follow(g, bite, 'gap', DT);
+        waited += DT;
+      }
+      expect(waited).toBeGreaterThan(VISE.lateStop - 2 * DT);
+      // After that, both go on.
+      follow(g, bite, 'gap', 2 * DT);
+      expect(v.shots).toHaveLength(1);
+      follow(g, bite, 'gap', 0.2);
+      expect(v.jaws.map(({ out }) => out)).not.toEqual(outs);
+    }
+  });
+
+  it('has the time for a light that comes on right where the teeth will slide, before they do that', () => {
+    const { g, v } = meet();
+    const bite = biteFor({ first: 0, gap: 3, way: 9.9, shows: 10, crank: 5, grind: { at: 10, by: 1, left: VISE.grindSeconds } });
+    close(v, bite);
+    follow(g, bite, 'gap', 0.1);
+    expect([isNewLight(bite), isSliding(bite)]).toEqual([true, false]);
+    const wait = bite.stop;
+    follow(g, bite, 'gap', wait - 0.05);
+    expect(isSliding(bite)).toBe(false);
+    follow(g, bite, 'gap', 0.1);
+    expect(isSliding(bite)).toBe(true);
+  });
+
+  it('sees the light of the last jaw once they are in the white one, but not with its teeth right at the rig', () => {
+    for (const [far, isLit] of [[3, true], [0.6, false]] as const) {
+      const { g, v } = meet();
+      v.jaws[1].hp = 0;
+      const bite = biteFor({ first: 0, gap: 3, meet: g.rig.x, way: g.rig.x - RIG.halfWidth - far - VISE.rest, shows: 0.1, crank: 5 });
+      bite.shows = bite.way + 0.01;
+      close(v, bite);
+      g.rig.y = middleOf(bite, bite.gap);
+      const events = follow(g, bite, 'gap', 1);
+      expect([isCrackLit(bite), count(events, 'toothCracked')], `${far} tiles`).toEqual([isLit, isLit ? 1 : 0]);
+    }
+  });
+
+  it('hears nothing like that if the light is there from the start, or if it never comes', () => {
+    for (const isWanted of [({ shows }: Bite) => shows === 0, isDark]) {
+      const { g, v, bite } = bites(false).find((one) => isWanted(one.bite)) ?? expect.fail('no such bite');
+      expect(count(follow(g, bite, 'gap', 20, () => v.turn.kind === 'part'), 'toothCracked')).toBe(0);
+      expect(v.turn.kind).toBe('part');
+    }
+  });
+
   it('gets a tooth through their half of it, as in the gap, and is safe in the other half', () => {
     for (const light of ['gap', 'crack'] as const) {
       for (const half of [0, 1]) {
@@ -679,6 +787,28 @@ describe('at the hinge', () => {
       if (stays) expect(g.rig.x).toBeGreaterThan(13);
       expect(v.turn.kind === 'hinge' && isHot(v.turn)).toBe(false);
     }
+  });
+
+  it('leaves the time to back away for a driver who sees the glow only after 0.7 seconds', () => {
+    const { g } = atHinge(0, { heat: VISE.heatSign + VISE.hotSeconds });
+    const events = [...run(g, 0.7, { left: true }), ...run(g, 0.2, { right: true }), ...run(g, 0.6)];
+    expect(count(events, 'hurt')).toBe(0);
+  });
+
+  it('is almost done with the heat before the row of a tooth shows, so nobody has to look at both for long', () => {
+    let both = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const { g, v } = atHinge(0, { next: 0.01 });
+      g.rng.state = seed * 7_919;
+      g.rig.mercy = 99;
+      for (let t = 0; t < 6 && v.turn.kind === 'hinge'; t += DT) {
+        const { length } = v.shots;
+        const { heat } = v.turn;
+        run(g, DT);
+        if (v.shots.length > length && heat > 0) { both++; expect(heat).toBeLessThan(0.32); }
+      }
+    }
+    expect(both).toBeGreaterThan(5);
   });
 
   it('gives nothing to a drill that holds on while it burns', () => {
