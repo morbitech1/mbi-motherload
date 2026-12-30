@@ -11,7 +11,7 @@ import { endFall, hitRig, loadRatio, partValue, win, type Charge, type Game, typ
  * knock it onto its back.
  */
 export const UNDERSTUDY = {
-  hp: 1_560,
+  hp: 1_500,
   halfWidth: 1.4,
   halfHeight: 1,
   /** On its back, it is lower. */
@@ -32,7 +32,8 @@ export const UNDERSTUDY = {
 
   /**
    * They fall toward each other, and meet so many seconds after the rig turned over. What it does shows early in that
-   * time: with a plate it comes for the rig, and with claws it slides aside by so many tiles.
+   * time. It slides aside by so many tiles, with claws as with a plate, so only its feet tell the driver to go there or to
+   * keep away. Sometimes it comes straight at the rig with its plate, or to stay in place would be safe.
    */
   meetSeconds: [1.05, 1.2],
   showSeconds: [0.06, 0.16],
@@ -41,12 +42,14 @@ export const UNDERSTUDY = {
   /** After a turn from less than this many tiles over the side to which the rig falls then, there is no room to meet in the air. */
   liftTiles: 5,
   slideTiles: [3, 4],
+  straightChance: 0.33,
   /** With a rig this close to a wall, it can only slide to one side. So it slides farther, or a corner would be the best place to wait. */
   cornerTiles: 4,
   cornerSlide: [4.2, 5.2],
   slideSpeed: 5.5,
-  /** So long after they met, it steers to where the rig stood. */
+  /** So long after they met, it steers to where the rig stood, fast enough to land on a charge there from a corner too. */
   passSeconds: 0.12,
+  backSpeed: 9,
   /** Then it puts its own weight down, and the driver was too slow. */
   lateSeconds: [0.9, 1.02],
   duelDamage: 30,
@@ -55,18 +58,22 @@ export const UNDERSTUDY = {
   /** Its body hurts less than its weight. */
   bumpDamage: 20,
 
-  /** It lies on its back for so long, and rattles for the last part of that. Then it throws off whatever is on it. */
-  downSeconds: 4,
+  /**
+   * It lies on its back for so long, and rattles for the last part of that. Then it throws off whatever is on it. Its roof
+   * is easier to hit than its claws, so that brings less.
+   */
+  downSeconds: { duel: 4.3, roof: 2.8 },
   rattleSeconds: 0.9,
   throwDamage: 44,
   /** After a charge it lies longer, because it lies on the other side, and the driver has to come over first. */
-  mineSeconds: 8.4,
+  mineSeconds: 6.8,
   drillDamagePerSecond: 9.6,
   /**
-   * Each time that it falls for a charge, it gets up sooner, above all after another charge. After about seven, nobody
-   * comes over in time. A driver can bring ten of each kind, and charges alone should not win.
+   * Each time that it falls for a charge, it gets up sooner after the next one. After about three, nobody comes over in
+   * time. A driver can bring ten of each kind, and charges alone should not win. After a slam it lies as long as ever,
+   * because an item must never make a fight harder.
    */
-  fooledShare: { charge: 0.8, slam: 0.87 },
+  fooledShare: 0.55,
   leastDown: 1.8,
   /** It lands on what is this close to its middle. */
   mineReach: 1.6,
@@ -87,7 +94,7 @@ export const UNDERSTUDY = {
   bombEvery: 0.55,
   bombLies: 0.9,
   bombReach: 2.4,
-  bombDamage: 46,
+  bombDamage: 49,
   dashSpeed: 14,
   /** It rolls back so far during the sign, and then shoots over the rig. Only behind it nothing falls. */
   dashRunUp: 4,
@@ -136,8 +143,10 @@ export type Act =
       age: number;
       readonly guard: Guard;
       readonly shows: number; readonly meets: number;
-      /** With claws, its weight comes down at this time, and it slides to this column. */
-      readonly late: number; readonly slideTo: number;
+      /** With claws, its weight comes down at this time. */
+      readonly late: number;
+      /** It slides to this column. Without one, it comes straight at the rig. */
+      readonly slideTo: number | null;
       /** Where the rig stood when it turned over. It lands there, so a charge that the driver leaves behind is in its way. */
       readonly goal: number;
       /** It has let go of its side. */
@@ -295,8 +304,8 @@ export function hurtUnderstudy(g: Game, u: Understudy, amount: number): void {
 /** What knocked it over: the weight of the rig in the air or on its roof, a charge of the driver, or one of its own. */
 export type Knock = 'duel' | 'roof' | 'mine' | 'own';
 
-function lieDown(u: Understudy, by: 'charge' | 'slam'): void {
-  const seconds = Math.max(U.leastDown, (by === 'charge' ? U.mineSeconds : U.downSeconds) * U.fooledShare[by] ** u.fooled);
+function lieDown(u: Understudy, by: 'charge' | 'duel' | 'roof'): void {
+  const seconds = by === 'charge' ? Math.max(U.leastDown, U.mineSeconds * U.fooledShare ** u.fooled) : U.downSeconds[by];
   Object.assign(u, { y: standsAt(u.way), vx: 0, vy: 0, act: { kind: 'down', left: seconds } });
 }
 
@@ -312,7 +321,7 @@ function knock(g: Game, u: Understudy, how: Knock): void {
   const { rig, flip } = g;
   endFall(rig);
   rig.vy = -flip.pull * 3;
-  if (how === 'roof') { lieDown(u, 'slam'); return; }
+  if (how === 'roof') { lieDown(u, 'roof'); return; }
   // It flies ahead of the rig, to where the rig falls.
   Object.assign(u, { way: flip.pull, vx: 0, vy: flip.pull * RIG.terminalFall, act: { kind: 'flung' } });
 }
@@ -324,9 +333,10 @@ function startCross(g: Game, u: Understudy): void {
   const [first, last] = [U.halfWidth + 0.1, WORLD.width - U.halfWidth - 0.1];
   const slide = between(g, isCornered(g) ? U.cornerSlide : U.slideTiles);
   const dir = u.x - slide < first ? 1 : u.x + slide > last ? -1 : g.rng() < 0.5 ? -1 : 1;
+  const isStraight = u.guard.what === 'plate' && g.rng() < U.straightChance;
   u.act = {
     kind: 'cross', age: 0, guard: u.guard.what ?? 'claws', shows: between(g, U.showSeconds), meets: between(g, U.meetSeconds),
-    late: between(g, U.lateSeconds), slideTo: u.x + dir * slide, goal: g.rig.x, falls: false, outdone: false,
+    late: between(g, U.lateSeconds), slideTo: isStraight ? null : u.x + dir * slide, goal: g.rig.x, falls: false, outdone: false,
   };
 }
 
@@ -344,8 +354,8 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   const now = guardOf(u);
   if (now && now !== before) g.events.push({ kind: 'bossWindup', attack: now });
 
-  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, act.goal, dt);
-  else if (now === 'claws') u.vx = steer(u, act.slideTo, dt);
+  if (act.age > act.meets + U.passSeconds) u.vx = steer(u, act.goal, U.backSpeed, dt);
+  else if (now && act.slideTo !== null) u.vx = steer(u, act.slideTo, U.slideSpeed, dt);
   else if (!act.falls) u.vx = chase(g, u);
   else u.vx = approach(u.vx, 0, RIG.airDrag * dt);
   walk(u, dt);
@@ -359,7 +369,7 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
 }
 
 /** The speed that takes it to a column in the air, and stops it there. */
-const steer = (u: Understudy, x: number, dt: number): number => (Math.abs(x - u.x) < U.slideSpeed * dt ? 0 : Math.sign(x - u.x) * U.slideSpeed);
+const steer = (u: Understudy, x: number, speed: number, dt: number): number => (Math.abs(x - u.x) < speed * dt ? 0 : Math.sign(x - u.x) * speed);
 
 /** They touch. The weight of the rig wins against claws, and against nothing else. */
 function meet(g: Game, u: Understudy, damage: number): void {
@@ -610,7 +620,7 @@ function stepAct(g: Game, u: Understudy, dt: number): void {
       if (act.left <= 0) goHome(g, u);
       return;
     case 'flung':
-      if (fall(u, dt)) lieDown(u, 'slam');
+      if (fall(u, dt)) lieDown(u, 'duel');
       return;
     case 'down':
       act.left -= dt;
@@ -723,7 +733,10 @@ function stepBombs(g: Game, u: Understudy, dt: number): void {
 
 export function stepUnderstudy(g: Game, u: Understudy, drilling: boolean, dt: number): void {
   if (u.mode === 'asleep') {
-    if (isInArena(g)) Object.assign(u, { mode: 'fighting', rigWay: g.flip.pull });
+    if (!isInArena(g)) return;
+    Object.assign(u, { mode: 'fighting', rigWay: g.flip.pull });
+    // The driver may have turned over right before this, where that costs a longer wait.
+    g.flip.wait = Math.min(g.flip.wait, U.flipWait);
     return;
   }
   if (hasLeft(g)) {

@@ -14,6 +14,7 @@ import { sightAt } from '../src/sim/sight';
 import { createGame, maxFuel, maxHull, wreck } from '../src/sim/state';
 import { practiceBoss, practiceStore } from '../src/ui/practice';
 import { openPage } from '../src/ui/slot';
+import { TURN_KEYS } from '../src/ui/turnHint';
 import { choirOf, DT, makeStore, run } from './helpers';
 
 /** What a player has in the browser: a run, echoes, achievements, and settings. */
@@ -254,10 +255,13 @@ describe('the store for practice', () => {
     expect(memory.getItem('gravelheart.save')).toBeNull();
     expect(store.data).toEqual(before);
     memory.setItem('gravelheart.joypad', 'left');
-    // The hint about the ceiling comes once, in practice or not.
-    memory.setItem('gravelheart.turned', 'yes');
-    expect(store.data.get('gravelheart.turned')).toBe('yes');
-    store.data.delete('gravelheart.turned');
+    // The hints about gravity come once, in practice or not.
+    expect(TURN_KEYS).toEqual(['gravelheart.turned', 'gravelheart.turned.glass', 'gravelheart.turned.wait']);
+    for (const key of TURN_KEYS) {
+      memory.setItem(key, 'yes');
+      expect(store.data.get(key), key).toBe('yes');
+      store.data.delete(key);
+    }
     memory.removeItem('gravelheart.zoom');
     expect(store.data).toEqual(new Map([...before, ['gravelheart.joypad', 'left']].filter(([key]) => key !== 'gravelheart.zoom') as [string, string][]));
   });

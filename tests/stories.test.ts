@@ -19,12 +19,22 @@ const WARNINGS: Readonly<Record<BossKind, RegExp>> = {
   choir: /white.*sings.*gap.*drop.*hum stops.*in the air/s,
   listener: /noise.*any side.*get out of the red.*sideways, up, or down with the drill.*hollow.*drill its throat.*quiet when the rumble stops.*not for long/is,
   vise: /jaws close.*white light.*safe.*orange tooth.*Short cut.*close.*drill the hinge/is,
-  understudy: /Turn over.*claws.*press Down.*steer into them.*plate glows.*out of its way/s,
+  understudy: /Turn over.*claws.*press Down, or push toward it once by touch.*steer into them.*plate glows.*out of its way/s,
 };
 const say = (number: number, id: string): string => radioFor(number).find((message) => message.id === id)?.text ?? '';
 const all = (number: number): string => [...radioFor(number).map((message) => message.text), ...bossStory(number)].join('\n');
 
 describe('the radio in every run', () => {
+  it('names a key for a slam at the Understudy only together with what a thumb does, because the joypad goes by the screen', () => {
+    for (const number of [bossAt('understudy'), bossAt('understudy', 1)]) {
+      for (const id of ['d470', 'wake', 'half', 'fall']) {
+        const text = say(number, id);
+        if (/\bDown\b/i.test(text)) expect(text, `${number} ${id}`).toMatch(/press Down, or push toward it once by touch\./);
+      }
+      expect(say(number, 'half')).toMatch(/hinge spins, move.*claws show on its roof.*slam onto them/s);
+    }
+  });
+
   it('never says that a boss gets stronger by itself', () => {
     for (const number of NUMBERS) {
       // The end of the whole story says that they can come back stronger, but only for a driver who wants that.

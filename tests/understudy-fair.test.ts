@@ -8,9 +8,15 @@ import { DT, understudyOf } from './helpers';
 import { asPerson, enterUnderstudy, simulate, STYLES, type Style } from './understudyPilot';
 
 describe('no cheap way beats the Understudy', () => {
-  /** How many of so many fights a driver with parts of tier 5 wins, who is no machine: each sign takes them another time. */
-  const winsOf = (style: Style, fights = 8, from = 1): number =>
-    Array.from({ length: fights }, (_, i) => simulate(enterUnderstudy(from + i, 4), asPerson(style), 400)).filter(({ won }) => won).length;
+  /** So many fights of a driver with parts of tier 5, who is no machine: each sign takes them another time. */
+  const fightsOf = (style: Style, fights = 8, from = 1, shield = 4): readonly ReturnType<typeof simulate>[] =>
+    Array.from({ length: fights }, (_, i) => {
+      const g = enterUnderstudy(from + i, 4);
+      g.upgrades.cooling = shield;
+      return simulate(g, asPerson(style), 400);
+    });
+  const wins = (fights: readonly ReturnType<typeof simulate>[]): number => fights.filter(({ won }) => won).length;
+  const winsOf = (...fights: Parameters<typeof fightsOf>): number => wins(fightsOf(...fights));
 
   it('but a careful driver has a good chance, without items', () => {
     expect(winsOf(STYLES.careful, 24)).toBeGreaterThanOrEqual(10);
@@ -28,13 +34,21 @@ describe('no cheap way beats the Understudy', () => {
     if (winsOf(style) > 2) expect(winsOf(style, 16, 20)).toBeLessThanOrEqual(4);
   });
 
+  it('a driver who never looks at its feet, and always slams a few tiles toward the middle, mostly loses, also with all that practice gives', () => {
+    const fights = fightsOf(STYLES.blind, 16);
+    expect(wins(fights)).toBeLessThanOrEqual(2);
+    // Most of its health is still there. If its plate always came straight at the rig, they would get through more than half of it.
+    expect(fights.reduce((sum, { left }) => sum + left, 0) / fights.length).toBeGreaterThan(0.6);
+    expect(winsOf({ ...STYLES.blind, hasKit: true }, 16)).toBeLessThanOrEqual(6);
+  });
+
   it('a driver who does nothing loses, and so does one who only turns over', () => {
     expect(winsOf(STYLES.still, 4)).toBe(0);
     expect(winsOf({ ...STYLES.still, turns: true }, 4)).toBe(0);
   });
 
-  it('ten breaching charges do not win it for a driver who gets out of the way of every sign and never slams in the air', () => {
-    expect(winsOf({ ...STYLES.dodger, mines: 10 })).toBeLessThanOrEqual(1);
+  it.each([[10, 5], [20, 6]] as const)('%i breaching charges do not win it for a driver who gets out of the way of every sign and never slams in the air, with shield tier %i', (mines, tier) => {
+    expect(winsOf({ ...STYLES.dodger, mines }, 8, 1, tier - 1)).toBeLessThanOrEqual(1);
   });
 
   it('all the charges of practice do not win it for a driver who stands still', () => {

@@ -191,9 +191,9 @@ const VISE: Readonly<Record<MessageId, Line>> = {
 };
 
 /** The driver reads it before the first attack. One rule for every side of it: hit the claws, and get away from the plate. */
-const UNDERSTUDY_WAKES = 'That is the Understudy. Turn over, and it comes to meet you. When it shows claws, press Down and steer into them. When its plate glows, get out of its way.';
+const UNDERSTUDY_WAKES = 'That is the Understudy. Turn over, and it comes to meet you. When it shows claws, press Down, or push toward it once by touch. Then steer into them. When its plate glows, get out of its way.';
 
-const UNDERSTUDY_HALF = 'Now it turns over by itself. When its hinge spins, move. After its run, it lies there with claws on its roof. Fly up, press Down, and fall onto them.';
+const UNDERSTUDY_HALF = 'Now it turns over by itself. When its hinge spins, move. After its run, claws show on its roof. Fly over it, and slam onto them.';
 
 /** The run after the Vise broke, with the Understudy at the bottom. It is the last boss, so the voices from before come together. */
 const UNDERSTUDY: Readonly<Record<MessageId, Line>> = {

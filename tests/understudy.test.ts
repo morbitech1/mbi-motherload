@@ -6,9 +6,11 @@ import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { step, useItem } from '../src/sim/game';
 import { loadGame, serialize } from '../src/sim/save';
+import { steadied } from '../src/sim/slam';
 import { HARDEST_HITS, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { dashStart, guardOf, isLying, standsAt, UNDERSTUDY, understudyBody, understudyHealth, type Act, type Bomb, type Guard, type Understudy } from '../src/sim/understudy';
-import { isSolid } from '../src/sim/world';
+import { CELL, isDiggable, tileOf } from '../src/sim/tiles';
+import { getCell, isSolid, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
 import { bossAt, DT, plainGame, run, understudyOf, until } from './helpers';
 import { enterUnderstudy, simulate, STYLES } from './understudyPilot';
@@ -30,13 +32,14 @@ function meet(over: Partial<Understudy> = {}, x = 20, seed = 1): { readonly g: G
 /** It never shows the same feet three times in a row, so after two times it shows the others. */
 const nextGuard = (guard: Guard): Partial<Understudy> => ({ guard: { what: guard === 'claws' ? 'plate' : 'claws', times: 2 } });
 
-/** The driver turns over, and the Understudy lets go to meet them. */
-function cross(guard: Guard, over: Partial<Understudy> = {}, x = 20): { readonly g: Game; readonly u: Understudy; readonly act: Extract<Act, { kind: 'cross' }> } {
+/** The driver turns over, and the Understudy lets go to meet them. A plate comes straight at the rig, or slides like claws. */
+function cross(guard: Guard, over: Partial<Understudy> = {}, x = 20, slides = guard === 'claws'): { readonly g: Game; readonly u: Understudy; readonly act: Extract<Act, { kind: 'cross' }> } {
   const { g, u } = meet({ ...nextGuard(guard), ...over }, x);
   askFlip(g);
   // Down has to be pressed anew after a turn.
   run(g, 2 * DT);
   if (u.act.kind !== 'cross') throw new Error('it did not turn over');
+  Object.assign(u.act, { slideTo: slides ? u.x + (x < 20 ? 1 : -1) * U.slideTiles[1] : null });
   return { g, u, act: u.act };
 }
 
@@ -138,7 +141,33 @@ describe('on its side of the chamber', () => {
   });
 });
 
+it('a push to the side that also points away brakes no slam in this fight by touch, and does everywhere else and with keys', () => {
+  const { g } = meet();
+  Object.assign(g.rig, { y: CEILING + 7, grounded: false, slamming: true });
+  const elsewhere = plainGame(1, bossAt('understudy'));
+  Object.assign(elsewhere.rig, { y: 100, grounded: false, slamming: true });
+  const push: Controls = { ...NO_INPUT, left: true, up: true, byScreen: true };
+  expect(steadied(g, push)).toEqual({ ...push, up: false });
+  for (const [game, keys] of [[elsewhere, push], [g, { ...push, byScreen: false }], [g, { ...push, left: false }]] as const) expect(steadied(game, keys)).toEqual(keys);
+  g.rig.slamming = false;
+  expect(steadied(g, push)).toEqual(push);
+});
+
 describe('the move in this fight', () => {
+  it('does not keep the long wait of a turn from right before the fight', () => {
+    for (const [wait, then] of [[FLIP.wait, U.flipWait], [3, 3]] as const) {
+      const { g, u } = meet({ mode: 'asleep', act: { kind: 'wake', left: U.wakeSeconds } });
+      for (let row = CEILING - 4; row < CEILING; row++) setCell(g.world, 20, row, CELL.empty);
+      Object.assign(g.rig, { x: 20.5, y: CEILING - 2, grounded: false });
+      g.flip.wait = wait;
+      step(g, NO_INPUT, DT);
+      expect([u.mode, g.flip.wait > wait - 0.1]).toEqual(['asleep', true]);
+      play(g, () => ({}), () => u.mode === 'fighting');
+      expect(g.flip.wait).toBeGreaterThan(then - 0.7);
+      expect(g.flip.wait).toBeLessThanOrEqual(then);
+    }
+  });
+
   it('is ready again after a short wait, and nowhere else', () => {
     expect(U.flipWait).toBeLessThan(FLIP.wait / 2);
     const { g, u } = meet();
@@ -179,10 +208,37 @@ describe('when they meet in the air', () => {
       const { g, u } = meet(nextGuard('claws'), x, i + 1);
       askFlip(g);
       run(g, 2 * DT);
-      return u.act.kind === 'cross' ? Math.abs(u.act.slideTo - u.x) : NaN;
+      return u.act.kind === 'cross' ? Math.abs((u.act.slideTo ?? NaN) - u.x) : NaN;
     });
     for (const x of [1.5, U.cornerTiles - 0.1, WORLD.width - 1.5]) expect(Math.min(...slides(x)), `at column ${x}`).toBeGreaterThan(U.slideTiles[1]);
     for (const x of [U.cornerTiles + 0.1, 20]) expect(Math.max(...slides(x)), `at column ${x}`).toBeLessThan(U.slideTiles[1] + 0.05);
+  });
+
+  it('a plate slides like claws, as far and to both sides, and only sometimes comes straight at the rig', () => {
+    const slides = (guard: Guard): readonly (number | null)[] => Array.from({ length: 90 }, (_, i) => {
+      const { g, u } = meet(nextGuard(guard), 20, i + 1);
+      askFlip(g);
+      run(g, 2 * DT);
+      return u.act.kind === 'cross' && u.act.slideTo !== null ? u.act.slideTo - u.x : null;
+    });
+    const [claws, plates] = [slides('claws'), slides('plate')];
+    expect(claws).not.toContain(null);
+    const straight = plates.filter((far) => far === null).length;
+    expect([straight > 15, straight < 45]).toEqual([true, true]);
+    for (const all of [claws, plates]) {
+      const far = all.filter((x) => x !== null);
+      for (const side of [-1, 1]) expect(far.filter((x) => x * side > 0).length / far.length).toBeGreaterThan(0.3);
+      for (const x of far) expect(Math.abs(x)).toBeGreaterThan(U.slideTiles[0] - 0.05);
+      for (const x of far) expect(Math.abs(x)).toBeLessThan(U.slideTiles[1] + 0.05);
+    }
+  });
+
+  it('a plate that slides hits a driver who goes there without a look, and not one who stays', () => {
+    const blind = cross('plate', {}, 20, true);
+    const goal = blind.act.slideTo ?? NaN;
+    expect(hurts(play(blind.g, () => ({ ...toward(blind.g, goal), down: true }), () => blind.u.act.kind !== 'cross'))).toEqual([`understudy ${U.weightDamage}`]);
+    const calm = cross('plate', {}, 20, true);
+    expect(hurts(play(calm.g, () => ({}), () => calm.u.act.kind !== 'cross'))).toEqual([]);
   });
 
   it('claws give way to the weight of a rig that comes down on them', () => {
@@ -192,7 +248,7 @@ describe('when they meet in the air', () => {
     // It lies where the rig falls to.
     expect([u.way, g.flip.pull]).toEqual([-1, -1]);
     expect(u.act).toMatchObject({ kind: 'down' });
-    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds, 1);
+    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds.duel, 1);
   });
 
   it('a driver who is late meets its plate instead', () => {
@@ -209,7 +265,7 @@ describe('when they meet in the air', () => {
     expect(guardOf(u)).toBe('claws');
   });
 
-  it('a slam onto its plate costs more than any other hit of it', () => {
+  it('a slam onto its plate costs as much as its leap, and more than all its other hits', () => {
     const { g, u } = cross('plate');
     const events = play(g, () => ({ down: true }), () => g.rig.mercy > 0);
     expect(hurts(events)).toEqual([`understudy ${U.weightDamage}`]);
@@ -323,6 +379,27 @@ describe('a charge that the driver leaves behind', () => {
     expect(knocks(play(g, () => ({ right: true }), () => u.act.kind !== 'cross'))).toEqual([]);
   });
 
+  it('works from every place, whatever the Understudy shows and however far it slides', () => {
+    for (const x of [0.9, 3, 20, WORLD.width - 0.9]) {
+      for (const guard of ['claws', 'plate'] as const) {
+        for (let seed = 1; seed <= 6; seed++) {
+          const { g, u } = meet(nextGuard(guard), x, seed);
+          g.charges.push(mineAt(x));
+          askFlip(g);
+          expect(knocks(play(g, () => ({}), () => isLying(u) || u.act.kind === 'mirror' && g.flip.pull < 0 && g.flip.left < 2)), `${guard} from column ${x}, seed ${seed}`).toEqual(['mine']);
+        }
+      }
+    }
+  });
+
+  it('works if it lies within 1.6 tiles of where the Understudy lands, and not farther away', () => {
+    for (const [far, how] of [[1.45, ['mine']], [1.75, []], [-1.45, ['mine']], [-1.75, []]] as const) {
+      const { g } = cross('plate');
+      g.charges.push(mineAt(20 + far));
+      expect(knocks(play(g, () => ({ right: true }), () => understudyOf(g).act.kind !== 'cross')), `${far} tiles away`).toEqual(how);
+    }
+  });
+
   it('works for a shorter time each time, until nobody can come over in time', () => {
     const times: number[] = [];
     for (let fooled = 0; fooled < 9; fooled++) {
@@ -333,11 +410,11 @@ describe('a charge that the driver leaves behind', () => {
       if (u.act.kind === 'down') times.push(u.act.left);
     }
     expect(times[0]).toBeCloseTo(U.mineSeconds, 1);
-    expect(times[1]).toBeCloseTo(U.mineSeconds * U.fooledShare.charge, 1);
+    expect(times[1]).toBeCloseTo(U.mineSeconds * U.fooledShare, 1);
     expect(times.at(-1)).toBeCloseTo(U.leastDown, 1);
   });
 
-  it('also shortens how long it lies after a slam, but by less, and there is always time to drill then', () => {
+  it('never shortens how long it lies after a slam, because an item must not make a fight harder', () => {
     const lies = (fooled: number, endsInTheAir = false): number => {
       const { g, u } = cross('claws', { fooled });
       play(g, () => ({ ...toward(g, u.x + u.vx * 0.2), down: true }), () => u.act.kind === 'flung');
@@ -347,10 +424,8 @@ describe('a charge that the driver leaves behind', () => {
       return u.act.kind === 'down' ? u.act.left : NaN;
     };
     // If the turn ends while it flies, it lies on the other side, but no longer than usual.
-    expect(lies(0, true)).toBeCloseTo(U.downSeconds, 1);
-    expect(lies(0)).toBeCloseTo(U.downSeconds, 1);
-    expect(lies(2)).toBeCloseTo(U.downSeconds * U.fooledShare.slam ** 2, 1);
-    expect(lies(20)).toBeCloseTo(U.leastDown, 1);
+    expect(lies(0, true)).toBeCloseTo(U.downSeconds.duel, 1);
+    for (const fooled of [0, 2, 20]) expect(lies(fooled), `after ${fooled} charges`).toBeCloseTo(U.downSeconds.duel, 1);
     expect(U.leastDown).toBeGreaterThan(U.rattleSeconds + 0.5);
   });
 
@@ -374,7 +449,7 @@ describe('a charge that the driver leaves behind', () => {
 });
 
 /** It lies on its back under the rig, for so many seconds. */
-function lying(left: number = U.downSeconds, over: Partial<Understudy> = {}): { readonly g: Game; readonly u: Understudy } {
+function lying(left: number = U.downSeconds.duel, over: Partial<Understudy> = {}): { readonly g: Game; readonly u: Understudy } {
   const { g, u } = meet({ way: 1, y: standsAt(1), act: { kind: 'down', left }, ...over });
   Object.assign(g.rig, { y: FLOOR - U.lyingHeight - RIG.halfHeight, grounded: true });
   run(g, DT);
@@ -389,7 +464,7 @@ describe('on its back', () => {
     const lost = understudyHealth(g.bossNumber) - u.hp;
     expect(lost).toBeGreaterThan(50);
 
-    const other = lying(U.downSeconds, { way: -1, y: standsAt(-1), rigWay: -1 });
+    const other = lying(U.downSeconds.duel, { way: -1, y: standsAt(-1), rigWay: -1 });
     Object.assign(other.g.flip, { pull: -1, left: 4, by: 'driver' });
     Object.assign(other.g.rig, { y: CEILING + U.lyingHeight + RIG.halfHeight, vy: 0 });
     run(other.g, DT);
@@ -737,8 +812,8 @@ describe('half beaten', () => {
   });
 
   /** It came down beside the rig, which got out of its way. */
-  function visit(): { readonly g: Game; readonly u: Understudy; readonly events: readonly GameEvent[] } {
-    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.6, isFalse: false } });
+  function visit(over: Partial<Understudy> = {}): { readonly g: Game; readonly u: Understudy; readonly events: readonly GameEvent[] } {
+    const { g, u } = meet({ hp: HALF - 1, act: { kind: 'whirl', left: 0.6, isFalse: false }, ...over });
     const events = play(g, () => ({ right: true }), () => u.act.kind === 'rev');
     return { g, u, events };
   }
@@ -775,13 +850,15 @@ describe('half beaten', () => {
     }
   });
 
-  it('is out of breath after that, and a slam onto its roof knocks it over. Without one, it goes home', () => {
-    const { g, u } = visit();
+  it.each([0, 9])('is out of breath after that, and a slam onto its roof knocks it over, for less time than one in the air. Without one, it goes home. After %i charges', (fooled) => {
+    const { g, u } = visit({ fooled });
     play(g, () => ({ up: g.rig.y > FLOOR - 6 }), () => u.act.kind === 'spent');
     Object.assign(g.rig, { x: u.x, y: FLOOR - 7, vx: 0, vy: 0 });
     const events = play(g, () => ({ down: true }), () => u.act.kind !== 'spent');
     expect([hurts(events), knocks(events)]).toEqual([[], ['roof']]);
     expect([u.way, isLying(u)]).toEqual([1, true]);
+    if (u.act.kind === 'down') expect(u.act.left).toBeCloseTo(U.downSeconds.roof, 1);
+    expect(U.downSeconds.roof).toBeLessThan(U.downSeconds.duel);
 
     const other = visit();
     play(other.g, () => ({ up: other.g.rig.y > FLOOR - 6 }), () => other.u.act.kind === 'mirror');
@@ -803,6 +880,54 @@ describe('the chamber of the Understudy', () => {
     expect(g.rig.y).toBeCloseTo(DOWN, 1);
     Object.assign(g.rig, { y: CEILING + 2, vy: 12 });
     expect(hurts(run(g, 1.5))).toEqual([]);
+  });
+
+  /** The solid cells of the two rows above the ceiling and below the floor. */
+  const glass = (g: Game): readonly number[] => [CEILING - 2, CEILING - 1, FLOOR, FLOOR + 1].flatMap((row) => Array.from({ length: WORLD.width }, (_, x) => getCell(g.world, x, row)));
+  /** The rig falls up, and what it does there lasts. The Understudy waits on the floor. */
+  const onCeiling = (y: number): { readonly g: Game; readonly u: Understudy } => {
+    const { g, u } = meet({ way: 1, y: standsAt(1), rigWay: -1 }, 10.5);
+    u.x = 30;
+    Object.assign(g.flip, { pull: -1, by: 'driver', left: 60 });
+    Object.assign(g.rig, { y, fallFrom: y, grounded: false });
+    return { g, u };
+  };
+
+  it('neither the drill, nor a slam, nor a blast goes through its ceiling', () => {
+    const drill = onCeiling(UP);
+    const before = glass(drill.g);
+    // There is soft ground behind it that a drill, a slam, and a blast would get through.
+    expect(before.slice(0, WORLD.width * 2).filter((cell) => isDiggable(tileOf(cell), drill.g.upgrades.drill)).length).toBeGreaterThan(20);
+    const blocked = play(drill.g, () => ({ down: true }), () => drill.g.flip.left < 57);
+    expect([glass(drill.g), blocked.some(({ kind }) => kind === 'blocked'), drill.g.rig.y]).toEqual([before, true, expect.closeTo(UP, 1)]);
+
+    const weight = onCeiling(FLOOR - 3);
+    let wasSlamming = false;
+    play(weight.g, () => ({ down: true }), () => { wasSlamming ||= weight.g.rig.slamming; return weight.g.rig.grounded; });
+    run(weight.g, 0.2);
+    expect([wasSlamming, glass(weight.g), weight.g.rig.y]).toEqual([true, before, expect.closeTo(UP, 1)]);
+
+    const blast = onCeiling(UP);
+    // It hangs there too, or the charge would wait for it.
+    Object.assign(blast.u, { way: -1, y: standsAt(-1) });
+    blast.g.items.breach = 1;
+    useItem(blast.g, 'breach');
+    const events = play(blast.g, () => ({ right: true }), () => blast.g.flip.left < 56);
+    expect([events.some(({ kind }) => kind === 'explosion'), glass(blast.g)]).toEqual([true, before]);
+  });
+
+  it('the Understudy begins no attack while the rig is in the shaft, and does once it is back', () => {
+    const { g, u } = meet({ act: { kind: 'mirror', left: 0.1 } }, 20.5);
+    const acts = new Set<string>();
+    for (let row = CEILING - 4; row < CEILING; row++) setCell(g.world, 20, row, CELL.empty);
+    for (let t = 0; t < 8; t += DT) {
+      Object.assign(g.rig, { x: 20.5, y: CEILING - 1, vy: 0, grounded: false });
+      step(g, NO_INPUT, DT);
+      acts.add(u.act.kind);
+    }
+    expect([u.mode, [...acts], u.rocks]).toEqual(['fighting', ['mirror'], []]);
+    Object.assign(g.rig, { y: DOWN, vy: 0 });
+    play(g, () => ({}), () => u.act.kind === 'sign', U.overSeconds + 3);
   });
 
   it('turns a cap that the driver sets into something it can land on, also with the real item', () => {

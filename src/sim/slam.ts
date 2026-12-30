@@ -49,6 +49,13 @@ export function watchPress(g: Game, { left, right, up, down, byScreen = false }:
   if (up) endFall(rig);
 }
 
+/**
+ * By touch, a push to the side mostly also points a bit up or down. In the fight with the Understudy, only a push straight
+ * away from it brakes a slam that has begun.
+ */
+export const steadied = (g: Game, input: Controls): Controls =>
+  input.byScreen && input.up && (input.left || input.right) && !g.rig.grounded && (g.rig.slamming || g.rig.press === 'new') && isOverGlass(g) ? { ...input, up: false } : input;
+
 /** Whether one more push on the screen lets the weight down now. */
 export const needsAgain = (g: Pick<Game, 'rig' | 'flip'>): boolean =>
   g.flip.pull < 0 && !g.rig.slamming && g.rig.again > SLAM.tooLate && fallen(g) >= SLAM.minFall;

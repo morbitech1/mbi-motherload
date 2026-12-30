@@ -232,6 +232,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
+      if (g.charges.some((charge) => isBossBait(g, charge))) return refuse(`Your charge is waiting for the ${bossName(g.bossNumber, g.bossKinds)}. One at a time`);
       if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber, g.bossKinds)} is braced. One blast at a time`);
       g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, on: null, seenBelow: chargeLimit(g, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });

@@ -22,8 +22,8 @@ export interface Style {
   readonly slips: number;
   /** The signs that they never react to. */
   readonly misses: readonly Sign[];
-  /** In the air, they do what its feet say, or the same every time. */
-  readonly duel: 'reads' | 'slams' | 'dodges' | 'nothing';
+  /** In the air, they do what its feet say, or the same every time. A blind one always slams a few tiles toward the middle of the chamber. */
+  readonly duel: 'reads' | 'slams' | 'dodges' | 'blind' | 'nothing';
   /** Uses the move whenever it is ready. */
   readonly turns: boolean;
   /** Falls onto its roof when it is out of breath, or every time that it is on their side. */
@@ -51,6 +51,7 @@ export const STYLES = {
   ordinary: { ...careful, reaction: 0.4, slips: 0.1 },
   slammer: { ...careful, duel: 'slams' },
   dodger: { ...careful, duel: 'dodges' },
+  blind: { ...careful, duel: 'blind' },
   still: { ...careful, misses: SIGNS, duel: 'nothing', turns: false, roof: 'never' },
 } as const satisfies Record<string, Style>;
 
@@ -157,6 +158,7 @@ export function simulate(g: Game, style: Style, limit = 600, watch: (g: Game) =>
 
 type Keys = Partial<Controls> & { readonly turn?: boolean; readonly mine?: boolean };
 
+const BLIND_TILES = 4;
 const [FIRST, LAST] = [RIG.halfWidth + 0.1, WORLD.width - RIG.halfWidth - 0.1];
 const toColumn = ({ rig }: Game, x: number, slack = 0.15): Partial<Controls> => {
   // The rig rolls on for a bit.
@@ -221,6 +223,9 @@ export function plan(g: Game, style: Style, view: View | null, seen: View, miss:
     case 'cross': {
       const act = style.duel === 'reads' ? (sees('guard') ? seen.guard : null) : style.duel === 'slams' ? 'claws' : style.duel === 'dodges' ? 'plate' : null;
       const isPast = (seen.y - rig.y) * pull < -1;
+      const { act: now } = understudyOf(g);
+      // They know where they turned over.
+      if (style.duel === 'blind' && !isPast && now.kind === 'cross') return { ...toColumn(g, now.goal + (now.goal > WORLD.width / 2 ? -BLIND_TILES : BLIND_TILES)), down: true };
       if (isPast || act === null) return idle();
       if (act === 'plate') return aside(2.3);
       return { ...toColumn(g, clamp(seen.x + seen.vx * style.reaction, FIRST, LAST) + miss, 0.3), down: true };

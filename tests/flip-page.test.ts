@@ -1015,6 +1015,23 @@ describe('what tells the driver that they are upside down', () => {
     expect(message()).toBe('');
   });
 
+  it('is a message that does not flash between two messages of the radio', () => {
+    openUp(2);
+    for (const text of ['A few words.', 'And a few more.']) game.events.push({ kind: 'radio', message: { ...SHIELD_NEWS, text } });
+    play(0.1);
+    tap('KeyQ');
+    const seen = new Set<string>();
+    let gaps = 0;
+    playUntil(() => {
+      // The turn goes on for as long as this takes.
+      game.flip.left = 3;
+      seen.add(message());
+      if (find('#radio').hidden) gaps++;
+      return gaps > 0 && !find('#radio').hidden && find('#radio').textContent.includes('And a few more.');
+    });
+    expect([gaps > 0, [...seen]]).toEqual([true, ['']]);
+  });
+
   it.each([
     ['keys', [], 'You are upside down. Down drills into the ceiling. To fly away from it, press Up.'],
     ['the joypad', ['touch'], 'You are upside down. Push up to drill into the ceiling.'],

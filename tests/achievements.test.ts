@@ -130,10 +130,12 @@ function wearUnderstudyDown(d: Driver): void {
   hurtUnderstudy(d.g, understudyOf(d.g), understudyOf(d.g).hp - 1);
   d.look();
 }
-/** Drops the Understudy on one of its own charges. */
-function trickUnderstudy(d: Driver): void {
+/** Drops the Understudy on one of its own charges, or on one of the driver. */
+function trickUnderstudy(d: Driver, whose: 'its' | 'mine' = 'its'): void {
   const u = understudyOf(d.g);
-  Object.assign(u, { x: 25, y: WORLD.soilRows + 11, vy: 4, way: 1, act: { kind: 'leap', isDone: false }, bombs: [{ x: 25, y: WORLD.soilRows + WORLD.chamberRows - 0.3, vy: 0, on: 1, fuse: 5 }] });
+  const floor = { x: 25, y: WORLD.soilRows + WORLD.chamberRows - 0.3, vy: 0, on: 1, fuse: 5 } as const;
+  Object.assign(u, { x: 25, y: WORLD.soilRows + 11, vy: 4, way: 1, act: { kind: 'leap', isDone: false }, bombs: whose === 'its' ? [{ ...floor }] : [] });
+  if (whose === 'mine') d.g.charges.push({ ...floor, radius: 1, bossDamage: 1, maxRock: 0, seenBelow: Infinity });
   d.drive(0.6);
   expect(u.act.kind).toBe('down');
 }
@@ -847,6 +849,10 @@ describe('beating the Understudy', () => {
 
   it('with a trick needs one of its own charges, and one from an earlier fight does not count', () => {
     const plain = new Driver(makeStore(), plainGame(1, 4));
+    wakeBoss(plain);
+    // One of the driver knocks it over too, and is no trick.
+    trickUnderstudy(plain, 'mine');
+    expect(plain.g.feats.tricked).toBe(false);
     wearUnderstudyDown(plain);
     endUnderstudy(plain);
     expect([plain.has('understudy'), plain.has('tricked')]).toEqual([true, false]);

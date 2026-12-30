@@ -11,7 +11,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { isInArena } from './sim/arena';
-import { canDrillBoss } from './sim/boss';
+import { canDrillBoss, isOverGlass } from './sim/boss';
 import { askCut } from './sim/cut';
 import { askFlip } from './sim/flip';
 import { heardRadio, newsInFight, resumeRadio, startRadio, step, useItem } from './sim/game';
@@ -43,7 +43,7 @@ import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
-import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen } from './ui/turnHint';
+import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen, type TurnHint } from './ui/turnHint';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
@@ -129,7 +129,7 @@ let lookIn = 0;
 /** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
 let refusedAgo = Infinity;
 /** What the page says about this turn of gravity, or null if the player has read it before. */
-let turnedHint: string | null = null;
+let turnedHint: TurnHint | null = null;
 /** Whether the rig was in the chamber with a boss that fights, in the last frame. */
 let isInFight = false;
 /** Tells this page from the same game in another tab. */
@@ -608,7 +608,7 @@ function useJoypad(on: boolean): void {
   steer.forgetHabit();
   if (!on) steer.joypadLeft();
   const isFirst = setJoypadAway(store, !on);
-  if (isFirst && !on) toast.hint(JOYPAD_HINT, STILL_REACHES);
+  if (isFirst && !on) toast.hint(JOYPAD_HINT, STILL_REACHES, { isUrgent: true });
   if (on) toast.dropHint(JOYPAD_HINT);
 }
 
@@ -943,11 +943,18 @@ function warnAboutFuel(dt: number): void {
   if (news) toast.show(FUEL_TEXT[news]);
 }
 
-/** Says at the first turns which way the drill goes, for as long as that is so. */
+/** It is no longer true. */
+function dropTurnHint(): void {
+  if (turnedHint && toast.dropHint(turnedHint.text)) turnHintWasSeen(store, turnedHint);
+  turnedHint = null;
+}
+
+/** Says at the first turns what is new, for example which way the drill goes, for as long as that is so. */
 function tellOfTurn(isUpsideDown: boolean): void {
-  if (turnedHint !== null && toast.dropHint(turnedHint)) turnHintWasSeen(store);
-  turnedHint = isUpsideDown ? turnHint(store) : null;
-  if (turnedHint !== null) toast.hint(turnedHint, HINT_SECONDS, () => turnHintWasRead(store));
+  dropTurnHint();
+  const hint = turnHint(store, isUpsideDown, isOverGlass(game));
+  turnedHint = hint;
+  if (hint) toast.hint(hint.text, HINT_SECONDS, { onRead: () => turnHintWasRead(store, hint) });
 }
 
 type Landed = Extract<GameEvent, { kind: 'landed' }>;
@@ -1004,8 +1011,8 @@ function frame(now: number): void {
   const running = isPlaying();
 
   if (running) {
-    const { rig: { action, grounded, press, vy }, flip: { pull } } = game;
-    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull }, dt);
+    const { rig: { action, grounded, press, slamming, vy }, flip: { pull } } = game;
+    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
     // If gravity turns within this frame, the finger waits for the next one.
     input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;
@@ -1014,7 +1021,7 @@ function frame(now: number): void {
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
-    if (turnedHint !== null && game.flip.left <= FLIP.warn) tellOfTurn(false); // From here on, Up only brakes.
+    if (game.flip.pull < 0 && game.flip.left <= FLIP.warn) dropTurnHint(); // From here on, Up only brakes.
     const wasInFight = isInFight;
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
