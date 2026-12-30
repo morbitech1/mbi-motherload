@@ -209,8 +209,9 @@ export interface Understudy extends BossState {
   careless: boolean;
   /**
    * It landed on a charge after its feet had shown claws. A driver can leave one there without a look at its feet, for example
-   * from a corner, where it slides away. So that works once. After that, it looks where it lands when the driver turns over,
-   * whatever its feet show, until a slam hits its claws. If they had shown the plate, it learns nothing: to leave a charge and keep away is right then.
+   * from a corner, where it slides away. So that works once. After that, it looks where it lands each time they pass in the
+   * air, whatever its feet show, until a slam hits its claws. If they had shown the plate, it learns nothing: to leave a
+   * charge and keep away is right then.
    */
   wary: boolean;
   trick: Habit<Trick>;
