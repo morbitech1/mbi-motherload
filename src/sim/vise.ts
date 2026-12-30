@@ -55,9 +55,10 @@ export const VISE = {
   blastShare: 1.2,
   /**
    * After the first bite, a driver who only waits in one row gets into trouble in two ways. The orange light
-   * comes on late, when the cracked tooth has so many tiles left to the rig and is at most so many slots from the gap.
-   * And a tooth flies through one half of the row where the rig waits, in white or orange light, and shows that when the
-   * cracked tooth has so many tiles left.
+   * comes on late, when the cracked tooth has so many tiles left to the place where the jaws meet. For a rig closer to
+   * its wall, it comes on when the tooth has the smaller number of them left to the rig. It is at most so many slots from
+   * the gap. And a tooth flies through one half of the row where the rig waits, in white or orange light, and shows that
+   * when the cracked tooth has so many tiles left.
    */
   lateChance: 0.85,
   lateTiles: [8, 11],
@@ -266,8 +267,10 @@ export const CHARGE_REACH = CUT.tiles - 0.15;
 export const isAtCrack = (bite: Bite, y: number): boolean => isInSlot(bite, bite.crack, y);
 /** Whether light falls through the crack. Before that, the tooth looks and holds like any other. */
 export const isCrackLit = ({ way, shows }: Bite): boolean => way >= shows;
-/** It has just come on late, and the jaws wait. In one step, they come less far than this. */
-export const isNewLight = ({ way, shows, stop }: Bite): boolean => shows > 0 && stop > 0 && way >= shows && way - shows < 0.3;
+/** The jaws come less far than this in one step. */
+const NEW = 0.3;
+/** It has just come on late, and the jaws wait. */
+export const isNewLight = ({ way, shows, stop }: Bite): boolean => stop > 0 && way >= shows && way - shows < NEW;
 /** Whether a charge toward this jaw breaks in at this height. */
 const breaksAt = ({ turn }: Vise, side: Side, bite: Bite, y: number): boolean =>
   turn.kind === 'close' && side === bite.cracked && isCrackLit(bite) && isAtCrack(bite, y);
@@ -464,6 +467,7 @@ function arrival(g: Game, v: Vise, side: Side, bite: Bite, signLeft: number, isL
 
 /** How many tiles this jaw still has to go until it is so far out. That is by the way of the first jaw, which both of them go by. */
 const tilesTo = (side: Side, { first, lag, way }: Bite, to: number): number => Math.max(0, to - VISE.rest + (side === first ? 0 : lag) - way);
+const tilesToRig = (g: Game, side: Side, bite: Bite): number => tilesTo(side, bite, across(side, g.rig.x) - RIG.halfWidth);
 /** About how many seconds the jaws stand still within so many tiles from now, without the stop that they are in. */
 function stopsWithin(g: Game, v: Vise, { crank, way, grind }: Bite, tiles: number): number {
   const stops = tiles > crank ? Math.ceil((tiles - crank) / middleOf(VISE.crankTiles)) : 0;
@@ -472,13 +476,13 @@ function stopsWithin(g: Game, v: Vise, { crank, way, grind }: Bite, tiles: numbe
 
 /** How long the jaws wait when the orange light comes on late. After that, a driver in the gap has had the time that `lateSeconds` says. */
 function waitAtLight(g: Game, v: Vise, bite: Bite): number {
-  const { crack, gap, meet } = bite;
+  const { crack, gap } = bite;
   // The rig is there as soon as all of it is in the slot.
   const rows = Math.abs(crack - gap) * VISE.slotRows - VISE.slotRows / 2 + RIG.halfHeight + SPARE;
   let flight = 0;
   while (reach(g, flight, crack < gap) < rows) flight += 0.05;
   // The jaw without the cracked tooth often gets there first, and it bites in the orange row too.
-  const tiles = Math.min(...wholeSides(v).map((side) => tilesTo(side, bite, across(side, meet) - RIG.halfWidth)));
+  const tiles = Math.min(...wholeSides(v).map((side) => tilesToRig(g, side, bite)));
   return Math.max(VISE.lateStop, VISE.lateSeconds + flight - tiles / (VISE.speed * haste(g, v)) - stopsWithin(g, v, bite, tiles));
 }
 
@@ -767,11 +771,13 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
   if (bite.stop > 0) { bite.stop = Math.max(0, bite.stop - dt); return; }
   // The last jaw shows its cracked tooth only to a rig in the white light. Without that, nobody would have to look for it.
   // And not once its teeth are at the rig, because then nobody gets there.
-  const isHidden = wholeSides(v).length === 1 && !isCrackLit(bite) && (!isInGap(bite, g.rig.y) || tilesTo(bite.first, bite, across(bite.first, g.rig.x) - RIG.halfWidth) < 1);
+  const isHidden = wholeSides(v).length === 1 && !isCrackLit(bite) && (!isInGap(bite, g.rig.y) || tilesToRig(g, bite.first, bite) < 1);
   const wasLit = isCrackLit(bite);
   const step = Math.min(bite.crank, VISE.speed * haste(g, v) * dt);
   bite.way += step;
   if (isHidden) bite.shows = Math.max(bite.shows, bite.way + LATER);
+  // The teeth are at a rig close to their wall long before the jaws meet, so it sees the light sooner.
+  else if (bite.shows < NEVER && tilesTo(bite.cracked, bite, across(bite.cracked, g.rig.x)) <= VISE.lateTiles[0]) bite.shows = Math.min(bite.shows, bite.way);
   bite.crank -= step;
   if (bite.crank <= 0) Object.assign(bite, { crank: between(g, VISE.crankTiles), stop: isFar(v, bite) ? 0 : between(g, VISE.crankStop) / haste(g, v) });
   const outs = wholeSides(v).map((side) => {
@@ -780,7 +786,8 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
     return v.jaws[side].out >= goal;
   });
   if (!wasLit && isCrackLit(bite)) {
-    bite.stop = waitAtLight(g, v, bite);
+    // The next stop is not right behind this one, or the light would look new again.
+    Object.assign(bite, { stop: waitAtLight(g, v, bite), crank: Math.max(bite.crank, 2 * NEW) });
     g.events.push({ kind: 'toothCracked', x: tipsOf(v, bite.cracked), y: slotTop(bite, bite.crack) + 1 });
   }
   if (outs.includes(false)) return;

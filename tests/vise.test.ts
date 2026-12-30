@@ -349,7 +349,7 @@ describe('a driver who waits in the orange row', () => {
   });
 
   /** Bites with a late light, from the moment when it comes on. Until then, the driver hangs in the gap. */
-  function lateLights({ round = 0, isWorn = false, isLast = false, isFull = false }, wanted = 40): readonly { readonly g: Game; readonly v: Vise; readonly bite: Bite; readonly events: readonly GameEvent[] }[] {
+  function lateLights({ round = 0, isWorn = false, isLast = false, isFull = false, fromWall = 0 }, wanted = 40): readonly { readonly g: Game; readonly v: Vise; readonly bite: Bite; readonly events: readonly GameEvent[] }[] {
     const found = [];
     for (let seed = 1; found.length < wanted && seed < 400; seed++) {
       const { g, v } = meet(seed, 14 + (seed % 13));
@@ -357,6 +357,8 @@ describe('a driver who waits in the orange row', () => {
       if (isFull) g.cargo[0] = 1_000;
       for (const jaw of v.jaws) jaw.hp = jawHealth(g.bossNumber) * (isWorn ? 0.6 : 1);
       if (isLast) v.jaws[seed % 2 === 0 ? 0 : 1].hp = 0;
+      // From the wall of the last jaw, or of each of the two.
+      if (fromWall > 0) g.rig.x = across(isLast ? (seed % 2 === 0 ? 1 : 0) : ((seed % 2) as Side), fromWall);
       Object.assign(v, { turn: { kind: 'rest', left: 0 }, plan: ['bite'], led: { side: 0, times: 1 } });
       step(g, NO_INPUT, DT);
       const bite = biteOf(v);
@@ -369,12 +371,13 @@ describe('a driver who waits in the orange row', () => {
     expect(found).toHaveLength(wanted);
     return found;
   }
-  /** Flies to one of the two lights and stays there, also if it slides. On the way to the orange one, they drive a bit to where its arrows run, as the other jaw may be close. */
+  /** Flies to one of the two lights and stays there, also if it slides. On the way to the orange one of two jaws, they drive to where its arrows run, as the other jaw may be close, until that tooth is close itself. */
   function follow(g: Game, bite: Bite, light: 'gap' | 'crack', seconds: number, until = (): boolean => false): readonly GameEvent[] {
     const events: GameEvent[] = [];
-    const from = g.rig.x;
+    const v = viseOf(g);
+    const isAside = (): boolean => light === 'crack' && wholeSides(v).length === 2 && across(bite.cracked, g.rig.x) - v.jaws[bite.cracked].out > 6;
     for (let t = 0; t < seconds - DT / 2 && !until(); t += DT) {
-      step(g, { ...NO_INPUT, ...flyTo(g, middleOf(bite, bite[light]), true), ...(light === 'crack' && Math.abs(g.rig.x - from) < 2 ? toward(bite.cracked) : {}) }, DT);
+      step(g, { ...NO_INPUT, ...flyTo(g, middleOf(bite, bite[light]), true), ...(isAside() ? toward(bite.cracked) : {}) }, DT);
       events.push(...g.events.splice(0));
     }
     return events;
@@ -391,16 +394,28 @@ describe('a driver who waits in the orange row', () => {
   it.each([
     ['of both jaws', {}], ['with teeth that slide', { isWorn: true }], ['of the last jaw', { isLast: true }],
     ['at strength 4', { round: 3 }], ['of the last jaw at strength 4', { round: 3, isLast: true }], ['with a full bay', { isFull: true }],
+    ['close to a wall', { fromWall: 5 }], ['of the last jaw, 10 tiles from its wall', { isLast: true, fromWall: 10 }], ['of the last jaw, 5 tiles from its wall', { isLast: true, fromWall: 5 }],
   ] as const)('gets to a late light in a bite %s, also if it takes them 0.8 seconds to see it and to pick a way', (_, kind) => {
-    // The jaws stop for another time in each bite, so a few come sooner. It is 37 of 40 or more now, and one less is still fine.
+    // The jaws stop for another time in each bite, so a few come sooner. It is 38 of 40 or more now, and two less are still fine.
     expect(inTime(lateLights(kind), 0.8)).toBeGreaterThanOrEqual(0.9);
+  });
+
+  it('sees it with the same way left to the teeth of the last jaw, also close to its wall', () => {
+    const [least, most] = VISE.lateTiles;
+    for (const fromWall of [10, 13, 20]) {
+      for (const { g, v, bite } of lateLights({ isLast: true, fromWall }, 12)) {
+        const left = across(bite.first, g.rig.x) - v.jaws[bite.first].out;
+        expect(left, `${fromWall} tiles from its wall`).toBeGreaterThan(least - 0.3);
+        expect(left, `${fromWall} tiles from its wall`).toBeLessThan(most + 0.3);
+      }
+    }
   });
 
   it('comes too late for that light after two and a half seconds', () => {
     expect(inTime(lateLights({}), 2.5)).toBeLessThan(0.2);
   });
 
-  it('sees and hears a late light come on, and the jaws wait then, and no tooth comes', () => {
+  it('sees and hears a late light come on, and the jaws wait then, and no row of a new tooth shows', () => {
     for (const { g, v, bite, events } of lateLights({}, 12)) {
       const at = { x: tipsOf(v, bite.cracked), y: middleOf(bite, bite.crack) };
       expect(events).toContainEqual({ kind: 'toothCracked', ...at });
@@ -419,6 +434,22 @@ describe('a driver who waits in the orange row', () => {
       expect(v.shots).toHaveLength(1);
       follow(g, bite, 'gap', 0.2);
       expect(v.jaws.map(({ out }) => out)).not.toEqual(outs);
+    }
+  });
+
+  it('sees a late light come on only once, also if the jaws would stop again right after it', () => {
+    // They still go as far as they would have if that is further.
+    for (const [crank, least] of [[0.35, 0.5], [5, 4.7]] as const) {
+      const { g, v } = meet();
+      const bite = biteFor({ first: 0, gap: 3, way: 9.9, shows: 10, crank });
+      close(v, bite);
+      let times = 0;
+      for (let wasNew = false, t = 0; t < 3 && v.turn.kind === 'close'; t += DT) {
+        follow(g, bite, 'gap', DT);
+        if (isNewLight(bite) && !wasNew) { times++; expect(bite.crank).toBeGreaterThan(least); }
+        wasNew = isNewLight(bite);
+      }
+      expect(times).toBe(1);
     }
   });
 
@@ -1036,7 +1067,7 @@ describe('the last jaw', () => {
 
   it('keeps its tricks for the place where the rig is by then, also if it fled to the far wall after the sign', () => {
     for (const side of SIDES) {
-      const { g, v, bite } = lone(side, 1, { meet: 20, shows: 15, guard: 3, crank: 99, grind: { at: 13, by: 1, left: VISE.grindSeconds } });
+      const { g, v, bite } = lone(side, 1, { meet: 20, shows: 9, guard: 3, crank: 99, grind: { at: 13, by: 1, left: VISE.grindSeconds } });
       const seen = new Map<string, number>();
       const note = (what: string): void => { if (!seen.has(what)) seen.set(what, gapTo(g, v, side)); };
       Object.assign(g.rig, { x: across(side, 39), y: middleOf(bite, bite.gap) });
@@ -1048,10 +1079,10 @@ describe('the last jaw', () => {
       }
       // For a rig that stays at 20, the jaw has as much left at each of them.
       const left = (at: number): number => 20 - VISE.rest - at;
-      expect([...seen.keys()], `jaw ${side}`).toEqual(['tooth', 'slide', 'light']);
+      expect([...seen.keys()], `jaw ${side}`).toEqual(['tooth', 'light', 'slide']);
       expect(Math.abs((seen.get('tooth') ?? 99) - left(3))).toBeLessThan(1.5);
       expect(Math.abs((seen.get('slide') ?? 99) - left(13))).toBeLessThan(1.5);
-      expect(seen.get('light')).toBeLessThan(left(13));
+      expect(Math.abs((seen.get('light') ?? 99) - left(9))).toBeLessThan(1.5);
     }
     // Two jaws meet where the rig was, so nothing waits for it.
     const { g, v } = meet();

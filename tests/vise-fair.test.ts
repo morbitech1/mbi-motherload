@@ -116,7 +116,7 @@ describe('no cheap way wins', () => {
 
   it.each(SIGNS.map((sign) => [sign] as const))('without a look at one sign: %s', (sign) => {
     // Two of six can be luck. Then four times as many fights have to tell. A careful driver wins about 18 of them.
-    if (winsOf({ misses: [sign] }) > 1) expect(winsOf({ misses: [sign] }, 24)).toBeLessThanOrEqual(6);
+    if (winsOf({ misses: [sign] }) > 1) expect(winsOf({ misses: [sign] }, 24)).toBeLessThanOrEqual(4);
   });
 
   it.each([0.5, 5])('from one place near a wall: column %d', (column) => {
@@ -125,7 +125,7 @@ describe('no cheap way wins', () => {
 
   it('with the smallest move that gets out of the light, and none between the bites', () => {
     const lazy: Partial<Style> = { isLazy: true, waits: 'here', misses: ['rows'] };
-    if (winsOf(lazy) > 1) expect(winsOf(lazy, 24)).toBeLessThanOrEqual(6);
+    if (winsOf(lazy) > 1) expect(winsOf(lazy, 24)).toBeLessThanOrEqual(4);
   });
 
   it('with a guess which jaw it is', () => {
