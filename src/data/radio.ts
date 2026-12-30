@@ -156,7 +156,7 @@ const VISE_HURT = 'That hurt it. When arrows show in the white light, the teeth 
 /** The first jaw is broken. The other one has rules of its own, and this is the first moment when they count. */
 const LAST_JAW: RadioMessage = {
   id: 'last', trigger: { kind: 'bossLast' },
-  ...quill('One jaw left, and it comes all the way across. Get into the white light early and stay there, or its orange light will not come on.'),
+  ...quill('One jaw left, and it comes all the way across. Get in the white light early and stay, or the orange one stays off.'),
 };
 
 /** The run after the Listener let go, with the Vise at the bottom. */
