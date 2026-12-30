@@ -37,6 +37,28 @@ it('names the moves of the driver on the Controls page before any run has begun'
   expect(document.querySelector('.keys')?.textContent).toContain('Dead weight');
 });
 
+it.each([
+  [320, 568, 'below'], [390, 844, 'below'], [480, 900, 'below'],
+  [481, 900, 'beside'], [568, 320, 'beside'], [844, 390, 'beside'], [1280, 720, 'beside'],
+] as const)('puts the text on the Controls page where it has room, at %d by %d %s its name', async (width, height, place) => {
+  const { button, fitWindow, menuTitle } = await import('./page');
+  if (menuTitle() !== 'Controls') button('controls').click();
+  fitWindow(width, height);
+  const [list, text] = ['.keys', '.keys dd'].map((selector) => {
+    const element = document.querySelector(selector);
+    if (!element) throw new Error(`no ${selector}`);
+    return getComputedStyle(element);
+  });
+  expect(list?.display).toBe(place === 'below' ? 'block' : 'grid');
+  // Below each other, there has to be a gap between a text and the next name.
+  expect(Number.parseFloat(text?.marginBottom ?? '')).toBe(place === 'below' ? 12 : 0);
+  // The names of the keys are short, so the text about those always has room beside them.
+  document.body.classList.remove('touch');
+  expect(list?.display).toBe('grid');
+  document.body.classList.add('touch');
+  fitWindow(1024, 768);
+});
+
 it('starts with the zoom this device had last, and changes it only for the way the screen is held', async () => {
   const { begin } = await import('./page');
   begin(createGame(1));
