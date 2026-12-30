@@ -13,7 +13,7 @@ import { openPage } from '../src/ui/slot';
 import { bossAt, makeStore, putInCell } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, menuTitle, play, playUntil, reload, tap } = await import('./page');
+const { begin, button, chosenMap, currentGame, menuTitle, play, playUntil, reload, tap } = await import('./page');
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
 const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
@@ -39,22 +39,15 @@ function win(): void {
   if (boss.kind !== 'keeper') throw new Error(`the boss is the ${boss.kind}`);
   hurtKeeper(currentGame(), boss, 1e6);
 }
-/** Clicks through all values of a choice in the menu, and lists them. */
-function valuesOf(key: string): string[] {
-  const values: string[] = [];
-  for (let value = button(key).textContent ?? ''; !values.includes(value); value = button(key).textContent ?? '') {
-    values.push(value);
-    button(key).click();
-  }
-  return values;
-}
+/** The maps that the player can choose. */
+const openMaps = (): string[] => [...document.querySelectorAll<HTMLElement>('#screen button.map-card')].map((el) => el.dataset['key']?.slice('map-'.length) ?? '');
 const chosenStrength = (): string => text('.strength-row .chosen');
 const openStrengths = (): string[] => [...document.querySelectorAll('.strength-row button:enabled')].map((el) => el.textContent ?? '');
 /** From wherever a test has ended. */
 function leavePractice(): void {
   if (menuTitle() === null) tap('Escape');
   if (text().includes('This is practice.')) button('title').click();
-  if (menuTitle()?.startsWith('Practice')) button('leave').click();
+  if (menuTitle() === 'Practice') button('leave').click();
 }
 const hasBanner = (): boolean => !document.querySelector<HTMLElement>('#banner')!.hidden;
 
@@ -80,7 +73,7 @@ describe('a run that waits', () => {
     expect(cash).toBeLessThan(5000);
 
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Keeper');
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
     expect(stored()).toEqual(before);
     button('start').click();
     play(6);
@@ -92,7 +85,7 @@ describe('a run that waits', () => {
     button('resume').click();
     Object.assign(currentGame(), { echoes: 500, cash: 1e6 });
     lose();
-    expect(menuTitle()).toBe('Practice: the Keeper');
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
     window.dispatchEvent(new Event('pagehide'));
     expect(stored()).toEqual(before);
 
@@ -120,7 +113,7 @@ describe('a boss that the driver has met', () => {
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
     expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(text()).toContain('Their tiers: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
+    expect(text()).toContain('The tiers of your parts: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
     button('start').click();
     play(0.2);
     const g = currentGame();
@@ -156,40 +149,83 @@ describe('where practice is', () => {
     reload('kill');
     expect(text()).not.toMatch(/Keeper|Choir|Listener/);
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Keeper');
-    expect(['boss', 'strength-1', 'rig'].filter(has)).toEqual([]);
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
+    // There is only one thing to choose, so it is chosen already.
+    expect([openMaps(), openStrengths(), chosenStrength(), has('start'), has('rig')]).toEqual([['keeper'], ['1'], '1', true, false]);
     expect(text()).toContain('Every part of your rig has tier 5.');
-    expect(text()).not.toMatch(/Choir|Listener/);
+    // The other maps are there, but not who waits in them.
+    expect(document.querySelectorAll('.map.locked')).toHaveLength(BOSS_KINDS.length - 1);
+    expect(text()).toContain('Once you have met the boss of a map in a run, you can choose that map here.');
+    expect(text()).not.toMatch(/the Choir|the Listener|the Vise|the Understudy/i);
     tap('Escape');
     expect(menuTitle()).toBe('Gravelheart');
   });
 
-  it('lets the driver choose among the bosses and strengths met, and begins with the boss of the map to play next', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 2 } }, lastMap: 'choir' });
+  it('starts only after the driver has chosen a map and a strength, in any order', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 3 } }, lastMap: 'choir' });
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
+    const state = () => [chosenMap(), chosenStrength(), has('start'), text('.start-place')];
+    for (const isMapFirst of [true, false]) {
+      leavePractice();
+      reload('kill');
+      button('practice').click();
+      expect(state()).toEqual([null, '', false, 'Choose a map and a strength to start.']);
+      expect(openMaps()).toEqual(BOSS_KINDS);
+      expect(document.querySelector('.map.locked')).toBeNull();
+      expect(openStrengths()).toEqual(['1', '2', '3']);
+      expect(text('.strengths p')).toBe('With more strength, a boss has more health and attacks faster.');
+      button(isMapFirst ? 'map-choir' : 'strength-2').click();
+      expect(state()).toEqual(isMapFirst ? ['choir', '', false, 'Choose a strength to start.'] : [null, '2', false, 'Choose a map to start.']);
+      button(isMapFirst ? 'strength-2' : 'map-choir').click();
+      expect(state()).toEqual(['choir', '2', true, 'Start']);
+    }
+    button('start').click();
+    expect(currentGame().bossNumber).toBe(bossAt('choir', 1));
+  });
+
+  it('offers only the strengths that the driver has met on this map, and asks again for one that is not among them', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 3 } } });
     noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     reload('kill');
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Choir');
-    expect(chosenStrength()).toBe('2');
-    expect(openStrengths()).toEqual(['1', '2']);
-    expect(text()).toContain('Strength 2: 25% more health, attacks 7% faster. To practice against strength 3, meet it in a run.');
-    button('strength-1').click();
-    expect(chosenStrength()).toBe('1');
+    button('map-keeper').click();
+    button('strength-3').click();
+    expect([openStrengths(), chosenStrength(), has('start')]).toEqual([['1', '2', '3'], '3', true]);
+    expect(text('.strengths p')).toBe('Strength 3: 50% more health, attacks 14% faster. To practice against strength 4, meet it in a run.');
+    button('map-choir').click();
+    expect([openStrengths(), chosenStrength(), has('start')]).toEqual([['1', '2'], '', false]);
     button('strength-2').click();
-    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Vise', 'BossThe Understudy', 'BossThe Keeper']);
-    button('boss').click();
-    // The driver has met the Listener only once.
-    expect([menuTitle(), has('strength-1'), has('rig')]).toEqual(['Practice: the Listener', false, false]);
+    // It stays if the next map has it too.
+    button('map-keeper').click();
+    expect([chosenStrength(), has('start')]).toEqual(['2', true]);
+    // The driver has met the Listener only once, so nothing else is open there.
+    button('map-listener').click();
+    expect([openStrengths(), chosenStrength(), has('start'), has('rig')]).toEqual([['1'], '1', true, false]);
     button('start').click();
     expect(currentGame().bossNumber).toBe(2);
   });
 
-  it('begins with the boss met last if the next one is still unknown', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(2) });
+  it('tells a screen reader what is chosen', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(2), keeper: { wins: 2, strengths: 2 } } });
     reload('kill');
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Choir');
-    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Keeper']);
+    const pressed = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>('#screen [aria-pressed="true"]')].map((el) => el.dataset['key']);
+    expect(pressed()).toEqual([]);
+    button('map-keeper').click();
+    button('strength-2').click();
+    expect(pressed()).toEqual(['map-keeper', 'strength-2']);
+  });
+
+  it('keeps the place of the start free, so nothing moves when it comes', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(2), keeper: { wins: 2, strengths: 2 } } });
+    reload('kill');
+    button('practice').click();
+    const place = (): string => getComputedStyle(document.querySelector('#screen .start-place')!).minHeight;
+    const before = place();
+    expect(Number.parseFloat(before)).toBeGreaterThan(50);
+    button('map-keeper').click();
+    button('strength-1').click();
+    expect([button('start').closest('.start-place') !== null, place()]).toEqual([true, before]);
   });
 
   it('is there when the rig has left the fight and runs out of fuel', () => {
@@ -197,7 +233,7 @@ describe('where practice is', () => {
     lose('fuel');
     expect(menuTitle()).toBe('Rig lost');
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Keeper');
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
   });
 
   it('is about the boss of the run, also in a run from when there were two bosses', () => {
@@ -206,7 +242,7 @@ describe('where practice is', () => {
     lose('choir');
     expect(button('practice').textContent).toContain('Practice against the Choir');
     button('practice').click();
-    expect([menuTitle(), chosenStrength()]).toEqual(['Practice: the Choir', '3']);
+    expect([chosenMap(), chosenStrength(), has('start')]).toEqual(['choir', '3', true]);
   });
 
   it('says which items come along, with forks only for the Choir', () => {
@@ -214,10 +250,10 @@ describe('where practice is', () => {
     noteMeeting(localStorage, createGame(3, undefined, 1));
     reload('kill');
     button('practice').click();
+    expect(text()).not.toContain('You get');
     for (const isChoir of [false, true]) {
-      expect(menuTitle()).toBe(`Practice: the ${isChoir ? 'Choir' : 'Keeper'}`);
+      button(isChoir ? 'map-choir' : 'map-keeper').click();
       expect(text()).toContain(isChoir ? 'You get jerrycans, weld foam, charges, and tuning forks.' : 'You get jerrycans, weld foam, and charges.');
-      button('boss').click();
     }
   });
 
@@ -247,7 +283,7 @@ describe('where practice is', () => {
     const [won, before] = [text(), stored()];
     expect(getComputedStyle(button('practice')).color).toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(menuTitle()).toBe('Practice: the Keeper');
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
     button('start').click();
     play(0.1);
     expect(currentGame().bossesBeaten).toBe(1);

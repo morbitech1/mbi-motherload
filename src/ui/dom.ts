@@ -7,6 +7,8 @@ interface Props {
   /** Lets a menu put focus back on the same button after it redraws. */
   readonly key?: string;
   readonly disabled?: boolean;
+  /** For a button that is one of several to choose from: whether it is the chosen one. */
+  readonly pressed?: boolean;
   readonly onClick?: () => void;
 }
 
@@ -16,6 +18,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   if (props.style) el.setAttribute('style', props.style);
   if (props.title) el.title = props.title;
   if (props.key) el.dataset['key'] = props.key;
+  if (props.pressed !== undefined) el.setAttribute('aria-pressed', String(props.pressed));
   if (el instanceof HTMLButtonElement) {
     el.type = 'button';
     el.disabled = props.disabled ?? false;

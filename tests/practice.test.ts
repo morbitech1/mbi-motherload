@@ -33,50 +33,53 @@ for (const [key, value] of stored()) STORED.set(key, value);
 window.history.replaceState(null, '', '/?practice=choir');
 // The page reads the address while it loads.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, down, menuTitle, play, tap } = await import('./page');
+const { begin, button, chosenMap, currentGame, down, menuTitle, play, tap } = await import('./page');
 
 const screen = (): string => document.querySelector('#screen')?.textContent ?? '';
+const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
 /** Whether an achievement is on the screen, or waits for a place there. */
 const hasBanner = (): boolean => !document.querySelector<HTMLElement>('#banner')!.hidden;
 const breakAll = (): void => { const c = choirOf(currentGame()); for (const bell of c.bells) hurtBell(currentGame(), c, bell, 1e6); };
 
 describe('the page with ?practice=choir', () => {
-  it('opened on the practice menu, and says that nothing counts', () => {
-    expect(menuTitle()).toBe('Practice: the Choir');
+  it('opened on the practice menu with the map of that boss, waits for a strength, and says that nothing counts', () => {
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
+    expect([has('start'), document.querySelector('.strength-row .chosen')]).toEqual([false, null]);
+    expect(screen()).toContain('Choose a strength to start.');
     expect(screen()).toContain('Nothing counts here, and your save stays as it is.');
   });
 
   it('tells about the moves for the boss that it is about, also before the start', () => {
     const tells = (move = 'Dead weight'): boolean => {
-      const title = menuTitle();
+      const map = chosenMap();
       button('controls').click();
-      const has = screen().includes(move);
+      const shows = screen().includes(move);
       button('ok').click();
-      expect(menuTitle()).toBe(title);
-      return has;
+      expect([menuTitle(), chosenMap()]).toEqual(['Practice', map]);
+      return shows;
     };
-    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Choir', true, false]);
-    button('boss').click();
-    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Listener', true, true]);
-    button('boss').click();
-    expect([menuTitle(), tells('Perfect pitch'), tells('Short cut')]).toEqual(['Practice: the Vise', true, true]);
-    button('boss').click();
-    expect([menuTitle(), tells('Short cut')]).toEqual(['Practice: the Understudy', true]);
-    button('boss').click();
-    expect([menuTitle(), tells()]).toEqual(['Practice: the Keeper', false]);
+    expect([chosenMap(), tells(), tells('Perfect pitch')]).toEqual(['choir', true, false]);
+    button('map-listener').click();
+    expect([tells(), tells('Perfect pitch')]).toEqual([true, true]);
+    button('map-vise').click();
+    expect([tells('Perfect pitch'), tells('Short cut')]).toEqual([true, true]);
+    button('map-understudy').click();
+    expect(tells('Short cut')).toBe(true);
+    button('map-keeper').click();
+    expect(tells()).toBe(false);
     // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
     button('strength-2').click();
-    expect([menuTitle(), tells(), tells('Perfect pitch')]).toEqual(['Practice: the Keeper', true, false]);
+    expect([tells(), tells('Perfect pitch')]).toEqual([true, false]);
     button('strength-1').click();
     expect(tells()).toBe(false);
-    button('boss').click();
-    expect([menuTitle(), tells()]).toEqual(['Practice: the Choir', true]);
+    button('map-choir').click();
+    expect([chosenMap(), tells()]).toEqual(['choir', true]);
   });
 
   describe('after the start', () => {
     beforeEach(() => {
-      if (!menuTitle()?.startsWith('Practice')) begin(createGame(1));
-      if (menuTitle()?.startsWith('Practice')) button('start').click();
+      if (menuTitle() !== 'Practice') begin(createGame(1));
+      if (menuTitle() === 'Practice') { button('map-choir').click(); button('strength-1').click(); button('start').click(); }
       play(0.2);
     });
     // Leaving the page and coming back is when the real game stores the most.
@@ -103,23 +106,20 @@ describe('the page with ?practice=choir', () => {
       expect(document.querySelector('.boss')?.textContent).toBe('You beat the Choir');
       expect(document.querySelector<HTMLElement>('.echoes')?.hidden).toBe(true);
       play(3);
-      expect(menuTitle()).toBe('Practice: the Choir');
+      expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
       expect(screen()).toMatch(/You beat the Choir in \d/);
       expect(button('start').textContent).toBe('Try again');
     });
 
-    it('offers another try after a loss, the other boss, and more strength', () => {
+    it('offers another try after a loss, the other maps, and more strength', () => {
       wreck(currentGame(), 'choir');
       play(3);
       expect(screen()).toContain('The Choir shook the rig to pieces.');
-      button('boss').click();
-      expect(menuTitle()).toBe('Practice: the Listener');
-      button('boss').click();
-      expect(menuTitle()).toBe('Practice: the Vise');
-      button('boss').click();
-      expect(menuTitle()).toBe('Practice: the Understudy');
-      button('boss').click();
-      expect(menuTitle()).toBe('Practice: the Keeper');
+      expect([has('start'), document.querySelector('.strength-row .chosen')?.textContent]).toEqual([true, '1']);
+      button('map-keeper').click();
+      // It is about the last try, and the next one is something else.
+      expect(screen()).not.toContain('The Choir shook the rig to pieces.');
+      expect([chosenMap(), button('start').textContent]).toEqual(['keeper', 'Start']);
       const says = ['the usual health and speed', '25% more health, attacks 7% faster', '50% more health, attacks 14% faster', '75% more health, attacks 21% faster'];
       for (const [i, line] of says.entries()) {
         button(`strength-${i + 1}`).click();
@@ -134,8 +134,8 @@ describe('the page with ?practice=choir', () => {
       button('title').click();
       button('strength-1').click();
       expect(screen()).toContain('Strength 1: ');
-      button('boss').click();
-      expect(menuTitle()).toBe('Practice: the Choir');
+      button('map-choir').click();
+      expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
       // Its map is behind the menu already.
       expect(currentGame()).toMatchObject({ bossNumber: 1, boss: { kind: 'choir' } });
     });
@@ -152,7 +152,7 @@ describe('the page with ?practice=choir', () => {
       await vi.waitFor(() => { expect(menuTitle()).toBe('Open this save?'); });
       expect(screen()).toContain('12 echoes in it, and 34 echoes to spend.');
       button('back').click();
-      expect(menuTitle()).toBe('Practice: the Choir');
+      expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
     });
 
     it('goes to the real game after a link with a save has taken its place', async () => {
@@ -182,7 +182,7 @@ describe('the page with ?practice=choir', () => {
       await vi.waitFor(() => { expect(menuTitle()).toBe('Save not opened'); });
       vi.restoreAllMocks();
       button('back').click();
-      expect(menuTitle()).toBe('Practice: the Choir');
+      expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
     });
 
     it('keeps the zoom that you choose, because it belongs to the device', () => {
@@ -197,7 +197,7 @@ describe('the page with ?practice=choir', () => {
 
     it.each([
       ['the pause menu', () => { tap('Escape'); }, 'Pause menu. Practice against the Choir, strength 1 of 4.'],
-      ['the menu after a loss', () => { wreck(currentGame(), 'choir'); play(3); while (menuTitle() !== 'Practice: the Listener') button('boss').click(); button('strength-2').click(); }, 'Practice menu. Practice against the Listener, strength 2 of 4.'],
+      ['the menu after a loss', () => { wreck(currentGame(), 'choir'); play(3); button('map-listener').click(); button('strength-2').click(); }, 'Practice menu. Practice against the Listener, strength 2 of 4.'],
     ])('sends feedback from %s with the save of the real game, and says which boss it was', async (_, go, place) => {
       const server = vi.fn(async (_url: string, init: RequestInit) => new Response(null, { status: init.method === 'POST' ? 201 : 204 }));
       vi.stubGlobal('fetch', server);
@@ -222,7 +222,7 @@ describe('the page with ?practice=choir', () => {
       expect(loadProfile(storeOf(result.save)).echoes).toBe(34);
       expect(stored()).toEqual(before);
       button('back').click();
-      expect(menuTitle()).toBe(place.startsWith('Practice menu') ? 'Practice: the Listener' : 'Paused');
+      expect([menuTitle(), chosenMap()]).toEqual(place.startsWith('Practice menu') ? ['Practice', 'listener'] : ['Paused', null]);
       localStorage.clear();
       for (const [key, value] of STORED) localStorage.setItem(key, value);
       vi.unstubAllGlobals();
@@ -232,11 +232,11 @@ describe('the page with ?practice=choir', () => {
 
 describe('the address', () => {
   it('names one of the bosses, or it is the real game', () => {
-    expect(practiceBoss('?practice=keeper')).toBe(0);
-    expect(practiceBoss('?practice=choir')).toBe(1);
-    expect(practiceBoss('?practice=listener')).toBe(2);
-    expect(practiceBoss('?practice=vise')).toBe(3);
-    expect(practiceBoss('?a=1&practice=choir')).toBe(1);
+    expect(practiceBoss('?practice=keeper')).toBe('keeper');
+    expect(practiceBoss('?practice=choir')).toBe('choir');
+    expect(practiceBoss('?practice=listener')).toBe('listener');
+    expect(practiceBoss('?practice=vise')).toBe('vise');
+    expect(practiceBoss('?a=1&practice=choir')).toBe('choir');
     for (const search of ['', '?', '?practice', '?practice=', '?practice=quill', '?practice=1', '?keeper']) expect(practiceBoss(search), search).toBeNull();
   });
 });
