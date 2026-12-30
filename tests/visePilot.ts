@@ -4,7 +4,7 @@ import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { loadRatio, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { MARK_TILES } from '../src/render/viseArt';
-import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, isHeld, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
+import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, isHeld, isNewLight, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
@@ -105,7 +105,7 @@ export type Keys = Partial<Controls> & { readonly cut?: boolean };
 
 /** What the screen shows at one moment. */
 export interface View {
-  readonly light: { readonly gap: number | null; readonly crack: number | null; readonly side: Side; readonly key: object } | null;
+  readonly light: { readonly gap: number | null; readonly crack: number | null; readonly side: Side; readonly isNew: boolean; readonly key: object } | null;
   /** The column of the tips of each jaw, if they are on the screen or the mark at its edge shows them. */
   readonly tips: readonly (number | null)[];
   readonly isStopped: boolean;
@@ -130,7 +130,7 @@ export function look(g: Game, v: Vise, style: Style): View {
   };
   const crack = bite && isCrackLit(bite) ? seen(bite.crack) : null;
   return {
-    light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack, side: bite.cracked, key: bite } : null,
+    light: isLit ? { gap: sees(style, 'white') ? seen(bite.gap) : null, crack, side: bite.cracked, isNew: isNewLight(bite), key: bite } : null,
     tips: SIDES.map((side) => (!wholeSides(v).includes(side) ? null
       : Math.abs(tipsOf(v, side) - rig.x) < screen.across ? tipsOf(v, side) : style.seesMark ? marked(v, side, rig.x, screen.across) : null)),
     isStopped: (bite?.stop ?? 0) > 0 || (bite !== null && isHeld(v, bite)) || (bite?.grind?.left ?? VISE.grindSeconds) < VISE.grindSeconds,
@@ -172,6 +172,7 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
   const { rig } = g;
   const rng = makeRng(g.seed ^ 0x51f15e);
   const views: View[] = [];
+  let seen: View | undefined;
   /** Between two thirds and one and a half times the mean, and most often a bit below it. */
   const reaction = (): number => {
     if (style.spread === 0) return style.reaction;
@@ -204,7 +205,8 @@ export function simulate(g: Game, style: Style, limit = 400, watch: (g: Game) =>
       miss.y = (rng() * 2 - 1) * style.spread;
     }
     sign = next;
-    const seen = views.length > late ? views.splice(0, views.length - late).at(-1) : undefined;
+    // Whoever takes longer for a new sign goes on with what they saw before, and steers all the time.
+    if (views.length > late) seen = views.splice(0, views.length - late).at(-1);
     if (seen?.light && seen.light.key !== last) { last = seen.light.key; slip = rng() < style.slips; miss.home = rig.x; known = { gap: null, crack: null }; isLate = seen.light.crack === null; }
     if (seen?.light) known = { gap: seen.light.gap ?? known.gap, crack: seen.light.crack ?? known.crack };
     if (!sees(style, 'orange') || (isLate && !sees(style, 'late'))) known.crack = null;
@@ -338,8 +340,8 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
   const { light } = view;
   if (light && !slip) {
     const isInGapNow = light.gap !== null && Math.abs(rig.y - light.gap) < VISE.slotRows / 2;
-    // The orange light came on, but the teeth are too close to go there now.
-    const isTooLate = isInGapNow && light.crack !== null && sees(style, 'arrows') && view.tips.some((tip) => tip !== null && Math.abs(tip - rig.x) < 1.5 * Math.abs(rig.y - (light.crack ?? 0)) + 1.5);
+    // The orange light came on, but the teeth are too close to go there now. While it is new, the jaws wait, so there is time.
+    const isTooLate = isInGapNow && light.crack !== null && !light.isNew && sees(style, 'arrows') && view.tips.some((tip) => tip !== null && Math.abs(tip - rig.x) < 1.5 * Math.abs(rig.y - (light.crack ?? 0)) + 1.5);
     const canAttack = light.crack !== null && (g.cut.wait < 1 || style.always) && !isTooLate;
     const row = canAttack ? light.crack : light.gap;
     // A tooth takes one half of the row, so they go to the other one.
@@ -353,8 +355,8 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
       for (const side of sees(style, 'arrows') ? [light.side] : guessed(g, view, style)) {
         const tip = view.tips[side];
         if (tip === null || tip === undefined || turn.kind !== 'close') continue;
-        // What they see is a moment old. A jaw that moved then has come closer, or has stopped by now.
-        const far = Math.abs(tip - rig.x) + miss.x - (view.isStopped ? 0 : VISE.speed * style.reaction * style.trust);
+        // What they see is a moment old. A jaw that moved then has come closer, or has stopped by now. It never comes further than one crank.
+        const far = Math.abs(tip - rig.x) + miss.x - (view.isStopped ? 0 : Math.min(VISE.speed * style.reaction, VISE.crankTiles[1]) * style.trust);
         const toward = { left: side === 0, right: side === 1 };
         const isClear = !sees(style, 'guard') || view.rows.every((at) => Math.abs(at - rig.y) > RIG.halfHeight + VISE.toothRadius);
         if (isInRow && isClear && far < CHARGE_REACH) return { ...flyTo(g, goal, style.stopsWell), ...toward, cut: true };

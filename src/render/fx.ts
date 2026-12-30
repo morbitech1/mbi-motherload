@@ -204,6 +204,7 @@ export class Effects {
         this.addShake(0.4);
         return;
       case 'toothSpat': this.burst(event.x, event.y, 6, ['#f1ead6', '#9aa3ad'], 3); return;
+      case 'toothCracked': this.burst(event.x, event.y, 26, ['#ffb04a', '#fff0c0', '#f1ead6'], 6, { gravity: 4 }); return;
       case 'toothBroke':
         this.burst(event.x, event.y, 60, ['#ffb04a', '#fff0c0', '#f1ead6'], 8, { gravity: 5, size: 0.11 });
         this.label(event.x, event.y - 1.3, 'Drill the hinge', '#ffd98a', 2);

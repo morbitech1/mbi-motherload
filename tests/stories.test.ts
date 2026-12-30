@@ -151,7 +151,7 @@ describe('the radio in every run', () => {
     for (const number of [bossAt('vise'), bossAt('vise', 1)]) {
       expect(say(number, 'half')).toMatch(/arrows.*white light.*slide one step/);
       expect(say(number, 'half')).not.toMatch(/orange/);
-      expect(say(number, 'last')).toMatch(/One jaw left.*all the way across.*orange light only comes on while you are in the white one/);
+      expect(say(number, 'last')).toMatch(/One jaw left.*all the way across.*in the white light early and stay, or the orange one stays off/);
       // Both are short, because the fight goes on behind them.
       for (const id of ['half', 'last']) expect(say(number, id).length, id).toBeLessThan(120);
     }

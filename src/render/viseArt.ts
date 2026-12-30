@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isNewLight, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
 import { clamp, hash2, lerp } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 import type { Area } from './pointerPlaces';
@@ -254,6 +254,12 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
 
   if (isCrackLit(bite)) {
     const top = slotTop(bite, bite.crack);
+    if (isNewLight(bite)) {
+      // The whole row lights up while the jaws wait, also where the tooth is not on the screen.
+      ctx.globalAlpha = 0.42 + 0.14 * Math.sin(time * 14);
+      ctx.fillStyle = AMBER;
+      ctx.fillRect(left, top, right - left, VISE.slotRows);
+    }
     for (const [at, width] of [[0.6, 0.09], [1, 0.16], [1.45, 0.07]] as const) {
       const pulse = 0.55 + 0.3 * Math.sin(time * 7 + at * 5);
       ctx.globalAlpha = flicker * pulse;

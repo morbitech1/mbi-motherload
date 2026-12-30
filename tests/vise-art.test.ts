@@ -94,6 +94,27 @@ describe('the light', () => {
     expect(drawn(g).length).toBeGreaterThan(before + 30);
   });
 
+  it('of the crack fills its whole row while it is new and the jaws wait, and only then', () => {
+    const fills = (over: Partial<Bite>): number => {
+      const { g, v } = show({ kind: 'close', bite: biteFor(over) });
+      return boxes(drawn(g)).filter((box) => near(box.top, slotTop(biteFor(), 4)) && box.height === VISE.slotRows && near(box.left, tipsOf(v, 0)) && near(box.width, tipsOf(v, 1) - tipsOf(v, 0))).length;
+    };
+    const { way } = biteFor();
+    expect(fills({ shows: way - 0.1, stop: 0.5 })).toBe(1);
+    // The jaws go on, or they stop later on, or the light was there from the start.
+    for (const over of [{ shows: way - 0.1, stop: 0 }, { shows: way - 3, stop: 0.5 }, { shows: 0, stop: 0.5 }]) expect(fills(over)).toBe(0);
+  });
+
+  it('of the crack comes on late with sparks from its tooth', () => {
+    const fx = new Effects();
+    fx.onEvent({ kind: 'toothCracked', x: 10, y: 525 });
+    const canvas = document.createElement('canvas');
+    fx.draw(contextOf(canvas));
+    const sparks = contextOf(canvas).calls.filter(({ name }) => name === 'arc');
+    expect(sparks.length).toBeGreaterThan(15);
+    for (const { args } of sparks) expect(Math.hypot(Number(args[0]) - 10, Number(args[1]) - 525)).toBeLessThan(1);
+  });
+
   /** The columns of the arrowheads in the orange light. Their point is in the middle row, and their back is beside it. */
   const heads = (g: Game, time: number, slot = 4): readonly { readonly x: number; readonly dir: number }[] => {
     const calls = drawn(g, time);

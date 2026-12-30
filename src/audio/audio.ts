@@ -286,6 +286,8 @@ export class Sound {
       case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
       case 'jawsShut': this.hiss(700, 0.6, 0.9); this.tone(80, 28, 0.6, 0.7, 'sine'); return;
       case 'toothSpat': this.tone(900, 240, 0.12, 0.16, 'triangle'); this.hiss(1_800, 0.12, 0.2); return;
+      // A crack, and then two clear notes that go up. Nothing else in this fight rings.
+      case 'toothCracked': this.hiss(4_800, 0.09, 0.5); [0, 0.1].forEach((delay, i) => this.tone(784 + i * 392, 784 + i * 392, 0.4, 0.24, 'sine', delay)); return;
       case 'toothBroke': this.hiss(3_200, 0.5, 0.6); this.tone(1_400, 200, 0.3, 0.3, 'square'); return;
       case 'jawBroke': this.hiss(1_200, 1.2, 0.9); this.tone(160, 24, 1.2, 0.6, 'sawtooth'); return;
       case 'understudyLanded': this.hiss(420, 0.4, 0.7); this.tone(90, 40, 0.35, 0.5, 'sine'); return;
