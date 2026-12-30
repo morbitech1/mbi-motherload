@@ -84,6 +84,8 @@ export const LISTENER = {
   shakeReach: 3,
   sinkSeconds: 0.3,
   damage: 30,
+  /** What the shockwave does, which breaks the ground ahead of its body. */
+  shockwaveDamage: 15,
   /** A place is a hollow with this many open cells in the 3 by 3 over its floor. */
   hollowCells: 6,
 } as const;
@@ -556,10 +558,10 @@ function throwOf({ rig }: Game, spot: Spot): number {
 }
 
 /** Hits the rig if any of it is in this area, and says whether it did. */
-function strike(g: Game, spot: Spot, area: Area, blind: boolean): boolean {
+function strike(g: Game, spot: Spot, area: Area, blind: boolean, damage: number = LISTENER.damage, pushY = -4): boolean {
   const { rig } = g;
   if (!isHit(area, rig)) return false;
-  if (!hitRig(g, blind ? 'hum' : 'listener', LISTENER.damage, throwOf(g, spot) * 7, -4)) return false;
+  if (!hitRig(g, blind ? 'hum' : 'listener', damage, throwOf(g, spot) * 7, pushY)) return false;
   const column = Math.floor(rig.x);
   const isUnderRoof = isAcross(spot.side) && spot.floor >= FLOOR && !isAllOpen(g.world, { left: column, right: column + 1, top: spot.top - 1, bottom: Math.floor(rig.y) });
   g.events.push({ kind: 'caught', isUnderRoof });
@@ -567,6 +569,13 @@ function strike(g: Game, spot: Spot, area: Area, blind: boolean): boolean {
   if (rig.action.kind === 'digging') Object.assign(rig, { vx: 0, vy: 0 });
   return true;
 }
+
+/**
+ * Its body does all of the damage, and the shockwave ahead of it does less. After a hit, the rig is safe for longer than a
+ * burst lasts. So each burst hits it once at most, and what touches it first counts. The shockwave throws it away from the body.
+ */
+const strikeAll = (g: Game, spot: Spot, blind: boolean): boolean =>
+  strike(g, spot, neckOf(spot), blind) || strike(g, spot, pathOf(spot), blind, LISTENER.shockwaveDamage, spot.side === 'above' ? 4 : -4);
 
 function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const wasHollow = isHollow(g.world, spot);
@@ -939,7 +948,7 @@ export function stepListener(g: Game, l: Listener, drilling: boolean, dt: number
   if (act.kind === 'gape') stepThroat(g, act, throat);
   if (act.kind === 'roam' || act.kind === 'wake') l.x = approach(l.x, l.goal, LISTENER.wander * dt);
   if (act.kind === 'come' && l.heard) l.x = approach(l.x, l.heard.x, (LISTENER.speed * dt) / pace(g, l));
-  if (act.kind === 'burst' && strike(g, act.spot, pathOf(act.spot), act.blind) && act.stuck) {
+  if (act.kind === 'burst' && strikeAll(g, act.spot, act.blind) && act.stuck) {
     // It got what it came for. Otherwise a driver with a thick hull could wait for each open throat right where it comes.
     act.stuck = false;
     g.events.push({ kind: 'hitWasted', why: 'It caught you, so its throat stays shut' });
