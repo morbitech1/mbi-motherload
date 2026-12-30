@@ -492,10 +492,11 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 .touch :is(.prompt, .hotbar .move) { display: none; }
 /* Right above the joypad and at the edge, so a thumb finds it without a look. It answers a bit beside what it shows. In an
    upright window it is no wider than what is free beside the middle. The camera keeps the rig out from under it. Short cut
-   comes first, at the edge, so its place never changes. Wrong way up stands beside it, or above it in an upright window. */
+   comes first, at the edge, so its place never changes. Wrong way up stands beside it, or above it in an upright window.
+   On a narrow phone, what it shows gets smaller and stays round, and it still answers as far up and down. */
 .touch .moves { display: flex; flex-direction: row-reverse; position: absolute; inset-inline-end: 0; bottom: 163px; }
 .touch .move { width: min(56px, 14vw); height: 56px; padding: 4px; touch-action: none; }
-.touch .move-face { border-radius: 24px; background: rgba(27, 20, 36, 0.7); }
+.touch .move-face { height: auto; aspect-ratio: 1; border-radius: 24px; background: rgba(27, 20, 36, 0.7); }
 /* Three columns that grow upward. Cargo and Pause come first, so they never move. */
 .touch .hotbar { left: auto; inset-inline-start: 8px; bottom: 8px; transform: none; width: 154px; flex-wrap: wrap-reverse; gap: 8px; }
 /* A finger that lands between two buttons must not steer. */

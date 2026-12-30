@@ -20,8 +20,13 @@ it('starts with the touch controls on a device that mainly has a touchscreen, on
   expect(document.body.classList.contains('joypad-away')).toBe(true);
   // The buttons shrink with a narrow screen.
   expect(getComputedStyle(button('new')).width).toContain('100%');
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
   button('controls').click();
   expect(document.querySelector('.keys')?.textContent).toContain('Small joypad');
+  // The page is long, so without this it would open at its end, where the button is.
+  expect(focus.mock.instances.at(-1)).toBe(button('ok'));
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  focus.mockRestore();
 });
 
 it('names the moves of the driver on the Controls page before any run has begun', async () => {

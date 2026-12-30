@@ -437,6 +437,21 @@ describe('what a hit costs', () => {
       expect(costs([...events, ...run(g, 0.5)])).toEqual([shockwaveDamage]);
     });
 
+    it('and does not throw a rig that digs, which goes on to the end of its dig', () => {
+      const g = bursts('left', [17.5, ON_FLOOR]);
+      pack(g);
+      open(g, 17, 24, FLOOR_ROW - 1);
+      Object.assign(g.rig, { grounded: true });
+      listenerOf(g).act = { kind: 'roam', left: 1e6 };
+      startDig(g, { left: true });
+      act(g, { kind: 'burst', left: LISTENER.burstSeconds, spot: spot(15, FLOOR_ROW, 'left'), stuck: false, blind: false });
+      until(g, () => g.events.some(({ kind }) => kind === 'caught'), { left: true }, 0.2);
+      expect([g.rig.action.kind, g.rig.vx, g.rig.vy]).toEqual(['digging', 0, 0]);
+      until(g, () => g.rig.action.kind === 'free');
+      run(g, 0.2);
+      expect(g.rig.x).toBeCloseTo(16.5, 1);
+    });
+
     it('also if its body throws the rig into the shockwave', () => {
       const g = bursts('left', [16.8, CEILING + 7]);
       const events = run(g, LISTENER.burstSeconds - 0.05);
@@ -1841,6 +1856,23 @@ describe('a sign for a rig that has to drill its way out', () => {
       };
       // In the air, a rig needs longer to get to the side than on the ground.
       expect(signOf(CEILING + 9)).toBeGreaterThan(signOf(CEILING + 5) + 0.05);
+    });
+
+    it('counts no dig into the ground beside it if that ends in the air, because a rig that falls cannot dig', () => {
+      const signs = [16, 18].map((edge) => {
+        const g = inFight(12.5);
+        pack(g);
+        open(g, 6, edge, CEILING + 1, CEILING + 8);
+        Object.assign(g.rig, { y: CEILING + 4.5, vy: 0 });
+        shooting(g, 1);
+        Object.assign(listenerOf(g), { more: 1 });
+        act(g, { kind: 'feint', left: DT / 2, lie: spot(30), spot: { ...spot(16), top: CEILING + 3 }, blind: true });
+        run(g, DT);
+        expect(kindOf(g)).toBe('rise');
+        expect(hasWayOut(g, {})).toBe(true);
+        return listenerOf(g).act.left;
+      });
+      expect(signs[0]).toBeCloseTo(signs[1] ?? NaN, 1);
     });
   });
 

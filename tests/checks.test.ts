@@ -64,7 +64,7 @@ describe('the tests on several machines', () => {
     // One failure does not stop the others.
     expect(workflow.jobs['tests']?.strategy).toEqual({ 'fail-fast': 'false', matrix: { part: ['1/4', '2/4', '3/4', '4/4'] } });
     for (const part of parts) {
-      for (const github of [push('a'), pull(16, 'synchronize')]) {
+      for (const github of [push('a'), pull(16, 'opened'), pull(16, 'synchronize')]) {
         const { ok, log } = runJob('tests', github, 'npm() { echo "npm $*"; }', 'token', { matrix: { part } });
         expect([ok, log]).toEqual([true, `npm ci\nnpm test -- --maxWorkers=100% --shard=${part}\n`]);
       }
@@ -78,9 +78,11 @@ describe('the tests on several machines', () => {
 
   // Without this, a mistake that leaves out files could leave out this one too, and every check would pass.
   it('are counted where nothing is divided', () => {
-    const build = (npm: string): ReturnType<typeof runJob> => runJob('build', push('a'), `npm() { ${npm}; }; npx() { :; }`);
-    expect(build('echo "npm $*"').log.split('\n').slice(0, 3)).toEqual(['npm ci', 'npm test -- checks', 'npm run build']);
-    expect(build('[ "$1" != test ]').ok).toBe(false);
+    for (const github of [push('a'), pull(16, 'opened')]) {
+      const build = (npm: string): ReturnType<typeof runJob> => runJob('build', github, `npm() { ${npm}; }; npx() { :; }`);
+      expect(build('echo "npm $*"').log.split('\n').slice(0, 3)).toEqual(['npm ci', 'npm test -- checks', 'npm run build']);
+      expect(build('[ "$1" != test ]').ok).toBe(false);
+    }
   });
 });
 

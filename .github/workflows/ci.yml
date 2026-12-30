@@ -37,7 +37,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # These make sure that each test file runs on one of the machines below. If they ran only there, they could be among the lost ones.
+      # Checks that every test file runs on one of the machines below. It runs here too, because it would notice nothing if it got lost there itself.
       - run: npm test -- checks
       - run: npm run build
         env:

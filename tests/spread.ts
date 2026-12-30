@@ -2,9 +2,8 @@ import { basename } from 'node:path';
 import { BaseSequencer, type TestSpecification } from 'vitest/node';
 
 /**
- * How many seconds the slowest test files take on GitHub. The log of a run says it for each file, but some machines there
- * are nearly twice as fast as others. A number that is not right only makes the checks take longer, because every file
- * runs on one of the machines anyway.
+ * How many seconds the slowest test files take on GitHub, from the log of a run. They are rough, because some machines there
+ * are nearly twice as fast as others. A wrong number only makes the checks take longer. Every file still runs.
  */
 export const SECONDS: Readonly<Record<string, number>> = {
   'listener-tricks': 141, 'listener-fair': 98, keeper: 89, 'understudy-fair': 77, arrows: 66, steer: 58,
