@@ -9,7 +9,7 @@ import { BLAST_FADE } from '../src/sim/blasts';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
-import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
+import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, neckOf, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
 import { driveSpeed } from '../src/sim/rig';
 import { lightOf, look, sightAt } from '../src/sim/sight';
@@ -67,6 +67,8 @@ function act(g: Game, next: Act): Listener {
 
 /** Drives at the ground beside the rig until the drill is in it. */
 const startDig = (g: Game, input: Partial<Controls>): number => until(g, () => g.rig.action.kind === 'digging', input, 2);
+
+const SIDES: readonly Side[] = ['below', 'left', 'right', 'above'];
 
 /** How long it listens in these tests. In the game, that changes each time. */
 const LISTENS = 2;
@@ -377,6 +379,117 @@ describe('where and when it comes up', () => {
   });
 });
 
+describe('what a hit costs', () => {
+  type At = readonly [x: number, y: number];
+  /** A burst from this side around column 15 has just begun, and the rig is here. There is a hole of two rows in the floor there. */
+  function bursts(side: Side, [x, y]: At, blind = false, bossNumber = 2): Game {
+    const g = inFight(15.5, bossNumber);
+    open(g, 15, 15, FLOOR_ROW, FLOOR_ROW + 1);
+    act(g, { kind: 'burst', left: LISTENER.burstSeconds, spot: spot(15, FLOOR_ROW, side), stuck: false, blind });
+    Object.assign(g.rig, { x, y, grounded: false });
+    return g;
+  }
+  /** What each of its hits costs from here on. */
+  const costs = (events: readonly GameEvent[]): readonly number[] =>
+    events.flatMap((event) => (event.kind === 'hurt' && event.cause !== 'fall' ? [Number(event.amount.toFixed(6))] : []));
+  const costOf = (side: Side, at: At, blind = false, bossNumber = 2): readonly number[] => costs(run(bursts(side, at, blind, bossNumber), LISTENER.burstSeconds + 0.1));
+  const { damage, shockwaveDamage } = LISTENER;
+
+  const MIDDLE: At = [15.5, CEILING + 7];
+  /** Ahead of its body, and on its neck behind the place that it breaks open. */
+  const PLACES = {
+    below: { ahead: [15.5, CEILING + 4.5], behind: [15.5, FLOOR_ROW + 1.5] }, above: { ahead: [15.5, FLOOR_ROW + 1.5], behind: [15.5, CEILING + 4.5] },
+    left: { ahead: [21, CEILING + 7], behind: [9, CEILING + 7] }, right: { ahead: [9, CEILING + 7], behind: [21, CEILING + 7] },
+  } as const satisfies Readonly<Record<Side, { readonly ahead: At; readonly behind: At }>>;
+
+  it.each(SIDES)('is all of it from its body, and half from the shockwave ahead of that: from %s', (side) => {
+    const { ahead, behind } = PLACES[side];
+    expect([damage, shockwaveDamage]).toEqual([30, 15]);
+    for (const [blind, cause] of [[false, 'listener'], [true, 'hum']] as const) {
+      expect([MIDDLE, behind, ahead].map((at) => costOf(side, at, blind))).toEqual([[damage], [damage], [shockwaveDamage]]);
+      // It is still a hit, also for the achievement that asks for none, and it says why the Listener came.
+      expect(run(bursts(side, ahead, blind), 0.05)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'hurt', cause }), { kind: 'caught', isUnderRoof: false }]));
+    }
+  });
+
+  // What counts of the rig is a bit less wide than the rig, and just as high.
+  it.each([
+    ['below', [15.5, CEILING + 5 - RIG.halfHeight + 0.02], [15.5, CEILING + 5 - RIG.halfHeight - 0.02]],
+    ['above', [15.5, FLOOR_ROW + RIG.halfHeight - 0.02], [15.5, FLOOR_ROW + RIG.halfHeight + 0.02]],
+    ['left', [17 + RIG.halfWidth * 0.6 - 0.02, CEILING + 7], [17 + RIG.halfWidth * 0.6 + 0.02, CEILING + 7]],
+    ['right', [14 - RIG.halfWidth * 0.6 + 0.02, CEILING + 7], [14 - RIG.halfWidth * 0.6 - 0.02, CEILING + 7]],
+  ] as const satisfies readonly (readonly [Side, At, At])[])('is all of it as soon as any part of the rig is in the place of its body: from %s', (side, inside, outside) => {
+    expect([costOf(side, inside), costOf(side, outside)]).toEqual([[damage], [shockwaveDamage]]);
+  });
+
+  describe('is only paid once for each burst, and what touches the rig first counts', () => {
+    it('also if a dig goes on from the shockwave into its body', () => {
+      const g = bursts('left', [17.5, ON_FLOOR]);
+      pack(g);
+      open(g, 17, 19, FLOOR_ROW - 1);
+      Object.assign(g.rig, { grounded: true });
+      listenerOf(g).act = { kind: 'roam', left: 1e6 };
+      startDig(g, { left: true });
+      act(g, { kind: 'burst', left: LISTENER.burstSeconds, spot: spot(15, FLOOR_ROW, 'left'), stuck: false, blind: false });
+      const events: GameEvent[] = [];
+      until(g, () => { events.push(...g.events.splice(0)); return g.rig.x < 16.8; }, { left: true });
+      expect(kindOf(g)).toBe('burst');
+      expect(costs([...events, ...run(g, 0.5)])).toEqual([shockwaveDamage]);
+    });
+
+    it('also if its body throws the rig into the shockwave', () => {
+      const g = bursts('left', [16.8, CEILING + 7]);
+      const events = run(g, LISTENER.burstSeconds - 0.05);
+      expect(g.rig.x).toBeGreaterThan(17.5);
+      expect(kindOf(g)).toBe('burst');
+      expect(costs([...events, ...run(g, 0.5)])).toEqual([damage]);
+    });
+
+    it.each(SIDES.flatMap((side) => [[side, 1], [side, -1]] as const))('and the shockwave throws the rig away from its body: from %s, with gravity %d', (side, pull) => {
+      const { left, right, top, bottom } = neckOf(spot(15, FLOOR_ROW, side));
+      // This close, a throw the wrong way would hit its body within the burst. Over the one from below there is still room to fly up.
+      const near = { below: PLACES.below.ahead, above: [15.5, FLOOR_ROW + 1 - RIG.halfHeight], left: [right + 0.4, CEILING + 7], right: [left - 0.4, CEILING + 7] } as const satisfies Readonly<Record<Side, At>>;
+      const g = bursts(side, near[side]);
+      Object.assign(g.flip, { pull, left: pull > 0 ? 0 : 5 });
+      open(g, 12, 19, CEILING + 2);
+      const awayFrom = (): number => (side === 'left' ? g.rig.x - right : side === 'right' ? left - g.rig.x : 0);
+      const before = awayFrom();
+      const isInBody = (): boolean => g.rig.x + RIG.halfWidth > left && g.rig.x - RIG.halfWidth < right && g.rig.y + RIG.halfHeight > top && g.rig.y - RIG.halfHeight < bottom;
+      const seen: boolean[] = [];
+      until(g, () => { seen.push(isInBody()); return kindOf(g) !== 'burst'; });
+      expect(g.rig.mercy).toBeGreaterThan(0);
+      expect(seen).not.toContain(true);
+      if (side === 'left' || side === 'right') expect(awayFrom()).toBeGreaterThan(before + 1);
+    });
+  });
+
+  it.each(SIDES)('is all of it when it bites or shakes its head, wherever it came from: %s', (side) => {
+    const throatHits = (x: number, left: number, shakeAt: number): readonly number[] => {
+      const g = inFight(x);
+      act(g, { kind: 'gape', left, spot: spot(15, FLOOR_ROW, side), shakeAt });
+      return costs(run(g, 0.5));
+    };
+    expect([throatHits(15.5, 0.1, 0), throatHits(17.4, 2.5, 2.4), throatHits(13.6, 2.5, 2.4)]).toEqual([[damage], [damage], [damage]]);
+  });
+
+  it('is less with a better shield and more with a worse one, for both alike', () => {
+    const { tiers } = PARTS.cooling;
+    for (const [tier, { value }] of tiers.entries()) {
+      const [body, ahead] = [MIDDLE, PLACES.left.ahead].map((at) => {
+        const g = bursts('left', at);
+        g.upgrades.cooling = tier;
+        return costs(run(g, 0.1));
+      });
+      const share = (1 - value) / (1 - tiers[4]!.value);
+      expect([body, ahead], `tier ${tier + 1}`).toEqual([[expect.closeTo(damage * share, 4)], [expect.closeTo(shockwaveDamage * share, 4)]]);
+    }
+  });
+
+  it('is the same at every strength', () => {
+    for (const round of [0, 1, 2, 3, 9]) expect([MIDDLE, PLACES.right.ahead].map((at) => costOf('right', at, true, bossAt('listener', round))), `round ${round}`).toEqual([[damage], [shockwaveDamage]]);
+  });
+});
+
 describe('its throat', () => {
   const hang = (x = 15.5): Game => {
     const g = fixDice(inFight(x), 0.99);
@@ -420,9 +533,9 @@ describe('its throat', () => {
   });
 
   it('stays shut if it catches the rig on its way out, and the game says why', () => {
-    const comes = (x: number, mercy = 0): readonly [string, number, readonly GameEvent[]] => {
+    const comes = (x: number, mercy = 0, side: Side = 'below'): readonly [string, number, readonly GameEvent[]] => {
       const g = inFight(x);
-      act(g, { kind: 'rise', left: DT, spot: spot(15), blind: false });
+      act(g, { kind: 'rise', left: DT, spot: spot(15, FLOOR_ROW, side), blind: false });
       g.rig.mercy = mercy;
       const events: GameEvent[] = [];
       until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'gape' || kindOf(g) === 'sink'; });
@@ -430,6 +543,8 @@ describe('its throat', () => {
     };
     expect(comes(15.5)).toEqual(['sink', 1, [{ kind: 'hitWasted', why: 'It caught you, so its throat stays shut' }]]);
     expect(comes(18.5)).toEqual(['gape', 0, []]);
+    // The shockwave is enough. Otherwise a driver could wait right ahead of it, and pay half for each open throat.
+    expect(comes(21, 0, 'left')).toEqual(comes(15.5));
     // Right after another hit, nothing hits the rig.
     expect(comes(15.5, 2)).toEqual(['gape', 0, []]);
   });
@@ -577,7 +692,6 @@ describe('its throat', () => {
 });
 
 describe('Down next to its open throat', () => {
-  const SIDES: readonly Side[] = ['below', 'left', 'right', 'above'];
   /** From the middle of its throat to 3 tiles away, on both sides. */
   const PLACES = Array.from({ length: 25 }, (_, i) => i / 4 - 3);
   const isNear = (dx: number): boolean => Math.abs(dx) <= LISTENER.beside;

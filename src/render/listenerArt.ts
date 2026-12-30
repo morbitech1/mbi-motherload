@@ -246,12 +246,14 @@ function drawHeard(ctx: Ctx, l: Listener, time: number): void {
 const RED = 'rgba(239,74,74,';
 const PALE = '#dfe6ff';
 
-/** Paints a part of its way, from so many tiles along it to so many. */
-function fillWay(ctx: Ctx, way: Way, from: number, to: number): void {
+/** A part of its way, from so many tiles along it to so many: the left edge, the top, the width, and the height. */
+function partOf(way: Way, from: number, to: number): readonly [number, number, number, number] {
   const [x0, y0] = at(way, from, -1.5);
   const [x1, y1] = at(way, to, 1.5);
-  ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+  return [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)];
 }
+
+const fillWay = (ctx: Ctx, way: Way, from: number, to: number): void => ctx.fillRect(...partOf(way, from, to));
 
 /** Cracks in the ground, from behind the place up to so many tiles along the way. */
 function drawCracks(ctx: Ctx, world: World, spot: Spot, way: Way, to: number, color: string): void {
@@ -295,16 +297,29 @@ function drawHeading(ctx: Ctx, way: Way, rig: Rig, time: number, color: string):
   }
 }
 
-/** The two edges of its way, so it is clear how far away is far enough. */
+/** The two edges of its way, so it is clear how far away is far enough. They are dashed where only the shockwave hits, and a frame closes around the place of its body. */
 function drawEdges(ctx: Ctx, way: Way, color: string): void {
-  ctx.lineWidth = 0.12;
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = 0.1;
   ctx.strokeStyle = color;
+  ctx.setLineDash([0.3, 0.45]);
   for (const aside of [-1.5, 1.5]) {
     ctx.beginPath();
     ctx.moveTo(...at(way, -way.back, aside));
     ctx.lineTo(...at(way, way.long + way.ahead, aside));
     ctx.stroke();
   }
+  ctx.setLineDash([]);
+  ctx.lineWidth = 0.14;
+  ctx.strokeRect(...partOf(way, -way.back, way.long));
+}
+
+/** The red of its way. The place of its body is brighter from the start, because that hurts more, and it gets full from the side that it comes from. */
+function fillSign(ctx: Ctx, way: Way, reach: number, time: number, share = 1): void {
+  ctx.fillStyle = `${RED}${(0.17 + 0.07 * Math.sin(time * 24)) * share})`;
+  fillWay(ctx, way, -way.back, way.long + way.ahead);
+  fillWay(ctx, way, -way.back, way.long);
+  fillWay(ctx, way, -way.back, reach);
 }
 
 /** What it hits ahead of its head: the ground breaks all along its way, and stones fly out of it. */
@@ -327,13 +342,11 @@ function drawBreak(ctx: Ctx, spot: Spot, left: number): void {
   }
 }
 
-/** All of its way turns red, and the place that it is about to fill gets full from the side that it comes from. If it comes `blind`, its teeth are shut. */
+/** All that it hits turns red. The frame and the brighter red say which part its body takes. If it comes `blind`, its teeth are shut. */
 function drawSign(ctx: Ctx, { rig, world }: Game, spot: Spot, part: number, time: number, blind: boolean): void {
   const way = wayOf(spot);
   const color = blind ? PALE : '#ff8f80';
-  ctx.fillStyle = `${RED}${0.17 + 0.07 * Math.sin(time * 24)})`;
-  fillWay(ctx, way, -way.back, way.long + way.ahead);
-  fillWay(ctx, way, -way.back, part * way.long);
+  fillSign(ctx, way, part * way.long, time);
   drawCracks(ctx, world, spot, way, part * way.long, blind ? PALE : '#ffb08a');
   drawHeading(ctx, way, rig, time, color);
   drawEdges(ctx, way, color);
@@ -351,13 +364,11 @@ function drawSign(ctx: Ctx, { rig, world }: Game, spot: Spot, part: number, time
   }
 }
 
-/** A false sign. It has no edges and no arrowheads, and it goes back before it is full. */
+/** A false sign. It has the same red as a real one, but no edges and no arrowheads, and it goes back before it is full. */
 function drawLie(ctx: Ctx, world: World, spot: Spot, part: number, time: number): void {
   const way = wayOf(spot);
   const reach = 0.7 * Math.sin(part * Math.PI) * way.long;
-  ctx.fillStyle = `${RED}${(0.17 + 0.07 * Math.sin(time * 24)) * Math.min(1, 2.5 * (1 - part))})`;
-  fillWay(ctx, way, -way.back, way.long + way.ahead);
-  fillWay(ctx, way, -way.back, reach);
+  fillSign(ctx, way, reach, time, Math.min(1, 2.5 * (1 - part)));
   drawCracks(ctx, world, spot, way, reach, '#ffb08a');
 }
 
