@@ -1,5 +1,5 @@
 import { FLIP, LOW_FRACTION } from './config';
-import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, ROUNDS, strengthOf } from './data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, numberOf, ROUNDS, strengthOf } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
 import { bringsFinish, STONE_FINISH } from './data/finish';
@@ -34,7 +34,7 @@ import { mapsView, openCard, type MapChoice } from './ui/maps';
 import { MenuHost, type MenuView } from './ui/menu';
 import { Moves } from './ui/moves';
 import { perksView } from './ui/perks';
-import { everyBoss, firstToPractice, metAs, metNumber, practiceBoss, practiceStore, practiceView, type Practice } from './ui/practice';
+import { everyBoss, isAgain, metAs, practiceBoss, practiceStore, practiceView, settled, type LastTry, type Practice, type PracticeChoice } from './ui/practice';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { shieldText } from './ui/shield';
@@ -98,7 +98,7 @@ const realStore = slotFor(isTest);
 /** The boss that the address asks to practice against, or null. */
 const asked = practiceBoss(window.location.search);
 /** What the player practices, or null in the real game. */
-let practice: Practice | null = asked === null ? null : { number: asked, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
+let practice: Practice | null = asked === null ? null : { map: asked, strength: null, wanted: null, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
 /** Where the run and the driver are. Practice has a store in memory, so nothing of it can get into the real one. */
 let store = practice === null ? realStore : practiceStore(realStore);
 const zooms = loadZooms(store);
@@ -276,7 +276,7 @@ function startNew(choice: MapChoice): void {
 }
 
 /** The address also shows bosses that the driver has not met. It gives at least the moves that come before them. */
-const winsInPractice = (p: Practice): number => (asked === null ? p.wins : Math.max(p.wins, fallenBefore(bossKind(p.number), strengthOf(p.number))));
+const winsInPractice = (p: Practice): number => (asked === null || p.map === null ? p.wins : Math.max(p.wins, fallenBefore(p.map, p.strength ?? 0)));
 
 function toPractice(): readonly Met[] {
   const met = metBosses(realStore);
@@ -294,11 +294,11 @@ function showBehind(next: Game): void {
  * Practice on the page of the real game. Until the player leaves, the page has another store and another game, and
  * no achievement can unlock. `back` opens the menu again that the player came from.
  */
-function enterPractice(number: number, back: () => void): void {
+function enterPractice(choice: PracticeChoice, back: () => void): void {
   const before = game;
   const notices = banner.empty();
   const entered: Practice = {
-    number, isOwnRig: true, wins: wins(),
+    ...choice, wanted: choice.strength, isOwnRig: true, wins: wins(),
     leave: () => {
       practice = null;
       store = realStore;
@@ -313,34 +313,34 @@ function enterPractice(number: number, back: () => void): void {
 }
 
 function startPractice(p: Practice): void {
+  if (p.map === null || p.strength === null) return;
   sound.start();
-  const own = p.isOwnRig ? metAs(toPractice(), p.number)?.parts : null;
+  const own = p.isOwnRig ? metAs(toPractice(), p.map)?.parts : null;
   // The permanent upgrades are the ones of today, because the next run has them too.
-  begin(practiceGame(newSeed(), p.number, own ?? undefined, loadProfile(realStore).perks));
+  begin(practiceGame(newSeed(), numberOf(p.map, p.strength), own ?? undefined, loadProfile(realStore).perks));
 }
 
-/** Takes the place of the title in practice, with the map of the boss behind it. */
-function showPractice(p: Practice, note?: string): void {
-  let said = note;
+/** Takes the place of the title in practice, with the chosen map behind it. */
+function showPractice(p: Practice, last?: LastTry): void {
   let chosen = p;
-  const choose = (next: Practice): void => {
-    practice = chosen = next;
-    if (game.boss.kind !== bossKind(next.number)) showBehind(createGame(newSeed(), undefined, next.number));
+  const choose = (change: Partial<Practice>): void => {
+    practice = chosen = settled(toPractice(), { ...chosen, ...change });
+    const { map } = chosen;
+    if (map !== null && game.boss.kind !== map) showBehind(createGame(newSeed(), undefined, numberOf(map, 0)));
   };
   phase = 'title';
   hud.show(false);
   radio.clear();
-  choose(p);
+  choose({});
   openMenu(() => practiceView({
-    practice: chosen, met: toPractice(), note: said,
-    choose: (next) => {
-      choose(next);
-      said = undefined;
+    practice: chosen, met: toPractice(), last,
+    choose: (change) => {
+      choose(change);
       menu.refresh();
     },
     start: () => startPractice(chosen),
-    controls: () => openMenu(() => controlsView(() => showPractice(chosen))),
-    feedback: feedbackButton(`Practice menu. ${said ?? ''}`.trim(), () => showPractice(chosen, said)),
+    controls: () => openMenu(() => controlsView(() => showPractice(chosen, last))),
+    feedback: feedbackButton(isAgain(chosen, last) ? `Practice menu. ${last.result}` : 'Practice menu.', () => showPractice(chosen, last)),
     onClose: asked === null ? p.leave : undefined,
     leaveText: asked === null ? 'Back' : 'Back to the real game',
   }));
@@ -350,7 +350,7 @@ function showPractice(p: Practice, note?: string): void {
 function practiceButton({ bossNumber, bossKinds }: Win, isLost: boolean, back: () => void): HTMLElement | null {
   const boss = metBosses(store).find(({ kind }) => kind === bossKind(bossNumber, bossKinds));
   if (!boss) return null;
-  return h('button', { class: isLost ? 'wide practice' : 'wide', key: 'practice', onClick: () => enterPractice(metNumber(boss, strengthOf(bossNumber, bossKinds)), back) },
+  return h('button', { class: isLost ? 'wide practice' : 'wide', key: 'practice', onClick: () => enterPractice({ map: boss.kind, strength: Math.min(strengthOf(bossNumber, bossKinds), boss.strengths - 1) }, back) },
     h('span', {}, `Practice against the ${BOSS_NAMES[boss.kind]}`, h('small', {}, 'It costs nothing, and nothing in it counts.')));
 }
 
@@ -515,7 +515,7 @@ const transferButton = (onClick: () => void): HTMLElement => h('button', { class
 const feedbackButton = (place: string, back: () => void, isEnd = false): HTMLElement =>
   h('button', {
     class: 'wide', key: 'feedback',
-    onClick: () => void showFeedback(transfer, { place, practice: practice?.number ?? null, back, isEnd, ended: lastEnded }),
+    onClick: () => void showFeedback(transfer, { place, practice, back, isEnd, ended: lastEnded }),
   }, 'Send feedback');
 
 function showTitle(): void {
@@ -526,7 +526,6 @@ function showTitle(): void {
   dropEndedSave(store);
   const saved = hasSave(store);
   const profile = loadProfile(store);
-  const toMeetAgain = firstToPractice(metBosses(store), nextMap(profile));
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
@@ -538,7 +537,7 @@ function showTitle(): void {
       profile.echoes > 0 || profile.runsEnded > 0
         ? h('button', { class: 'wide', key: 'perks', onClick: showPerks }, 'Permanent upgrades')
         : null,
-      toMeetAgain === null ? null : h('button', { class: 'wide', key: 'practice', onClick: () => enterPractice(toMeetAgain, showTitle) }, 'Practice'),
+      metBosses(store).length === 0 ? null : h('button', { class: 'wide', key: 'practice', onClick: () => enterPractice({ map: null, strength: null }, showTitle) }, 'Practice'),
       boardButton(showTitle),
       h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
       transferButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
@@ -992,9 +991,9 @@ function drainEvents(): boolean {
       case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show(landingAdvice(landing)); break;
       case 'bossFell':
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
-        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
+        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, { ...tried, result: `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.` }));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`))); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, { ...tried, result: `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}` }))); break;
       default: break;
     }
   }

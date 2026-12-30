@@ -516,3 +516,23 @@ function plan(g: Game, style: Style, sight: Sight, from: Step, bomb: () => boole
     ?? wayTo(g, (x, y) => isHome(x) && !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2)
     ?? wayTo(g, (x, y) => !isKnown(g, x, y) && y > CEILING + 1 && y < FLOOR - 1, 2));
 }
+
+/** How many fights most of these tests watch. */
+export const SEEDS = 12;
+export interface Fights { readonly won: number; readonly lost: number; readonly seconds: number; readonly hits: number; readonly clean: number }
+const known = new Map<string, Fights>();
+/** Some tests compare with the same driver. Their fights only have to run once. */
+export const fights = (style: keyof typeof STYLES, tier: number, limit = 300, seeds = SEEDS, cuts?: Style['cuts']): Fights => {
+  const key = [style, tier, limit, seeds, cuts].join();
+  const found = known.get(key) ?? fightAll({ ...STYLES[style], cuts }, tier, limit, seeds);
+  known.set(key, found);
+  return found;
+};
+const fightAll = (style: Style, tier: number, limit: number, seeds: number): Fights => {
+  const all = Array.from({ length: seeds }, (_, i) => simulate(enterChamber(i + 1, tier), style, limit));
+  return {
+    won: all.filter(({ won }) => won).length, lost: all.filter(({ lost }) => lost).length,
+    seconds: all.reduce((sum, { seconds }) => sum + seconds, 0) / seeds, hits: all.reduce((sum, { hits: times }) => sum + times, 0) / seeds,
+    clean: all.filter(({ won, hits: times }) => won && times === 0).length,
+  };
+};

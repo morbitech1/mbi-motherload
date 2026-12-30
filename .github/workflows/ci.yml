@@ -21,13 +21,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.run_attempt > 1) }}
 
 jobs:
-  # A merge rule can require this check by its name.
-  checks:
-    name: Types, build, and tests
+  build:
+    name: Types and build
     if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
-    # A run that hits this limit also keeps the game from being published, so it leaves room for more tests.
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -39,14 +37,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # These make sure that each test file runs on one of the machines below. If they ran only there, they could be among the lost ones.
+      - run: npm test -- checks
       - run: npm run build
         env:
           # The reports that players send name it. For a pull request, github.sha is a merge that is on no branch.
           VITE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      # Vitest leaves one processor free by default, and this machine has only two.
-      - run: npm test -- --maxWorkers=100%
-        # A failed build should not hide failed tests.
-        if: ${{ !cancelled() }}
       # Finds a broken publishing setup here, before it reaches master. This uploads nothing.
       - run: npx --yes "$WRANGLER" deploy --dry-run
       # Code from a pull request must not run next to the Cloudflare token, so the preview gets only these files.
@@ -59,6 +55,51 @@ jobs:
           # Long enough to repair the token and run only the failed preview again.
           retention-days: 7
           overwrite: true
+
+  # Four machines share the tests. tests/spread.ts decides which file goes where, so that they finish at about the same time.
+  tests:
+    name: Tests ${{ matrix.part }}
+    if: ${{ github.event.action != 'closed' }}
+    runs-on: ubuntu-latest
+    # A run that hits this limit also keeps the game from being published, so it leaves room for more tests.
+    timeout-minutes: 15
+    strategy:
+      # The others go on after a failure, so one run shows everything that is broken.
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Vitest leaves one processor free by default, and this machine has only two.
+      - run: npm test -- --maxWorkers=100% --shard="$PART"
+        env:
+          PART: ${{ matrix.part }}
+
+  # Nothing goes online without this one. A merge rule can require it by its name.
+  checks:
+    name: Types, build, and tests
+    needs: [build, tests]
+    # Also after a failure or a stop, because GitHub takes a skipped check for a passed one.
+    if: ${{ always() && github.event.action != 'closed' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "Types and build: $BUILD. Tests: $TESTS."
+          [ "$BUILD $TESTS" = "success success" ]
+        env:
+          BUILD: ${{ needs.build.result }}
+          TESTS: ${{ needs.tests.result }}
 
   publish:
     name: Publish the game
