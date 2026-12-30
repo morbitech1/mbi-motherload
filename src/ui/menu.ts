@@ -7,6 +7,8 @@ export interface MenuView {
   readonly body: (Node | null)[];
   /** Starts at the top, also if that leaves the main button out of view. For text that the player has to see first. */
   readonly startsAtTop?: boolean;
+  /** The key of the button that has the focus first. Without it, that is the main button. */
+  readonly startsOn?: string;
   /** Runs on Escape. Leave it out for menus the player has to answer. */
   readonly onClose?: () => void;
 }
@@ -111,9 +113,12 @@ export class MenuHost {
     (same ?? this.startButton())?.focus({ preventScroll: !fresh || view.startsAtTop === true });
   }
 
-  /** The main button. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
+  /** The button that the menu names, or the main one. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
   private startButton(): Control | undefined {
     const buttons = this.buttons();
+    const startsOn = this.view?.startsOn;
+    const named = startsOn === undefined ? undefined : buttons.find((b) => b.dataset['key'] === startsOn);
+    if (named) return named;
     const main = ['primary', 'on'].map((name) => buttons.find((b) => b.classList.contains(name))).find((b) => b !== undefined);
     return main ?? buttons[0];
   }

@@ -315,6 +315,50 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .map-text { padding: 7px 9px; font-size: 14px; line-height: 1.25; gap: 3px; }
   .map-text strong { font-size: 18px; }
 }
+/* Practice shows all maps, the strengths, and the start at once, so its cards are small. */
+.menu.maps.practice { width: min(940px, 100%); }
+.practice .menu-body { padding-bottom: 0; scroll-padding-bottom: 80px; }
+.practice .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+#screen .practice :is(button, div).map-card { flex-direction: column; min-height: 0; }
+.practice .map .map-picture { flex: none; aspect-ratio: 2 / 1; }
+.practice .map-text { gap: 1px; padding: 6px 10px 9px; font-size: 15px; line-height: 1.25; }
+.practice .map-text strong { font-size: 17px; }
+.menu .row-name { margin: 12px 0 5px; line-height: 1.2; font-weight: 600; }
+.practice .strengths { margin-top: 0; }
+/* The buttons stay in view while the rest scrolls under them. */
+.actions { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 8px 0 16px; background: var(--ink); }
+#screen .actions button.wide { height: 100%; margin: 0; padding: 10px 6px; justify-content: center; align-items: center; text-align: center; line-height: 1.15; }
+#screen button[aria-disabled='true'] { color: rgba(242, 230, 207, 0.45); cursor: not-allowed; }
+.with-tip { position: relative; }
+.tip {
+  position: absolute; left: 0; bottom: calc(100% + 9px); z-index: 1; width: max-content; max-width: min(300px, 74vw); padding: 7px 11px; font-size: 15px; line-height: 1.3;
+  color: var(--ink); background: var(--cream); border-radius: 5px; pointer-events: none; visibility: hidden;
+}
+.tip::after { content: ''; position: absolute; left: 24px; top: 100%; border: 7px solid transparent; border-top-color: var(--cream); }
+.with-tip:is(:hover, :focus-within) .tip { visibility: visible; }
+@media (max-height: 600px) and (orientation: landscape) {
+  .practice .map .map-picture { aspect-ratio: 5 / 2; }
+  .menu .row-name { margin-top: 8px; }
+  .actions { padding-bottom: 10px; }
+}
+@media (max-height: 340px) and (orientation: landscape) {
+  .practice .map .map-picture { aspect-ratio: 4 / 1; }
+  .practice .map-text { padding: 3px 6px 5px; font-size: 14px; line-height: 1.15; }
+  .practice .map-text strong { font-size: 15px; }
+}
+@media (max-width: 759px) and (orientation: portrait) {
+  .practice .map-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .practice .map .map-picture { aspect-ratio: 3 / 1; }
+  #screen .actions button.wide { font-size: 14px; padding-inline: 2px; }
+  .actions { gap: 6px; padding-bottom: 10px; }
+}
+@media (max-width: 359px) and (orientation: portrait) {
+  .practice .map .map-picture { aspect-ratio: 4 / 1; }
+  .practice .map-text { padding: 4px 7px 6px; font-size: 14px; }
+  .practice .map-text strong { font-size: 16px; }
+  .menu .row-name { margin-top: 8px; }
+  #screen .actions button.wide { font-size: 13px; }
+}
 
 .menu.title { background: none; border: 0; width: min(520px, 100%); text-align: center; }
 .menu.title header { justify-content: center; }

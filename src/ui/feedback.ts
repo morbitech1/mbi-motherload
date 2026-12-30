@@ -1,10 +1,11 @@
-import { bossName, ROUNDS, strengthOf } from '../data/bosses';
+import { BOSS_NAMES, ROUNDS } from '../data/bosses';
 import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
 import { loadProfile, PROFILE_KEY } from '../sim/profile';
 import { collectSave, copyOf, isEmpty, sealSave, unreadableIn, type Save } from '../sim/transfer';
 import { formatInt } from '../util';
 import { h } from './dom';
+import type { PracticeChoice } from './practice';
 import { slotFor } from './slot';
 import { usesTouch } from './touch';
 import { deviceOf, list, type TransferHooks } from './transfer';
@@ -19,8 +20,8 @@ export interface EndedRun {
 export interface FeedbackOrigin {
   /** The menu that the player comes from, and what it said. */
   readonly place: string;
-  /** The number of the boss in practice, or null in the real game. */
-  readonly practice: number | null;
+  /** What the player has chosen in practice, or null in the real game. */
+  readonly practice: PracticeChoice | null;
   /** Whether the menu shows the end of a run. */
   readonly isEnd: boolean;
   /** The last run that ended on this page. */
@@ -98,6 +99,9 @@ interface Collected {
   readonly aboutRun: string;
 }
 
+const inPractice = ({ map, strength }: PracticeChoice): string =>
+  `Practice ${map === null ? 'with no map chosen' : `against the ${BOSS_NAMES[map]}`}, ${strength === null ? 'no strength chosen' : `strength ${strength + 1} of ${ROUNDS}`}.`;
+
 /**
  * Takes everything as it is when the page opens. Practice has no save, so there it is the one of the real game. If no
  * run waits there, the last one that ended goes along, because it may be what the player writes about. But away from the
@@ -115,7 +119,7 @@ async function collectReport(k: TransferHooks, { place, practice, isEnd, ended }
     : loadProfile(here).runsEnded > 0 ? 'The last run has ended, and it is not in the save.' : '';
   const where = [
     place,
-    practice === null ? '' : `Practice against the ${bossName(practice)}, strength ${strengthOf(practice) + 1} of ${ROUNDS}.`,
+    practice === null ? '' : inPractice(practice),
     aboutRun,
     unreadable.length === 0 ? '' : `This version cannot read the ${unreadable.join(' and the ')} here.`,
   ].filter(Boolean).join(' ');

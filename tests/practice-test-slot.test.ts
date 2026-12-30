@@ -8,10 +8,10 @@ vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import
 noteMeeting(slotFor(true), createGame(3));
 window.history.replaceState(null, '', '/?test&practice=keeper');
 // The page reads the address while it loads.
-const { button, menuTitle } = await import('./page');
+const { button, chosenMap, menuTitle } = await import('./page');
 
 it('practices with what is in the slot for test saves, and leads back to it', () => {
-  expect(menuTitle()).toBe('Practice: the Keeper');
+  expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
   expect(button('rig').textContent).toBe('PartsAll of tier 5');
   button('leave').click();
   expect(openPage).toHaveBeenCalledExactlyOnceWith(true);
