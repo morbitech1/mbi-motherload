@@ -22,7 +22,7 @@ const style = document.createElement('style');
 style.textContent = css;
 document.head.append(style);
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
-Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, scrollIntoView: () => {} });
+Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, scrollIntoView: () => {}, animate: () => ({}) });
 Object.assign(window, {
   AudioContext: nothing,
   requestAnimationFrame: (callback: FrameRequestCallback) => { nextFrame = callback; return 0; },
@@ -116,6 +116,7 @@ export function fitWindow(width: number, height: number): void {
       case 'min-aspect-ratio': return width / height >= ratio(value);
       case 'orientation': return value === orientation;
       case 'prefers-reduced-motion': return false;
+      case 'hover': return true; // A mouse.
       default: throw new Error(`no idea what ${condition} means`);
     }
   };

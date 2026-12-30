@@ -16,14 +16,19 @@ interface Props {
 
 export interface Waiting {
   readonly text: string;
-  /** The button in the same menu that a press leads to instead. */
-  readonly key: string;
+  /** A button in each row of choices where one is missing. A press leads to the first instead. */
+  readonly keys: readonly [string, ...string[]];
 }
 
-/** Puts a button in the middle of the view, away from what lies over the edges of a menu, and gives it the focus. */
-function goTo(target: HTMLElement | null | undefined): void {
-  target?.focus({ preventScroll: true });
-  target?.scrollIntoView({ block: 'center' });
+const MARK = { outline: '3px solid var(--amber)', outlineOffset: '3px' };
+
+/** Gives the focus to the first of these buttons, and marks their rows for a moment. After a tap, the focus alone does not show. */
+function leadTo(menu: Element | null, keys: Waiting['keys']): void {
+  const buttons = keys.map((key) => menu?.querySelector<HTMLElement>(`[data-key="${key}"]`));
+  buttons[0]?.focus({ preventScroll: true });
+  // It only scrolls if the button is not in full view.
+  buttons[0]?.scrollIntoView({ block: 'nearest' });
+  for (const button of buttons) button?.closest('.choices')?.animate([MARK, { ...MARK, offset: 0.7 }, { ...MARK, outlineColor: 'transparent' }], 1500);
 }
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -39,15 +44,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   }
   if (props.waits) el.setAttribute('aria-disabled', 'true');
   const { onClick, waits } = props;
-  if (waits) el.addEventListener('click', () => goTo(el.closest('.menu')?.querySelector<HTMLElement>(`[data-key="${waits.key}"]`)));
+  if (waits) el.addEventListener('click', () => leadTo(el.closest('.menu'), waits.keys));
   else if (onClick) el.addEventListener('click', onClick);
   el.append(...children.filter((c) => c !== null));
   return el;
 }
 
-/** A text with room for each of the others, so nothing below it moves when one of them takes its place. */
-export const roomyText = (text: string, others: readonly string[]): HTMLElement =>
-  h('div', { class: 'roomy dim' }, h('p', {}, text), ...[...new Set(others)].map((other) => h('p', { class: 'ghost' }, other)));
+/** A text with room for each of the others, so nothing below it moves when one of them takes its place. Put it into something `roomy`. */
+export const withRoom = (tag: 'p' | 'span', text: string, others: readonly string[]): readonly HTMLElement[] =>
+  [h(tag, {}, text), ...[...new Set(others)].map((other) => h(tag, { class: 'ghost' }, other))];
+
+export const roomyText = (text: string, others: readonly string[]): HTMLElement => h('div', { class: 'roomy dim' }, ...withRoom('p', text, others));
 
 /** A button that shows what it waits for, while the pointer or the focus is on it. */
 export function withTip(props: Props & { readonly key: string }, text: string): HTMLElement {

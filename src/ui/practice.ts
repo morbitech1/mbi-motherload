@@ -93,12 +93,15 @@ export interface PracticeHooks {
 
 /** What is still to choose, or null. */
 function waitsFor(met: readonly Met[], { map, strength }: PracticeChoice): Waiting | null {
-  const missing = [map === null ? 'a map' : '', strength === null ? 'a strength' : ''].filter(Boolean).join(' and ');
-  return missing === '' ? null : { text: `Choose ${missing} to start.`, key: map === null ? `map-${met[0]?.kind}` : 'strength-1' };
+  const aMap = { what: 'a map', key: `map-${met[0]?.kind}` };
+  const aStrength = { what: 'a strength', key: 'strength-1' };
+  const [first, ...rest] = [...(map === null ? [aMap] : []), ...(strength === null ? [aStrength] : [])];
+  if (!first) return null;
+  return { text: `Choose ${[first, ...rest].map(({ what }) => what).join(' and ')} to start.`, keys: [first.key, ...rest.map(({ key }) => key)] };
 }
 
 function strengthLine(met: readonly Met[], choice: PracticeChoice): string {
-  // A phone shows no tip before a tap, so it says the same here.
+  // A phone shows no tip, so it says the same here.
   const waits = usesTouch() ? waitsFor(met, choice)?.text : null;
   const open = openOn(met, choice.map);
   return aboutStrength(choice.strength, waits ?? (choice.map !== null && open < ROUNDS ? `To practice against strength ${open + 1}, meet it in a run.` : ''));
@@ -125,10 +128,10 @@ export function practiceView({ practice, met, last, choose, start, controls, fee
   return {
     title: 'Practice', className: 'maps practice', onClose, startsAtTop: true,
     // On what is still to choose. The start is always in view, so the text about the last try can be too.
-    startsOn: waits?.key ?? 'start',
+    startsOn: waits?.keys[0] ?? 'start',
     body: [
       last ? h('p', {}, last.result) : null,
-      h('div', { class: 'map-list' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
+      h('div', { class: 'map-list choices' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
         ? choiceCard(kind, kind === map, () => choose({ map: kind }))
         : lockedCard(kind, h('span', { class: 'dim' }, 'Boss not met yet'))))),
       h('p', { class: 'row-name' }, 'Strength'),

@@ -3,7 +3,7 @@ import { MAPS } from '../data/maps';
 import { MapPictures } from '../render/mapPicture';
 import { isMapOpen, openStrengths, type Profile } from '../sim/profile';
 import { formatEchoes, formatInt, pick } from '../util';
-import { h, roomyText } from './dom';
+import { h, roomyText, withRoom } from './dom';
 import type { MenuView } from './menu';
 
 /** What the driver wants to play. */
@@ -29,18 +29,19 @@ export const aboutStrength = (strength: number | null, more: string): string =>
 /** A button for each strength, with the text about the chosen one below. `open` is how many the driver can choose. Practice has the same. */
 export const strengthRow = (key: string, strength: number | null, open: number, about: HTMLElement, onChoose: (strength: number) => void): HTMLElement =>
   h('div', { class: 'strengths' },
-    h('div', { class: 'strength-row' }, ...Array.from({ length: ROUNDS }, (_, i) =>
+    h('div', { class: 'strength-row choices' }, ...Array.from({ length: ROUNDS }, (_, i) =>
       h('button', { class: i === strength ? 'chosen' : '', pressed: i === strength, key: `${key}-${i + 1}`, disabled: i >= open, title: `Strength ${i + 1}`, onClick: () => onChoose(i) }, String(i + 1)))),
     about);
 
 /** A press starts a run on this map. */
 export function openCard(profile: Profile, { map, strength }: MapChoice, isMain: boolean, onStart: () => void): HTMLElement {
   const { name, line } = MAPS[map];
+  const pay = (i: number): string => `A win pays ${formatEchoes(bossPay(map, i))}.`;
   return h('button', { class: isMain ? 'map-card primary' : 'map-card', key: `map-${map}`, onClick: onStart },
     h('span', { class: 'map-picture' }, pictures.of(map, true)),
     h('span', { class: 'map-text' }, h('strong', {}, name), h('span', { class: 'map-line dim' }, line),
       h('span', {}, `The ${BOSS_NAMES[map]} waits here. ${timesBeaten(profile.bosses[map].wins)}.`),
-      h('span', { class: 'price' }, `A win pays ${formatEchoes(bossPay(map, strength))}.`)));
+      h('span', { class: 'price roomy' }, ...withRoom('span', pay(strength), Array.from({ length: openStrengths(profile.bosses[map]) }, (_, i) => pay(i))))));
 }
 
 /** A press only chooses this map. For practice, where one row of strengths is for all maps. */

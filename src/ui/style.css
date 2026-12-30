@@ -317,7 +317,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 }
 /* Practice shows all maps, the strengths, and the start at once, so its cards are small. */
 .menu.maps.practice { width: min(940px, 100%); }
-.practice .menu-body { padding-bottom: 0; scroll-padding-bottom: 80px; }
+.practice .menu-body { padding-bottom: 0; scroll-padding: 12px 0 80px; }
 .practice .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 #screen .practice :is(button, div).map-card { flex-direction: column; min-height: 0; }
 .practice .map .map-picture { flex: none; aspect-ratio: 2 / 1; }
@@ -335,8 +335,9 @@ small { display: block; font-size: 14px; color: var(--dim); }
   color: var(--ink); background: var(--cream); border-radius: 5px; pointer-events: none; visibility: hidden;
 }
 .tip::after { content: ''; position: absolute; left: 24px; top: 100%; border: 7px solid transparent; border-top-color: var(--cream); }
+.with-tip:focus-within .tip { visibility: visible; }
 /* After a tap, a phone acts as if a pointer stayed there. The tip would lie over what the player needs next. */
-body:not(.touch) .with-tip:hover .tip, .with-tip:focus-within .tip { visibility: visible; }
+@media (hover: hover) { .with-tip:hover .tip { visibility: visible; } }
 @media (max-height: 600px) and (orientation: landscape) {
   .practice .map .map-picture { aspect-ratio: 5 / 2; }
   .menu .row-name { margin-top: 8px; }

@@ -194,26 +194,49 @@ describe('where practice is', () => {
     expect(currentGame().bossNumber).toBe(bossAt('choir', 1));
   });
 
-  it('leads from the gray start to what is missing, which can be out of view on a phone', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(3), keeper: { wins: 2, strengths: 2 } } });
+  it('leads from the gray start to what is missing, which can be out of view on a phone, and marks it for a moment', () => {
+    // Nobody has met the Keeper here, so the first open map is another one.
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('listener', 1)));
     reload('kill');
     button('practice').click();
+    expect(openMaps()).toEqual(['choir', 'listener']);
     const shown: [string | undefined, unknown][] = [];
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement, how) { shown.push([this.dataset['key'], how]); });
+    const mark = vi.spyOn(HTMLElement.prototype, 'animate');
+    const rows = (): string[] => {
+      const marked = mark.mock.contexts.map((el) => (el instanceof Element ? el.className : ''));
+      mark.mockClear();
+      return marked;
+    };
     const press = (): string | undefined => {
       button('start').focus();
       button('start').click();
       return document.activeElement instanceof HTMLElement ? document.activeElement.dataset['key'] : undefined;
     };
-    expect(press()).toBe('map-keeper');
-    button('map-keeper').click();
+    expect(press()).toBe('map-choir');
+    expect(rows()).toEqual(['map-list choices', 'strength-row choices']);
+    button('map-choir').click();
     expect(press()).toBe('strength-1');
-    // The middle is free of the buttons at the bottom, which stay in view.
-    expect(shown).toEqual([['map-keeper', { block: 'center' }], ['strength-1', { block: 'center' }]]);
+    expect(rows()).toEqual(['strength-row choices']);
+    // What is in full view already does not move.
+    expect(shown).toEqual([['map-choir', { block: 'nearest' }], ['strength-1', { block: 'nearest' }]]);
+    leavePractice();
+    button('practice').click();
     button('strength-1').click();
+    expect([press(), rows()]).toEqual(['map-choir', ['map-list choices']]);
+    button('map-choir').click();
     button('start').click();
-    expect([shown.length, menuTitle()]).toEqual([2, null]);
+    expect([shown.length, rows(), menuTitle()]).toEqual([3, [], null]);
     scroll.mockRestore();
+    mark.mockRestore();
+  });
+
+  it('keeps what it leads to clear of the buttons at the bottom, which lie over the rest', () => {
+    meet();
+    lose();
+    button('practice').click();
+    expect(Number.parseFloat(getComputedStyle(document.querySelector('#screen .menu-body')!).getPropertyValue('scroll-padding-bottom'))).toBeGreaterThanOrEqual(80);
   });
 
   it('keeps the buttons in view while the rest scrolls', () => {
@@ -237,6 +260,20 @@ describe('where practice is', () => {
     button('close').focus();
     const seen = [1, 2, 3, 4].map(() => { tap('ArrowDown'); return document.activeElement; });
     expect(seen).toEqual(['map-keeper', 'strength-1', 'rig', 'start'].map(button));
+  });
+
+  it('has the nearest of several open maps below Esc', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(5) });
+    reload('kill');
+    button('practice').click();
+    document.querySelector('#screen .menu-body')!.getBoundingClientRect = () => new DOMRect(0, 50, 800, 500);
+    place('close', 740, 0, 60);
+    BOSS_KINDS.forEach((kind, i) => place(`map-${kind}`, i * 160, 60, 150));
+    place('strength-1', 0, 260, 190);
+    ['start', 'controls', 'feedback', 'leave'].forEach((key, i) => place(key, i * 200, 500, 190));
+    button('close').focus();
+    tap('ArrowDown');
+    expect(document.activeElement).toBe(button(`map-${BOSS_KINDS.at(-1)}`));
   });
 
   it('still says how the last fight ended after a look at the controls or a report', async () => {
@@ -376,7 +413,8 @@ describe('where practice is', () => {
     button('start').focus();
     expect(shows()).toBe('visible');
     // jsdom has no pointer. On a phone, a tap leaves a hover behind, and the tip would lie over the strengths.
-    expect(css).toContain('body:not(.touch) .with-tip:hover .tip, .with-tip:focus-within .tip { visibility: visible; }');
+    expect(css).toContain('@media (hover: hover) { .with-tip:hover .tip { visibility: visible; } }');
+    expect(css.match(/:hover .tip/g)).toHaveLength(1);
     button('map-keeper').click();
     button('strength-1').click();
     expect([row(), tip()]).toEqual([['Start', 'Controls', 'Send feedback', 'Back'], null]);
