@@ -4,6 +4,11 @@ import { SETTINGS } from './practice';
 /** Comes before every key of the test slot, so a test save lies next to the driver's own game and never on it. */
 const PREFIX = 'test.';
 const LINK = '#save=';
+/**
+ * The most characters that a link with a save may have. On Windows, a program hands a link to the browser on a command
+ * line, which takes 32,767, and Chrome shows no address over 32,768. No save that the game makes today gets this far.
+ */
+export const LONGEST_LINK = 32_000;
 
 export const isTestPage = (search: string): boolean => new URLSearchParams(search).has('test');
 
@@ -21,6 +26,9 @@ export const slotFor = (isTest: boolean): SaveStore => (isTest ? testStore(windo
 
 export const pageAddress = (isTest: boolean): string => window.location.pathname + (isTest ? '?test' : '');
 export const openPage = (isTest: boolean): void => window.location.assign(pageAddress(isTest));
+
+/** A link to this page that opens a save. A browser keeps what comes after the # to itself, so no server gets the save. */
+export const linkTo = (code: string): string => window.location.origin + window.location.pathname + LINK + code;
 
 export const hasLinkedSave = (): boolean => window.location.hash.startsWith(LINK);
 

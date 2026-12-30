@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { PERK_IDS, PERKS } from '../src/data/perks';
 import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile, type BossRecord } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
@@ -8,7 +9,7 @@ import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
 import { collectSave, leaveRun, placeSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
-import { openPage, slotFor } from '../src/ui/slot';
+import { linkTo, LONGEST_LINK, openPage, slotFor } from '../src/ui/slot';
 import { formatTime, makeRng } from '../src/util';
 import { makeStore, oldWin, putInCell } from './helpers';
 
@@ -72,9 +73,28 @@ function pick(content: string | Blob, read?: Promise<string>): void {
   picker.dispatchEvent(new Event('change'));
 }
 
-function follow(code: string): void {
-  window.history.replaceState(null, '', `/#save=${code}`);
+function openLink(link: string): void {
+  window.history.replaceState(null, '', link);
   window.dispatchEvent(new Event('hashchange'));
+}
+
+const follow = (code: string): void => openLink(`/#save=${code}`);
+
+/** Copies something from the menu that exports, which has to be open. */
+async function copy(key: 'link' | 'copy'): Promise<string> {
+  const before = copied.mock.calls.length;
+  button(key).click();
+  await vi.waitFor(() => { expect(copied).toHaveBeenCalledTimes(before + 1); });
+  return copied.mock.lastCall?.[0] ?? '';
+}
+
+/** Goes from the title to a link with everything on this device, and back. */
+async function makeLink(): Promise<string> {
+  button('move').click();
+  await until('Transfer progress');
+  const link = await copy('link');
+  button('back').click();
+  return link;
 }
 
 const refuse = (): void => { vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); }); };
@@ -90,6 +110,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   vi.mocked(openPage).mockClear();
   copied.mockReset();
+  window.history.replaceState(null, '', '/');
   localStorage.clear();
   saveProfile(localStorage, { ...loadProfile(localStorage), echoes: 34, runsEnded: 2 });
   saveGame(localStorage, Object.assign(createGame(11), { cash: 60, deepestRow: 30, playTime: 300 }));
@@ -112,7 +133,7 @@ describe('the menu that exports', () => {
     reload('kill');
     button('move').click();
     await until('Load from another device');
-    expect(text()).toContain('On the other device or browser, select Transfer progress to get a file or a code.');
+    expect(text()).toContain('On the other device or browser, select Transfer progress to get a file, a link, or a code.');
     button('close').click();
     expect(menuTitle()).toBe('Gravelheart');
   });
@@ -143,16 +164,77 @@ describe('the menu that exports', () => {
     expect(menuTitle()).toBe('Gravelheart');
   });
 
-  it('shows the code if the browser does not copy it', async () => {
-    copied.mockRejectedValue(new Error('denied'));
+  it('copies a link to this page that opens the same save, and says what to do with it', async () => {
+    window.history.replaceState(null, '', '/game/?who=me#top');
     button('move').click();
     await until('Transfer progress');
-    button('copy').click();
-    await vi.waitFor(() => { expect(text('.bad')).toContain('Select the code and copy it yourself'); });
-    expect(field().labels?.[0]?.textContent).toBe('Code');
-    expect(field().readOnly).toBe(true);
-    expect([field().selectionStart, field().selectionEnd]).toEqual([0, field().value.length]);
-    expect((await readSave(field().value)).kind).toBe('read');
+    expect(keys()).toEqual(['file', 'link', 'copy', 'open', 'back']);
+    expect(text('[data-key="link"]')).toBe('Copy a linkWhoever has the link can open a copy of your save.');
+    const link = await copy('link');
+    await vi.waitFor(() => { expect(text('.good')).toBe('Copied. Open it on the other device. The game there asks before anything changes. Some chat apps cut long links, so send the file if it does not open.'); });
+    // A server gets all of an address up to the #.
+    expect(link).toBe(`${window.location.origin}/game/#save=${await copy('copy')}`);
+    expect(await readSave(link)).toMatchObject({ kind: 'read', save: { isTest: false, run: localStorage.getItem('gravelheart.save'), profile: localStorage.getItem('gravelheart.profile') } });
+    expect(window.location.href).toMatch(/\/game\/\?who=me#top$/);
+  });
+
+  it('says what a button did in the place of the text above it, so the buttons stay where they are', async () => {
+    button('move').click();
+    await until('Transfer progress');
+    for (const press of [() => copy('link'), () => copy('copy'), async () => button('file').click()]) {
+      await press();
+      await vi.waitFor(() => { expect(document.querySelector('#screen .menu-body')?.firstElementChild?.className).toBe('good'); });
+      expect(document.querySelectorAll('#screen .menu-body p, #screen input')).toHaveLength(1);
+    }
+  });
+
+  it('shows the link or the code if the browser does not copy it, until it does', async () => {
+    button('move').click();
+    await until('Transfer progress');
+    const code = await copy('copy');
+    copied.mockRejectedValue(new Error('denied'));
+    for (const [key, name, label, value] of [['copy', 'code', 'Code', code], ['link', 'link', 'Link', linkTo(code)], ['copy', 'code', 'Code', code]] as const) {
+      await copy(key);
+      await vi.waitFor(() => { expect(text('.bad')).toBe(`The browser did not copy it. Select the ${name} and copy it yourself.`); });
+      expect(document.querySelectorAll('#screen input')).toHaveLength(1);
+      expect(field().labels?.[0]?.textContent).toBe(label);
+      expect(field().readOnly).toBe(true);
+      expect(field().value).toBe(value);
+      expect([field().selectionStart, field().selectionEnd]).toEqual([0, value.length]);
+    }
+    copied.mockResolvedValue();
+    await copy('link');
+    await vi.waitFor(() => { expect(text('.good')).toContain('Copied'); });
+    expect(document.querySelector('#screen :is(.bad, input)')).toBeNull();
+  });
+
+  it('makes no link that is too long to trust, and says what to use instead', async () => {
+    const { length } = await makeLink();
+    const says = 'Your save is too long for a link. Use the file or the code.';
+    for (const [long, isTooLong] of [[LONGEST_LINK, false], [LONGEST_LINK + 1, true]] as const) {
+      window.history.replaceState(null, '', `/${'x'.repeat(long - length)}`);
+      button('move').click();
+      await until('Transfer progress');
+      expect(keys()).toEqual(['file', ...(isTooLong ? [] : ['link']), 'copy', 'open', 'back']);
+      expect(text().includes(says)).toBe(isTooLong);
+      expect((await readSave(await copy('copy'))).kind).toBe('read');
+      if (!isTooLong) expect(await copy('link')).toHaveLength(LONGEST_LINK);
+      button('back').click();
+    }
+  });
+
+  it('has a link for every save, also if the ground is so mixed up that nothing packs it', async () => {
+    const store = makeStore();
+    const g = createGame(5);
+    const rng = makeRng(1);
+    const kinds = [...new Set(g.world.cells)];
+    g.world.cells.forEach((_, i, cells) => { cells[i] = kinds[Math.floor(rng() * kinds.length)] ?? CELL.empty; });
+    g.seen.forEach((_, i, seen) => { seen[i] = Math.floor(rng() * 2); });
+    saveGame(store, g);
+    saveProfile(store, { ...loadProfile(store), achievements: Object.fromEntries(ACHIEVEMENT_IDS.map((id, i) => [id, { at: 1_790_000_000_000 + i * 7_654_321, run: null }])) });
+    const link = linkTo(await sealSave(collectSave(store, false)));
+    expect(link.length).toBeGreaterThan(25_000);
+    expect(link.length).toBeLessThan(LONGEST_LINK - 500); // The game can have a long address.
   });
 
   it('holds the run as it is on the screen when it opens from the pause menu, and goes back there', async () => {
@@ -286,7 +368,7 @@ describe('the menu that opens a save', () => {
     await until('Open this save?');
     button('export').click();
     await until('Transfer progress');
-    expect(keys()).toEqual(['file', 'copy', 'back']);
+    expect(keys()).toEqual(['file', 'link', 'copy', 'back']);
     // The question behind this page is about to replace what is here.
     expect(text()).not.toMatch(/stays/);
     button('copy').click();
@@ -714,6 +796,62 @@ describe('the menu that opens a save', () => {
 });
 
 describe('a link with a save', () => {
+  it('asks once on a device with nothing on it, for either answer, and leaves nothing to go back to', async () => {
+    const save = collectSave(localStorage, false);
+    const link = await makeLink();
+    localStorage.clear();
+    reload('kill');
+    const { length } = window.history;
+    for (const answer of ['back', 'place']) {
+      openLink(link);
+      await until('Open this save?');
+      expect(text()).toContain('There is nothing on this device yet, so nothing gets lost.');
+      expect([hasSave(localStorage), localStorage.getItem('gravelheart.profile')]).toEqual([false, null]);
+      button(answer).click();
+      expect(menuTitle()).toBe('Gravelheart');
+      // The old address would still be there to go back to if this one had come after it.
+      expect([window.location.href, window.history.length]).toEqual([`${window.location.origin}/`, length]);
+      expect(hasSave(localStorage)).toBe(answer === 'place');
+      reload('kill');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(menuTitle()).toBe('Gravelheart');
+    }
+    expect(collectSave(localStorage, false)).toEqual(save);
+  });
+
+  it.each([
+    ['ended', () => { damageRig(currentGame(), 1_000, 'gas'); play(3); expect(menuTitle()).toBe('Rig lost'); }, 'The run in this save has already ended. A run ends once.'],
+    ['went on', () => { play(2); }, 'This device has been further in the same run. A save is for going on later, not for going back.'],
+  ])('does not open an old copy of a run that has %s since', async (_, go, says) => {
+    const link = await makeLink();
+    button('continue').click();
+    play(0.1);
+    go();
+    openLink(link);
+    await until('Save not opened');
+    const before = stored();
+    expect(text()).toContain(`${says} Nothing on this device has changed.`);
+    button('back').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(stored()).toEqual(before);
+  });
+
+  it.each([
+    ['cut off early', (link: string) => link.slice(0, 2_000)],
+    ['cut off in its signature', (link: string) => link.slice(0, -1)],
+    ['changed', (link: string) => link.replace(/.(?=.{60}$)/, (letter) => (letter === 'a' ? 'b' : 'a'))],
+  ])('says so if it is %s, goes out of the address, and changes nothing', async (_, spoil) => {
+    const link = await makeLink();
+    const before = stored();
+    openLink(spoil(link));
+    await until('Save not opened');
+    expect(text()).toContain('This save is damaged, cut off, or changed. Only a whole save that the game has made itself opens. Nothing on this device has changed.');
+    expect(window.location.href).toBe(`${window.location.origin}/`);
+    button('back').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(stored()).toEqual(before);
+  });
+
   it('asks like any other save, and goes out of the address', async () => {
     const before = stored();
     follow(await sealSave(elsewhere(21)));
