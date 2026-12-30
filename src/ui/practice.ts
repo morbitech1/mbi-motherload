@@ -2,7 +2,7 @@ import { BOSS_KINDS, ROUNDS, type BossKind } from '../data/bosses';
 import { PART_IDS, PARTS } from '../data/parts';
 import type { Met, Parts } from '../sim/met';
 import type { SaveStore } from '../sim/save';
-import { h, roomyText, withTip } from './dom';
+import { h, roomyText, withTip, type Waiting } from './dom';
 import { aboutStrength, choiceCard, lockedCard, strengthRow } from './maps';
 import type { MenuView } from './menu';
 import { SIDE_KEY, STEERING_KEY, usesTouch } from './touch';
@@ -92,14 +92,18 @@ export interface PracticeHooks {
 }
 
 /** What is still to choose, or null. */
-function waitsFor({ map, strength }: PracticeChoice): string | null {
-  const missing = [map === null ? 'a map' : '', strength === null ? 'a strength' : ''].filter(Boolean).join(' and ');
-  return missing === '' ? null : `Choose ${missing} to start.`;
+function waitsFor(met: readonly Met[], { map, strength }: PracticeChoice): Waiting | null {
+  const missing = [
+    ...(map === null ? [{ what: 'a map', key: `map-${met[0]?.kind}` }] : []),
+    ...(strength === null ? [{ what: 'a strength', key: 'strength-1' }] : []),
+  ];
+  if (missing.length === 0) return null;
+  return { text: `Choose ${missing.map(({ what }) => what).join(' and ')} to start.`, keys: missing.map(({ key }) => key) };
 }
 
 function strengthLine(met: readonly Met[], choice: PracticeChoice): string {
-  // A phone shows no tip before a tap, so it says the same here.
-  const waits = usesTouch() ? waitsFor(choice) : null;
+  // A phone shows no tip, so it says the same here.
+  const waits = usesTouch() ? waitsFor(met, choice)?.text : null;
   const open = openOn(met, choice.map);
   return aboutStrength(choice.strength, waits ?? (choice.map !== null && open < ROUNDS ? `To practice against strength ${open + 1}, meet it in a run.` : ''));
 }
@@ -120,15 +124,15 @@ export function practiceView({ practice, met, last, choose, start, controls, fee
   const maps = met.map(({ kind }) => kind);
   const open = openOn(met, map);
   const hasParts = Boolean(metAs(met, map)?.parts);
-  const waits = waitsFor(practice);
+  const waits = waitsFor(met, practice);
   const choices = [null, ...maps].flatMap((on) => [null, ...Array(ROUNDS).keys()].filter((i) => i === null || i < openOn(met, on)).map((i) => ({ map: on, strength: i })));
   return {
     title: 'Practice', className: 'maps practice', onClose, startsAtTop: true,
     // On what is still to choose. The start is always in view, so the text about the last try can be too.
-    startsOn: map === null ? `map-${maps[0]}` : strength === null ? 'strength-1' : 'start',
+    startsOn: waits?.keys[0] ?? 'start',
     body: [
       last ? h('p', {}, last.result) : null,
-      h('div', { class: 'map-list' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
+      h('div', { class: 'map-list choices' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
         ? choiceCard(kind, kind === map, () => choose({ map: kind }))
         : lockedCard(kind, h('span', { class: 'dim' }, 'Boss not met yet'))))),
       h('p', { class: 'row-name' }, 'Strength'),

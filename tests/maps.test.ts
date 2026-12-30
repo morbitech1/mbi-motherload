@@ -12,7 +12,8 @@ import { begin, button, css, currentGame, fitWindow, menuTitle, play, reload, ta
 
 const PROFILE = 'gravelheart.profile';
 const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .map-card')];
-const words = (card: HTMLElement | undefined): string[] => [...card?.querySelectorAll('.map-text > *') ?? []].map((line) => line.textContent ?? '');
+/** The lines on a card, without the invisible ones that only keep the room. */
+const words = (card: HTMLElement | undefined): string[] => [...card?.querySelectorAll('.map-text > *') ?? []].map((line) => (line.classList.contains('roomy') ? line.firstElementChild : line)?.textContent ?? '');
 const stored = (): object => ({ ...localStorage });
 
 /** Opens the title for a driver with this profile, and with a run in the save if there is one. */
@@ -218,8 +219,13 @@ describe('the strength of a boss', () => {
       button(`keeper-${strength}`).focus();
       button(`keeper-${strength}`).click();
       expect(menuTitle()).toBe('Choose a map');
-      expect(card('keeper')).toContain(`Strength ${strength}: ${says}.`);
-      expect(card('keeper')).toContain(`A win pays ${pays} echoes.`);
+      const [shown, ...others] = document.querySelectorAll('.map.selected .strengths p');
+      expect(shown?.textContent).toBe(`Strength ${strength}: ${says}.`);
+      // They keep the place that a longer text needs, so nothing moves on a phone.
+      expect(others.map((it) => [it.textContent?.slice(0, 11), getComputedStyle(it).visibility])).toEqual([1, 2, 3, 4].map((i) => [`Strength ${i}:`, 'hidden']));
+      const [pay, ...otherPays] = document.querySelectorAll('.map.selected .price > *');
+      expect(pay?.textContent).toBe(`A win pays ${pays} echoes.`);
+      expect(otherPays.map((it) => [it.textContent, getComputedStyle(it).visibility])).toEqual(['500', '625', '750', '875'].map((other) => [`A win pays ${other} echoes.`, 'hidden']));
       expect(chosen('keeper')).toBe(String(strength));
       expect(document.activeElement).toBe(button(`keeper-${strength}`));
       expect(button('map-keeper').classList).toContain('primary');
