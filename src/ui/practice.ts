@@ -93,11 +93,12 @@ export interface PracticeHooks {
 
 /** What is still to choose, or null. */
 function waitsFor(met: readonly Met[], { map, strength }: PracticeChoice): Waiting | null {
-  const aMap = { what: 'a map', key: `map-${met[0]?.kind}` };
-  const aStrength = { what: 'a strength', key: 'strength-1' };
-  const [first, ...rest] = [...(map === null ? [aMap] : []), ...(strength === null ? [aStrength] : [])];
-  if (!first) return null;
-  return { text: `Choose ${[first, ...rest].map(({ what }) => what).join(' and ')} to start.`, keys: [first.key, ...rest.map(({ key }) => key)] };
+  const missing = [
+    ...(map === null ? [{ what: 'a map', key: `map-${met[0]?.kind}` }] : []),
+    ...(strength === null ? [{ what: 'a strength', key: 'strength-1' }] : []),
+  ];
+  if (missing.length === 0) return null;
+  return { text: `Choose ${missing.map(({ what }) => what).join(' and ')} to start.`, keys: missing.map(({ key }) => key) };
 }
 
 function strengthLine(met: readonly Met[], choice: PracticeChoice): string {

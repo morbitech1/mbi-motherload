@@ -205,6 +205,8 @@ describe('where practice is', () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement, how) { shown.push([this.dataset['key'], how]); });
     const mark = vi.spyOn(HTMLElement.prototype, 'animate');
     const rows = (): string[] => {
+      // The line is there at once, and long enough to see it.
+      for (const [frames, time] of mark.mock.calls) expect([frames, time]).toEqual([expect.arrayContaining([expect.objectContaining({ outline: expect.stringMatching(/^[2-9]px solid/) })]), expect.toSatisfy((ms) => Number(ms) >= 1000)]);
       const marked = mark.mock.contexts.map((el) => (el instanceof Element ? el.className : ''));
       mark.mockClear();
       return marked;
@@ -219,7 +221,7 @@ describe('where practice is', () => {
     button('map-choir').click();
     expect(press()).toBe('strength-1');
     expect(rows()).toEqual(['strength-row choices']);
-    // What is in full view already does not move.
+    // It does not scroll farther than it has to.
     expect(shown).toEqual([['map-choir', { block: 'nearest' }], ['strength-1', { block: 'nearest' }]]);
     leavePractice();
     button('practice').click();
@@ -237,6 +239,8 @@ describe('where practice is', () => {
     lose();
     button('practice').click();
     expect(Number.parseFloat(getComputedStyle(document.querySelector('#screen .menu-body')!).getPropertyValue('scroll-padding-bottom'))).toBeGreaterThanOrEqual(80);
+    // The frame goes 6 pixels past the row.
+    expect(Number.parseFloat(getComputedStyle(document.querySelector('#screen .menu-body')!).getPropertyValue('scroll-padding-top'))).toBeGreaterThanOrEqual(6);
   });
 
   it('keeps the buttons in view while the rest scrolls', () => {

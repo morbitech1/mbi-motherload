@@ -17,7 +17,7 @@ interface Props {
 export interface Waiting {
   readonly text: string;
   /** A button in each row of choices where one is missing. A press leads to the first instead. */
-  readonly keys: readonly [string, ...string[]];
+  readonly keys: readonly string[];
 }
 
 const MARK = { outline: '3px solid var(--amber)', outlineOffset: '3px' };
@@ -26,7 +26,7 @@ const MARK = { outline: '3px solid var(--amber)', outlineOffset: '3px' };
 function leadTo(menu: Element | null, keys: Waiting['keys']): void {
   const buttons = keys.map((key) => menu?.querySelector<HTMLElement>(`[data-key="${key}"]`));
   buttons[0]?.focus({ preventScroll: true });
-  // It only scrolls if the button is not in full view.
+  // It scrolls only if the button is out of view or close to the row of buttons at the bottom.
   buttons[0]?.scrollIntoView({ block: 'nearest' });
   for (const button of buttons) button?.closest('.choices')?.animate([MARK, { ...MARK, offset: 0.7 }, { ...MARK, outlineColor: 'transparent' }], 1500);
 }
