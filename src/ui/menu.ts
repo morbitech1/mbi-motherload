@@ -176,15 +176,17 @@ export class MenuHost {
     const inBody = (b: Element): boolean => body?.contains(b) ?? false;
     const rows = buttons.filter((b) => b !== active && inBody(b));
     // Rows of a scrolled list can lie behind the header, so its button only comes after the first row.
+    // It is in the corner. Down from there leads to the first row, also if that ends further to the left.
     const next = inBody(active)
       ? nearest(active, rows, dx, dy) ?? (dy < 0 ? buttons.find((b) => !inBody(b)) : undefined)
-      : dy > 0 ? nearest(active, rows, dx, dy) : undefined;
+      : dy > 0 ? nearest(active, rows, dx, dy, 0.01) : undefined;
     if (next) next.focus();
     else if (body) body.scrollTop += dy * 60;
   }
 }
 
-function nearest(start: Element, buttons: readonly Control[], dx: number, dy: number): Control | undefined {
+/** The less that `turn` is, the less it matters how far a button is to the side. */
+function nearest(start: Element, buttons: readonly Control[], dx: number, dy: number, turn = 2): Control | undefined {
   const from = start.getBoundingClientRect();
   let best: Control | undefined;
   let bestScore = Infinity;
@@ -195,7 +197,7 @@ function nearest(start: Element, buttons: readonly Control[], dx: number, dy: nu
     const ahead = dx ? (dx > 0 ? r.left - from.right : from.left - r.right) : dy > 0 ? r.top - from.bottom : from.top - r.bottom;
     if (ahead < -4) continue;
     const aside = dx ? Math.max(0, r.top - from.bottom, from.top - r.bottom) : Math.max(0, r.left - from.right, from.left - r.right);
-    const score = ahead + aside * 2;
+    const score = ahead + aside * turn;
     if (score < bestScore) { bestScore = score; best = b; }
   }
   return best;

@@ -335,7 +335,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
   color: var(--ink); background: var(--cream); border-radius: 5px; pointer-events: none; visibility: hidden;
 }
 .tip::after { content: ''; position: absolute; left: 24px; top: 100%; border: 7px solid transparent; border-top-color: var(--cream); }
-.with-tip:is(:hover, :focus-within) .tip { visibility: visible; }
+/* After a tap, a phone acts as if a pointer stayed there. The tip would lie over what the player needs next. */
+body:not(.touch) .with-tip:hover .tip, .with-tip:focus-within .tip { visibility: visible; }
 @media (max-height: 600px) and (orientation: landscape) {
   .practice .map .map-picture { aspect-ratio: 5 / 2; }
   .menu .row-name { margin-top: 8px; }

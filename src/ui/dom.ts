@@ -7,11 +7,23 @@ interface Props {
   /** Lets a menu put focus back on the same button after it redraws. */
   readonly key?: string;
   readonly disabled?: boolean;
-  /** Why the button does nothing yet. Unlike a disabled one it can have the focus, or a tap, and it tells that then. Put it into `withTip`. */
-  readonly waits?: string | null;
+  /** What has to come before this button works. Unlike a disabled one it can have the focus, and it says that then. Put it into `withTip`. */
+  readonly waits?: Waiting | null;
   /** For a button that is one of several to choose from: whether it is the chosen one. */
   readonly pressed?: boolean;
   readonly onClick?: () => void;
+}
+
+export interface Waiting {
+  readonly text: string;
+  /** The button in the same menu that a press leads to instead. */
+  readonly key: string;
+}
+
+/** Puts a button in the middle of the view, away from what lies over the edges of a menu, and gives it the focus. */
+function goTo(target: HTMLElement | null | undefined): void {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: 'center' });
 }
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
@@ -26,8 +38,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
     el.disabled = props.disabled ?? false;
   }
   if (props.waits) el.setAttribute('aria-disabled', 'true');
-  const { onClick } = props;
-  if (onClick && !props.waits) el.addEventListener('click', onClick);
+  const { onClick, waits } = props;
+  if (waits) el.addEventListener('click', () => goTo(el.closest('.menu')?.querySelector<HTMLElement>(`[data-key="${waits.key}"]`)));
+  else if (onClick) el.addEventListener('click', onClick);
   el.append(...children.filter((c) => c !== null));
   return el;
 }
@@ -40,7 +53,7 @@ export const roomyText = (text: string, others: readonly string[]): HTMLElement 
 export function withTip(props: Props & { readonly key: string }, text: string): HTMLElement {
   const button = h('button', props, text);
   if (!props.waits) return h('div', { class: 'with-tip' }, button);
-  const tip = h('span', { class: 'tip' }, props.waits);
+  const tip = h('span', { class: 'tip' }, props.waits.text);
   tip.id = `${props.key}-tip`;
   tip.setAttribute('role', 'tooltip');
   button.setAttribute('aria-describedby', tip.id);

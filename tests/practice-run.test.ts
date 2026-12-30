@@ -14,7 +14,7 @@ import { openPage } from '../src/ui/slot';
 import { bossAt, makeStore, putInCell } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, chosenMap, currentGame, menuTitle, play, playUntil, reload, starts, tap, tip } = await import('./page');
+const { begin, button, chosenMap, css, currentGame, menuTitle, place, play, playUntil, reload, starts, tap, tip } = await import('./page');
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
 const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
@@ -166,27 +166,94 @@ describe('where practice is', () => {
     saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 3 } }, lastMap: 'choir' });
     noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     const state = () => [chosenMap(), chosenStrength(), starts(), tip()];
+    const looks = (): object => ({ isMain: button('start').classList.contains('primary'), color: getComputedStyle(button('start')).color });
+    const GRAY = { isMain: false, color: 'rgba(242, 230, 207, 0.45)' };
     for (const isMapFirst of [true, false]) {
       leavePractice();
       reload('kill');
       button('practice').click();
       expect(state()).toEqual([null, '', false, 'Choose a map and a strength to start.']);
-      // It can have the focus, so that it can tell why, but a press does nothing.
+      // It can have the focus, so that it can tell why, but a press starts nothing.
       button('start').focus();
       expect(document.activeElement).toBe(button('start'));
       button('start').click();
       expect(menuTitle()).toBe('Practice');
+      expect(looks()).toEqual(GRAY);
       expect(openMaps()).toEqual(BOSS_KINDS);
       expect(document.querySelector('.map.locked')).toBeNull();
       expect(openStrengths()).toEqual(['1', '2', '3']);
       expect(text('.strengths p')).toBe('With more strength, a boss has more health and attacks faster.');
       button(isMapFirst ? 'map-choir' : 'strength-2').click();
       expect(state()).toEqual(isMapFirst ? ['choir', '', false, 'Choose a strength to start.'] : [null, '2', false, 'Choose a map to start.']);
+      expect(looks()).toEqual(GRAY);
       button(isMapFirst ? 'strength-2' : 'map-choir').click();
       expect(state()).toEqual(['choir', '2', true, null]);
+      expect(looks()).toMatchObject({ isMain: true, color: expect.not.stringContaining('0.45') });
     }
     button('start').click();
     expect(currentGame().bossNumber).toBe(bossAt('choir', 1));
+  });
+
+  it('leads from the gray start to what is missing, which can be out of view on a phone', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(3), keeper: { wins: 2, strengths: 2 } } });
+    reload('kill');
+    button('practice').click();
+    const shown: [string | undefined, unknown][] = [];
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement, how) { shown.push([this.dataset['key'], how]); });
+    const press = (): string | undefined => {
+      button('start').focus();
+      button('start').click();
+      return document.activeElement instanceof HTMLElement ? document.activeElement.dataset['key'] : undefined;
+    };
+    expect(press()).toBe('map-keeper');
+    button('map-keeper').click();
+    expect(press()).toBe('strength-1');
+    // The middle is free of the buttons at the bottom, which stay in view.
+    expect(shown).toEqual([['map-keeper', { block: 'center' }], ['strength-1', { block: 'center' }]]);
+    button('strength-1').click();
+    button('start').click();
+    expect([shown.length, menuTitle()]).toEqual([2, null]);
+    scroll.mockRestore();
+  });
+
+  it('keeps the buttons in view while the rest scrolls', () => {
+    meet();
+    lose();
+    button('practice').click();
+    const { position, bottom } = getComputedStyle(document.querySelector('#screen .actions')!);
+    expect([position, Number.parseFloat(bottom)]).toEqual(['sticky', 0]);
+  });
+
+  it('has the maps right below Esc for the arrow keys, also if those on the right are locked', () => {
+    meet();
+    lose();
+    button('practice').click();
+    document.querySelector('#screen .menu-body')!.getBoundingClientRect = () => new DOMRect(0, 50, 800, 500);
+    place('close', 740, 0, 60);
+    place('map-keeper', 0, 60, 150);
+    place('strength-1', 0, 260, 190);
+    place('rig', 0, 360, 800);
+    ['start', 'controls', 'feedback', 'leave'].forEach((key, i) => place(key, i * 200, 500, 190));
+    button('close').focus();
+    const seen = [1, 2, 3, 4].map(() => { tap('ArrowDown'); return document.activeElement; });
+    expect(seen).toEqual(['map-keeper', 'strength-1', 'rig', 'start'].map(button));
+  });
+
+  it('still says how the last fight ended after a look at the controls or a report', async () => {
+    meet();
+    lose();
+    button('practice').click();
+    button('start').click();
+    play(0.2);
+    lose();
+    const result = text('#screen .menu-body > p');
+    expect(result).toContain('The Keeper');
+    for (const other of ['controls', 'feedback']) {
+      button(other).click();
+      await vi.waitFor(() => expect(menuTitle()).not.toBe('Practice'));
+      tap('Escape');
+      expect([menuTitle(), text('#screen .menu-body > p')], other).toEqual(['Practice', result]);
+    }
   });
 
   it('offers only the strengths that the driver has met on this map, and asks again for one that is not among them', () => {
@@ -308,6 +375,8 @@ describe('where practice is', () => {
     expect(shows()).toBe('hidden');
     button('start').focus();
     expect(shows()).toBe('visible');
+    // jsdom has no pointer. On a phone, a tap leaves a hover behind, and the tip would lie over the strengths.
+    expect(css).toContain('body:not(.touch) .with-tip:hover .tip, .with-tip:focus-within .tip { visibility: visible; }');
     button('map-keeper').click();
     button('strength-1').click();
     expect([row(), tip()]).toEqual([['Start', 'Controls', 'Send feedback', 'Back'], null]);

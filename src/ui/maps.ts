@@ -3,7 +3,7 @@ import { MAPS } from '../data/maps';
 import { MapPictures } from '../render/mapPicture';
 import { isMapOpen, openStrengths, type Profile } from '../sim/profile';
 import { formatEchoes, formatInt, pick } from '../util';
-import { h } from './dom';
+import { h, roomyText } from './dom';
 import type { MenuView } from './menu';
 
 /** What the driver wants to play. */
@@ -60,8 +60,9 @@ export function mapsView(profile: Profile, choices: readonly MapChoice[], select
     const { map, strength } = choice;
     const open = openStrengths(profile.bosses[map]);
     const isMain = map === selected;
+    const about = (i: number): string => aboutStrength(i, open < ROUNDS ? `Beat strength ${open} to open ${open + 1}.` : '');
     return h('div', { class: isMain ? 'map selected' : 'map' }, openCard(profile, choice, isMain, () => onStart(choice)),
-      open === 1 ? null : strengthRow(map, strength, open, h('p', { class: 'dim' }, aboutStrength(strength, open < ROUNDS ? `Beat strength ${open} to open ${open + 1}.` : '')), (next) => onStrength({ map, strength: next })));
+      open === 1 ? null : strengthRow(map, strength, open, roomyText(about(strength), Array.from({ length: open }, (_, i) => about(i))), (next) => onStrength({ map, strength: next })));
   });
   return {
     title: 'Choose a map', className: 'maps', onClose,

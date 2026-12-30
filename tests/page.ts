@@ -22,7 +22,7 @@ const style = document.createElement('style');
 style.textContent = css;
 document.head.append(style);
 Object.assign(HTMLCanvasElement.prototype, { getContext: () => nothing, toDataURL: () => '' });
-Object.assign(HTMLElement.prototype, { setPointerCapture: () => {} });
+Object.assign(HTMLElement.prototype, { setPointerCapture: () => {}, scrollIntoView: () => {} });
 Object.assign(window, {
   AudioContext: nothing,
   requestAnimationFrame: (callback: FrameRequestCallback) => { nextFrame = callback; return 0; },

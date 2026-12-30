@@ -218,7 +218,10 @@ describe('the strength of a boss', () => {
       button(`keeper-${strength}`).focus();
       button(`keeper-${strength}`).click();
       expect(menuTitle()).toBe('Choose a map');
-      expect(card('keeper')).toContain(`Strength ${strength}: ${says}.`);
+      const [shown, ...others] = document.querySelectorAll('.map.selected .strengths p');
+      expect(shown?.textContent).toBe(`Strength ${strength}: ${says}.`);
+      // They keep the place that a longer text needs, so nothing moves on a phone.
+      expect(others.map((it) => [it.textContent?.slice(0, 11), getComputedStyle(it).visibility])).toEqual([1, 2, 3, 4].map((i) => [`Strength ${i}:`, 'hidden']));
       expect(card('keeper')).toContain(`A win pays ${pays} echoes.`);
       expect(chosen('keeper')).toBe(String(strength));
       expect(document.activeElement).toBe(button(`keeper-${strength}`));
