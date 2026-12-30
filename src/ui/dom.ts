@@ -32,9 +32,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
-/** A text with room for each of the others, so nothing below it moves when one of them takes its place. */
-export const roomyText = (text: string, others: readonly string[]): HTMLElement =>
-  h('div', { class: 'roomy dim' }, h('p', {}, text), ...[...new Set(others)].map((other) => h('p', { class: 'ghost' }, other)));
+/** A text with room for each of the others, so nothing below it moves when one of them takes its place. `look` is a class for the text. */
+export const roomyText = (text: string, others: readonly string[], look = ''): HTMLElement =>
+  h('div', { class: 'roomy dim' }, h('p', { class: look }, text), ...[...new Set(others)].map((other) => h('p', { class: 'ghost' }, other)));
 
 /** A button that shows what it waits for, while the pointer or the focus is on it. */
 export function withTip(props: Props & { readonly key: string }, text: string): HTMLElement {

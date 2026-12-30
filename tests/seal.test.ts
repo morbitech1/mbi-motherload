@@ -19,6 +19,35 @@ describe('a sealed text', () => {
     }
   });
 
+  const AROUND: readonly (readonly [name: string, wrap: (text: string) => string])[] = [
+    ...['.', ')', '>', ',', '"', '%20', '&fbclid=IwAR0abc_-123', '?', '...', 'A', '=', '.AAAA', '\u200b', '\u2026'].map((more) => [`${more} after it`, (text: string) => text + more] as const),
+    ...['A', '=', '.', '(', '<', '"', '\u200b'].map((more) => [`${more} before it`, (text: string) => more + text] as const),
+    ['pointed brackets', (text) => `<https://example.com/#save=${text}>`],
+    ['a link of Markdown', (text) => `[save](https://example.com/#save=${text})`],
+    ['the = written as %3D', (text) => `https://example.com/#save%3D${text}`],
+    ['words around it', (text) => `Here is my save: https://example.com/#save=${text} and it is a good one. GH and GH2.`],
+    // A field of one line drops the line breaks of what somebody pastes.
+    ['words that stick to it', (text) => `My save:${text}Sent from my phone`],
+    ['line breaks and words', (text) => `My save:\n${text.replace(/(.{20})/g, '$1\n')}\nSent from my phone`],
+    ['another save before it', (text) => `https://example.com/#save=${FROM_THE_START.replace('E', 'F')} https://example.com/#save=${text}`],
+    ['a part of itself before it', (text) => text.slice(0, 20) + text],
+    ['itself before it', (text) => text + text],
+  ];
+
+  it.each(AROUND)('opens with %s, because that is no part of it', async (_, wrap) => {
+    const text = await seal({ ...CONTENT, noise: LETTERS });
+    expect(await unseal(wrap(text))).toEqual({ kind: 'open', content: { ...CONTENT, noise: LETTERS } });
+  });
+
+  it.each(AROUND)('is still refused with %s, if it is cut off or changed itself', async (_, wrap) => {
+    const text = await seal({ ...CONTENT, noise: LETTERS });
+    const packed = text.indexOf('.') + 10;
+    for (const spoiled of [
+      text.slice(0, -1), text.slice(0, -10), text.slice(0, packed), text.slice(0, text.lastIndexOf('.')), text.slice(0, text.lastIndexOf('.') + 1),
+      ...[packed, text.length - 10, text.length - 1].map((i) => text.slice(0, i) + (text[i] === 'A' ? 'B' : 'A') + text.slice(i + 1)),
+    ]) expect(await unseal(wrap(spoiled)), spoiled).toEqual({ kind: 'refused', fault: 'damaged' });
+  });
+
   it('opens only up to a length, for somebody who sets one', async () => {
     const [text, { length }] = [await seal(CONTENT), JSON.stringify(CONTENT)];
     expect(await unseal(text, length)).toEqual({ kind: 'open', content: CONTENT });
@@ -80,9 +109,23 @@ describe('a text that is refused', () => {
     expect(await unseal(text.slice(0, 20))).toEqual(refused('damaged'));
   });
 
-  it('has something added', async () => {
+  it('is cut off after another one, which can be an old save', async () => {
+    const [old, text] = [await seal(CONTENT), await seal({ ...CONTENT, noise: LETTERS })];
+    for (const link of ['', 'https://example.com/#save=']) {
+      for (const length of [text.length - 1, text.length - 43, text.lastIndexOf('.'), 24]) {
+        expect(await unseal(`${link}${old} ${link}${text.slice(0, length)}`), `${link} ${length} letters`).toEqual(refused('damaged'));
+      }
+    }
+  });
+
+  it('has something added inside, wherever', async () => {
     const text = await seal(CONTENT);
-    for (const more of ['A', '=', '.', '.AAAA', '\u200b']) for (const changed of [text + more, more + text]) expect((await unseal(changed)).kind).toBe('refused');
+    for (let i = 1; i < text.length; i++) {
+      for (const more of ['A', '=', '.', '.AAAA', '%20', '\u200b']) {
+        // One more of the same letter at the end of the signature leaves it as it was.
+        if (more[0] !== text[i]) expect((await unseal(text.slice(0, i) + more + text.slice(i))).kind, `${more} at ${i}`).toBe('refused');
+      }
+    }
   });
 
   it('is signed with another key', async () => {
@@ -97,7 +140,7 @@ describe('a text that is refused', () => {
     expect(await unseal(text.slice(0, text.lastIndexOf('.')))).toEqual(refused('damaged'));
     const dice = makeRng(5);
     const noise = Array.from({ length: 200 }, () => String.fromCharCode(...Array.from({ length: 1 + dice() * 300 }, () => 32 + dice() * 200)));
-    for (const foreign of ['', ' ', 'hello', '{}', 'null', JSON.stringify(CONTENT), btoa(JSON.stringify(CONTENT)), 'a.b.c', '#save=', ...noise]) {
+    for (const foreign of ['', ' ', 'hello', '{}', 'null', JSON.stringify(CONTENT), btoa(JSON.stringify(CONTENT)), 'a.b.c', '#save=', 'GH', 'GHOST', 'The boss GH1 is hard.', 'Look at GH and GHx.', ...noise]) {
       expect(await unseal(foreign), foreign).toEqual(refused('foreign'));
     }
   });

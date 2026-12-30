@@ -165,6 +165,22 @@ describe('a test save on its own page', () => {
     expect(await readSave(copied.mock.calls[0]?.[0] ?? '')).toMatchObject({ kind: 'read', save: { isTest: true, note: 'Try the fork.' } });
   });
 
+  it('has a link that leads to the page of the own game, and still opens as a test there', async () => {
+    await open(await testCode(43, 'Try the fork.'));
+    button('move').click();
+    await until('Transfer progress');
+    button('link').click();
+    await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
+    const link = copied.mock.calls[0]?.[0] ?? '';
+    expect(link).toContain(`${window.location.origin}/#save=GH1.`);
+    window.history.replaceState(null, '', link);
+    window.dispatchEvent(new Event('hashchange'));
+    await until('Open this test save?');
+    expect(text()).toContain('Try the fork.It never touches your own game, and replaces the last test.');
+    button('back').click();
+    window.history.replaceState(null, '', '/?test');
+  });
+
   it('is what the pause menu exports, and never the own game', async () => {
     await open(await testCode(43, 'Try the fork.'));
     button('continue').click();
