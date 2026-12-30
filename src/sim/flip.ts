@@ -24,9 +24,13 @@ function problem(g: Game): string | null {
   return rig.fuel <= TOWN_RESERVE.liters ? 'Not enough fuel to turn over' : null;
 }
 
-/** The driver presses the key. Gravity turns over with the next step, after a dig or a charge, or after a wait that is about to end. */
+/**
+ * The driver presses the key. Gravity turns over with the next step, after a dig or a charge, or after a wait that is about
+ * to end. A driver who sees nothing happen presses again, and that must not end the turn that has just begun.
+ */
 export function askFlip(g: Game): void {
   if (!hasMove(g.bossesBeaten, 'flip') || g.status.kind !== 'active') return;
+  if (isOwnTurn(g) && FLIP.seconds - g.flip.left < FLIP.sure) return;
   const why = problem(g);
   if (why) g.events.push({ kind: 'flipStopped', why });
   else if (!waitForDig(g, 'flip')) g.flip.asked = FLIP.remember;

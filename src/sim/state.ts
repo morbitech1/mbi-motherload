@@ -109,6 +109,8 @@ export interface Rig {
   press: 'none' | 'old' | 'aimed' | 'new';
   /** Seconds in which a second push on the screen toward the ceiling lets the weight down. They run once the first one is over. */
   again: number;
+  /** Seconds for which the arrow that asks for it still has to blink before that push counts. */
+  blink: number;
   /** The rig falls with its weight down, and breaks what it lands on. */
   slamming: boolean;
 }
@@ -369,7 +371,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
       x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
       grounded: true, onBoss: false, thrusting: false, driving: false,
       action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
-      fallFrom: -RIG.halfHeight, press: 'none', again: 0, slamming: false,
+      fallFrom: -RIG.halfHeight, press: 'none', again: 0, blink: 0, slamming: false,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
     items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
@@ -449,14 +451,10 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.rig.hull <= 0) wreck(g, cause);
 }
 
-/**
- * Keeps a press until the dig that is on now has ended, however long that takes. The next press takes it back. Returns
- * false if the rig does not dig.
- */
+/** Keeps a press until the dig that is on now has ended, however long that takes. Returns false if the rig does not dig. */
 export function waitForDig({ rig: { action } }: Game, move: KeyMove): boolean {
   if (action.kind !== 'digging') return false;
-  const { next = [] } = action;
-  action.next = next.includes(move) ? next.filter((other) => other !== move) : [...next, move];
+  action.next = [...new Set([...(action.next ?? []), move])];
   return true;
 }
 
@@ -473,7 +471,7 @@ export function forgetPresses({ rig: { action }, cut, flip }: Pick<Game, 'rig' |
 
 /** Ends the fall where the rig is. The next slam takes another press of Down. */
 export function endFall(rig: Rig): void {
-  Object.assign(rig, { fallFrom: rig.y, slamming: false, again: 0 });
+  Object.assign(rig, { fallFrom: rig.y, slamming: false, again: 0, blink: 0 });
   if (rig.press === 'new') rig.press = 'old';
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import readme from '../README.md?raw';
 import { BURN, FLIP, FUSE_SECONDS, RIG, SLAM, TOWN_RESERVE, WORLD } from '../src/config';
 import { hasMove, MOVES } from '../src/data/moves';
 import { bossKind } from '../src/data/bosses';
@@ -11,7 +12,7 @@ import { fallDamage, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { lightOf } from '../src/sim/sight';
 import { fallen, needsAgain } from '../src/sim/slam';
-import { baySize, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, damageTaken, hitRig, isWaiting, maxFuel, maxHull, NO_INPUT, type Charge, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { stickControls } from '../src/ui/stick';
 import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
@@ -240,6 +241,82 @@ describe('a turn', () => {
     g.rig.fuel = TOWN_RESERVE.liters;
     expect(reasons(press(g))).toEqual([expect.stringMatching(/fuel/)]);
     expect([g.flip.pull, g.status.kind]).toEqual([1, 'active']);
+  });
+});
+
+describe('a driver who presses twice because nothing happened at once', () => {
+  it('is still upside down, and that press does not wait to end the turn later', () => {
+    for (const [seconds, ends] of [[0.05, false], [0.2, false], [FLIP.sure - 0.05, false], [FLIP.sure + 0.05, true]] as const) {
+      const g = ready();
+      openUp(g, ROW - 5);
+      press(g);
+      run(g, seconds);
+      expect([press(g), g.flip.asked > 0], `after ${seconds} s`).toEqual([ends ? [{ kind: 'turned', pull: 1, by: 'driver' }] : [], false]);
+      expect(turns(run(g, 2))).toEqual([]);
+      expect(g.flip.pull).toBe(ends ? 1 : -1);
+    }
+  });
+
+  it('is still upside down if a dig ends between the two, or if the next one has begun already', () => {
+    for (const gap of [0.1, 0.25, FLIP.sure - 0.05]) for (const before of [0.02, 0.1]) {
+      const g = ready(4);
+      until(g, () => g.rig.action.kind === 'digging', { down: true });
+      until(g, () => g.rig.action.kind === 'digging' && g.rig.action.duration - g.rig.action.elapsed <= before, { down: true });
+      askFlip(g);
+      run(g, gap, { down: true });
+      const { pull, asked } = g.flip;
+      askFlip(g);
+      expect([pull, asked, g.flip.asked, isWaiting(g, 'flip')], `${gap} s, ${before} s before the end`).toEqual([-1, 0, 0, false]);
+      expect(turns(run(g, 2, { down: true }))).toEqual([]);
+      expect(g.flip.pull).toBe(-1);
+    }
+  });
+
+  it('is back on the ground if both presses came during a dig late in the turn', () => {
+    const g = ready();
+    press(g);
+    until(g, () => g.rig.grounded);
+    run(g, FLIP.sure);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    askFlip(g);
+    run(g, 0.1);
+    askFlip(g);
+    until(g, () => g.rig.action.kind === 'free');
+    expect(g.flip.pull).toBe(-1);
+    expect(turns(run(g, 2))).toEqual([{ kind: 'turned', pull: 1, by: 'driver' }]);
+  });
+
+  it('can end the turn of a boss at once, because nobody asked for that one', () => {
+    const g = ready(4, 3);
+    g.bossesBeaten = 4;
+    placeRig(g, 20.5, FLOOR - HH);
+    run(g, 2 * DT);
+    turnRig(g, -1, { seconds: FLIP.seconds });
+    run(g, 0.1);
+    expect([g.flip.pull, g.flip.by]).toEqual([-1, 'boss']);
+    press(g);
+    expect(g.flip.pull).toBe(1);
+  });
+});
+
+describe('the numbers in the README', () => {
+  it.each([
+    ['how long a turn is', `For ${FLIP.seconds} seconds, the rig falls up`],
+    ['how long the wait is', `the move needs ${FLIP.wait} seconds`],
+    ['how long a double press is only one', `In the first ${FLIP.sure} seconds, that does nothing`],
+    ['when the second push counts', `let go, and push again within ${SLAM.twice} seconds`],
+    ['how far the rig falls before that', `once the rig has fallen ${SLAM.minFall} tiles`],
+  ])('say %s', (_, words) => { expect(readme).toContain(words); });
+
+  it('say the rest in words', () => {
+    expect(readme).toContain('A press during a Short cut, or in the last half second of the wait, still counts.');
+    expect(FLIP.remember).toBe(0.5);
+    expect(readme).toContain('In the last second it turns red');
+    expect(FLIP.warn).toBe(1);
+    expect(readme).toContain('While the rig falls up, it burns twice the fuel of flying');
+    expect(FLIP.fuel).toBe(2);
+    expect(readme).toContain('The turn ends before the last half liter');
+    expect(TOWN_RESERVE.liters).toBe(0.5);
   });
 });
 
@@ -486,6 +563,34 @@ describe('Dead weight toward the ceiling', () => {
     }
   });
 
+  it('forgets the arrow of one fall in the next one', () => {
+    const g = falling(0.1);
+    until(g, () => needsAgain(g), THUMB);
+    expect(g.rig.blink).toBeGreaterThan(0);
+    run(g, 0.05, { up: true });
+    expect([g.rig.again, g.rig.blink]).toEqual([0, 0]);
+  });
+
+  it('is never armed before the arrow has blinked long enough to be seen, however soon the thumb pushes', () => {
+    for (const start of [0.05, 0.3, 0.5, 0.6, 0.7]) for (const held of [0.03, 0.08]) for (const pause of [0.03, 0.08, 0.2]) {
+      const g = falling(start);
+      let seen = 0;
+      const play = (seconds: number, input: Partial<Controls> = {}): boolean => {
+        for (let t = 0; t < seconds - DT / 2 && !g.rig.slamming; t += DT) { if (needsAgain(g)) seen += DT; run(g, DT, input); }
+        return g.rig.slamming;
+      };
+      const about = `${start} s after the turn, ${held} s long, ${pause} s between them`;
+      play(held, THUMB);
+      play(pause);
+      const wasAsked = needsAgain(g);
+      play(held, THUMB);
+      expect(play(0.8), about).toBe(wasAsked);
+      // Two pushes before the arrow are one push. Then the arrow is there, and the next one counts.
+      if (!wasAsked) expect([needsAgain(g), play(held, THUMB) || play(0.2)], about).toEqual([true, true]);
+      expect(seen, about).toBeGreaterThan(SLAM.blink - 1.5 * DT);
+    }
+  });
+
   it('gives a driver who waits for the arrow the whole time, also if the first push was a tap right after the turn', () => {
     const g = falling(0.05);
     run(g, 0.05, THUMB);
@@ -576,9 +681,10 @@ describe('Dead weight toward the ceiling', () => {
     openUp(g, ROW - 40);
     press(g);
     run(g, 0.7);
-    expect(slams(run(g, 0.1, THUMB))).toBe(false);
+    expect(slams(run(g, 0.03, THUMB))).toBe(false);
     expect(needsAgain(g)).toBe(true);
-    expect(slams(run(g, 0.05, KEY))).toBe(true);
+    // It does not wait for the arrow either.
+    expect(slams(run(g, 2 * DT, KEY))).toBe(true);
     expect(needsAgain(g)).toBe(false);
   });
 
@@ -943,6 +1049,26 @@ describe('the save', () => {
     expect([again(reload(g)), again(old)]).toEqual([true, false]);
     run(late, SLAM.twice + 0.1);
     expect(again(late)).toBe(false);
+  });
+
+  it('keeps how long the arrow still has to blink, and no longer than that', () => {
+    const g = ready();
+    openUp(g, ROW - 40);
+    press(g);
+    run(g, 0.4);
+    const push = { down: true, byScreen: true };
+    run(g, 0.05, push);
+    until(g, () => needsAgain(g));
+    run(g, 0.05);
+    expect(g.rig.blink).toBeCloseTo(SLAM.blink - 0.05, 1);
+    expect(reload(g).rig.blink).toBe(g.rig.blink);
+    const late = reload(g, (data) => { data.rig.blink = 1e6; });
+    expect(late.rig.blink).toBe(SLAM.blink);
+    const old = reload(g, (data) => { delete data.rig.blink; });
+    expect(old.rig.blink).toBe(0);
+    for (const h of [late, old]) expect(kinds(run(h, 0.3, push))).toContain('slamReady');
+    // Damage costs the trip, as for the rest of the rig, but never the run.
+    expect(reload(g, (data) => { data.rig.blink = 'soon'; }).rig.y).toBeLessThan(0);
   });
 
   it('keeps a charge on the ceiling, and one that falls up', () => {

@@ -278,6 +278,7 @@ describe('the button', () => {
     press();
     play(0.1);
     expect(game.flip.pull).toBe(-1);
+    play(FLIP.sure);
     find(THUMB).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     play(0.1);
     expect(game.flip.pull).toBe(-1);
@@ -317,20 +318,19 @@ describe('the button', () => {
     expect(sign(slot).looks).not.toContain('asked');
   });
 
-  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('takes a press of %s back with a second one during the same dig, and the dots go away', (_, key, name) => {
+  it.each([['Q', 'KeyQ', 'Wrong way up'], ['E', 'KeyE', 'Short cut']])('keeps a press of %s when the driver presses again during the same dig', (_, key, name) => {
     game.upgrades.drill = 0;
     down('ArrowDown');
     playUntil(() => game.rig.action.kind === 'digging');
     up('ArrowDown');
-    const looks = [1, 2, 3, 4].map(() => {
+    for (let i = 0; i < 2; i++) {
       tap(key);
       play(0.1);
-      return sign(`.hotbar .move[title="${name}"]`).looks;
-    });
-    expect(looks).toEqual(['ready asked', 'ready', 'ready asked', 'ready']);
+      expect(sign(`.hotbar .move[title="${name}"]`).looks).toBe('ready asked');
+    }
     playUntil(() => game.rig.action.kind !== 'digging');
     play(0.6);
-    expect([game.flip.pull, game.cut.wait]).toEqual([1, 0]);
+    expect([game.flip.pull, game.cut.wait > 0]).toEqual(name === 'Short cut' ? [1, true] : [-1, false]);
   });
 
   it('does not begin anything after a reload that the driver asked for before it', () => {
@@ -460,7 +460,7 @@ describe('Dead weight toward the ceiling on a phone', () => {
       openUp(30);
       steerBy(by);
       press();
-      play(0.5);
+      playUntil(() => fallen(game) > SLAM.minFall); // Before that, no arrow asks for the second one.
       PUSHES[by]('pointerdown'); play(held); PUSHES[by]('pointerup');
       play(pause);
       expect(game.rig.slamming, `after one of ${held} s`).toBe(false);

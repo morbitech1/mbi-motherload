@@ -30,30 +30,35 @@ export const canSmash = (tiles: number): boolean => tiles >= SLAM.smashFall;
 export function watchPress(g: Game, { left, right, up, down, byScreen = false }: Controls, dt: number): void {
   const { rig, flip: { pull } } = g;
   const [isAimed, isMine] = [byScreen && pull < 0, !isInArena(g)];
-  // The arrow asks for the second push after a fall of 3 tiles, so the time does not run before that.
-  if (rig.press !== 'aimed' && fallen(g) >= SLAM.minFall) rig.again = Math.max(0, rig.again - dt);
+  // The arrow asks for the second push after a fall of 3 tiles. A push before that is still the first one.
+  const isAsked = rig.again > 0 && fallen(g) >= SLAM.minFall;
+  if (isAsked) {
+    rig.blink = Math.max(0, rig.blink - dt);
+    if (rig.press !== 'aimed') rig.again = Math.max(0, rig.again - dt);
+  }
   if (isAimed && (rig.press === 'old' || rig.press === 'aimed') && (down || isMine)) {
     rig.press = 'aimed'; // It is still the same push, also from before the turn.
-  } else if (isAimed && isMine && rig.press === 'none' && (down ? rig.again <= 0 : left || right || up)) {
-    Object.assign(rig, { press: 'aimed', again: down ? SLAM.twice : 0 });
+  } else if (isAimed && isMine && rig.press === 'none' && (down ? !isAsked : left || right || up)) {
+    Object.assign(rig, { press: 'aimed', again: down ? SLAM.twice : 0, blink: SLAM.blink });
   } else if (!down) {
     if (rig.press !== 'new') rig.press = 'none';
   } else if (rig.press === 'none' || rig.press === 'aimed') {
-    Object.assign(rig, { press: 'new', again: 0 });
+    rig.press = 'new';
+    if (!isAimed) rig.blink = 0; // A key counts at once.
   }
   if (up) endFall(rig);
 }
 
 /** Whether one more push on the screen lets the weight down now. */
 export const needsAgain = (g: Pick<Game, 'rig' | 'flip'>): boolean =>
-  g.flip.pull < 0 && g.rig.again > SLAM.tooLate && fallen(g) >= SLAM.minFall;
+  g.flip.pull < 0 && !g.rig.slamming && g.rig.again > SLAM.tooLate && fallen(g) >= SLAM.minFall;
 
 /** Lets the weight down once the rig has fallen far enough. Then only the thrusters or a hit call the slam off. */
 export function armSlam(g: Game): void {
   const { rig, flip: { pull } } = g;
   if (rig.grounded) endFall(rig);
   else if (rig.vy * pull <= 0) rig.fallFrom = rig.y;
-  if (rig.slamming || rig.press !== 'new' || fallen(g) < SLAM.minFall || g.status.kind !== 'active' || !hasMove(g.bossesBeaten, 'slam')) return;
+  if (rig.slamming || rig.press !== 'new' || rig.blink > 0 || fallen(g) < SLAM.minFall || g.status.kind !== 'active' || !hasMove(g.bossesBeaten, 'slam')) return;
   rig.slamming = true;
   g.events.push({ kind: 'slamReady' });
 }
