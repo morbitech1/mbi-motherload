@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
-import { BOSS_KINDS } from '../src/data/bosses';
+import { BOSS_KINDS, BOSS_NAMES } from '../src/data/bosses';
+import { MAPS } from '../src/data/maps';
 import { CEILING } from '../src/sim/arena';
 import { hurtKeeper } from '../src/sim/keeper';
 import { metBosses, noteMeeting } from '../src/sim/met';
@@ -211,6 +212,79 @@ describe('where practice is', () => {
     expect(currentGame().bossNumber).toBe(2);
   });
 
+  it('comes back to the strength that the driver pressed last, after a look at a map without it', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 3 } } });
+    reload('kill');
+    button('practice').click();
+    // Nobody has pressed a strength yet, so the only one of the Vise is not a choice for the Keeper.
+    button('map-vise').click();
+    expect([chosenStrength(), starts()]).toEqual(['1', true]);
+    button('map-keeper').click();
+    expect([chosenStrength(), starts()]).toEqual(['', false]);
+    button('strength-3').click();
+    button('map-vise').click();
+    expect([chosenStrength(), starts()]).toEqual(['1', true]);
+    button('map-keeper').click();
+    expect([chosenStrength(), starts()]).toEqual(['3', true]);
+    // A press on the only strength is a choice like any other.
+    button('map-vise').click();
+    button('strength-1').click();
+    button('map-keeper').click();
+    expect([chosenStrength(), starts()]).toEqual(['1', true]);
+  });
+
+  it('has the focus on what is still to choose, so Enter never leads back out', () => {
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 3 } } });
+    reload('kill');
+    const focus = (): string | undefined => document.activeElement instanceof HTMLElement ? document.activeElement.dataset['key'] : undefined;
+    button('practice').click();
+    expect(focus()).toBe('map-keeper');
+    button('map-keeper').click();
+    // A menu that comes back starts anew.
+    const back = (): void => { button('controls').click(); button('ok').click(); };
+    back();
+    expect([chosenMap(), focus()]).toEqual(['keeper', 'strength-1']);
+    button('strength-2').click();
+    back();
+    expect([chosenStrength(), focus()]).toEqual(['2', 'start']);
+  });
+
+  it('does not scroll to the start after a try, because that would hide how it ended on a small phone', () => {
+    meet();
+    lose();
+    button('practice').click();
+    button('start').click();
+    play(0.2);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    lose();
+    expect(document.activeElement).toBe(button('start'));
+    expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
+    focus.mockRestore();
+  });
+
+  it('starts at the strength of the fight that was just lost, also if the driver has met a higher one', () => {
+    noteMeeting(localStorage, createGame(3, undefined, bossAt('keeper', 2)));
+    meet();
+    lose();
+    button('practice').click();
+    expect([chosenMap(), openStrengths(), chosenStrength()]).toEqual(['keeper', ['1', '2', '3'], '1']);
+  });
+
+  it('names the boss of every open map, the row of the strengths, and why a map is locked, but no longer once all are open', () => {
+    for (const count of [2, 5]) {
+      saveProfile(localStorage, { ...loadProfile(localStorage), bosses: beatenInTurn(count) });
+      reload('kill');
+      button('practice').click();
+      expect([...document.querySelectorAll('#screen button.map-card')].map((el) => el.textContent)).toEqual(
+        BOSS_KINDS.slice(0, count).map((kind) => `${MAPS[kind].name}The ${BOSS_NAMES[kind]}`));
+      expect([...document.querySelectorAll('#screen .map.locked')].map((el) => el.textContent)).toEqual(
+        BOSS_KINDS.slice(count).map((kind) => `${MAPS[kind].name}Boss not met yet`));
+      expect(text('.row-name')).toBe('Strength');
+      expect(text().includes('A map opens here once you have met its boss in a run.')).toBe(count < 5);
+      leavePractice();
+    }
+  });
+
   it('tells a screen reader what is chosen', () => {
     saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(2), keeper: { wins: 2, strengths: 2 } } });
     reload('kill');
@@ -220,6 +294,8 @@ describe('where practice is', () => {
     button('map-keeper').click();
     button('strength-2').click();
     expect(pressed()).toEqual(['map-keeper', 'strength-2']);
+    // The others are there to choose, and not just buttons.
+    expect(document.querySelectorAll('#screen [aria-pressed="false"]')).toHaveLength(1 + 3);
   });
 
   it('has the start to the left of the controls from the beginning, and shows its tip only while it has the pointer or the focus', () => {

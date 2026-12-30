@@ -45,6 +45,8 @@ export interface LastTry extends PracticeChoice {
 export interface Practice extends PracticeChoice {
   /** Whether the parts are those from the last fight with this boss, if the game remembers them. */
   readonly isOwnRig: boolean;
+  /** The strength that the player pressed last. A look at a map without it does not change this. */
+  readonly wanted: number | null;
   /** How many bosses the driver has beaten. They brought the moves. */
   readonly wins: number;
   /** Goes back to where the player came from. */
@@ -64,11 +66,12 @@ export const metAs = (met: readonly Met[], map: BossKind | null): Met | undefine
 /** How many strengths the player can choose, on this map or before there is one. */
 const openOn = (met: readonly Met[], map: BossKind | null): number => metAs(met, map)?.strengths ?? Math.max(0, ...met.map(({ strengths }) => strengths));
 
-/** Where only one thing is open, it is chosen already. A strength that the driver has not met on this map is open again. */
-export function settled(met: readonly Met[], { map, strength }: PracticeChoice): PracticeChoice {
+/** Where only one thing is open, it is chosen already. The wanted strength is open again on a map where the driver has not met it. */
+export function settled(met: readonly Met[], practice: Practice): Practice {
+  const { map, wanted } = practice;
   const on = metAs(met, map)?.kind ?? (met.length === 1 ? met[0]?.kind : null) ?? null;
   const open = openOn(met, on);
-  return { map: on, strength: strength !== null && strength < open ? strength : open === 1 ? 0 : null };
+  return { ...practice, map: on, strength: wanted !== null && wanted < open ? wanted : open === 1 ? 0 : null };
 }
 
 const tiersOf = (parts: Parts): string => PART_IDS.map((id) => `${PARTS[id].label.toLowerCase()} ${parts[id] + 1}`).join(', ');
@@ -78,7 +81,7 @@ export interface PracticeHooks {
   /** The bosses to choose from. */
   readonly met: readonly Met[];
   readonly last: LastTry | undefined;
-  readonly choose: (next: Practice) => void;
+  readonly choose: (change: Partial<Practice>) => void;
   /** Runs on Escape. */
   readonly onClose: (() => void) | undefined;
   readonly start: () => void;
@@ -120,16 +123,18 @@ export function practiceView({ practice, met, last, choose, start, controls, fee
   const waits = waitsFor(practice);
   const choices = [null, ...maps].flatMap((on) => [null, ...Array(ROUNDS).keys()].filter((i) => i === null || i < openOn(met, on)).map((i) => ({ map: on, strength: i })));
   return {
-    title: 'Practice', className: 'maps practice', onClose,
+    title: 'Practice', className: 'maps practice', onClose, startsAtTop: true,
+    // On what is still to choose. The start is always in view, so the text about the last try can be too.
+    startsOn: map === null ? `map-${maps[0]}` : strength === null ? 'strength-1' : 'start',
     body: [
       last ? h('p', {}, last.result) : null,
       h('div', { class: 'map-list' }, ...BOSS_KINDS.map((kind) => (maps.includes(kind)
-        ? choiceCard(kind, kind === map, () => choose({ ...practice, map: kind }))
+        ? choiceCard(kind, kind === map, () => choose({ map: kind }))
         : lockedCard(kind, h('span', { class: 'dim' }, 'Boss not met yet'))))),
       h('p', { class: 'row-name' }, 'Strength'),
-      strengthRow('strength', strength, open, roomyText(strengthLine(met, practice), choices.map((it) => strengthLine(met, it))), (next) => choose({ ...practice, strength: next })),
+      strengthRow('strength', strength, open, roomyText(strengthLine(met, practice), choices.map((it) => strengthLine(met, it))), (next) => choose({ wanted: next })),
       met.some(({ parts }) => parts)
-        ? h('button', { class: 'wide choice', key: 'rig', disabled: !hasParts, onClick: () => choose({ ...practice, isOwnRig: !isOwnRig }) },
+        ? h('button', { class: 'wide choice', key: 'rig', disabled: !hasParts, onClick: () => choose({ isOwnRig: !isOwnRig }) },
           h('span', {}, 'Parts'), h('span', { class: 'price' }, hasParts && isOwnRig ? 'As in your last fight' : 'All of tier 5'))
         : null,
       h('p', { class: 'dim' }, `Nothing counts here, and your save stays as it is.${met.length < BOSS_KINDS.length ? ' A map opens here once you have met its boss in a run.' : ''}`),

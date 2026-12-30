@@ -98,7 +98,7 @@ const realStore = slotFor(isTest);
 /** The boss that the address asks to practice against, or null. */
 const asked = practiceBoss(window.location.search);
 /** What the player practices, or null in the real game. */
-let practice: Practice | null = asked === null ? null : { map: asked, strength: null, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
+let practice: Practice | null = asked === null ? null : { map: asked, strength: null, wanted: null, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
 /** Where the run and the driver are. Practice has a store in memory, so nothing of it can get into the real one. */
 let store = practice === null ? realStore : practiceStore(realStore);
 const zooms = loadZooms(store);
@@ -298,7 +298,7 @@ function enterPractice(choice: PracticeChoice, back: () => void): void {
   const before = game;
   const notices = banner.empty();
   const entered: Practice = {
-    ...choice, isOwnRig: true, wins: wins(),
+    ...choice, wanted: choice.strength, isOwnRig: true, wins: wins(),
     leave: () => {
       practice = null;
       store = realStore;
@@ -323,19 +323,19 @@ function startPractice(p: Practice): void {
 /** Takes the place of the title in practice, with the chosen map behind it. */
 function showPractice(p: Practice, last?: LastTry): void {
   let chosen = p;
-  const choose = (next: Practice): void => {
-    practice = chosen = { ...next, ...settled(toPractice(), next) };
+  const choose = (change: Partial<Practice>): void => {
+    practice = chosen = settled(toPractice(), { ...chosen, ...change });
     const { map } = chosen;
     if (map !== null && game.boss.kind !== map) showBehind(createGame(newSeed(), undefined, numberOf(map, 0)));
   };
   phase = 'title';
   hud.show(false);
   radio.clear();
-  choose(p);
+  choose({});
   openMenu(() => practiceView({
     practice: chosen, met: toPractice(), last,
-    choose: (next) => {
-      choose(next);
+    choose: (change) => {
+      choose(change);
       menu.refresh();
     },
     start: () => startPractice(chosen),
