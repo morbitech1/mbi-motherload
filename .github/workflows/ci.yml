@@ -37,6 +37,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # These make sure that each test file runs on one of the machines below. If they ran only there, they could be among the lost ones.
+      - run: npm test -- checks
       - run: npm run build
         env:
           # The reports that players send name it. For a pull request, github.sha is a merge that is on no branch.

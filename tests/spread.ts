@@ -10,7 +10,7 @@ export const SECONDS: Readonly<Record<string, number>> = {
   'listener-tricks': 141, 'listener-fair': 98, keeper: 89, 'understudy-fair': 77, arrows: 66, steer: 58,
   'vise-fair': 56, moving: 52, levels: 36, listener: 34, feedback: 27, understudy: 27, 'slam-page': 23,
   saving: 21, gear: 21, town: 20, resume: 20, 'flip-page': 20, touch: 18, vise: 17, 'test-save': 17,
-  charges: 14, 'shield-page': 14, 'achievement-board': 14, winning: 13, choir: 13, transfer: 12,
+  charges: 14, 'shield-page': 14, 'achievement-board': 14, winning: 13, choir: 13, 'flip-bosses': 13, pitch: 13, transfer: 12,
   'understudy-page': 12, shield: 11, board: 11,
 };
 /** For all the others. */
@@ -41,7 +41,9 @@ export class Spread extends BaseSequencer {
     return files.filter(({ moduleId }) => mine.has(moduleId));
   }
 
+  /** On a developer's computer, Vitest knows better: it starts with what failed last, and has its own times. */
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
+    if (!this.ctx.config.shard) return super.sort(files);
     return [...files].sort((a, b) => slowestFirst(a.moduleId, b.moduleId));
   }
 }

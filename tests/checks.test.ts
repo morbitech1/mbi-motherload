@@ -1,9 +1,9 @@
 import { readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import type { TestSpecification, Vitest } from 'vitest/node';
+import { describe, expect, it, vi } from 'vitest';
+import { BaseSequencer, type TestSpecification, type Vitest } from 'vitest/node';
 import config from '../vite.config';
 import { SECONDS, secondsOf, Spread, spread } from './spread';
-import { push, runJob, workflow } from './workflow';
+import { pull, push, runJob, source, workflow } from './workflow';
 
 const paths = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.test.ts')).map((name) => `/game/tests/${name.replaceAll('\\', '/')}`);
 const secondsIn = (part: readonly string[]): number => part.reduce((sum, path) => sum + secondsOf(path), 0);
@@ -40,10 +40,16 @@ describe('the tests on several machines', () => {
   });
 
   it('start with the slowest file, so none of these comes last and alone, and leave none out', async () => {
-    const sorted = await vitestOn().sort(paths);
+    const sorted = await vitestOn({ index: 1, count: 4 }).sort(paths);
     expect([...sorted].sort()).toEqual([...paths].sort());
     expect(sorted.map(secondsOf)).toEqual(paths.map(secondsOf).sort((a, b) => b - a));
     expect(secondsOf(sorted[0]!)).toBe(Math.max(...Object.values(SECONDS)));
+  });
+
+  it('keep the order of Vitest on a computer that runs all of them, which starts with what failed last', async () => {
+    const own = vi.spyOn(BaseSequencer.prototype, 'sort').mockImplementation(async (files) => [...files].reverse());
+    expect(await vitestOn().sort(paths)).toEqual([...paths].reverse());
+    own.mockRestore();
   });
 
   it('have a time only for files that exist', () => {
@@ -55,13 +61,26 @@ describe('the tests on several machines', () => {
     expect(config).toMatchObject({ test: { sequence: { sequencer: Spread } } });
     const parts = workflow.jobs['tests']?.strategy?.matrix['part'] ?? [];
     expect(parts).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`));
-    expect(parts).toHaveLength(4);
-    for (const part of parts) {
-      const { log } = runJob('tests', push('a'), 'npm() { echo "npm $*"; }', 'token', { matrix: { part } });
-      expect(log).toContain(`npm test -- --maxWorkers=100% --shard=${part}\n`);
-    }
     // One failure does not stop the others.
-    expect(workflow.jobs['tests']?.strategy?.['fail-fast']).toBe('false');
+    expect(workflow.jobs['tests']?.strategy).toEqual({ 'fail-fast': 'false', matrix: { part: ['1/4', '2/4', '3/4', '4/4'] } });
+    for (const part of parts) {
+      for (const github of [push('a'), pull(16, 'synchronize')]) {
+        const { ok, log } = runJob('tests', github, 'npm() { echo "npm $*"; }', 'token', { matrix: { part } });
+        expect([ok, log]).toEqual([true, `npm ci\nnpm test -- --maxWorkers=100% --shard=${part}\n`]);
+      }
+    }
+  });
+
+  it('fail their machine if one of them fails, and nothing hides that', () => {
+    expect(runJob('tests', push('a'), 'npm() { [ "$1" != test ]; }', 'token', { matrix: { part: '1/4' } }).ok).toBe(false);
+    expect(source).not.toContain('continue-on-error');
+  });
+
+  // Without this, a mistake that leaves out files could leave out this one too, and every check would pass.
+  it('are counted where nothing is divided', () => {
+    const build = (npm: string): ReturnType<typeof runJob> => runJob('build', push('a'), `npm() { ${npm}; }; npx() { :; }`);
+    expect(build('echo "npm $*"').log.split('\n').slice(0, 3)).toEqual(['npm ci', 'npm test -- checks', 'npm run build']);
+    expect(build('[ "$1" != test ]').ok).toBe(false);
   });
 });
 
