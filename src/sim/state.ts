@@ -171,8 +171,8 @@ export interface Feats {
   bitten: boolean;
   /** The Understudy hurt the rig since it woke up, with anything. */
   struck: boolean;
-  /** The Understudy landed on a charge of its own since it woke up. */
-  tricked: boolean;
+  /** How often the Understudy landed on a charge of its own since it woke up. */
+  tricked: number;
 }
 
 export type GameEvent =
@@ -409,7 +409,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false, bitten: false, struck: false, tricked: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false, bitten: false, struck: false, tricked: 0 },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },

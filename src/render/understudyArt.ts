@@ -160,7 +160,8 @@ export function drawUnderstudy(ctx: Ctx, g: Game, u: Understudy, time: number): 
   drawHinge(ctx, time, act.kind === 'whirl' || act.kind === 'leap');
   ctx.restore();
   if (act.kind === 'sign' && act.trick === 'bombs') drawHeld(ctx, time);
-  if (act.kind === 'bombs') drawHeld(ctx, time);
+  // After the last throw, its hands are empty.
+  if (act.kind === 'bombs' && act.count > 0) drawHeld(ctx, time);
   drawGuard(ctx, u, time);
   ctx.restore();
 }
