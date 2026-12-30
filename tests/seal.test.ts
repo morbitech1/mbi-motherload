@@ -109,6 +109,15 @@ describe('a text that is refused', () => {
     expect(await unseal(text.slice(0, 20))).toEqual(refused('damaged'));
   });
 
+  it('is cut off after another one, which can be an old save', async () => {
+    const [old, text] = [await seal(CONTENT), await seal({ ...CONTENT, noise: LETTERS })];
+    for (const link of ['', 'https://example.com/#save=']) {
+      for (const length of [text.length - 1, text.length - 43, text.lastIndexOf('.'), 24]) {
+        expect(await unseal(`${link}${old} ${link}${text.slice(0, length)}`), `${link} ${length} letters`).toEqual(refused('damaged'));
+      }
+    }
+  });
+
   it('has something added inside, wherever', async () => {
     const text = await seal(CONTENT);
     for (let i = 1; i < text.length; i++) {
@@ -131,7 +140,7 @@ describe('a text that is refused', () => {
     expect(await unseal(text.slice(0, text.lastIndexOf('.')))).toEqual(refused('damaged'));
     const dice = makeRng(5);
     const noise = Array.from({ length: 200 }, () => String.fromCharCode(...Array.from({ length: 1 + dice() * 300 }, () => 32 + dice() * 200)));
-    for (const foreign of ['', ' ', 'hello', '{}', 'null', JSON.stringify(CONTENT), btoa(JSON.stringify(CONTENT)), 'a.b.c', '#save=', ...noise]) {
+    for (const foreign of ['', ' ', 'hello', '{}', 'null', JSON.stringify(CONTENT), btoa(JSON.stringify(CONTENT)), 'a.b.c', '#save=', 'GH', 'GHOST', 'The boss GH1 is hard.', 'Look at GH and GHx.', ...noise]) {
       expect(await unseal(foreign), foreign).toEqual(refused('foreign'));
     }
   });

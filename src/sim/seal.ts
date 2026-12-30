@@ -75,14 +75,16 @@ export async function seal(content: unknown): Promise<string> {
 
 /**
  * Opens a sealed text, also in a link or among other words, and one that a message has broken into lines. What is around
- * it does not matter: its start and the length of its signature say where it begins and ends. If there are more, it takes the last.
+ * it does not matter: its start and the length of its signature say where it begins and ends. If there are more, it takes the last,
+ * and it opens none if the last one is cut off, because the one before it can be an old save.
  * Anyone can seal a short text that unpacks to a thousand times its length. With `most`, content of more characters counts as damaged.
  */
 export async function unseal(text: string, most?: number): Promise<Unsealed> {
   if (!canSeal()) return { kind: 'refused', fault: 'insecure' };
   const line = text.replace(/\s+/g, '');
-  const [, signed = '', version, packed = '', signature] = /^.*(GH(\d+)\.([\w-]+))\.([\w-]{43})/.exec(line) ?? [];
-  if (version === undefined) return { kind: 'refused', fault: /^GH|GH\d+\./.test(line) ? 'damaged' : 'foreign' };
+  const [, signed = '', version, packed = '', signature, after = ''] = /^.*(GH(\d+)\.([\w-]+))\.([\w-]{43})(.*)$/.exec(line) ?? [];
+  if (version === undefined) return { kind: 'refused', fault: /GH\d+\./.test(line) ? 'damaged' : 'foreign' };
+  if (/GH\d+\.[\w-]{20}/.test(after)) return { kind: 'refused', fault: 'damaged' };
   // It compares the texts, because the last letter of a signature has bits that its bytes do not show.
   if (await sign(signed) !== signature) return { kind: 'refused', fault: 'damaged' };
   if (Number(version) > VERSION) return { kind: 'refused', fault: 'newer' };

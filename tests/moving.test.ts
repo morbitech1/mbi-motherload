@@ -223,7 +223,7 @@ describe('the menu that exports', () => {
     copied.mockRejectedValue(new Error('denied'));
     for (const [key, name, label, value] of [['copy', 'code', 'Code', code], ['link', 'link', 'Link', linkTo(code)], ['copy', 'code', 'Code', code]] as const) {
       await copy(key);
-      await vi.waitFor(() => { expect(text('.bad')).toBe(`The browser did not copy it. Select the ${name} and copy it yourself.`); });
+      await vi.waitFor(() => { expect(text('.bad')).toBe(`The browser did not copy it. The ${name} is selected, so copy it yourself.`); });
       expect(document.querySelectorAll('#screen input')).toHaveLength(1);
       expect(field().closest('.roomy')?.contains(button(key))).toBe(true);
       // Nobody can see the button or press it, and it only keeps the room.

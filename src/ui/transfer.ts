@@ -123,8 +123,8 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
     file: `Look for ${name} in your downloads. To load it, select Transfer progress on the title of the other device.`,
     link: 'Copied. Open it on the other device. The game there asks before anything changes. Some chat apps cut long links, so send the file if it does not open.',
     code: 'Copied. On the title of the other device, select Transfer progress, then Load from another device, and paste it.',
-    linkByHand: 'The browser did not copy it. Select the link and copy it yourself.',
-    codeByHand: 'The browser did not copy it. Select the code and copy it yourself.',
+    linkByHand: 'The browser did not copy it. The link is selected, so copy it yourself.',
+    codeByHand: 'The browser did not copy it. The code is selected, so copy it yourself.',
   } as const;
   let shown: keyof typeof texts = 'start';
   const show = (next: keyof typeof texts): void => {

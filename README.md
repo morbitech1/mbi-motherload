@@ -188,12 +188,12 @@ You can take your run, echoes, upgrades, and achievements to another device, bro
 
 - A link is the address of the page with the save after `#save=`. Browsers do not send that part to a server, so no server gets the save from it. The page takes it out of the address before it asks, so a reload, a bookmark, or the Back button does not open the save again. If a run is on the screen, the page stores it first.
 - The history of the browser that opens a link may keep the whole link. If the browser shares its history with other devices, the link goes there too.
-- It does not matter what an app or a message puts around a link or a code, for example a bracket, a period, or more words. A code that is cut off or changed itself does not open.
+- It does not matter what an app or a message puts around a link or a code, for example a bracket, a period, or more words. If the code itself is cut off or changed, it does not open, and nothing changes.
 - Whoever has the link can open a copy of the save, as with the file and the code.
 - Browsers open links of this length, but many chat apps do not. Discord takes 2,000 characters in a message and Telegram 4,096. Desktop apps for Windows that are made with Electron open no link over 2,081. If a link does not open, send the file, or paste the whole link into the game.
-- The menu offers no link over 32,000 characters. On Windows, a program can hand no more than 32,767 to a browser. No save gets that long today.
+- The menu offers no link over 32,000 characters, because Windows does not open longer ones. No save gets that long today.
 - Some apps on a phone open links in a browser of their own, which has its own storage. The save is then only there. To avoid that, open the link in the browser that you play in.
-- The game opens only text that it has signed. If one character differs, it refuses the save and changes nothing. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
+- The game opens only text that it has signed. The key is part of the game's code, so this stops people from editing a save by hand, and not somebody who reads the code.
 - A run that ended on a device never opens there again. If you lose a run and then transfer your progress, the other device drops its copy of the run too.
 - A device refuses a copy of a run that is older than one it has already had. So if the save has the run on the device at a later point or after its end, a copy cannot bring back what was there before. The game says so before you replace anything.
 - Both rules only work on a device that knows better. There is no server, so a device that has not heard how a run went on or ended still opens an old copy of it.
