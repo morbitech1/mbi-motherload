@@ -12,7 +12,7 @@ You need Node.js 26 or later, 24.15 or later in the 24 line, or 22.22.2 or later
 
 To check a change, run `npm test` and `npm run build`. The build also checks types. GitHub runs both on every pull request and on `master`, with the Node.js version in `.nvmrc`.
 
-On GitHub, four machines share the tests, and the build runs next to them. The check **Types, build, and tests** passes only if all of them do, and nothing goes online without it. `tests/spread.ts` divides the test files so that the machines finish at about the same time. If a test file takes more than 10 seconds there, add it to the list in that file. If one takes longer than half of what a machine has to do, split it.
+On GitHub, four machines share the tests, and the build runs next to them. The check **Types, build, and tests** passes only if all of them do, and nothing goes online without it. `tests/spread.ts` divides the test files so that the machines finish at about the same time. If a new test file takes more than about 15 seconds there, add it to the list in that file. If one takes longer than half of what a machine has to do, split it.
 
 ## Publish the game
 

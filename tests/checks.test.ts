@@ -1,23 +1,35 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { TestSpecification, Vitest } from 'vitest/node';
 import config from '../vite.config';
-import { SECONDS, secondsOf, slowestFirst, Spread, spread } from './spread';
+import { SECONDS, secondsOf, Spread, spread } from './spread';
 import { push, runJob, workflow } from './workflow';
 
-const paths = readdirSync(import.meta.dirname).filter((name) => name.endsWith('.test.ts')).map((name) => `C:/game/tests/${name}`);
+const paths = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.test.ts')).map((name) => `/game/tests/${name.replaceAll('\\', '/')}`);
 const secondsIn = (part: readonly string[]): number => part.reduce((sum, path) => sum + secondsOf(path), 0);
 
+/** What Vitest asks for on one machine. It gives the files as objects, and only these parts of it count here. */
+function vitestOn(shard?: { readonly index: number; readonly count: number }): { shard(files: readonly string[]): Promise<string[]>; sort(files: readonly string[]): Promise<string[]> } {
+  const spreads = new Spread({ config: { shard } } as unknown as Vitest);
+  const ask = async (what: 'shard' | 'sort', files: readonly string[]): Promise<string[]> =>
+    (await spreads[what](files.map((moduleId) => ({ moduleId }) as TestSpecification))).map(({ moduleId }) => moduleId);
+  return { shard: (files) => ask('shard', files), sort: (files) => ask('sort', files) };
+}
+
 describe('the tests on several machines', () => {
-  it('all run, each on one of them', () => {
+  // If a file ran on no machine, each of them would still pass, and so would the last check.
+  it('all run, each on one of them', async () => {
     for (const count of [1, 2, 3, 4, 7]) {
-      const parts = spread(paths, count);
-      expect(parts).toHaveLength(count);
+      const parts = await Promise.all(Array.from({ length: count }, (_, i) => vitestOn({ index: i + 1, count }).shard(paths)));
       expect(parts.flat().sort()).toEqual([...paths].sort());
+      expect(parts.map((part) => part.length > 0)).not.toContain(false);
     }
+    expect(await vitestOn().shard(paths)).toEqual(paths);
   });
 
   it('go to the same machines whatever order the files come in, because each machine works that out on its own', () => {
-    expect(spread([...paths].reverse(), 4)).toEqual(spread(paths, 4));
+    const twice = [...paths, '/game/tests/bosses/keeper.test.ts', '/game/tests/ui/menu.test.ts'];
+    expect(spread([...twice].reverse(), 4)).toEqual(spread(twice, 4));
   });
 
   it('take about as long on each of the four, and no file alone takes longer than its share', () => {
@@ -27,9 +39,11 @@ describe('the tests on several machines', () => {
     expect(Math.max(...paths.map(secondsOf))).toBeLessThan(Math.min(...times) / 2);
   });
 
-  it('start with the slowest file, so none of these comes last and alone', () => {
-    const [first, second] = [...paths].sort(slowestFirst);
-    expect([first, second].map((path) => secondsOf(path!))).toEqual(Object.values(SECONDS).sort((a, b) => b - a).slice(0, 2));
+  it('start with the slowest file, so none of these comes last and alone, and leave none out', async () => {
+    const sorted = await vitestOn().sort(paths);
+    expect([...sorted].sort()).toEqual([...paths].sort());
+    expect(sorted.map(secondsOf)).toEqual(paths.map(secondsOf).sort((a, b) => b - a));
+    expect(secondsOf(sorted[0]!)).toBe(Math.max(...Object.values(SECONDS)));
   });
 
   it('have a time only for files that exist', () => {
