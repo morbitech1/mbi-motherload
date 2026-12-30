@@ -39,7 +39,11 @@ describe('no cheap way beats the Understudy', () => {
     expect(wins(fights)).toBeLessThanOrEqual(2);
     // Most of its health is still there. If its plate always came straight at the rig, they would get through more than half of it.
     expect(fights.reduce((sum, { left }) => sum + left, 0) / fights.length).toBeGreaterThan(0.6);
-    expect(winsOf({ ...STYLES.blind, hasKit: true }, 16)).toBeLessThanOrEqual(6);
+    expect(winsOf({ ...STYLES.blind, hasKit: true }, 16)).toBeLessThanOrEqual(3);
+  });
+
+  it('with all that practice gives, a driver who never looks at its feet and slams every time mostly loses, also if they use its roof whenever they can', () => {
+    expect(winsOf({ ...STYLES.slammer, misses: ['guard'], roof: 'always', hasKit: true }, 24)).toBeLessThanOrEqual(3);
   });
 
   it('a driver who does nothing loses, and so does one who only turns over', () => {

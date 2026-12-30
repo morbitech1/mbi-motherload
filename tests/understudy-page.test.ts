@@ -89,7 +89,7 @@ describe('the words of the radio, by touch', () => {
     find('#game').dispatchEvent(new PointerEvent(kind, { pointerId: 11, isPrimary: true, pointerType: 'touch', bubbles: true, cancelable: true, buttons: 1, ...at }));
   };
   /** The rig turns over, or falls back from the ceiling, and the claws are there. The camera shows the whole chamber. */
-  function meet(by: 'joypad' | 'finger', pull: 1 | -1): void {
+  function meet(by: 'joypad' | 'finger', pull: 1 | -1, age = 0.35): void {
     fitWindow(844, 390);
     silence();
     if (pull > 0) {
@@ -102,7 +102,7 @@ describe('the words of the radio, by touch', () => {
     tap('KeyQ'); // A key means that there is a keyboard.
     document.body.classList.add('touch');
     document.body.classList.toggle('joypad-away', by === 'finger');
-    playUntil(() => u.act.kind === 'cross' && u.act.age > 0.35, 1);
+    playUntil(() => u.act.kind === 'cross' && u.act.age > age, 1);
     expect(game.flip.pull).toBe(pull);
   }
   const isOver = (): boolean => u.act.kind !== 'cross' || game.rig.mercy > 0;
@@ -141,6 +141,23 @@ describe('the words of the radio, by touch', () => {
     playUntil(isOver, 3);
     expect(result()).toEqual(WON());
     expect(game.rig.y).toBeLessThan(y - 2);
+    point('pointerup', x, y);
+  });
+
+  it('a finger that the rig passes does not call a slam off that waits for its fall', () => {
+    meet('finger', -1, 0.05);
+    point('pointerdown', game.rig.x, game.rig.y - 4);
+    play(0.05);
+    point('pointerup', game.rig.x, game.rig.y - 4);
+    play(0.05);
+    expect([game.rig.press, game.rig.slamming]).toEqual(['new', false]);
+    // The rig already flies to that side, and passes close by the finger.
+    game.rig.vx = 2;
+    const [x, y] = [game.rig.x + 0.5, game.rig.y - 0.5];
+    point('pointerdown', x, y);
+    playUntil(() => game.rig.slamming, 1);
+    // It is behind the rig by then.
+    expect(game.rig.y).toBeLessThan(y - 1);
     point('pointerup', x, y);
   });
 
@@ -353,6 +370,13 @@ describe('messages in the fight', () => {
     }
   });
 
+  it.each([[320, true], [360, true], [390, false]] as const)('have smaller letters only on the narrowest phones: %i pixels wide', (width, isSmall) => {
+    fitWindow(width, 640);
+    document.body.classList.add('touch');
+    show();
+    for (const selector of ['#radio p', '#radio .radio-from']) expect(getComputedStyle(find(selector)).fontSize === '12px', selector).toBe(isSmall);
+  });
+
   it('are at their usual places again after it', () => {
     fitWindow(1280, 720);
     show();
@@ -361,6 +385,23 @@ describe('messages in the fight', () => {
     Object.assign(game.rig, { y: 50 });
     show();
     expect(placeOf('#toast')).not.toBe(inFight);
+  });
+
+  it('outside of the fight, on an upright phone, a hint goes right above the controls while the radio is below the gauges', () => {
+    fitWindow(390, 844);
+    document.body.classList.add('touch');
+    u.mode = 'asleep';
+    Object.assign(game.rig, { y: 50 });
+    show();
+    find('#banner').hidden = true;
+    const toast = find('#toast');
+    toast.classList.remove('hint');
+    expect([placeOf('#radio'), placeOf('#toast')].map((place) => place.slice(0, 10))).toEqual(['106px auto', '106px auto']);
+    toast.classList.add('hint');
+    expect(placeOf('#toast')).toMatch(/^auto 172px/);
+    find('#radio').hidden = true;
+    expect(placeOf('#toast')).toMatch(/^106px auto/);
+    toast.classList.remove('hint');
   });
 });
 

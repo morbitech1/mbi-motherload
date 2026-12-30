@@ -355,6 +355,91 @@ describe('when they meet in the air', () => {
   });
 });
 
+describe('what it makes of a driver who slams without a look at its feet', () => {
+  it('that is every slam in the air that does not hit its claws', () => {
+    for (const guard of ['plate', 'claws'] as const) {
+      // It slides to the left, and the rig goes to the right.
+      const { g, u } = cross(guard, {}, 20, true);
+      const events = play(g, () => ({ ...toward(g, 23.5), down: true }), () => u.act.kind !== 'cross');
+      expect([hurts(events), knocks(events), u.careless], guard).toEqual([[], [], true]);
+    }
+    const hit = cross('claws', { careless: true });
+    play(hit.g, () => ({ ...toward(hit.g, hit.u.x + hit.u.vx * 0.2), down: true }), () => isLying(hit.u));
+    expect(hit.u.careless).toBe(false);
+  });
+
+  it('it is over once they let a plate pass without a slam, and claws that pass change nothing', () => {
+    for (const [guard, before, after] of [['plate', true, false], ['claws', true, true], ['claws', false, false]] as const) {
+      const { g, u } = cross(guard, { careless: before }, 20, true);
+      play(g, () => toward(g, 39), () => u.act.kind !== 'cross');
+      expect(u.careless, `${guard}, ${before} before`).toBe(after);
+    }
+  });
+
+  it('it brings the plate more often then, and slides as before', () => {
+    const plates = (careless: boolean): readonly Extract<Act, { kind: 'cross' }>[] => Array.from({ length: 300 }, (_, seed) => {
+      const { g, u } = meet({ careless }, 20, seed + 1);
+      askFlip(g);
+      run(g, DT);
+      return u.act.kind === 'cross' && u.act.guard === 'plate' ? [u.act] : [];
+    }).flat();
+    expect(plates(false).length / 300).toBeLessThan(0.55);
+    const all = plates(true);
+    expect(all.length / 300).toBeGreaterThan(0.6);
+    // Nobody can count on a side.
+    for (const is of [(x: number) => x < 17.1, (x: number) => x > 22.9, Number.isNaN]) expect(all.filter(({ slideTo }) => is(slideTo ?? NaN)).length / all.length).toBeGreaterThan(0.25);
+  });
+
+  it('it lands beside their charge then, from every place, and on it otherwise', () => {
+    for (const x of [0.9, 3, 5, 20, WORLD.width - 5, WORLD.width - 0.9]) {
+      for (const slideTo of [null, x < 20 ? x + 4 : x - 4, x < 20 ? Math.max(1.5, x - 4) : Math.min(WORLD.width - 1.5, x + 4)]) {
+        for (const down of [true, false]) {
+          const { g, u, act } = cross('plate', {}, x);
+          Object.assign(act, { slideTo });
+          g.charges.push(mineAt(x));
+          const events = play(g, () => ({ down }), () => u.act.kind !== 'cross');
+          expect(knocks(events), `from column ${x} to ${slideTo}, slams: ${down}`).toEqual(down ? [] : ['mine']);
+        }
+      }
+    }
+  });
+});
+
+it('a rig that flies toward it and turns over in the air has as much time to get out of its way as any other', () => {
+  let early = 0;
+  for (const up of [0.7, 0.8, 0.9, 1, 1.1, 1.2]) {
+    for (let seed = 1; seed <= 6; seed++) {
+      /** The driver sees its feet after 0.3 seconds, and then goes to this side. */
+      const go = (side: 'left' | 'right'): readonly string[] => {
+        const { g, u } = meet({}, 20, seed);
+        run(g, up, { up: true });
+        askFlip(g);
+        run(g, DT);
+        const { act } = u;
+        if (act.kind !== 'cross') throw new Error('it did not turn over');
+        return hurts(play(g, () => ({ [side]: act.age > act.shows + 0.3 }), () => {
+          if (act.age < U.harmless && Math.abs(g.rig.y - u.y) < U.halfHeight) early += 1;
+          return u.act !== act;
+        }));
+      };
+      expect([go('left'), go('right')], `${up} s up, seed ${seed}`).toContainEqual([]);
+    }
+  }
+  // Some of them are there before its feet can hurt.
+  expect(early).toBeGreaterThan(100);
+});
+
+it('a rig that flies toward it and turns over in the air can still slam into its claws', () => {
+  for (const up of [0.4, 0.5, 0.6, 0.7]) {
+    const { g, u } = meet(nextGuard('claws'));
+    run(g, up, { up: true });
+    askFlip(g);
+    run(g, 2 * DT);
+    if (u.act.kind === 'cross') Object.assign(u.act, { slideTo: null });
+    expect(knocks(play(g, () => ({ down: true }), () => u.act.kind !== 'cross')), `${up} s up`).toEqual(['duel']);
+  }
+});
+
 describe('a charge that the driver leaves behind', () => {
   it('waits for it, goes off when it lands there, and knocks it over', () => {
     const { g, u } = cross('plate');
@@ -392,6 +477,17 @@ describe('a charge that the driver leaves behind', () => {
     }
   });
 
+  it('works from a corner too, where it slides the farthest', () => {
+    for (const [x, dir] of [[2, 1], [WORLD.width - 2, -1]] as const) {
+      for (const meets of U.meetSeconds) {
+        const { g, u, act } = cross('claws', {}, x);
+        Object.assign(act, { slideTo: x + dir * U.cornerSlide[1], meets });
+        g.charges.push(mineAt(x));
+        expect(knocks(play(g, () => ({}), () => u.act.kind !== 'cross')), `from column ${x}, they meet after ${meets} s`).toEqual(['mine']);
+      }
+    }
+  });
+
   it('works if it lies within 1.6 tiles of where the Understudy lands, and not farther away', () => {
     for (const [far, how] of [[1.45, ['mine']], [1.75, []], [-1.45, ['mine']], [-1.75, []]] as const) {
       const { g } = cross('plate');
@@ -410,7 +506,10 @@ describe('a charge that the driver leaves behind', () => {
       if (u.act.kind === 'down') times.push(u.act.left);
     }
     expect(times[0]).toBeCloseTo(U.mineSeconds, 1);
-    expect(times[1]).toBeCloseTo(U.mineSeconds * U.fooledShare, 1);
+    // The second one is hardly more than half as good, and from the fourth one on, there is no time to come over.
+    expect(times[1]).toBeCloseTo(3.74, 1);
+    expect(times[2]).toBeCloseTo(2.06, 1);
+    expect(times[3]).toBeCloseTo(1.8, 1);
     expect(times.at(-1)).toBeCloseTo(U.leastDown, 1);
   });
 
@@ -581,6 +680,17 @@ describe('what it does from its own side', () => {
       expect(g.playTime - start).toBeCloseTo(U.bombLies, 1);
       expect(events.some((e) => e.kind === 'bombBurst')).toBe(true);
       expect(hurts(events)).toEqual(off === 0 ? [`bomb ${U.bombDamage}`] : []);
+    }
+  });
+
+  it('throws its charges, so they are on the other side after about a second, whichever way it stands', () => {
+    for (const pull of [1, -1] as const) {
+      const { g, u } = meet({ act: { kind: 'bombs', count: 1, next: 0 }, way: pull > 0 ? -1 : 1, y: standsAt(pull > 0 ? -1 : 1), rigWay: pull });
+      Object.assign(g.flip, { pull, left: pull < 0 ? 5 : 0, by: 'driver' });
+      run(g, DT);
+      const start = g.playTime;
+      play(g, () => ({}), () => u.bombs[0]?.on === pull);
+      expect(g.playTime - start).toBeLessThan(1.1);
     }
   });
 
@@ -977,7 +1087,7 @@ describe('a save in the fight with the Understudy', () => {
 
   it('goes on exactly as it was, from every moment', () => {
     const seen = new Set<string>();
-    for (const [seed, style, hp] of [[1, STYLES.quick, 600], [2, { ...STYLES.quick, hasKit: true }, 1_000], [3, STYLES.ordinary, 600], [4, { ...STYLES.quick, misses: ['whirl'] }, 600]] as const) {
+    for (const [seed, style, hp] of [[1, STYLES.quick, 600], [2, { ...STYLES.quick, hasKit: true }, 1_000], [3, STYLES.ordinary, 600], [4, { ...STYLES.quick, misses: ['whirl'] }, 600], [5, STYLES.slammer, 1_000]] as const) {
       const g = enterUnderstudy(seed, 4);
       const u = understudyOf(g);
       u.hp = hp;
@@ -991,7 +1101,7 @@ describe('a save in the fight with the Understudy', () => {
           ...(act.kind === 'leap' && act.isDone ? ['done'] : []),
           ...(act.kind === 'mirror' && act.left < 0 ? ['waits'] : []),
           ...u.rocks.map(({ dust, isTorn }) => (isTorn ? 'torn' : dust > 0 ? 'dust' : 'rock')), ...u.bombs.map(({ on }) => (on === null ? 'in the air' : 'on the ground')),
-          ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(u.calm > 0 ? ['calm'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
+          ...(g.charges.length > 0 ? ['charge'] : []), ...(u.since < 0 ? ['twice'] : []), ...(u.fooled > 0 ? ['fooled'] : []), ...(u.calm > 0 ? ['calm'] : []), ...(u.careless ? ['careless'] : []), ...(g.flip.pull < 0 ? ['turned'] : []),
         ];
         const fresh = names.filter((name) => !seen.has(name));
         if (fresh.length === 0) return;
@@ -1012,7 +1122,7 @@ describe('a save in the fight with the Understudy', () => {
     }
     for (const name of [
       'wake', 'mirror', 'sign', 'rocks', 'bombs', 'dash', 'cross', 'claws', 'plate', 'falls', 'outdone', 'whirl', 'real', 'false', 'leap', 'done', 'rev', 'charge', 'spent', 'flung', 'down',
-      'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'calm', 'turned',
+      'waits', 'dust', 'rock', 'torn', 'in the air', 'on the ground', 'twice', 'fooled', 'calm', 'careless', 'turned',
     ]) expect(seen, name).toContain(name);
   });
 
