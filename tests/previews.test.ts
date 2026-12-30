@@ -28,7 +28,7 @@ describe('the workflow', () => {
   });
 
   it.each(['opened', 'reopened', 'synchronize'])('checks and previews a pull request that is %s', (action) => {
-    expect(jobsFor(pull(16, action))).toEqual(['checks', 'preview']);
+    expect(jobsFor(pull(16, action))).toEqual(['build', 'tests', 'checks', 'preview']);
   });
 
   it('only cleans up when a pull request closes, merged or not', () => {
@@ -37,7 +37,7 @@ describe('the workflow', () => {
   });
 
   it('checks and publishes a push to master', () => {
-    expect(jobsFor(push('a'))).toEqual(['checks', 'publish']);
+    expect(jobsFor(push('a'))).toEqual(['build', 'tests', 'checks', 'publish']);
   });
 
   it('stops a preview that is on its way when its pull request is merged', () => {
@@ -77,7 +77,9 @@ describe('the rights in the workflow', () => {
   it('lets only the two jobs with a comment write, and only to pull requests', () => {
     expect(workflow.permissions).toEqual({});
     expect(Object.fromEntries(Object.entries(workflow.jobs).map(([name, job]) => [name, job.permissions]))).toEqual({
-      checks: { contents: 'read' },
+      build: { contents: 'read' },
+      tests: { contents: 'read' },
+      checks: {},
       publish: { contents: 'read' },
       preview: { contents: 'read', 'pull-requests': 'write' },
       'clean-up': { contents: 'read', 'pull-requests': 'write' },
@@ -122,34 +124,27 @@ const onlyNodeVersion = [
   ['actions/setup-node', { 'node-version-file': '.nvmrc' }],
 ];
 
-describe('the checks', () => {
-  it('run the tests on both processors, because one at a time takes too long', () => {
-    const { log } = runJob('checks', push('a'), 'npm() { echo "npm $*"; }; npx() { :; }');
-    expect(log).toContain('npm test -- --maxWorkers=100%');
-  });
-});
-
 describe('the built files', () => {
-  const check = (github: Run, npm = ':'): ReturnType<typeof runJob> => runJob('checks', github, `npm() { ${npm}; }; npx() { :; }`);
+  const build = (github: Run, npm = ':'): ReturnType<typeof runJob> => runJob('build', github, `npm() { ${npm}; }; npx() { :; }`);
   const files = { name: 'game', path: 'dist', 'if-no-files-found': 'error', 'retention-days': '7', overwrite: 'true' };
 
   it('get enough time on a busy computer', ({ task }) => {
     expect(task.timeout).toBe(30_000);
   });
 
-  it('go from the checks to the preview', () => {
-    expect(check(pull(16, 'opened')).actions.at(-1)).toEqual(['actions/upload-artifact', files]);
+  it('go from the build to the preview', () => {
+    expect(build(pull(16, 'opened')).actions.at(-1)).toEqual(['actions/upload-artifact', files]);
     expect(preview('echo open b').actions).toEqual([...onlyNodeVersion, ['actions/download-artifact', { name: files.name, path: 'site' }]]);
   });
 
   // GitHub builds a pull request as it would be after the merge, and that commit is on no branch. Nobody could look it up later.
-  it.each([['checks', pull(16, 'opened'), 'b'], ['checks', push('a'), 'a'], ['publish', push('a'), 'a']] as const)('of the job %s know the commit that a report has to name', (job, github, commit) => {
+  it.each([['build', pull(16, 'opened'), 'b'], ['build', push('a'), 'a'], ['publish', push('a'), 'a']] as const)('of the job %s know the commit that a report has to name', (job, github, commit) => {
     const { log } = runJob(job, github, 'npm() { echo "npm $* for $VITE_COMMIT"; }; npx() { :; }; gh() { echo "$GITHUB_SHA"; }');
     expect(log.split('\n')).toContain(`npm run build for ${commit}`);
   });
 
-  it.each([['of a push', push('a'), ':'], ['when a test fails', pull(16, 'opened'), '[ "$1" != test ]']])('are not handed over %s', (_, github, npm) => {
-    expect(check(github, npm).actions.map(([action]) => action)).toEqual(['actions/checkout', 'actions/setup-node']);
+  it.each([['of a push', push('a'), ':'], ['when the types are wrong', pull(16, 'opened'), '[ "$1" != run ]']])('are not handed over %s', (_, github, npm) => {
+    expect(build(github, npm).actions.map(([action]) => action)).toEqual(['actions/checkout', 'actions/setup-node']);
   });
 });
 
