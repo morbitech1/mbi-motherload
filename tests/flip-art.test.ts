@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { FLIP, RIG } from '../src/config';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { Effects } from '../src/render/fx';
 import { drawRig } from '../src/render/rigArt';
 import { Scene } from '../src/render/scene';
@@ -8,7 +9,7 @@ import { askFlip } from '../src/sim/flip';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { look } from '../src/sim/sight';
 import type { Charge, Game, GameEvent } from '../src/sim/state';
-import { plainGame, putInCell, run } from './helpers';
+import { bossAt, plainGame, putInCell, run } from './helpers';
 import { contextOf, recordDrawing, type Call } from './recorder';
 import { enterUnderstudy } from './understudyPilot';
 
@@ -91,6 +92,16 @@ describe('words at the rig', () => {
       expect(Math.max(...seen.map(Math.abs))).toBeLessThan(3);
       // In the chamber they stay below the ceiling, because the health bar of the boss is right above it.
       if (g.boss.mode === 'fighting') expect(Math.min(...seen) + g.rig.y).toBeGreaterThan(CEILING);
+    }
+  });
+
+  it('are above it in the chamber of every other boss, because the view goes higher there', () => {
+    for (const kind of BOSS_KINDS.filter((k) => k !== 'understudy')) {
+      const g = plainGame(1, bossAt(kind));
+      g.boss.mode = 'fighting';
+      Object.assign(g.rig, { x: 20, y: CEILING + RIG.halfHeight });
+      Object.assign(g.flip, { pull: -1 });
+      expect(Math.max(...rows(g, [{ kind: 'flipStopped', why: 'Not enough fuel' }]).flat()), kind).toBeLessThan(-RIG.halfHeight);
     }
   });
 

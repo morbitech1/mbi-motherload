@@ -492,10 +492,11 @@ describe('where it lands', () => {
     if (way > 0) askFlip(g);
     run(g, 2 * DT);
     expect([u.act.kind, u.way]).toEqual(['cross', way > 0 ? -1 : 1]);
-    const events = play(g, () => ({}), () => u.act.kind !== 'cross');
+    let fastest = 0;
+    const events = play(g, () => ({}), () => { if (u.act.kind === 'cross') fastest = Math.max(fastest, Math.abs(u.vx)); return u.act.kind !== 'cross'; });
     expect(u.way).toBe(way);
     const { x: column } = events.find((e) => e.kind === 'understudyLanded')!;
-    return { column, knocks: knocks(events), wasted: wasted(events) };
+    return { g, u, column, fastest, knocks: knocks(events), wasted: wasted(events) };
   }
   /** Its middle does not get closer to the walls than this. */
   const [FIRST, LAST] = [1.5, WORLD.width - 1.5];
@@ -508,6 +509,26 @@ describe('where it lands', () => {
         for (const off of [-3, 0, 3]) {
           for (const guard of ['claws', 'plate'] as const) expect(lands(x, [], { way, off, guard, wary: false }).column, `from ${x}, ${way}, ${off} tiles beside, ${guard}`).toBeCloseTo(Math.min(LAST, Math.max(FIRST, x)), 6);
         }
+      }
+    }
+  });
+
+  it('it stops there, also at a wall and after a long way back, and then it follows the rig as always', () => {
+    for (const x of COLUMNS) {
+      for (const off of [0, 3, -10, 10, -20, 20]) {
+        const where = `from ${x}, ${off} tiles beside`;
+        const { g, u, column, fastest } = lands(x, [], { off, wary: false });
+        expect(u.vx, where).toBeCloseTo(0, 6);
+        // It does not push against the wall either.
+        if (Math.abs(off) <= 3) expect(fastest, where).toBeLessThan(U.slideSpeed + U.backSpeed);
+        // On its way back it can hit the rig, and that throws the rig aside.
+        Object.assign(g.rig, { x: column, vx: 0 });
+        run(g, 0.3);
+        expect(Math.abs(u.x - column), where).toBeLessThan(0.05);
+        const dir = x < 20 ? 1 : -1;
+        g.rig.x = column + dir * 6;
+        run(g, 0.5);
+        expect((u.x - column) * dir, where).toBeGreaterThan(1.5);
       }
     }
   });
@@ -1048,6 +1069,16 @@ describe('half beaten', () => {
     expect(u.act).toMatchObject({ kind: 'whirl', isFalse: false });
     play(g, () => ({}), () => u.act.kind === 'mirror');
     expect(u.way).toBe(-1);
+  });
+
+  it('it does not look where it lands then, also if a charge has taught it to', () => {
+    for (const wary of [false, true]) {
+      const { g, u } = meet({ hp: HALF - 1, wary, act: { kind: 'whirl', left: 0.3, isFalse: false } });
+      g.charges.push(mineAt(20, { fuse: 9 }));
+      expect(knocks(play(g, () => ({}), () => u.way === 1 && u.act.kind !== 'leap')), `wary: ${wary}`).toEqual(['mine']);
+      // It did not learn that from claws.
+      expect(u.wary).toBe(wary);
+    }
   });
 
   it('a turn against its leap does not stop it: it hits a rig in its way, and its roof does not open', () => {

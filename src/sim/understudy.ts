@@ -209,8 +209,8 @@ export interface Understudy extends BossState {
   careless: boolean;
   /**
    * It landed on a charge after its feet had shown claws. A driver can leave one there without a look at its feet, for example
-   * from a corner, where it slides away. So that works once, and then it looks where it lands, whatever its feet show, until a
-   * slam hits its claws. If they had shown the plate, it learns nothing: to leave a charge and keep away is right then.
+   * from a corner, where it slides away. So that works once. After that, it looks where it lands when the driver turns over,
+   * whatever its feet show, until a slam hits its claws. If they had shown the plate, it learns nothing: to leave a charge and keep away is right then.
    */
   wary: boolean;
   trick: Habit<Trick>;
@@ -380,7 +380,7 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
   if (now && now !== before) g.events.push({ kind: 'bossWindup', attack: now });
 
   if (act.age > act.meets + U.passSeconds) {
-    const x = landing(g, u, act.goal);
+    const x = within(landing(g, u, act.goal));
     // It is faster if it would not get there in time. A charge can lie on the way.
     u.vx = steer(u, x, Math.max(U.backSpeed, Math.abs(x - u.x) / Math.max(dt, landsIn(u))), dt);
   } else if (now && act.slideTo !== null) u.vx = steer(u, act.slideTo, U.slideSpeed, dt);
@@ -392,7 +392,12 @@ function stepCross(g: Game, u: Understudy, act: Extract<Act, { kind: 'cross' }>,
     act.falls = true;
     Object.assign(u, { way: -u.way, vy: 0 });
   }
-  if (act.falls && fall(u, dt)) { touchDown(g, u); return; }
+  if (act.falls && fall(u, dt)) {
+    // It stops there. After a long way back it is fast, and it would slide on.
+    u.vx = 0;
+    touchDown(g, u);
+    return;
+  }
   // A rig that already flew toward it gets there before anybody could read its feet. Until it lets go, only a slam counts.
   if (act.age >= U.harmless && (act.falls || rig.slamming) && isTouching(g, u)) meet(g, u, U.duelDamage);
 }
