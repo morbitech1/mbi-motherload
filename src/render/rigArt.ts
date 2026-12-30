@@ -225,6 +225,61 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
 }
 
 /**
+ * What is left of a turn, as a ring around the rig that gets shorter. In the last second it is thick and red, and
+ * arrows show where the rig falls next. The place of the rig is its middle.
+ */
+export function drawTurnClock(ctx: Ctx, { x, y }: { readonly x: number; readonly y: number }, share: number, isEnding: boolean, time: number): void {
+  const blink = isEnding && Math.sin(time * 19) < 0;
+  const color = isEnding ? '#ff6a5b' : '#f2b14a';
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [width, style] of [[isEnding ? 0.16 : 0.1, INK], [isEnding ? 0.1 : 0.05, blink ? CREAM : color]] as const) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.74, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, share));
+    ctx.lineWidth = width;
+    ctx.strokeStyle = style;
+    ctx.stroke();
+  }
+  for (let i = 0; isEnding && i < 3; i++) {
+    const top = 0.98 + i * 0.26 + (time * 2.4 % 1) * 0.12;
+    for (const [width, style] of [[0.17, INK], [0.09, blink ? CREAM : color]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(-0.22, top);
+      ctx.lineTo(0, top + 0.17);
+      ctx.lineTo(0.22, top);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = style;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawSlamArrow(ctx: Ctx, y: number, glow: string): void {
+  for (const [width, color] of [[0.15, INK], [0.08, glow]] as const) {
+    ctx.beginPath();
+    ctx.moveTo(-0.2, y - 0.1);
+    ctx.lineTo(0, y + 0.06);
+    ctx.lineTo(0.2, y - 0.1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+}
+
+/** The first arrow of a slam, for a driver who has to push once more. It blinks, and the ballast is still in. */
+export function drawFaintArrow(ctx: Ctx, time: number): void {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = time * 6 % 1 < 0.6 ? 0.75 : 0.25;
+  drawSlamArrow(ctx, 0.62, '#ffc14d');
+  ctx.restore();
+}
+
+/**
  * The ballast that hangs out under the rig while it slams. Each arrow stands for a row that will break, and all of it
  * is white once the fall is long enough to smash a shelf.
  */
@@ -251,17 +306,6 @@ export function drawBallast(ctx: Ctx, rows: number, smashes: boolean, time: numb
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.04;
   ctx.stroke();
-  for (let i = 0; i < rows; i++) {
-    const y = 0.72 + i * 0.24 + Math.sin(time * 14) * 0.03;
-    for (const [width, color] of [[0.15, INK], [0.08, glow]] as const) {
-      ctx.beginPath();
-      ctx.moveTo(-0.2, y - 0.1);
-      ctx.lineTo(0, y + 0.06);
-      ctx.lineTo(0.2, y - 0.1);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.stroke();
-    }
-  }
+  for (let i = 0; i < rows; i++) drawSlamArrow(ctx, 0.72 + i * 0.24 + Math.sin(time * 14) * 0.03, glow);
   ctx.restore();
 }

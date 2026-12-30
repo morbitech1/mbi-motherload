@@ -56,7 +56,7 @@ describe('the health bar of the Keeper', () => {
       const k = keeperOf(game);
       const { hp } = k;
       k.braced = 0;
-      game.charges.push({ x: k.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, seenBelow: FLOOR });
+      game.charges.push({ x: k.x, y: FLOOR - RIG.halfHeight, vy: 0, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0.01, on: null, seenBelow: FLOOR });
       play(0.1);
       expect(k.hp).toBeLessThan(hp);
     };

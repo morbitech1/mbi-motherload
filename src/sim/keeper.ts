@@ -2,7 +2,7 @@ import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { signId } from '../data/radio';
 import { approach, clamp, pick } from '../util';
-import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
+import { blastGap, CEILING, fallSeconds, FLOOR, flying, hasLeft, isInArena, sinkSeconds, touches, type BlastHit, type Body, type BossState, type Danger, type Platform } from './arena';
 import { hitRig, partValue, win, type Game, type Rig } from './state';
 
 export const KEEPER = {
@@ -205,7 +205,7 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
   const spines = (side: Side | undefined, left: number): void => {
     if (!isOverSpines(g, k, side)) return;
     const above = aboveSpines(g, k, side);
-    const fall = rig.onBoss || above <= 0 ? 0 : fallSeconds(above, rig.vy, RIG.gravity);
+    const fall = rig.onBoss ? 0 : sinkSeconds(g, above);
     dangers.push({ x: rig.x, y: back, soon: Math.max(left, fall), what: attack });
   };
   /** It carries a rig on its back, and hits one above it on the way up. The wave comes when it is down again. */
@@ -248,7 +248,7 @@ export function keeperDangers(g: Game, k: Keeper): readonly Danger[] {
     const ahead = (rig.x - wave.x) * wave.dir;
     const soon = Math.max(0, ahead) / WAVE_SPEED;
     // It only hits a rig that is down there by then.
-    const isDown = fallSeconds(FLOOR - 0.65 - rig.y - RIG.halfHeight, rig.vy, RIG.gravity) <= soon + 0.2;
+    const isDown = sinkSeconds(g, FLOOR - 0.65 - rig.y - RIG.halfHeight) <= soon + 0.2;
     if (ahead > -0.7 && soon <= wave.left && isDown) dangers.push({ x: wave.x, y: FLOOR - 0.35, soon, what: wave });
   }
   for (const rock of k.rocks) {
@@ -396,7 +396,7 @@ function release(g: Game, k: Keeper, attack: Windup): Attack {
     case 'leap': {
       // A rig that is about to touch down counts as one that stands there.
       const gap = k.y - KEEPER.halfHeight - rig.y - RIG.halfHeight;
-      return { kind: 'leap', vy: -LEAP_SPEED, ridden: rig.onBoss || (isOverBack(g, k) && gap < 0.4 && rig.vy >= 0) };
+      return { kind: 'leap', vy: -LEAP_SPEED, ridden: rig.onBoss || (g.flip.pull > 0 && isOverBack(g, k) && gap < 0.4 && rig.vy >= 0) };
     }
     case 'spines':
       return { kind: 'spines', left: SPINES_OUT, ...(attack.side && { side: attack.side }) };

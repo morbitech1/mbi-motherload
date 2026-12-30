@@ -1927,6 +1927,18 @@ describe('the joypad steps back', () => {
     expect(find('#toast').classList.contains('hint')).toBe(false);
   });
 
+  it('and stops saying that once the joypad is back, also if another message is there', () => {
+    steer(3);
+    expect(find('#toast').textContent).toBe('Tap the small joypad to get it back');
+    tap('KeyM', 2);
+    touchScreen();
+    expect(find('#toast').textContent).toBe('Sound on');
+    tapOn(back());
+    expect(joypadIsAway()).toBe(false);
+    pass(2.5);
+    expect(isShown('#toast')).toBe(false);
+  });
+
   it('and says that only after a warning that is on the screen, which can save the run', () => {
     steer(2);
     pass(2);

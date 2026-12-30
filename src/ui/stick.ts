@@ -1,4 +1,4 @@
-import { NO_INPUT, type Controls } from '../sim/state';
+import { NO_INPUT, type Controls, type Pull } from '../sim/state';
 import { h, onPress } from './dom';
 import { controlIcon, type ControlIcon } from './icons';
 import { MAX_SLIP } from './touch';
@@ -26,13 +26,14 @@ const DOWN = 42;
 /**
  * Turns the thumb's position into the same controls as the arrow keys. Up and sideways work together,
  * to fly at an angle. Down works alone, so a thumb that slips a little while driving never starts a dig.
+ * y grows toward the feet of the rig. In the middle, the thumb has let go.
  */
 export function stickControls(x: number, y: number): Controls {
   if (Math.hypot(x, y) < MIDDLE) return NO_INPUT;
   const fromUp = Math.abs(Math.atan2(x, -y)) * (180 / Math.PI);
-  if (fromUp > 180 - DOWN) return { ...NO_INPUT, down: true };
+  if (fromUp > 180 - DOWN) return { ...NO_INPUT, down: true, byScreen: true };
   const sideways = fromUp > UP_ONLY;
-  return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP, down: false };
+  return { left: sideways && x < 0, right: sideways && x > 0, up: fromUp < UP, down: false, byScreen: true };
 }
 
 /** The joypad for touchscreens. A short tap in its middle does what E does on a keyboard. */
@@ -48,7 +49,8 @@ export class Stick {
   /** Where they were when this tap began, or where they went down after that. */
   private othersFrom = new Map(this.others);
 
-  constructor(private readonly onMove: (controls: Controls) => void, onTap: () => void) {
+  /** The driver pushes the thumb where the rig should go, so on the ceiling, up and down swap. */
+  constructor(private readonly onMove: (controls: (pull: Pull) => Controls) => void, onTap: () => void) {
     this.offer(null);
     onPress(this.knob, onTap);
     onPress(this.label, onTap);
@@ -118,7 +120,7 @@ export class Stick {
     const { tapFrom } = this;
     const slip = tapFrom ? Math.hypot(e.clientX - tapFrom.x, e.clientY - tapFrom.y) : 0;
     if (slip > MAX_SLIP || Math.hypot(x, y) >= MIDDLE) this.tapFrom = null;
-    this.onMove(stickControls(x, y));
+    this.onMove((pull) => stickControls(x, y * pull));
   }
 
   get isHeld(): boolean { return this.finger !== null; }
@@ -135,6 +137,6 @@ export class Stick {
     this.finger = null;
     this.tapFrom = null;
     this.knob.style.transform = '';
-    this.onMove(NO_INPUT);
+    this.onMove(() => NO_INPUT);
   }
 }

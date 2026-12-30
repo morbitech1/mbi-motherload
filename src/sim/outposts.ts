@@ -28,12 +28,13 @@ export function outpostSide(o: Outpost): string {
 
 /** Why an outpost cannot stand where the rig is, or null if it can. */
 export function outpostProblem(g: Game): string | null {
-  const { rig, world } = g;
+  const { rig, world, flip } = g;
   const x = Math.floor(rig.x);
   const row = Math.floor(rig.y);
   if (row < OUTPOST.minRow) return `Outposts work from ${(OUTPOST.minRow + 1) * WORLD.metersPerRow} m down`;
   if (row > OUTPOST.maxRow) return 'Too close to the chamber';
   if (!rig.grounded || rig.onBoss || rig.action.kind !== 'free') return 'Stand still on the ground first';
+  if (flip.pull < 0) return 'Not on the ceiling. It would fall';
   if (g.outposts.some((o) => Math.hypot(o.x - x, o.row - row) < OUTPOST.spacing)) return 'Too close to another outpost';
   // The floor gets sealed. That would close the shaft next to a ledge, or bury what is there for good.
   const below = tileOf(getCell(world, x, row + 1)).kind;
@@ -55,8 +56,8 @@ export const isOutpostCell = (g: Game, x: number, y: number): boolean => g.outpo
 export type Gate = { readonly kind: 'pad' } | { readonly kind: 'outpost'; readonly outpost: Outpost };
 
 export function gateAt(g: Game): Gate | null {
-  const { rig } = g;
-  if (!rig.grounded || rig.action.kind !== 'free' || g.outposts.length === 0) return null;
+  const { rig, flip } = g;
+  if (!rig.grounded || flip.pull < 0 || rig.action.kind !== 'free' || g.outposts.length === 0) return null;
   if (rig.y < 0) return Math.abs(rig.x - WORLD.spawnX) <= WORLD.padWidth / 2 ? { kind: 'pad' } : null;
   const outpost = g.outposts.find((o) => o.x === Math.floor(rig.x) && o.row === Math.floor(rig.y));
   return outpost ? { kind: 'outpost', outpost } : null;

@@ -419,7 +419,7 @@ describe('the words about Dead weight', () => {
   it.each([[0, 0], [1, 1], [2, 1], [3, 1], [6, 1]])('come over the radio in a run with boss %d that is older than the move, times %d', (bossNumber, times) => {
     start(14, bossNumber);
     placeRig(game, 20, -RIG.halfHeight);
-    game.radioLog.push('start', 'splinter', 'tooth');
+    game.radioLog.push('start', 'splinter', 'tooth', 'hinge');
     reload();
     expect(heard('continue', READ)).toEqual(times > 0 ? [expect.stringMatching(TOLD)] : []);
     reload('kill');

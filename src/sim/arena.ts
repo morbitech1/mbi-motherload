@@ -24,7 +24,7 @@ export interface BossState {
   blasted: number;
 }
 
-/** A place on a boss where the rig can stand and drill. */
+/** A place on a boss where the rig can stand and drill. `top` is the row under its feet, so for a rig that falls up it is the lower side of the boss. */
 export interface Platform { readonly left: number; readonly right: number; readonly top: number }
 /** All of something solid, seen from the side. */
 export interface Body extends Platform { readonly bottom: number }
@@ -72,6 +72,10 @@ export function flying({ rig }: Game, what: { readonly x: number; readonly y: nu
 /** Seconds that a fall of so many rows takes. */
 export const fallSeconds = (rows: number, vy: number, gravity: number): number =>
   rows <= 0 ? 0 : (Math.sqrt(vy ** 2 + 2 * gravity * rows) - vy) / gravity;
+
+/** Seconds until a rig with its engine off is so many rows further down. One that falls up has to fall back first. */
+export const sinkSeconds = ({ rig, flip }: Game, rows: number): number =>
+  (flip.pull > 0 ? fallSeconds(rows, rig.vy, RIG.gravity) : rows <= 0 ? 0 : flip.left + fallSeconds(rows, 0, RIG.gravity));
 
 /** How far a blast is outside of something this large, by the longer side of the way. */
 export function blastGap(x: number, y: number, at: Body): number {

@@ -315,8 +315,8 @@ describe('the press for a charge', () => {
     expect([g.cut.wait, g.cut.asked, isCharging(g)]).toEqual([0, 0, false]);
   });
 
-  it('during a dig counts if the dig ends within half a second', () => {
-    for (const [before, counts] of [[0.4, true], [0.6, false]] as const) {
+  it('during a dig counts when the dig ends', () => {
+    for (const before of [0.4, 0.9]) {
       const g = ready(0);
       setCell(g.world, COLUMN, ROW + 1, CELL.soil);
       until(g, () => g.rig.action.kind === 'digging', { down: true });
@@ -328,8 +328,8 @@ describe('the press for a charge', () => {
       until(g, () => g.rig.action.kind !== 'digging');
       run(g, 0.5);
       // It goes on in the row that the dig has opened.
-      expect(openIn(g, ROW + 1).length).toBe(counts ? 5 : 1);
-      expect(g.cut.wait > 0).toBe(counts);
+      expect(openIn(g, ROW + 1)).toHaveLength(5);
+      expect(g.cut.wait).toBeGreaterThan(0);
     }
   });
 

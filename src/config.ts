@@ -41,6 +41,15 @@ export const SLAM = {
   maxRows: 3,
   /** After a fall this long, a shelf breaks that is one kind too hard for the drill. */
   smashFall: 12,
+  /**
+   * On a touchscreen, it takes two pushes toward the ceiling of the mine. The second one counts for so many seconds after
+   * the thumb has let go, but not before the rig has fallen far enough.
+   */
+  twice: 0.9,
+  /** The arrow that asks for it has to blink for so many seconds first, or the slam would come without a warning. */
+  blink: 0.15,
+  /** The arrow goes this much sooner. A finger needs that long until the game knows that it is no pinch. */
+  tooLate: 0.1,
   /** How fast the rig drops into the hole that it made. With this, three rows are still a soft landing. */
   sinkSpeed: 2,
   /** How fast it comes back up from a bell that hangs. */
@@ -56,8 +65,28 @@ export const CUT = {
   wait: 8,
   /** How much of the fuel of the drill it takes. With all of it, a trip with the move brings home less than one without. */
   fuel: 0.5,
-  /** A press counts for so many seconds, because a dig or the wait can be about to end. */
+  /** A press counts for so many seconds, because the wait can be about to end. During a dig, it counts until that ends. */
   remember: 0.5,
+} as const;
+
+/** Q below ground turns gravity over for the rig and for everything loose. See `flip`. */
+export const FLIP = {
+  /** Seconds that the rig falls up. */
+  seconds: 5,
+  /** For so many seconds before the end, signs and a sound say that the rig falls back. */
+  warn: 1,
+  /** Seconds from the end of that to the next time. */
+  wait: 20,
+  /** A boss can turn gravity over for longer than the driver, but no longer than this. */
+  longest: 60,
+  /** What it burns, as a multiple of what the engine burns to fly. */
+  fuel: 2,
+  /** The same as for Short cut. */
+  remember: 0.5,
+  /** A driver often presses twice when nothing happens at once. So a press does not end a turn that they began less than so many seconds ago. */
+  sure: 0.4,
+  /** Out of the ground the rig is no faster than this, so the drop back to the ground alone does not hurt. */
+  outSpeed: 9,
 } as const;
 
 /** A charge goes off this long after it was set, or later, when it lands. */

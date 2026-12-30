@@ -221,7 +221,7 @@ describe('a reload at any moment', () => {
 
   it('knows from how high a charge was set, and an older save does not', () => {
     const g = plainGame();
-    g.charges.push({ x: 9.5, y: 40, vy: 5, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2, seenBelow: 38.5 });
+    g.charges.push({ x: 9.5, y: 40, vy: 5, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2, on: null, seenBelow: 38.5 });
     expect(reload(g).charges).toEqual(g.charges);
     const older = reload(g, (data) => { data['charges'] = [{ x: 9.5, y: 40, radius: 2, bossDamage: 140, maxRock: 3, fuse: 0.2 }]; });
     // The whole chamber is above this row.

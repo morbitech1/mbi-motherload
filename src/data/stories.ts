@@ -36,7 +36,8 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'The last hinge snaps, and both jaws hang still. The dust sinks. The surveyors were right both times. The chamber is forty tiles wide, whenever it is open.',
     'Behind the broken teeth lies what it bit off over the years. There are drill bits, lamp posts, and the back half of a tow truck. The door has the name of your company on it.',
     '"So it did go underground once," Quill says. Bellwether says nothing for a while. "It never came back," they say. "After that, we made the rule."',
-    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money.',
+    'Tallow & Finch files the claim as empty and sends you a bill for half a tow truck. Quill pays it out of the coffee money, and keeps one hinge of the Vise.',
+    'They wire it into your engine that night. "Down is only a habit," they say. "Below ground, this turns it over. Hold on to something."',
     'Bellwether has the next claim ready. "The surveyors dropped a stone into this one," they say. "They are still waiting for the sound."',
   ], [
     'The last hinge snaps, and the walls are only walls again. You measure the chamber yourself. It is forty tiles wide.',

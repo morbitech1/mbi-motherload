@@ -196,7 +196,7 @@ export function canDigOnFrom(world: World, x: number, y: number, drill: number, 
 
 /**
  * The cells of the shortest open ways from a cell to the surface and to every other exit it can fly to, as
- * indexes into `cells`. The rig cannot dig upward, so closing one of these cells could trap it for good.
+ * indexes into `cells`. The rig cannot dig upward, or only for a few seconds, so closing one of these cells could trap it for good.
  * With `isKnown`, the ways lead only through cells that it accepts.
  */
 export function openWaysHome(

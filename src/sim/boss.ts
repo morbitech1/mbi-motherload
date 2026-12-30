@@ -6,7 +6,7 @@ import { BRACE_SECONDS, CEILING, FLOOR, isInArena, type BlastHit, type Body, typ
 import { countBlast, fadedDamage } from './blasts';
 import { createKeeper, isEnraged, KEEPER, keeperBlast, keeperBody, keeperDangers, keeperHealth, keeperPlatforms, shellAt, stepKeeper, type Keeper } from './keeper';
 import { createListener, hear, isBait, isFrantic, listenerBlast, listenerBody, listenerDangers, listenerHealth, listenerPlatforms, mouthAt, stepListener, type Listener, type Noise } from './listener';
-import type { Charge, DigDirection, Game } from './state';
+import type { Charge, DigDirection, Game, Pull } from './state';
 import { chargeVise, createVise, isAtHinge, jawHealth, stepVise, viseBlast, viseDangers, visePlatforms, isWorn, wholeSides, type Vise } from './vise';
 
 export type Boss = Keeper | Choir | Listener | Vise;
@@ -25,13 +25,14 @@ export function createBoss(number: number, kinds?: number): Boss {
   }
 }
 
-/** Where the rig can stand on the boss, or what it hits there while it slams. */
-export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platform[] {
+/** Where the rig can stand on the boss, or what it hits there while it slams. Only the rooms in the jaws of the Vise hold one that falls up. */
+export function bossPlatforms(boss: Boss, isSlamming: boolean, pull: Pull): readonly Platform[] {
+  if (boss.kind === 'vise') return visePlatforms(boss, pull);
+  if (pull < 0) return [];
   switch (boss.kind) {
     case 'keeper': return keeperPlatforms(boss);
     case 'choir': return choirPlatforms(boss, isSlamming);
     case 'listener': return listenerPlatforms(boss, isSlamming);
-    case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;
@@ -43,12 +44,13 @@ export function bossPlatforms(boss: Boss, isSlamming: boolean): readonly Platfor
 export const bossMouth = ({ boss, rig, world }: Game): Mouth | null => (boss.kind === 'listener' ? mouthAt(world, boss, rig.x, rig.y + RIG.halfHeight) : null);
 
 /** Where a charge lies on the boss at this column. That is also on a bell that hangs, where the rig cannot stand. */
-export function chargePlatforms(boss: Boss, x: number): readonly Platform[] {
+export function chargePlatforms(boss: Boss, x: number, pull: Pull): readonly Platform[] {
+  if (boss.kind === 'vise') return visePlatforms(boss, pull);
+  if (pull < 0) return [];
   switch (boss.kind) {
     case 'keeper': return shellAt(boss, x);
     case 'choir': return outlinesAt(boss, x);
     case 'listener': return listenerPlatforms(boss, false);
-    case 'vise': return visePlatforms(boss);
     default: {
       const _exhaustive: never = boss;
       return _exhaustive;

@@ -7,7 +7,9 @@ import { RIG, WORLD } from '../src/config';
 import { BOSS_KINDS, strengthOf } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
 import { JOB_DEPTH } from '../src/data/jobs';
+import { hasMove } from '../src/data/moves';
 import { PART_IDS } from '../src/data/parts';
+import { askFlip } from '../src/sim/flip';
 import { resumeRadio, tremor } from '../src/sim/game';
 import { fuelHome } from '../src/sim/home';
 import { loadProfile } from '../src/sim/profile';
@@ -92,6 +94,22 @@ describe('the script for test saves', () => {
     expect(loadProfile(storeOf(save)).bosses.choir).toEqual({ wins: 2, strengths: 2 });
     expect((await made('--map', 'keeper', '--beaten', '9')).g).toMatchObject({ bossNumber: 0, beatenBefore: 4 });
     expect((await made('--strength', '2')).g).toMatchObject({ boss: { kind: 'keeper' }, bossPay: 625 });
+  });
+
+  it('gives a driver with four wins the move of the Vise on every map, and the radio tells how it works', async () => {
+    for (const map of BOSS_KINDS) {
+      const { save, g } = await made('--beaten', '4', '--map', map, '--row', '300', '--tier', '5');
+      expect(hasMove(loadProfile(storeOf(save)).bossesBeaten, 'flip')).toBe(true);
+      // The page does this when it opens the save.
+      g.bossesBeaten = loadProfile(storeOf(save)).bossesBeaten;
+      g.events.length = 0;
+      resumeRadio(g);
+      expect(g.events.flatMap((e) => (e.kind === 'radio' ? [e.message.id] : []))).toContain('hinge');
+      askFlip(g);
+      run(g, DT);
+      expect(g.flip.pull).toBe(-1);
+    }
+    expect(hasMove(loadProfile(storeOf((await made('--beaten', '3')).save)).bossesBeaten, 'flip')).toBe(false);
   });
 
   it('makes a run that knows of more wins than the profile', async () => {

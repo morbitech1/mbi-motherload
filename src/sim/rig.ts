@@ -1,4 +1,4 @@
-import { BURN, DIG, RIG, TOWN_RESERVE, WORLD } from '../config';
+import { BURN, DIG, FLIP, RIG, TOWN_RESERVE, WORLD } from '../config';
 import { betterEchoes, echoesAt } from '../data/echoes';
 import { MAGMA_SHARE } from '../data/gear';
 import { PARTS, type Tier } from '../data/parts';
@@ -8,11 +8,12 @@ import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import type { Mouth, Platform } from './arena';
 import { bossMouth, bossPlatforms } from './boss';
-import { readyCut, stepCut } from './cut';
+import { askCut, readyCut, stepCut } from './cut';
+import { askFlip, isOwnTurn, stepFlip, turnBack } from './flip';
 import { armSlam, slam, watchPress } from './slam';
 import {
-  baySize, cargoUnits, damageRig, damageTaken, endFall, loadRatio, partValue, pastShield, wreck,
-  type Controls, type DigDirection, type Game,
+  baySize, cargoUnits, damageRig, damageTaken, endFall, forgetPresses, KEY_MOVES, loadRatio, partValue, pastShield, waitForDig, wreck,
+  type Controls, type DigDirection, type Game, type Pull,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
 import { startTrip } from './trip';
@@ -55,41 +56,57 @@ function moveX(g: Game, dx: number): void {
   }
 }
 
-/** What stops a fall, for something as wide as the rig: the top of a boss, or the ground. Null while it is in the air. */
-export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[]): { readonly row: number; readonly onBoss: boolean } | null {
-  const back = platforms.find(({ left, right, top }) => x > left && x < right && feetBefore <= top + 0.3 && feet >= top);
+/** Where a fall ended. `row` is the edge under the feet, and not a cell. */
+export interface Landing { readonly row: number; readonly onBoss: boolean }
+
+/** What stops a fall, for something as wide as the rig: a boss, or the ground. Null while it is in the air. */
+export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[], pull: Pull): Landing | null {
+  const back = platforms.find(({ left, right, top }) => x > left && x < right && feetBefore * pull <= top * pull + 0.3 && feet * pull >= top * pull);
   if (back) return { row: back.top, onBoss: true };
   const cell = Math.floor(feet);
-  return rowHit(g, x, cell) ? { row: cell, onBoss: false } : null;
+  return rowHit(g, x, cell) ? { row: pull > 0 ? cell : cell + 1, onBoss: false } : null;
+}
+
+/** The cell that begins at this edge, for something that falls onto it. */
+export const cellAt = (row: number, pull: Pull): number => (pull > 0 ? row : row - 1);
+
+/** Where the middle of something as large as the rig stops if it flies against the ground over its head. Null if nothing is there. */
+export function bump(g: Game, x: number, y: number, pull: Pull): number | null {
+  const cell = Math.floor(y - pull * HH);
+  return rowHit(g, x, cell) ? (pull > 0 ? cell + 1 + HH : cell - HH) : null;
 }
 
 /** What a landing at this speed costs, before the permanent upgrades. */
 export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.safeLanding) * RIG.landingDamagePerSpeed;
 
-export function land(g: Game, speed: number): void {
-  if (speed > 2) g.events.push({ kind: 'landed', speed });
+export function land(g: Game, speed: number, onHead = false): void {
+  if (speed > 2) g.events.push({ kind: 'landed', speed, pull: g.flip.pull, onHead });
   damageRig(g, fallDamage(speed), 'fall');
 }
 
 function moveY(g: Game, dy: number): void {
-  const { rig } = g;
-  const feetBefore = rig.y + HH;
+  const { rig, flip: { pull } } = g;
+  const feetBefore = rig.y + pull * HH;
   rig.y += dy;
   rig.grounded = false;
   rig.onBoss = false;
-  if (dy >= 0) {
-    const end = landing(g, rig.x, feetBefore, rig.y + HH, bossPlatforms(g.boss, rig.slamming));
+  const speed = Math.abs(rig.vy);
+  if (dy * pull >= 0) {
+    const end = landing(g, rig.x, feetBefore, rig.y + pull * HH, bossPlatforms(g.boss, rig.slamming, pull), pull);
     if (!end) return;
-    const speed = rig.vy;
-    rig.y = end.row - HH;
+    rig.y = end.row - pull * HH;
     rig.vy = 0;
     rig.grounded = true;
     rig.onBoss = end.onBoss;
     if (rig.slamming) slam(g, end, speed);
     else if (!end.onBoss) land(g, speed);
   } else {
-    const cell = Math.floor(rig.y - HH);
-    if (rowHit(g, rig.x, cell)) { rig.y = cell + 1 + HH; rig.vy = 0; }
+    const y = bump(g, rig.x, rig.y, pull);
+    if (y !== null) {
+      Object.assign(rig, { y, vy: 0 });
+      // Only a fall is that fast. Without this, turning over just before the ground would save the rig.
+      if (speed > Math.max(climbSpeed(g), RIG.safeLanding)) land(g, speed, true);
+    }
     if (rig.y < -WORLD.skyCeiling) { rig.y = -WORLD.skyCeiling; rig.vy = 0; }
   }
 }
@@ -119,6 +136,12 @@ function startDig(g: Game, dir: DigDirection, tx: number, ty: number, tile: Tile
   rig.vx = 0;
   rig.vy = 0;
   rig.action = { kind: 'digging', dir, tx, ty, fromX: rig.x, fromY: rig.y, elapsed: 0, duration };
+  // A press that still waits for the end of a wait can run out during this dig.
+  for (const move of KEY_MOVES) {
+    if (g[move].asked <= 0) continue;
+    g[move].asked = 0;
+    waitForDig(g, move);
+  }
   g.events.push({ kind: 'digStart', x: tx + 0.5, y: ty + 0.5 });
 }
 
@@ -136,7 +159,7 @@ function wantsIn({ rig }: Game, { x, isClosing }: Mouth, { down, up, left, right
 /** Takes the rig into an open throat, from beside it or from a hole in front of it. In the throat, it stands on its own. */
 function goIn(g: Game, input: Controls, dt: number): boolean {
   const { rig } = g;
-  const mouth = g.status.kind === 'active' ? bossMouth(g) : null;
+  const mouth = g.status.kind === 'active' && g.flip.pull > 0 ? bossMouth(g) : null;
   if (!mouth || !wantsIn(g, mouth, input)) return false;
   const low = rig.y + HH - mouth.top;
   const isOver = Math.abs(rig.x - mouth.x) < mouth.half;
@@ -153,27 +176,27 @@ function goIn(g: Game, input: Controls, dt: number): boolean {
 
 /** Starts a dig if the controls ask for one and the ground allows it. */
 function tryDig(g: Game, input: Controls, dt: number): void {
-  const { rig, world } = g;
+  const { rig, world, flip: { pull } } = g;
   if (!rig.grounded || rig.onBoss || input.up || g.status.kind !== 'active') return;
   const cx = Math.floor(rig.x);
   const cy = Math.floor(rig.y);
 
   if (input.down) {
-    const mouth = bossMouth(g);
+    const mouth = pull > 0 ? bossMouth(g) : null;
     if (mouth) {
       // From a ledge, the rig slides over and drops in.
       if (wantsIn(g, mouth, input)) rig.vx = clamp((mouth.x - rig.x) * 8, -TAKES_IN, TAKES_IN);
       return;
     }
-    const ty = Math.floor(rig.y + HH + SKIN);
+    const ty = Math.floor(rig.y + pull * (HH + SKIN));
     const tile = tileOf(getCell(world, cx, ty));
     if (tile.kind === 'empty') {
       // Balanced on a ledge: slide over the gap so the rig drops in.
       rig.vx = clamp((cx + 0.5 - rig.x) * 8, -3, 3);
     } else if (isDiggable(tile, g.upgrades.drill)) {
-      startDig(g, 'down', cx, ty, tile, dt);
+      startDig(g, pull > 0 ? 'down' : 'up', cx, ty, tile, dt);
     } else {
-      g.events.push({ kind: 'blocked', x: cx + 0.5, y: ty, rock: rockOf(tile) });
+      g.events.push({ kind: 'blocked', x: cx + 0.5, y: pull > 0 ? ty : ty + 1, rock: rockOf(tile) });
     }
     return;
   }
@@ -263,11 +286,16 @@ function stepDig(g: Game, dt: number): void {
   if (action.kind !== 'digging') return;
   action.elapsed += dt;
   const t = clamp(action.elapsed / action.duration, 0, 1);
-  rig.x = lerp(action.fromX, action.tx + 0.5, action.dir === 'down' ? Math.min(1, t * 3) : t);
-  rig.y = lerp(action.fromY, action.ty + 1 - HH, t);
+  const isUpright = action.dir === 'down' || action.dir === 'up';
+  rig.x = lerp(action.fromX, action.tx + 0.5, isUpright ? Math.min(1, t * 3) : t);
+  rig.y = lerp(action.fromY, g.flip.pull > 0 ? action.ty + 1 - HH : action.ty + HH, t);
   if (t >= 1) {
+    const { next = [] } = action;
     rig.action = { kind: 'free' };
     finishDig(g, action.tx, action.ty);
+    // As if the driver pressed the keys now. If a move does not work here, it says why.
+    if (next.includes('flip')) askFlip(g);
+    if (next.includes('cut')) askCut(g);
   }
 }
 
@@ -284,7 +312,7 @@ export const soilSeconds = (g: Game, row: number): number =>
   digSeconds(row, partValue(g, 'drill') * (1 + perkValue(g.perks, 'dig')));
 
 function stepFlight(g: Game, input: Controls, dt: number): void {
-  const { rig } = g;
+  const { rig, flip: { pull } } = g;
   const load = loadRatio(g);
   const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
@@ -297,14 +325,17 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
     rig.vx = approach(rig.vx, 0, (rig.grounded ? RIG.friction : RIG.airDrag) * dt);
   }
 
+  /** The speed toward the feet. */
+  let fall = rig.vy * pull;
   if (rig.thrusting) {
     const climb = climbSpeed(g);
-    const accel = RIG.climbAccel * (1 - 0.7 * load) + (rig.vy > 0 ? RIG.gravity * 0.6 : 0);
-    if (rig.vy > -climb) rig.vy = Math.max(-climb, rig.vy - accel * dt);
-    else rig.vy = Math.min(-climb, rig.vy + RIG.gravity * dt);
+    const accel = RIG.climbAccel * (1 - 0.7 * load) + (fall > 0 ? RIG.gravity * 0.6 : 0);
+    if (fall > -climb) fall = Math.max(-climb, fall - accel * dt);
+    else fall = Math.min(-climb, fall + RIG.gravity * dt);
   } else {
-    rig.vy = Math.min(RIG.terminalFall, rig.vy + RIG.gravity * dt);
+    fall = Math.min(RIG.terminalFall, fall + RIG.gravity * dt);
   }
+  rig.vy = fall * pull;
 
   moveX(g, rig.vx * dt);
   moveY(g, rig.vy * dt);
@@ -318,7 +349,8 @@ function burnFuel(g: Game, dt: number): void {
   if (rig.y <= 0 && rig.grounded && !rig.thrusting && rig.action.kind === 'free') return;
   const digging = rig.action.kind === 'digging';
   const safe = nearTown(g) && !digging;
-  const work = digging ? BURN.dig : (rig.thrusting ? BURN.thrust : 0) + (rig.driving ? BURN.drive : 0);
+  const turned = isOwnTurn(g) ? BURN.thrust * FLIP.fuel : 0;
+  const work = turned + (digging ? BURN.dig : (rig.thrusting ? BURN.thrust : 0) + (rig.driving ? BURN.drive : 0));
   const least = safe ? Math.min(rig.fuel, TOWN_RESERVE.liters) : 0;
   rig.fuel = Math.max(least, rig.fuel - burnRate(g, work) * dt);
   if (rig.fuel <= 0 && !safe) wreck(g, 'fuel');
@@ -326,7 +358,8 @@ function burnFuel(g: Game, dt: number): void {
 
 export function stepRig(g: Game, input: Controls, dt: number): void {
   const { rig } = g;
-  watchPress(rig, input);
+  watchPress(g, input, dt);
+  stepFlip(g, dt);
   readyCut(g, input, dt);
   if (rig.action.kind !== 'free') Object.assign(rig, { thrusting: false, driving: false });
   switch (rig.action.kind) {
@@ -342,10 +375,12 @@ export function stepRig(g: Game, input: Controls, dt: number): void {
   burnFuel(g, dt);
 }
 
-/** Puts the rig somewhere new and stops whatever it was doing. */
+/** Puts the rig somewhere new and stops whatever it was doing. Down is down there. */
 export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
+  turnBack(g);
   Object.assign(g.rig, { x, y, vx, vy, action: { kind: 'free' }, grounded: false, onBoss: false });
   endFall(g.rig);
+  forgetPresses(g);
 }
 
 /** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */

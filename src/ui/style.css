@@ -58,7 +58,8 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 .slot-key { position: absolute; top: 2px; left: 5px; font-size: 12px; color: var(--dim); }
 .slot-count { position: absolute; bottom: 1px; right: 5px; font-size: 14px; }
 
-/* Short cut. It is dark while it waits, a hand like that of a clock shows how much of the wait is left, and a ring flashes once it is ready. */
+/* Short cut and Wrong way up. A move is dark while it waits, a hand like that of a clock shows how much of the wait is
+   left, and a ring flashes once it is ready. */
 .move { position: relative; width: 56px; height: 56px; padding: 0; background: none; border: 0; color: var(--cream); font: inherit; pointer-events: auto; }
 .move-face { position: relative; display: grid; place-items: center; width: 100%; height: 100%; background: var(--panel); border: 2px solid var(--line); border-radius: 6px; overflow: hidden; }
 .move-face > * { grid-area: 1 / 1; }
@@ -68,6 +69,19 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 .move.ready .move-face { border-color: var(--teal); animation: move-ready 0.45s ease-out; }
 .move.ready .icon { opacity: 1; }
 @keyframes move-ready { from { box-shadow: 0 0 0 9px rgba(79, 209, 181, 0.75); } }
+/* While gravity is turned over, the same hand and the number show what is left of that. Red and larger is the last second. */
+.move.on .move-face { border-color: var(--amber); }
+.move.on .move-face::before { background: conic-gradient(rgba(242, 165, 65, 0.4) calc(var(--wait) * 1turn), transparent 0); }
+.move.on .icon { opacity: 0.35; }
+.move.ending .move-face { border-color: #ff6a5b; background: #6b2030; animation: move-ending 0.33s linear infinite; }
+@keyframes move-ending { from { box-shadow: 0 0 0 7px rgba(255, 106, 91, 0.8); } }
+/* It begins as soon as the dig ends. The dots stay without the animation too. */
+.move.asked .move-face { border-color: var(--cream); animation: move-asked 0.5s ease-in-out infinite alternate; }
+.move.asked .move-face::after {
+  content: ''; position: absolute; left: 50%; bottom: 5px; width: 26px; height: 6px; transform: translateX(-50%);
+  background: radial-gradient(circle, var(--cream) 2.6px, transparent 3.1px) 0 0 / 33.33% 100%;
+}
+@keyframes move-asked { from { background-color: var(--panel); } to { background-color: #6d5a3a; } }
 /* The key enters something here. */
 .hotbar .move.taken { opacity: 0.35; }
 .moves { display: none; }
@@ -322,6 +336,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
   .hotbar .move { padding: 0; }
   /* With every item, the row would not fit an upright window. */
   body:not(.touch) .hotbar:has(.move:not([hidden])) :is(.slot, .move) { width: 40px; height: 40px; }
+  body:not(.touch) .hotbar:has(.move ~ .move:not([hidden])) { gap: 5px; }
+  body:not(.touch) .hotbar:has(.move ~ .move:not([hidden])) :is(.slot, .move) { width: 36px; height: 36px; }
   #screen .tab { padding: 6px 2px; font-size: 14px; }
 }
 /* In a fight, nothing may cover the bells, the rig, or the signs on the floor. With a keyboard, only the strip above the
@@ -347,6 +363,8 @@ body:not(.touch):has(.boss:not([hidden])) {
     .slot { width: 46px; height: 46px; padding: 5px; }
     /* One more button has to leave the messages their place. */
     .hotbar:has(.move:not([hidden])) :is(.slot, .move) { width: 40px; height: 40px; }
+    .hotbar:has(.move ~ .move:not([hidden])) { gap: 5px; }
+    .hotbar:has(.move ~ .move:not([hidden])) :is(.slot, .move) { width: 36px; height: 36px; }
     :is(#radio, #toast, #banner) { top: auto; bottom: 4px; left: 380px; right: 8px; margin-inline: 0; }
     #radio { padding: 2px 10px 3px; font-size: 13px; line-height: 1.2; }
     :is(.gauges, .purse) { top: 8px; }
@@ -369,6 +387,8 @@ body:not(.touch):has(.boss:not([hidden])) {
     .hotbar { gap: 4px; }
     .slot { width: 40px; height: 40px; padding: 4px; }
     .hotbar:has(.move:not([hidden])) :is(.slot, .move) { width: 35px; height: 35px; }
+    .hotbar:has(.move ~ .move:not([hidden])) { gap: 4px; }
+    .hotbar:has(.move ~ .move:not([hidden])) :is(.slot, .move) { width: 31px; height: 31px; }
     :is(#radio, #toast, #banner) { left: 322px; }
   }
 }
@@ -422,8 +442,9 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 }
 .touch :is(.prompt, .hotbar .move) { display: none; }
 /* Right above the joypad and at the edge, so a thumb finds it without a look. It answers a bit beside what it shows. In an
-   upright window it is no wider than what is free beside the middle. The camera keeps the rig out from under it. */
-.touch .moves { display: flex; position: absolute; inset-inline-end: 0; bottom: 163px; }
+   upright window it is no wider than what is free beside the middle. The camera keeps the rig out from under it. Short cut
+   comes first, at the edge, so its place never changes. Wrong way up stands beside it, or above it in an upright window. */
+.touch .moves { display: flex; flex-direction: row-reverse; position: absolute; inset-inline-end: 0; bottom: 163px; }
 .touch .move { width: min(56px, 14vw); height: 56px; padding: 4px; touch-action: none; }
 .touch .move-face { border-radius: 24px; background: rgba(27, 20, 36, 0.7); }
 /* Three columns that grow upward. Cargo and Pause come first, so they never move. */
@@ -454,7 +475,7 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 @media (orientation: landscape) {
   .touch:has(#radio:not([hidden])) #toast { top: 56px; bottom: auto; left: 224px; right: 164px; transform: none; width: auto; max-width: none; }
   .touch #hud .jobs:has(.job:nth-child(4)) { top: 4px; }
-  /* The button for a move needs the place of the banner here, and between the cash and the items there is another one. */
+  /* The buttons for the moves need the place of the banner here, and between the cash and the items there is another one. */
   .touch.lefty.moves-out #banner { top: 104px; left: auto; right: 12px; }
   /* The bells hang right below the gauges here. */
   .touch:has(.boss:not([hidden])) .gauges { top: 4px; padding-block: 4px; gap: 1px; }
@@ -462,6 +483,7 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 }
 /* Upright, there is no room between the controls, so all of this goes below the gauges. */
 @media (orientation: portrait) {
+  .touch .moves { flex-direction: column-reverse; }
   .touch #hud .jobs, .touch #radio, .touch .boss, .touch #toast { top: 106px; bottom: auto; }
   .touch #hud .jobs, .touch #radio, .touch .boss { left: 12px; right: 12px; max-width: none; }
   .touch #toast { max-width: calc(100vw - 24px); }

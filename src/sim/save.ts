@@ -1,4 +1,4 @@
-import { CUT, DIG, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../config';
+import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, SLAM, WORLD } from '../config';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -20,7 +20,7 @@ import { isWhole, jawHealth, SIDES as JAW_SIDES, VISE, type Bite, type Jaw, type
 import type { Outpost } from './outposts';
 import { newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, wreck, type Charge, type Cut, type Feats, type Game, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, newFlip, wreck, type Charge, type Cut, type Feats, type Flip, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
@@ -88,6 +88,7 @@ export function serialize(g: Game): string {
     ...storeBoss(g),
     pitch: g.pitch,
     cut: g.cut,
+    flip: g.flip,
     // Only a run from when a win did not end it still has a fallen boss in its save.
     keeperFallen: g.boss.mode === 'fallen',
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
@@ -309,17 +310,19 @@ const records = (source: Record<string, unknown>, key: string): readonly Record<
     return v;
   });
 
-function parseAction(g: Game, value: Record<string, unknown>): RigAction {
+/** `pull` is which way gravity pulls the rig, because only one that falls up can dig up. */
+function parseAction(g: Game, value: Record<string, unknown>, pull: Pull): RigAction {
   const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
   if (kind === 'free') return { kind };
   if (kind === 'charging' && (dir === 1 || dir === -1)) {
     return { kind, dir, left: num(value, 'left', 0, CUT.tiles + 0.5), elapsed: num(value, 'elapsed', 0, CUT.tiles / CUT.speed), counts: value['counts'] !== false };
   }
-  if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down')) throw new SaveError('unknown rig action');
+  if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down' && dir !== 'up') || dir === (pull > 0 ? 'up' : 'down')) throw new SaveError('unknown rig action');
   const fromX = num(value, 'fromX');
   const fromY = signed(value, 'fromY');
-  const tx = Math.floor(fromX) + (dir === 'down' ? 0 : dir === 'left' ? -1 : 1);
-  const ty = Math.floor(fromY) + (dir === 'down' ? 1 : 0);
+  const isUpright = dir === 'down' || dir === 'up';
+  const tx = Math.floor(fromX) + (isUpright ? 0 : dir === 'left' ? -1 : 1);
+  const ty = Math.floor(fromY) + (isUpright ? pull : 0);
   // A blast can empty the cell while the rig still digs in it.
   const tile = tileOf(getCell(g.world, tx, ty));
   if (tile.kind !== 'empty' && !isDiggable(tile, g.upgrades.drill)) throw new SaveError('the rig digs where it cannot');
@@ -331,9 +334,9 @@ const parseCharge = (c: Record<string, unknown>): Charge => ({
   // No charge starts higher than the sky, so each one lands in the end.
   x: num(c, 'x'), y: num(c, 'y', -WORLD.skyCeiling),
   // In older saves, charges hang still.
-  vy: c['vy'] === undefined ? 0 : num(c, 'vy', 0, RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
+  vy: c['vy'] === undefined ? 0 : signed(c, 'vy', RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
   // The Keeper was the only boss when older saves were made.
-  bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse', 0, FUSE_SECONDS),
+  bossDamage: num(c, c['bossDamage'] === undefined ? 'keeperDamage' : 'bossDamage'), maxRock: num(c, 'maxRock'), fuse: num(c, 'fuse', 0, FUSE_SECONDS), on: c['on'] === 1 || c['on'] === -1 ? c['on'] : null,
   seenBelow: c['seenBelow'] === undefined ? FLOOR : num(c, 'seenBelow', -WORLD.skyCeiling),
 });
 
@@ -552,6 +555,24 @@ const parseCut = (data: Record<string, unknown>): Cut =>
     return { wait: num(cut, 'wait', 0, CUT.wait), asked: num(cut, 'asked', 0, CUT.remember) };
   }) ?? { wait: CUT.wait, asked: 0 });
 
+/**
+ * A run from before the move can use it at once. If this is damaged, down is down, and the driver waits as after a turn.
+ * A turn of the driver always leaves the whole wait.
+ */
+const parseFlip = (data: Record<string, unknown>): Flip =>
+  (data['flip'] === undefined ? newFlip() : readOrNull((): Flip => {
+    const flip = record(data, 'flip');
+    const pull = flip['pull'] === -1 ? -1 : 1;
+    const by = flip['by'] === 'boss' ? 'boss' : 'driver';
+    const longest = by === 'boss' ? FLIP.longest : FLIP.seconds;
+    const due = flip['due'] === null || flip['due'] === undefined ? null : record(flip, 'due');
+    return {
+      pull, by, left: pull < 0 ? num(flip, 'left', 0, longest) : 0,
+      wait: pull < 0 && by === 'driver' ? FLIP.wait : num(flip, 'wait', 0, FLIP.wait), asked: num(flip, 'asked', 0, FLIP.remember),
+      due: due && { pull: due['pull'] === -1 ? -1 : 1, seconds: num(due, 'seconds', 0, FLIP.longest), costsWait: due['costsWait'] === true },
+    };
+  }) ?? { ...newFlip(), wait: FLIP.wait });
+
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
@@ -564,9 +585,10 @@ function parseFeats(value: unknown): Feats {
 /** Puts the rig back in the middle of what it was doing, with the charges that burn and the fight with the boss. */
 function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const rig = record(data, 'rig');
+  const flip = parseFlip(data);
   const x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
   const y = num(rig, 'y', -WORLD.skyCeiling, g.world.height - RIG.halfHeight);
-  const action = parseAction(g, record(rig, 'action'));
+  const action = parseAction(g, record(rig, 'action'), flip.pull);
   // A rig that digs is on its way into solid ground. The place it started from has to be open.
   const stands = action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x, y };
   if (isInGround(g, stands.x, stands.y)) throw new SaveError('the rig is inside the ground');
@@ -577,8 +599,10 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
     facing: rig['facing'] === -1 ? -1 : 1, grounded: rig['grounded'] === true, onBoss: rig['onBoss'] === true || rig['onKeeper'] === true, mercy: num(rig, 'mercy'),
     // In older saves, no fall counts yet.
     fallFrom: rig['fallFrom'] === undefined ? y : signed(rig, 'fallFrom'),
-    press: rig['press'] === 'old' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
+    press: rig['press'] === 'old' || rig['press'] === 'aimed' || rig['press'] === 'new' ? rig['press'] : 'none', slamming: rig['slamming'] === true,
+    again: rig['again'] === undefined ? 0 : num(rig, 'again', 0, SLAM.twice), blink: rig['blink'] === undefined ? 0 : num(rig, 'blink', 0, SLAM.blink),
   });
+  Object.assign(g.flip, flip);
   g.charges.push(...charges);
   if (fight) Object.assign(g.boss, fight);
   Object.assign(g.feats, parseFeats(data['feats']));
@@ -674,6 +698,7 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
   Object.assign(g.cut, parseCut(data));
+  g.flip.wait = parseFlip(data).wait;
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

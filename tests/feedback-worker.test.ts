@@ -166,7 +166,7 @@ The bell fell through the floor.
     g.cargo.forEach((_, i) => { g.cargo[i] = upTo(90); });
     g.radioLog.push(...radioFor(0).map(({ id }) => id));
     for (let i = 0; i < 5; i++) g.outposts.push({ x: upTo(40), row: 10 + upTo(490) });
-    for (let i = 0; i < 20; i++) g.charges.push({ x: dice() * 40, y: dice() * 500, vy: dice(), radius: 2, bossDamage: 140, maxRock: 3, fuse: dice(), seenBelow: dice() * 500 });
+    for (let i = 0; i < 20; i++) g.charges.push({ x: dice() * 40, y: dice() * 500, vy: dice(), radius: 2, bossDamage: 140, maxRock: 3, fuse: dice(), on: null, seenBelow: dice() * 500 });
     const achievements = Object.fromEntries(ACHIEVEMENT_IDS.map((id) => [id, { at: Date.now() - upTo(1e10), run: { number: upTo(300), seconds: dice() * 1e4 } }]));
     saveProfile(store, { ...loadProfile(store), runsEnded: 300, endedSeeds: Array.from({ length: 300 }, () => upTo(2 ** 31)), achievements });
     saveGame(store, g);

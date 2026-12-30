@@ -76,7 +76,7 @@ describe('a slam', () => {
     const events = fall(g, tap(0));
     expect(depth(g)).toBe(rows);
     expect(kinds(events).filter((kind) => kind === 'slamReady')).toHaveLength(1);
-    expect(events.filter((e) => e.kind === 'slam')).toEqual([{ kind: 'slam', x: COLUMN + 0.5, y: GROUND, rows, smashed: false }]);
+    expect(events.filter((e) => e.kind === 'slam')).toEqual([{ kind: 'slam', x: COLUMN + 0.5, y: GROUND, pull: 1, rows, smashed: false }]);
     // The rig comes to rest at the bottom of the hole, and none of this hurts.
     expect(g.rig.y).toBeCloseTo(GROUND + rows - RIG.halfHeight, 5);
     expect(lostHull(g)).toBe(0);

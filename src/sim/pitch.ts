@@ -109,7 +109,7 @@ export function nextFind(g: Game): Find | null {
       if (far > PITCH.reach + 0.5) continue;
       const tile = tileOf(getCell(world, column, row));
       const what = kindOf(tile, row);
-      // The drill does not dig upward.
+      // The drill does not dig upward, except in a turn, and nobody should need one for this.
       const isAbove = down < -1;
       if (!isUnseen(column, row)) {
         if (!isAbove && across + Math.max(0, down) < PITCH.worthTiles * worthInSight(tile, usual)) isBusy = true;

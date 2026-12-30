@@ -134,10 +134,11 @@ it('starts the sound when a finger lifts, and wakes it up again after that', () 
 });
 
 describe('the joypad', () => {
+  /** A thumb outside of the middle has not let go, wherever it pushes. */
+  const THUMB = { ...NO_INPUT, byScreen: true };
   beforeEach(start);
 
   it.each([
-    ['the middle', 0.1, -0.2, {}],
     ['left', -1, 0, { left: true }],
     ['right', 0.5, 0, { right: true }],
     ['up', 0.1, -1, { up: true }],
@@ -148,24 +149,25 @@ describe('the joypad', () => {
     ['right, a little too high', 1, -0.4, { right: true }],
     ['right, a little too low', 1, 0.7, { right: true }],
   ])('reads %s', (_, x, y, on) => {
-    expect(stickControls(x, y)).toEqual({ ...NO_INPUT, ...on });
+    expect(stickControls(x, y)).toEqual({ ...THUMB, ...on });
   });
 
   it('never asks to dig down and drive at once', () => {
     for (let degrees = 0; degrees < 360; degrees += 3) {
       const c = stickControls(Math.cos(degrees * Math.PI / 180), Math.sin(degrees * Math.PI / 180));
       expect(c.left || c.right || c.up || c.down).toBe(true);
-      if (c.down) expect(c).toEqual({ ...NO_INPUT, down: true });
+      if (c.down) expect(c).toEqual({ ...THUMB, down: true });
     }
   });
 
   it('steers from just outside the knob, and digs down 42 degrees to each side', () => {
     expect(stickControls(0.34, 0)).toEqual(NO_INPUT);
-    expect(stickControls(0.36, 0)).toEqual({ ...NO_INPUT, right: true });
+    expect(stickControls(0.1, -0.2)).toEqual(NO_INPUT);
+    expect(stickControls(0.36, 0)).toEqual({ ...THUMB, right: true });
     const at = (fromDown: number) => stickControls(Math.sin(fromDown * Math.PI / 180), Math.cos(fromDown * Math.PI / 180));
     for (const side of [-1, 1]) {
-      expect(at(41 * side)).toEqual({ ...NO_INPUT, down: true });
-      expect(at(43 * side)).toEqual({ ...NO_INPUT, [side < 0 ? 'left' : 'right']: true });
+      expect(at(41 * side)).toEqual({ ...THUMB, down: true });
+      expect(at(43 * side)).toEqual({ ...THUMB, [side < 0 ? 'left' : 'right']: true });
     }
   });
 
@@ -173,10 +175,10 @@ describe('the joypad', () => {
     const at = (fromUp: number) => stickControls(Math.sin(fromUp * Math.PI / 180), -Math.cos(fromUp * Math.PI / 180));
     for (const side of [-1, 1]) {
       const sideways = { [side < 0 ? 'left' : 'right']: true };
-      expect(at(24 * side)).toEqual({ ...NO_INPUT, up: true });
-      expect(at(26 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
-      expect(at(61 * side)).toEqual({ ...NO_INPUT, up: true, ...sideways });
-      expect(at(63 * side)).toEqual({ ...NO_INPUT, ...sideways });
+      expect(at(24 * side)).toEqual({ ...THUMB, up: true });
+      expect(at(26 * side)).toEqual({ ...THUMB, up: true, ...sideways });
+      expect(at(61 * side)).toEqual({ ...THUMB, up: true, ...sideways });
+      expect(at(63 * side)).toEqual({ ...THUMB, ...sideways });
     }
   });
 
@@ -1043,16 +1045,25 @@ describe('the places of the controls', () => {
     ...boxes.slice(i + 1).map(([other, taken]) => (overlap(place, taken) ? `${name} and ${other}` : '')),
   ]).filter((problem) => problem && problem !== '.stick and .stick-label');
 
-  /** Shows the buttons for a move, which only a driver who has beaten the Listener has, and only below ground. */
-  function showMove(): void {
-    for (const selector of ['.hotbar .move', '.moves', '.moves .move']) find(selector).hidden = false;
+  /** Shows the buttons for both moves, which only a driver who has beaten the Vise has, and only below ground. */
+  function showMoves(): void {
+    const all = document.querySelectorAll<HTMLElement>('.move');
+    expect(all).toHaveLength(4);
+    for (const button of all) button.hidden = false;
     document.body.classList.add('moves-out');
   }
-  /** The width of the one above the joypad. The camera and the stylesheet have to mean the same. */
+  /** The width of each one above the joypad. The camera and the stylesheet have to mean the same. */
   const moveWidth = (width: number): number => {
     const [, most, share] = /\.touch \.move \{ width: min\((\d+)px, (\d+)vw\)/.exec(css) ?? [];
     return Math.min(Number(most), Number(share) / 100 * width);
   };
+
+  /** The first one is at the edge above the joypad. The other one is beside it, or above it when there is less room. */
+  function movesBox(screen: Size): Box {
+    const [tall, wide, isStacked] = [px('.moves .move', 'height'), moveWidth(screen[0]), screen[0] < screen[1]];
+    expect(getComputedStyle(find('.moves')).flexDirection).toBe(isStacked ? 'column-reverse' : 'row-reverse');
+    return box('.moves', screen, tall * (isStacked ? 2 : 1), wide * (isStacked ? 1 : 2));
+  }
 
   const jobRows = (): number => document.querySelectorAll('.job').length;
   /** Everything on the screen, with the jobs on the page, all items, and $999,999,999. */
@@ -1072,7 +1083,7 @@ describe('the places of the controls', () => {
       ['.stick', stick],
       ['.stick-label', { left: stick.left + name.left, right: stick.left + name.right, top: stick.top + name.top, bottom: stick.top + name.bottom }],
       ['.hotbar', box('.hotbar', screen, blockHeight() - px('.hotbar', 'bottom'), px('.hotbar', 'width'))],
-      ['.moves', box('.moves', screen, px('.moves .move', 'height'), moveWidth(width))],
+      ['.moves', movesBox(screen)],
       ['.jobs', box('.jobs', screen, lines(jobRows(), '.jobs') + (jobRows() - 1) * px('.jobs', 'gap'))],
       ['.boss', box('.boss', screen, lines(1, '.boss') + px('.boss-track', 'margin-top') + px('.boss-track', 'height'))],
       ['#radio', box('#radio', screen, lines(width > height ? 4 : 6, '#radio') + 4)],
@@ -1210,7 +1221,7 @@ describe('the places of the controls', () => {
     const fight = { left: 0, right: width, top: (CHOIR.hangY - CHOIR.height - first) * tile, bottom: (floor - first) * tile };
 
     const small = getComputedStyle(find('.echoes')).display === 'none';
-    showMove();
+    showMoves();
     const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1; // The outpost kit and the tuning fork share a place.
     const messages = ['wake', 'half', 'last', 'fall', 'sign.half', 'sign.leap', 'sign.rubble', 'sign.slam', 'roof'];
     for (const text of messages.flatMap((id) => MEETINGS.flatMap((number) => radioFor(number).filter((message) => message.id === id).map((message) => `Quill ${message.text}`)))) {
@@ -1258,7 +1269,7 @@ describe('the places of the controls', () => {
     play(0.1);
     fitWindow(width, height);
     const screen: Size = [width, height];
-    showMove();
+    showMoves();
     const slots = document.querySelectorAll('.slot, .hotbar .move').length - 1;
     for (const text of LAST_WORDS) {
       expect(text).not.toBe('');
@@ -1278,7 +1289,7 @@ describe('the places of the controls', () => {
     game.echoes = 123;
     play(0.1);
     holdPhone(way);
-    showMove();
+    showMoves();
     find('#toast').hidden = true;
     for (const [width, height] of SCREENS[way]) {
       Object.assign(window, { innerWidth: width, innerHeight: height });
@@ -1313,7 +1324,7 @@ describe('the places of the controls', () => {
       game.echoes = 123;
       refuseOutpost();
       offerLongestName();
-      showMove();
+      showMoves();
       document.body.classList.toggle('lefty', side === 'left');
       document.body.classList.toggle('joypad-away', control === 'small joypad');
       const steering = control === 'joypad' ? ['.stick', '.stick-label'] : ['.corner .tool', '.enter'];
