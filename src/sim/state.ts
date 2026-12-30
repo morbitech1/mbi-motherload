@@ -20,6 +20,7 @@ import { fillChamber } from './listener';
 import { newPitch, type Pitch } from './pitch';
 import { look } from './sight';
 import { bandOf, newTrip, type Trip } from './trip';
+import type { Guard, Knock, Trick } from './understudy';
 import { generateWorld, type World } from './world';
 
 export type DigDirection = 'left' | 'right' | 'down' | 'up';
@@ -132,8 +133,8 @@ export interface Charge {
   readonly seenBelow: number;
 }
 
-/** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth` or burns the rig at its `hinge`. */
-export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge';
+/** What a boss can do to the rig, if it is not only the boss itself. The Listener comes for the `hum` of the engine if there was no noise, and the Vise spits a `tooth` or burns the rig at its `hinge`. The Understudy drops `rocks` and a `bomb`. */
+export type BossHit = BossKind | 'hum' | 'tooth' | 'hinge' | 'rocks' | 'dash' | 'bomb';
 /** What broke the rig. */
 export type WreckCause = 'fuel' | 'fall' | 'magma' | 'gas' | 'scuttle' | BossHit;
 
@@ -168,6 +169,10 @@ export interface Feats {
   caught: boolean;
   /** The jaws of the Vise closed on the rig since it woke up. */
   bitten: boolean;
+  /** The Understudy hurt the rig since it woke up, with anything. */
+  struck: boolean;
+  /** The Understudy landed on a charge of its own since it woke up. */
+  tricked: boolean;
 }
 
 export type GameEvent =
@@ -213,7 +218,7 @@ export type GameEvent =
   | { readonly kind: 'sold'; readonly ores: readonly number[] }
   | { readonly kind: 'job'; readonly text: string; readonly ready: boolean }
   | { readonly kind: 'radio'; readonly message: RadioMessage }
-  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'feint' | 'shake' | 'close' | 'bite' | 'spit' | 'grind' | 'heat' }
+  | { readonly kind: 'bossWindup'; readonly attack: AttackKind | 'drop' | 'sing' | 'hush' | 'rise' | 'feint' | 'shake' | 'close' | 'bite' | 'spit' | 'grind' | 'heat' | Trick | Guard | 'whirl' | 'rev' }
   | { readonly kind: 'keeperSlam'; readonly x: number; readonly y: number }
   /** A rock broke on the back of the Keeper. */
   | { readonly kind: 'rubble'; readonly x: number; readonly y: number }
@@ -251,6 +256,12 @@ export type GameEvent =
   | { readonly kind: 'toothBroke'; readonly x: number; readonly y: number }
   /** One of its two jaws is broken. */
   | { readonly kind: 'jawBroke'; readonly x: number; readonly y: number }
+  /** The Understudy comes down on its side of the chamber, or stamps there. */
+  | { readonly kind: 'understudyLanded'; readonly x: number; readonly y: number }
+  /** It is on its back now, or on its way there. */
+  | { readonly kind: 'knockedOver'; readonly x: number; readonly y: number; readonly how: Knock }
+  /** One of its own charges goes off. */
+  | { readonly kind: 'bombBurst'; readonly x: number; readonly y: number }
   /** The wait is over. */
   | { readonly kind: 'cutReady' }
   /** Gravity turned over for the rig, and pulls it this way now. */
@@ -398,7 +409,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     radioLog: [],
     perks,
     stats: { tilesDug: 0, oreSold: 0, earned: 0, trips: 0, jobsDone: 0, jobPay: 0 },
-    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false, bitten: false },
+    feats: { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: false, shocked: false, caught: false, bitten: false, struck: false, tricked: false },
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
@@ -428,7 +439,7 @@ const USUAL_SHIELD = 4;
 /** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
 const HIT_LIMIT = 100;
 /** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
-export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50 } as const satisfies Readonly<Record<BossKind, number>>;
+export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50, understudy: 50 } as const satisfies Readonly<Record<BossKind, number>>;
 
 /** What a hit of a boss costs with the shield of this rig, before the permanent upgrades. Every hit goes through `hitRig`, so the shield works against all of them. */
 export const bossDamage = (g: Pick<Game, 'upgrades'>, usual: number): number =>

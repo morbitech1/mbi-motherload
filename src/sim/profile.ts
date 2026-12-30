@@ -1,5 +1,6 @@
 import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
 import { BOSS_KINDS, bossPay, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, winsInTurn, type BossKind } from '../data/bosses';
+import { STONE_FINISH } from '../data/finish';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
@@ -26,7 +27,7 @@ export interface BossRecord {
   readonly strengths: number;
 }
 function eachBoss<T>(of: (kind: BossKind) => T): Readonly<Record<BossKind, T>> {
-  return { keeper: of('keeper'), choir: of('choir'), listener: of('listener'), vise: of('vise') };
+  return { keeper: of('keeper'), choir: of('choir'), listener: of('listener'), vise: of('vise'), understudy: of('understudy') };
 }
 
 /** What a driver keeps between runs. */
@@ -47,9 +48,11 @@ export interface Profile {
   /** Kinds of ore sold and of relics found in any run, by position in ORES and RELICS. */
   readonly oresSold: readonly number[];
   readonly relicsFound: readonly number[];
+  /** The driver wants the paint back in place of the stone finish. */
+  readonly wantsPaint: boolean;
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bosses: eachBoss(() => ({ wins: 0, strengths: 0 })), bossesBeaten: 0, lastMap: null, lastStrengths: eachBoss(() => 0), endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [] };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bosses: eachBoss(() => ({ wins: 0, strengths: 0 })), bossesBeaten: 0, lastMap: null, lastStrengths: eachBoss(() => 0), endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [], wantsPaint: false };
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
 
@@ -168,6 +171,7 @@ export function loadProfile(store: SaveStore): Profile {
     achievements: parseUnlocks(data['achievements']),
     oresSold: kinds(data['oresSold'], ORES.length),
     relicsFound: kinds(data['relicsFound'], RELICS.length),
+    wantsPaint: data['wantsPaint'] === true,
   };
 }
 
@@ -203,6 +207,18 @@ export function saveProfile(store: SaveStore, profile: Omit<Profile, 'bossesBeat
   } catch {
     return false;
   }
+}
+
+/** Whether the driver has the finish that the Understudy leaves behind. */
+export const hasStoneFinish = ({ bosses }: Profile): boolean => bosses[STONE_FINISH.from].wins > 0;
+
+/** What the rig of this driver looks like. */
+export const finishOf = (profile: Profile): 'paint' | 'stone' => (hasStoneFinish(profile) && !profile.wantsPaint ? 'stone' : 'paint');
+
+/** Puts the stone finish on or takes it off. Returns whether the browser has stored that. */
+export function switchFinish(store: SaveStore): boolean {
+  const profile = loadProfile(store);
+  return saveProfile(store, { ...profile, wantsPaint: !profile.wantsPaint });
 }
 
 /** Adds achievements to the ones a driver has. The first time counts. Without a game they are from before the game kept track. */

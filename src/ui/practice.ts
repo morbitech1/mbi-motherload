@@ -6,7 +6,7 @@ import { h } from './dom';
 import { strengthRow } from './maps';
 import type { MenuView } from './menu';
 import { SIDE_KEY, STEERING_KEY } from './touch';
-import { TURN_KEY } from './turnHint';
+import { TURN_KEYS } from './turnHint';
 import { ZOOM_KEY } from './zoom';
 
 /** The number of the boss that the address asks to practice against, as in `?practice=choir`. Null is the real game. */
@@ -16,8 +16,8 @@ export function practiceBoss(search: string): number | null {
   return number < 0 ? null : number;
 }
 
-/** What a device remembers about how the player likes to steer and see the game, and whether it has seen the hint about the ceiling. */
-export const SETTINGS: readonly string[] = [ZOOM_KEY, SIDE_KEY, STEERING_KEY, TURN_KEY];
+/** What a device remembers about how the player likes to steer and see the game, and which hints about gravity it has seen. */
+export const SETTINGS: readonly string[] = [ZOOM_KEY, SIDE_KEY, STEERING_KEY, ...TURN_KEYS];
 
 /** Keeps the run and the driver of a practice in memory, and starts without any. Only how the player likes to steer and see the game goes to the real store. */
 export function practiceStore(real: SaveStore): SaveStore {

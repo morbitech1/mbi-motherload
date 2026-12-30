@@ -32,6 +32,17 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
     'It sinks back into the loose ground, and the rumble stops for good. You switch off the drill and hear nothing at all.',
     '"It learned nothing," Quill says. "It still comes when you knock." Bellwether has your next claim ready, and it is already humming.',
   ]],
+  understudy: [[
+    'The stone rig lies on its back and does not get up again. It has every dent of yours, also the one from this morning. You open the hatch. There is a seat, and nobody has ever sat in it.',
+    '"Now I get it," Quill says. "The rig, the bells, the throat, the jaws. That was all the same stone. It copied whatever came down. I was the first one who stayed, so it began with me."',
+    'Bellwether has read the whole file by now. "Nobody ever went down there twice before you," they say. "I think it was glad about the company."',
+    'You file the claim as empty. Then Quill rubs the gray dust of the stone rig into your hull. It takes the finish and keeps it. "Now it cannot tell you apart either," they say.',
+    'A chair squeaks on the band. "That was the last claim on the list," Bellwether says. "I looked under the list too." For a while, nobody says anything, and it is a good silence.',
+    'Then the needle on your desk moves, and all five claims hum. The stone has built all of them again. It builds them stronger too, if you ask for that. "So which one is next?" Quill says. "Your next claim is your choice now. I will be on the band."',
+  ], [
+    'The stone rig lies on its back, and its hinge still turns a little. This time it had even copied the coffee stain on the seat.',
+    '"One day it will ask for wages," Bellwether says, and files the claim as empty. All five claims hum. Any of them can be your next one.',
+  ]],
   vise: [[
     'The last hinge snaps, and both jaws hang still. The dust sinks. The surveyors were right both times. The chamber is forty tiles wide, whenever it is open.',
     'Behind the broken teeth lies what it bit off over the years. There are drill bits, lamp posts, and the back half of a tow truck. The door has the name of your company on it.',
@@ -46,7 +57,7 @@ const STORIES: Readonly<Record<BossKind, readonly [first: readonly string[], lat
 };
 
 /** Stands over every page but the last. */
-export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept', vise: 'What it bit off' };
+export const STORY_TITLES: Readonly<Record<BossKind, string>> = { keeper: 'Under the crystal', choir: 'After the last note', listener: 'What it kept', vise: 'What it bit off', understudy: 'The other rig' };
 
 export const bossStory = (number: number, kinds?: number, beatenBefore?: number): readonly string[] =>
   pick(STORIES[bossKind(number, kinds)], Number(isReturn(number, kinds, beatenBefore)));

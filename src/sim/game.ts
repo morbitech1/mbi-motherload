@@ -7,10 +7,10 @@ import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { radioOf, SHIELD_NEWS, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
-import { isInArena } from './arena';
+import { CEILING, isInArena } from './arena';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
-import { blastBoss, chargeLimit, chargePlatforms, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
+import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { pullOn } from './flip';
 import { dropKeeper, READ_HALF, signOf } from './keeper';
@@ -80,7 +80,7 @@ function explode(g: Game, charge: Charge): void {
     const reach = i > radius ? 0 : radius;
     for (let tx = cx - reach; tx <= cx + reach; tx++) {
       const tile = tileOf(getCell(g.world, tx, ty));
-      if (tile.kind === 'foundation') continue;
+      if (tile.kind === 'foundation' || (ty < CEILING && hasGlass(g))) continue;
       if (tile.kind === 'rock' && tile.index > maxRock) {
         held = tile.rock;
         continue;
@@ -232,6 +232,7 @@ export function useItem(g: Game, id: ItemId): boolean {
       break;
     case 'blast':
       if (atSurface) return refuse('No blasting in town');
+      if (g.charges.some((charge) => isBossBait(g, charge))) return refuse(`Your charge is waiting for the ${bossName(g.bossNumber, g.bossKinds)}. One at a time`);
       if (wouldWasteCharge(g)) return refuse(`The ${bossName(g.bossNumber, g.bossKinds)} is braced. One blast at a time`);
       g.charges.push({ x: rig.x, y: rig.y, vy: 0, radius: effect.radius, bossDamage: effect.bossDamage, maxRock: effect.maxRock, fuse: FUSE_SECONDS, on: null, seenBelow: chargeLimit(g, rig.y) });
       g.events.push({ kind: 'chargeSet', x: rig.x, y: rig.y });

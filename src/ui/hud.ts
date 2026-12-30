@@ -6,7 +6,7 @@ import type { RadioMessage } from '../data/radio';
 import { layerAt, MAPS } from '../data/maps';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
-import { bossHealth, wouldWasteCharge } from '../sim/boss';
+import { bossHealth, isOverGlass, wouldWasteCharge } from '../sim/boss';
 import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt } from '../util';
 import { byId, h, onPress } from './dom';
@@ -182,6 +182,7 @@ export class Hud {
     this.boss.hidden = g.boss.mode !== 'fighting' && !isWon;
     this.boss.classList.toggle('braced', wouldWasteCharge(g));
     this.boss.classList.toggle('won', isWon);
+    this.boss.classList.toggle('two-sided', isOverGlass(g));
     const news = isWon ? '' : newsOf(g);
     setText(this.bossName, `${isWon ? 'You beat the' : 'The'} ${news ? bossName(g.bossNumber, g.bossKinds) + news : bossTitle(g.bossNumber, g.bossKinds)}`);
     this.boss.classList.toggle('listening', g.boss.kind === 'listener' && g.boss.mode === 'fighting' && g.boss.act.kind === 'listen');
@@ -258,7 +259,8 @@ export class RadioPanel {
 
   clear(): void { this.queue = []; this.current = null; this.root.hidden = true; }
 
-  get isOn(): boolean { return this.current !== null; }
+  /** Also in the frame between two messages, or whatever waits for the radio would flash there. */
+  get isOn(): boolean { return this.current !== null || this.queue.length > 0; }
 
   /** Takes back what a fight has no room for. */
   drop(kind: RadioMessage['trigger']['kind']): void { this.keep(({ trigger }) => trigger.kind !== kind); }
@@ -302,6 +304,8 @@ interface Hint {
   readonly text: string;
   readonly seconds: number;
   readonly onRead: () => void;
+  /** Whether it shows while the radio is on, because it is only true for a few seconds. */
+  readonly isUrgent: boolean;
 }
 
 export class Toast {
@@ -317,10 +321,10 @@ export class Toast {
   /**
    * Good news, or something to know. It must not look like a refusal, and it waits until a message before it is gone. If
    * another message takes its place, it comes back after that one. `onRead` runs once it was there for its whole time.
-   * It never covers the radio, and waits for that too.
+   * It never covers the radio, and mostly waits for that too.
    */
-  hint(text: string, seconds: number, onRead: () => void = () => {}): void {
-    this.unread = { text, seconds, onRead };
+  hint(text: string, seconds: number, { onRead = () => {}, isUrgent = false }: Partial<Pick<Hint, 'onRead' | 'isUrgent'>> = {}): void {
+    this.unread = { text, seconds, onRead, isUrgent };
   }
 
   /** Takes a hint away that is no longer true, or every hint. Returns whether it was on the screen. */
@@ -348,7 +352,8 @@ export class Toast {
 
   /** `isCovered` is whether a menu is over it. Nobody can read a hint then. */
   update(dt: number, isCovered: boolean, isRadioOn: boolean): void {
-    if (isRadioOn && this.shown) this.hide();
+    const waits = (hint: Hint): boolean => isRadioOn && !hint.isUrgent;
+    if (this.shown && waits(this.shown)) this.hide();
     if (this.left > 0 && !(isCovered && this.shown)) {
       this.left -= dt;
       if (this.left <= 0) {
@@ -358,6 +363,6 @@ export class Toast {
         if (this.unread === shown) this.unread = null;
       }
     }
-    if (this.left <= 0 && this.unread && !isRadioOn) this.set(this.unread.text, this.unread.seconds, this.unread);
+    if (this.left <= 0 && this.unread && !waits(this.unread)) this.set(this.unread.text, this.unread.seconds, this.unread);
   }
 }

@@ -58,6 +58,12 @@ const WARNINGS = ['#ef4a4a', '#ffcf5a', '#ff4f86', '#ffb3cb', '#e85f92', '#ffe9f
 const GAS_FROM = 262;
 /** The colors count here without their size, so a smaller difference than this says nothing. */
 const EXACT = 0.98;
+/**
+ * The two deepest layers of the Mirror Flats are gray, and so are the Silent bell and the dark at the edge of the light.
+ * A lighter ground would hide the bell, and a darker one the edge. So these two may stand out this much less there. All
+ * ore, rock, magma, and gas has to stand out as much as anywhere else.
+ */
+const GRAY = { least: 0.955, firstLayer: 4, names: ['Silent bell', 'the edge of the light'] } as const;
 
 const isIn = ({ from, to }: Pick<Thing, 'from' | 'to'>, index: number): boolean => to >= (STRATA[index]?.fromRow ?? 0) && from < (STRATA[index + 1]?.fromRow ?? WORLD.soilRows);
 /** How much something stands out from the ground of a layer: how far its colors are from it, on average. */
@@ -71,7 +77,8 @@ describe('the ground of each map', () => {
       const least = Math.min(...STRATA.filter((_, i) => isIn(thing, i)).map(({ base }) => standsOut(thing, base)));
       for (const kind of BOSS_KINDS) for (const [i, layer] of MAPS[kind].layers.entries()) {
         const now = standsOut(thing, layer.base);
-        if (isIn(thing, i) && now < least * EXACT) misses.push(`${thing.name} in ${layer.name}: ${now.toFixed(3)} instead of ${least.toFixed(3)}`);
+        const isGray = kind === 'understudy' && i >= GRAY.firstLayer && GRAY.names.some((name) => name === thing.name);
+        if (isIn(thing, i) && now < least * (isGray ? GRAY.least : EXACT)) misses.push(`${thing.name} in ${layer.name}: ${now.toFixed(3)} instead of ${least.toFixed(3)}`);
       }
     }
     expect(misses).toEqual([]);
@@ -95,6 +102,18 @@ describe('the ground of each map', () => {
       expect(ground, `gas in ${name}`).toBeGreaterThanOrEqual(Math.min(...least.map((it) => it.ground)));
       expect(pebbles, `gas beside the pebbles of ${name}`).toBeGreaterThanOrEqual(Math.min(...least.map((it) => it.pebbles)));
     }
+  });
+
+  it('shows gas on the grays of the Mirror Flats in no color as close to an ore, a rock, or magma as the closest on the Old Claim', () => {
+    const others = things().filter(({ name }) => name === 'magma' || [...ORES, ...ROCKS].some((it) => it.name === name));
+    expect(others).toHaveLength(ORES.length + ROCKS.length + 1);
+    /** Gas is see-through, so its color depends on the ground. */
+    const closest = (layers: readonly Pick<Stratum, 'base'>[]): number => Math.min(...layers.flatMap(({ base }, i) =>
+      (isIn({ from: GAS_FROM, to: WORLD.soilRows - 1 }, i) ? others.filter((thing) => isIn(thing, i)).map(({ colors }) => {
+        const bubble = colorOf(GAS, base);
+        return colors.reduce((sum, color) => sum + distance(color, bubble), 0) / colors.length;
+      }) : [])));
+    expect(closest(MAPS.understudy.layers)).toBeGreaterThanOrEqual(closest(STRATA));
   });
 
   it('is as easy to tell from a tunnel, whose wall is darker', () => {

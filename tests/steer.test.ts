@@ -181,6 +181,20 @@ describe('the direction of a press', () => {
     expect(nextDig({ kind: 'new' }, ...at(150), 0.02, { isStanding: true, isOnBoss: false, canSlam: false, moved: 0 })).toEqual(OFF);
   });
 
+  it('is a slam at once for a press within 36 degrees under a rig in the air of the fight with the Understudy, and ends when the rig stands', () => {
+    const inAir = { ...MOVES, isStanding: false, canSlam: true, isOverGlass: true };
+    for (const degrees of [180, 150, -146]) {
+      const slams = nextDig({ kind: 'new' }, ...at(degrees), 0.02, inAir);
+      expect(slams.kind, `${degrees}`).toBe('slam');
+      // The rig flies past the finger, and it still counts.
+      expect(nextDig(slams, ...at(0), 0.02, inAir).kind).toBe('slam');
+      expect(nextDig(slams, ...at(degrees), 0.02, { ...inAir, isStanding: true })).toEqual(OFF);
+    }
+    for (const degrees of [140, -140, 90, 0]) expect(nextDig({ kind: 'new' }, ...at(degrees), 0.02, inAir), `${degrees}`).toEqual(OFF);
+    expect(nextDig({ kind: 'new' }, ...at(180), 0.02, { ...inAir, isStanding: true }).kind).toBe('waiting');
+    expect(nextDig({ kind: 'new' }, ...at(180), 0.02, { ...inAir, isOverGlass: false }).kind).toBe('waiting');
+  });
+
   describe('of a rig on a boss', () => {
     const DRILLS: Dig = { kind: 'boss' };
     const STATES: readonly Dig[] = [{ kind: 'new' }, OFF, WAITING, { kind: 'down' }, DRILLS];
@@ -1925,6 +1939,16 @@ describe('the joypad steps back', () => {
     expect(isShown('#toast')).toBe(false);
     tap('KeyM', 2);
     expect(find('#toast').classList.contains('hint')).toBe(false);
+  });
+
+  it('and says it at once while the radio is on, because the old place only counts for as long, and covers no message', () => {
+    game.events.push({ kind: 'radio', message: { id: 'start', trigger: { kind: 'start' }, from: 'Bellwether', text: 'A few words. '.repeat(20) } });
+    pass(0.1);
+    expect(isShown('#radio')).toBe(true);
+    steer(3);
+    expect([find('#toast').textContent, isShown('#toast'), isShown('#radio')]).toEqual(['Tap the small joypad to get it back', true, true]);
+    pass(4.5);
+    expect([isShown('#toast'), isShown('#radio')]).toEqual([false, true]);
   });
 
   it('and stops saying that once the joypad is back, also if another message is there', () => {

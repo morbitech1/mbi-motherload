@@ -38,13 +38,13 @@ interface News {
 const NO_NEWS: News = { backFrom: 0, softLanding: false, bossFell: false, bestEcho: 0 };
 
 /** What the run remembers about something that must not happen in a fight. */
-const SPOILED_BY = { charge: 'blasted', shock: 'shocked', hit: 'caught', bite: 'bitten' } as const satisfies Record<string, keyof Feats>;
+const SPOILED_BY = { charge: 'blasted', shock: 'shocked', hit: 'caught', bite: 'bitten', harm: 'struck' } as const satisfies Record<string, keyof Feats>;
 
 function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
   switch (goal.kind) {
     case 'depth': return g.deepestRow >= goal.row;
     case 'bossAwake': return g.boss.kind === goal.boss && (g.boss.mode !== 'asleep' || g.radioLog.includes('wake'));
-    case 'bossBeaten': return g.boss.kind === goal.boss && (goal.without ? news.bossFell && !g.feats[SPOILED_BY[goal.without]] : g.boss.mode === 'fallen');
+    case 'bossBeaten': return g.boss.kind === goal.boss && (goal.without ? news.bossFell && !g.feats[SPOILED_BY[goal.without]] : goal.trick ? news.bossFell && g.feats.tricked : g.boss.mode === 'fallen');
     // The Works never takes a part back, so the rig had no better one at any time in the fight.
     case 'thinShield': return news.bossFell && (goal.boss === undefined || g.boss.kind === goal.boss) && g.upgrades.cooling <= goal.tier;
     case 'edges': return Math.min(g.feats.leftEdge, g.feats.rightEdge) >= goal.row;
@@ -125,10 +125,12 @@ export function checkAchievements(store: SaveStore, g: Game, w: Watch): readonly
     if (event.kind === 'shocked') feats.shocked = true;
     if (event.kind === 'caught') feats.caught = true;
     if (event.kind === 'bitten') feats.bitten = true;
+    if (event.kind === 'hurt' && (event.cause === 'understudy' || event.cause === 'rocks' || event.cause === 'dash' || event.cause === 'bomb')) feats.struck = true;
+    if (event.kind === 'knockedOver' && event.how === 'own') feats.tricked = true;
     if (event.kind === 'echo') bestEcho = Math.max(bestEcho, event.amount);
     if (event.kind === 'bossFell') bossFell = true;
   }
-  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false, caught: false, bitten: false });
+  if (g.boss.mode === 'asleep') Object.assign(feats, { blasted: false, shocked: false, caught: false, bitten: false, struck: false, tricked: false });
 
   const row = rigRow(g);
   const column = Math.floor(rig.x);

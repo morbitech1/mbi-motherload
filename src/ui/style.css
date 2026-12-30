@@ -288,9 +288,9 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .map.opened { margin: 8px 0 14px; }
 .map.opened .map-picture { flex: 0 0 40%; }
 #screen .map.opened button.map-card { flex-direction: row; }
-@media (min-width: 1100px) {
-  .menu.maps { width: min(1200px, 100%); }
-  .map-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 1240px) {
+  .menu.maps { width: min(1440px, 100%); }
+  .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (max-height: 600px) and (orientation: landscape) {
   .map-list { gap: 10px; }
@@ -488,6 +488,8 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .touch #hud .jobs, .touch #radio, .touch .boss { left: 12px; right: 12px; max-width: none; }
   .touch #toast { max-width: calc(100vw - 24px); }
   .touch:has(#radio:not([hidden])) #hud .jobs { display: none; }
+  /* A hint that cannot wait for the radio goes right above the controls. */
+  .touch:has(#radio:not([hidden])) #toast.hint { top: auto; bottom: 172px; }
   .touch:has(.boss:not([hidden])) #radio { top: 150px; }
   /* The banner takes the first line below the gauges, and messages move down for it. In the fight with a boss it waits for them. */
   .touch #banner { top: 106px; left: 12px; right: 12px; max-width: none; padding: 3px 8px; }
@@ -498,6 +500,36 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .touch:has(.boss:not([hidden])) #banner { top: 150px; }
   /* After a win, the last message moves down for it instead. */
   .touch:has(.boss.won):has(#banner:not([hidden])) #radio { top: 194px; }
+}
+/* The Understudy is always on the other side of the chamber, so nothing may cover the floor or the ceiling. In a wide window,
+   messages go to the side, one below the other. The camera keeps the rig out from under them. See room.ts. */
+@media (orientation: landscape) {
+  body:not(.touch):has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) {
+    top: 122px; bottom: auto; left: 16px; right: auto; width: 290px; max-width: none; margin: 0; padding: 7px 12px 9px;
+  }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #toast { top: auto; bottom: 8px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #banner { left: auto; right: 16px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) .hotbar { z-index: 1; }
+  .touch:has(.boss.two-sided:not([hidden])):has(#hud) :is(#radio, #toast, #banner) {
+    top: 62px; bottom: auto; left: auto; right: auto; inset-inline-start: 4px; width: 154px; max-width: none; padding: 4px 7px 5px; font-size: 12px; text-align: start;
+  }
+  .touch.lefty:has(.boss.two-sided:not([hidden])):has(#hud) :is(#radio, #toast, #banner) { top: 90px; left: auto; right: 4px; }
+  /* A short message goes over the cash for a moment, because every other place has a button. */
+  .touch:is(.lefty, *):has(.boss.two-sided:not([hidden])):has(#hud) #toast { top: 8px; left: auto; right: 8px; transform: none; }
+  .touch:has(.boss.two-sided:not([hidden])):has(#radio:not([hidden])) #banner { margin-top: 131px; }
+  .touch:has(.boss.two-sided:not([hidden])) #radio :is(p, .radio-from) { font-size: 12px; }
+}
+@media (orientation: portrait) {
+  body:is(.touch, *):has(.boss.two-sided:not([hidden])):has(#hud) #toast { top: 16px; bottom: auto; left: auto; right: 16px; width: 178px; max-width: none; margin: 0; transform: none; font-size: 13px; text-align: start; }
+  .touch:is(.lefty, *):has(.boss.two-sided:not([hidden])):has(#hud) #toast { top: 12px; right: 12px; width: min(178px, 100vw - 32px - min(200px, 100vw - 168px)); padding: 5px 9px; }
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  .touch:has(.boss.two-sided:not([hidden])) #radio :is(p, .radio-from) { font-size: 12px; }
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  body:not(.touch):has(.boss.two-sided:not([hidden])) :is(#radio, #toast, #banner) { top: 66px; left: 8px; width: 200px; padding: 4px 9px 5px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #toast { top: auto; bottom: 62px; }
+  body:not(.touch):has(.boss.two-sided:not([hidden])) #banner { left: auto; right: 8px; width: 170px; }
 }
 /* Steering without the joypad. A ring shows the finger and fills up before the rig digs down, and an arrow shows where the rig goes. */
 .steer-mark, .steer-arrow { position: absolute; top: 0; left: 0; width: 0; height: 0; }

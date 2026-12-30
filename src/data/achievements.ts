@@ -4,7 +4,7 @@ import type { BossKind } from './bosses';
 /** The order is the order on the board. Profiles store these names, so do not change one. */
 export const ACHIEVEMENT_IDS = [
   'depth100', 'depth500', 'depth1000', 'depth1600', 'depth2000', 'wake', 'beat', 'quiet', 'thinKeeper', 'hum', 'choir', 'offbeat', 'thinChoir',
-  'rumble', 'listener', 'untouched', 'thinListener', 'jaws', 'vise', 'unbitten', 'thinVise', 'curtain', 'edges',
+  'rumble', 'listener', 'untouched', 'thinListener', 'jaws', 'vise', 'unbitten', 'thinVise', 'double', 'understudy', 'unstruck', 'tricked', 'thinUnderstudy', 'curtain', 'edges',
   'sale', 'tiles', 'ores', 'relics', 'job', 'tenJobs', 'payday', 'outpost', 'allOutposts',
   'echo', 'bigEcho', 'runEnded', 'topPart', 'allParts', 'fumes', 'scraps', 'landing', 'lost',
 ] as const;
@@ -14,8 +14,8 @@ export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
 export type Goal =
   | { readonly kind: 'depth'; readonly row: number }
   | { readonly kind: 'bossAwake'; readonly boss: BossKind }
-  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, any hit of the Listener, or a bite of the Vise. */
-  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' | 'bite' }
+  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, any hit of the Listener, a bite of the Vise, or any harm from the Understudy. `trick` says that the boss must have landed on its own charge. */
+  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' | 'bite' | 'harm'; readonly trick?: true }
   /** This boss, or any if there is none here, with this tier of the shield or a worse one. Counts from 0. */
   | { readonly kind: 'thinShield'; readonly tier: number; readonly boss?: BossKind }
   /** Both edges of the map in one trip, at this row or deeper. */
@@ -75,6 +75,11 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   vise: { name: 'Wide open', how: 'Beat the Vise by breaking both of its jaws.', goal: { kind: 'bossBeaten', boss: 'vise' } },
   unbitten: { name: 'Hard to chew', how: 'Beat the Vise, and never get bitten in the whole fight. Short cut into a wrong tooth counts.', goal: { kind: 'bossBeaten', boss: 'vise', without: 'bite' } },
   thinVise: { name: 'Thin crust', how: 'Beat the Vise with a shield of tier 3 or lower.', goal: { kind: 'thinShield', tier: 2, boss: 'vise' } },
+  double: { name: 'Spitting image', how: 'Break into the chamber at 2,600 m and wake the Understudy.', goal: { kind: 'bossAwake', boss: 'understudy' } },
+  understudy: { name: 'The one and only', how: 'Beat the Understudy.', goal: { kind: 'bossBeaten', boss: 'understudy' } },
+  unstruck: { name: 'Nothing to copy', how: 'Beat the Understudy, and never let it hurt the rig in the whole fight.', goal: { kind: 'bossBeaten', boss: 'understudy', without: 'harm' } },
+  tricked: { name: 'Taste of its own', how: 'Beat the Understudy after it has landed on one of its own charges.', goal: { kind: 'bossBeaten', boss: 'understudy', trick: true } },
+  thinUnderstudy: { name: 'Thin disguise', how: 'Beat the Understudy with a shield of tier 3 or lower.', goal: { kind: 'thinShield', tier: 2, boss: 'understudy' } },
   curtain: { name: 'Curtain call', how: 'Beat any boss with the first shield, the one that blocks nothing.', goal: { kind: 'thinShield', tier: 0 } },
   edges: { name: 'Wall to wall', how: 'Touch the left and the right edge of the map in one trip, both at 100 m or deeper.', goal: { kind: 'edges', row: 20 } },
   sale: { name: 'Open for business', how: 'Sell ore at the assay office.', goal: { kind: 'sale' } },

@@ -3,7 +3,7 @@ import { hasMove } from '../data/moves';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp } from '../util';
 import { isInArena } from './arena';
-import { makeNoise, slamBoss } from './boss';
+import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { cellAt, digFuel, fallDamage, land, openHeat, type Landing } from './rig';
 import { damageRig, endFall, type Controls, type Game } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -48,6 +48,13 @@ export function watchPress(g: Game, { left, right, up, down, byScreen = false }:
   }
   if (up) endFall(rig);
 }
+
+/**
+ * By touch, a push to the side mostly also points a bit up or down. In the fight with the Understudy, only a push straight
+ * away from it brakes a slam that has begun.
+ */
+export const steadied = (g: Game, input: Controls): Controls =>
+  input.byScreen && input.up && (input.left || input.right) && (g.rig.slamming || g.rig.press === 'new') && isOverGlass(g) ? { ...input, up: false } : input;
 
 /** Whether one more push on the screen lets the weight down now. */
 export const needsAgain = (g: Pick<Game, 'rig' | 'flip'>): boolean =>
@@ -143,6 +150,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
 /** Hits the ground or a boss with the weight down. */
 export function slam(g: Game, at: Landing, speed: number): void {
   if (at.onBoss) slamBoss(g, at.row);
+  else if (isOverGlass(g)) land(g, speed);
   else slamGround(g, at.row, speed);
   endFall(g.rig);
 }

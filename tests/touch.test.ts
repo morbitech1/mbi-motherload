@@ -1370,4 +1370,43 @@ describe('the places of the controls', () => {
       }
       document.body.classList.remove('joypad-away');
     });
+
+  /** How wide the red note is in an upright window while the Understudy fights. */
+  const noteWide = (width: number): number => {
+    const [, most, edges, gauges, less] = /two-sided[^{]*#toast \{[^}]*width: min\((\d+)px, 100vw - (\d+)px - min\((\d+)px, 100vw - (\d+)px\)\)/.exec(css) ?? [];
+    return Math.min(Number(most), width - Number(edges) - Math.min(Number(gauges), width - Number(less)));
+  };
+
+  it.each((['sideways', 'upright'] as const).flatMap((way) => ['right', 'left'].map((side) => [way, side] as const)))(
+    'put the red note over the cash in the fight with the Understudy, and off every button, bar, and message, held %s with the joypad on the %s', (way, side) => {
+      play(0.1);
+      refuseOutpost();
+      offerLongestName();
+      showMoves();
+      document.body.classList.toggle('lefty', side === 'left');
+      holdPhone(way);
+      find('.boss').hidden = false;
+      find('.boss').classList.add('two-sided');
+      find('#toast').hidden = false;
+      for (const text of ['Your charge is waiting for the Understudy. One at a time', 'Press right above the rig and hold to slam toward the ceiling.']) {
+        find('#toast').textContent = text;
+        for (const isTalking of [true, false]) {
+          find('#radio').hidden = !isTalking;
+          for (const [width, height] of SCREENS[way]) {
+            const screen: Size = [width, height];
+            Object.assign(window, { innerWidth: width, innerHeight: height });
+            const wide = way === 'upright' ? noteWide(width) : px('#toast', 'width');
+            const note = box('#toast', screen, lines(linesIn('#toast', wide), '#toast'), wide);
+            const seen = `${text} at ${width} x ${height}${isTalking ? ' with the radio on' : ''}`;
+            const others = [...layout(screen)].filter(([name]) => !['#toast', '.purse', '.jobs'].includes(name));
+            expect(others.map(([name]) => name), seen).toEqual(expect.arrayContaining(['.gauges', '.hotbar', '.moves', '.stick', '.boss']));
+            expect(others.filter(([, place]) => overlap(place, note)).map(([name]) => name), seen).toEqual([]);
+            expect([note.left >= 0, note.right <= width, note.top >= 0], seen).toEqual([true, true, true]);
+            // The camera shows the chamber below the bar in an upright window, and between the controls in a wide one.
+            if (way === 'upright') expect(note.bottom, seen).toBeLessThanOrEqual(box('.boss', screen, 37).bottom);
+            else expect(note.left, seen).toBeGreaterThanOrEqual(width - coveredByControls().sides);
+          }
+        }
+      }
+    });
 });

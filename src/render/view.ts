@@ -29,6 +29,18 @@ export function lampTile(width: number, height: number, ratio: number, lampColum
   return Math.max(zoomRange(width, height, ratio, lampColumns).min, Math.floor(width / Math.min(lampColumns, WORLD.width)));
 }
 
+/** What covers the edges of the screen, in CSS pixels from each of them. */
+export interface Edges { readonly top: number; readonly bottom: number; readonly sides: number }
+
+/** Rock to see above and below a room that has to fit on the screen, in rows. */
+const ROOM_EDGE = 0.5;
+/** The largest tile that shows a room of this many rows from its floor to its ceiling, between what covers the screen. */
+export const roomTile = (height: number, { top, bottom }: Edges, ratio: number, rows: number): number =>
+  Math.max(8, Math.floor((height - (top + bottom) * ratio) / (rows + ROOM_EDGE * 2)));
+
+/** The row in the middle of the screen when `row` is in the middle of what nothing covers. */
+export const roomMiddle = (row: number, { top, bottom }: Edges, ratio: number, tile: number): number => row - ((top - bottom) * ratio) / 2 / tile;
+
 /** Text and arrows over the ground get smaller with the tiles until a tile has this many CSS pixels. */
 const READABLE_TILE = 38;
 /** How much larger than its tile text has to be to stay readable, from 1 up. */

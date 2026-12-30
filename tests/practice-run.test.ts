@@ -165,7 +165,7 @@ describe('where practice is', () => {
   });
 
   it('lets the driver choose among the bosses and strengths met, and begins with the boss of the map to play next', () => {
-    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(4), keeper: { wins: 2, strengths: 2 } }, lastMap: 'choir' });
+    saveProfile(localStorage, { ...loadProfile(localStorage), bosses: { ...beatenInTurn(5), keeper: { wins: 2, strengths: 2 } }, lastMap: 'choir' });
     noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     reload('kill');
     button('practice').click();
@@ -176,7 +176,7 @@ describe('where practice is', () => {
     button('strength-1').click();
     expect(chosenStrength()).toBe('1');
     button('strength-2').click();
-    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Vise', 'BossThe Keeper']);
+    expect(valuesOf('boss')).toEqual(['BossThe Choir', 'BossThe Listener', 'BossThe Vise', 'BossThe Understudy', 'BossThe Keeper']);
     button('boss').click();
     // The driver has met the Listener only once.
     expect([menuTitle(), has('strength-1'), has('rig')]).toEqual(['Practice: the Listener', false, false]);

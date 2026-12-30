@@ -93,8 +93,8 @@ describe('the bosses that a driver has met', () => {
     const store = driver();
     noteMeeting(store, rigFor(0, 3));
     const met = metBosses(store);
-    const { echoes, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound } = loadProfile(store);
-    saveProfile(store, { echoes: echoes + 1, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound });
+    const { echoes, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound, wantsPaint } = loadProfile(store);
+    saveProfile(store, { echoes: echoes + 1, perks, runsEnded, bosses, lastMap, lastStrengths, endedSeeds, achievements, oresSold, relicsFound, wantsPaint });
     expect(metBosses(store)).toEqual(met);
   });
 

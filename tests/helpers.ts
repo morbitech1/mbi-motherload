@@ -9,6 +9,7 @@ import type { Listener } from '../src/sim/listener';
 import type { SaveStore } from '../src/sim/save';
 import { createGame, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
+import type { Understudy } from '../src/sim/understudy';
 import type { Vise } from '../src/sim/vise';
 import { setCell } from '../src/sim/world';
 
@@ -124,6 +125,11 @@ export function listenerOf({ boss }: Game): Listener {
 
 export function viseOf({ boss }: Game): Vise {
   if (boss.kind !== 'vise') throw new Error('this run has another boss');
+  return boss;
+}
+
+export function understudyOf({ boss }: Game): Understudy {
+  if (boss.kind !== 'understudy') throw new Error('this run has another boss');
   return boss;
 }
 

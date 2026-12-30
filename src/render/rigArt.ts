@@ -15,11 +15,17 @@ export interface RigPose {
   readonly tooth: number | null;
   /** Whether it shoots the rig forward now. */
   readonly charging: boolean;
+  /** `stone` is what the Understudy leaves behind for the hull of the driver. A `copy` is the Understudy itself, with nobody in it. */
+  readonly finish: 'paint' | 'stone' | 'copy';
+  /** How battered a copy is, from 0 to 1. */
+  readonly dents?: number;
 }
 
 const SHELL = ['#3fae9f', '#4a9fd0', '#7f86dd', '#d98f4a', '#c95f79', '#e9dff5'] as const;
 const SHELL_DARK = ['#1f6b64', '#25638a', '#474c9c', '#8f5423', '#7c2f47', '#9a86b8'] as const;
 const BIT = ['#a59a8c', '#c4c9d4', '#7f8794', '#e0b45c', '#6fe0d2', '#ff6f9c'] as const;
+/** Stone keeps the color of the hull only in a stripe, so a driver still sees which one it is. */
+const STONE = { shell: '#a3a4ab', dark: '#6b6c74', speck: '#d9dae1' } as const;
 const INK = '#1d1626';
 const CREAM = '#f2e6cf';
 
@@ -98,11 +104,34 @@ function drawRush(ctx: Ctx, time: number): void {
   ctx.globalAlpha = 1;
 }
 
+/** Specks in the stone, and the dents that it has copied. */
+function drawGrain(ctx: Ctx, dents: number): void {
+  ctx.fillStyle = STONE.speck;
+  for (const [x, y, r] of [[-0.3, -0.05, 0.016], [-0.2, -0.17, 0.022], [-0.02, -0.26, 0.016], [0.02, 0.0, 0.02], [0.27, -0.02, 0.016], [-0.12, 0.13, 0.02], [0.18, 0.14, 0.016], [-0.31, 0.13, 0.014]] as const) {
+    disc(ctx, x, y, r);
+    ctx.fill();
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.022;
+  for (const [i, [x, y, long]] of ([[-0.28, 0, 0.12], [-0.06, -0.2, 0.1], [0.2, 0.12, 0.09], [-0.2, 0.14, 0.1], [0.05, 0.06, 0.12]] as const).entries()) {
+    if (dents * 5 <= i) return;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + long * 0.4, y + long * 0.5);
+    ctx.lineTo(x + long * 0.6, y + long * 0.1);
+    ctx.lineTo(x + long, y + long * 0.6);
+    ctx.stroke();
+  }
+}
+
 /** Draws the rig around the origin. One unit is one tile. */
 export function drawRig(ctx: Ctx, pose: RigPose): void {
   const { facing, dig, time } = pose;
-  const shell = SHELL[pose.hullTier] ?? SHELL[0];
-  const shellDark = SHELL_DARK[pose.hullTier] ?? SHELL_DARK[0];
+  const isStone = pose.finish !== 'paint';
+  const isCopy = pose.finish === 'copy';
+  const paint = SHELL[pose.hullTier] ?? SHELL[0];
+  const shell = isStone ? STONE.shell : paint;
+  const shellDark = isStone ? STONE.dark : SHELL_DARK[pose.hullTier] ?? SHELL_DARK[0];
   const spin = dig ? time * 9 : pose.driving ? time * 1.5 : 0;
   ctx.save();
   if (dig) ctx.translate(Math.sin(time * 90) * 0.012, Math.cos(time * 77) * 0.012);
@@ -171,8 +200,9 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.clip();
   ctx.fillStyle = shellDark;
   ctx.fillRect(-0.5, 0.08, 1, 0.2);
-  ctx.fillStyle = CREAM;
-  ctx.fillRect(-0.5, 0.045, 1, 0.045);
+  if (isStone) drawGrain(ctx, pose.dents ?? 0);
+  ctx.fillStyle = isCopy ? STONE.speck : isStone ? paint : CREAM;
+  ctx.fillRect(-0.5, 0.045, 1, isStone ? 0.06 : 0.045);
   ctx.beginPath();
   ctx.ellipse(-0.12, -0.27, 0.16, 0.05, -0.35, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
@@ -193,18 +223,25 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
 
   // Cabin porthole and driver.
   disc(ctx, 0.13, -0.09, 0.125);
-  ctx.fillStyle = '#ffe3a1';
+  ctx.fillStyle = isCopy ? '#26272e' : '#ffe3a1';
   ctx.fill();
   ctx.save();
   ctx.clip();
-  disc(ctx, 0.12, 0, 0.075);
-  ctx.fillStyle = '#5b4168';
-  ctx.fill();
-  disc(ctx, 0.13, -0.08, 0.05);
-  ctx.fillStyle = '#a86f52';
-  ctx.fill();
-  ctx.fillStyle = '#ef6a5b';
-  ctx.fillRect(0.075, -0.135, 0.11, 0.035);
+  if (isCopy) {
+    // The empty seat, in a cold light.
+    ctx.fillStyle = '#e8edff';
+    ctx.fillRect(0.07, -0.03, 0.13, 0.03);
+    ctx.fillRect(0.07, -0.13, 0.03, 0.12);
+  } else {
+    disc(ctx, 0.12, 0, 0.075);
+    ctx.fillStyle = '#5b4168';
+    ctx.fill();
+    disc(ctx, 0.13, -0.08, 0.05);
+    ctx.fillStyle = '#a86f52';
+    ctx.fill();
+    ctx.fillStyle = '#ef6a5b';
+    ctx.fillRect(0.075, -0.135, 0.11, 0.035);
+  }
   ctx.restore();
   disc(ctx, 0.13, -0.09, 0.125);
   ctx.strokeStyle = INK;

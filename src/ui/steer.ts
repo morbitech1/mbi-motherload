@@ -25,6 +25,13 @@ export interface RigMotion {
   readonly fallSpeed: number;
   /** -1 while the rig falls up. Everything here then is upside down, so a press right above the rig digs. */
   readonly pull: Pull;
+  /**
+   * In the fight with the Understudy, nothing under the rig can break by accident. So a press toward its feet in the air
+   * slams at once, and the same finger steers that slam. The rig soon flies past the finger, and that must not brake it.
+   */
+  readonly isOverGlass: boolean;
+  /** Whether the rig falls with its weight, or will once it has fallen far enough. */
+  readonly isSlamming: boolean;
 }
 
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
@@ -75,22 +82,23 @@ const degreesFromUp = (x: number, y: number): number => Math.abs(Math.atan2(x, -
  * are the tiles from where the rig is now. A finger that digs or drills and rests goes on with that there, because the
  * throat of the Listener takes in a rig from beside it.
  * While the rig falls up, a finger right above it pushes it on at once, so a short tap does too. Once the rig is on the
- * ceiling, a finger that is still down drills.
+ * ceiling, a finger that is still down drills. Over glass, there is nothing to drill.
  */
 export function nextDig(
   dig: Dig, x: number, y: number, dt: number,
-  { isStanding, isOnBoss, canSlam, moved, pull = 1 }: Pick<RigMotion, 'isStanding' | 'isOnBoss' | 'canSlam'> & { readonly moved: number; readonly pull?: Pull },
+  { isStanding, isOnBoss, canSlam, moved, pull = 1, isOverGlass = false }: Pick<RigMotion, 'isStanding' | 'isOnBoss' | 'canSlam'> & { readonly moved: number } & Partial<Pick<RigMotion, 'pull' | 'isOverGlass'>>,
 ): Dig {
   const fromDown = 180 - degreesFromUp(x, y);
   const isAway = Math.hypot(x, y) >= NEAR;
   const isLeaving = moved > DIG_REST && fromDown > DIG_OUT;
+  const isInDuel = isOverGlass && !isStanding;
   if (isOnBoss && dig.kind === 'slam' && moved <= DIG_REST) return { kind: 'slam', phase: 'press' };
   if (isOnBoss && (dig.kind === 'down' || dig.kind === 'boss') && moved <= DIG_REST) return { kind: 'boss' };
   if (isOnBoss) return !isAway || fromDown <= (dig.kind === 'boss' ? DIG_OUT : BESIDE) ? { kind: 'boss' } : OFF;
   switch (dig.kind) {
     case 'new':
-      if (!isAway || fromDown > DIG_IN) return OFF;
-      return pull < 0 && !isStanding ? { kind: 'slam', phase: canSlam ? 'press' : 'fall' } : { kind: 'waiting', left: DIG_WAIT, inAir: 0 };
+      if (!isAway || fromDown > (isInDuel ? BESIDE : DIG_IN)) return OFF;
+      return isInDuel || (pull < 0 && !isStanding) ? { kind: 'slam', phase: canSlam ? 'press' : 'fall' } : { kind: 'waiting', left: DIG_WAIT, inAir: 0 };
     case 'off': return dig;
     case 'waiting':
       if (moved > MAX_SLIP && fromDown > DIG_IN + DIG_WOBBLE) return OFF;
@@ -103,7 +111,7 @@ export function nextDig(
       return dig.left > dt ? { ...dig, left: dig.left - dt } : { kind: 'down' };
     case 'down': return isLeaving ? OFF : dig;
     case 'slam':
-      if (isLeaving) return OFF;
+      if (isOverGlass ? isStanding : isLeaving) return OFF;
       if (isStanding) return pull < 0 ? { kind: 'down' } : { kind: 'slam', phase: 'rest' };
       return canSlam ? dig : { kind: 'slam', phase: 'fall' };
     case 'boss': return OFF;
@@ -117,6 +125,12 @@ export function nextDig(
 /** How much of its wait a dig or a slam has behind it, from 0 to 1. The ring at the finger shows this. */
 const waited = (dig: Dig): number =>
   dig.kind === 'waiting' ? Math.max(DIG_WAIT - dig.left, dig.inAir) / DIG_WAIT : Number(dig.kind === 'down' || dig.kind === 'boss' || (dig.kind === 'slam' && dig.phase !== 'rest'));
+
+/** What a finger does to a slam over glass: the rig goes to its column. It brakes only if it landed right behind the rig. */
+function steerSlam(x: number, { dig, isBehind, controls }: Pick<Press, 'dig' | 'isBehind' | 'controls'>): Controls {
+  const isThere = Math.abs(x) < (isMoving(controls) ? ARRIVED : NEAR);
+  return { left: !isThere && !isBehind && x < 0, right: !isThere && !isBehind && x > 0, up: isBehind, down: dig.kind === 'slam' && dig.phase === 'press' };
+}
 
 /** Turns the finger's place into the same controls as the arrow keys. `before` is what it asked for in the last frame. */
 export function steerControls(x: number, y: number, dig: Dig, before: Controls = NO_INPUT): Controls {
@@ -181,6 +195,8 @@ interface Press {
   /** Whether another finger was down with it. Both can lift at almost the same time, and that is no tap. */
   readonly wasInPair: boolean;
   dig: Dig;
+  /** Whether it landed on the side that the rig falls away from, and not to the left or the right. */
+  isBehind: boolean;
   controls: Controls;
   /** Where the finger was when the rig began to fall. */
   brakeAt: Point;
@@ -188,7 +204,7 @@ interface Press {
 
 const newPress = (e: PointerEvent, byFinger: boolean, dig: Dig, isMissed: boolean, isSecondTap: boolean): Press => {
   const at = { x: e.clientX, y: e.clientY };
-  return { pointer: e.pointerId, byFinger, from: at, isMissed, isSecondTap, rig: { x: 0, y: 0, tile: 1 }, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, wasInPair: false, dig, controls: NO_INPUT, brakeAt: at };
+  return { pointer: e.pointerId, byFinger, from: at, isMissed, isSecondTap, rig: { x: 0, y: 0, tile: 1 }, at, hasSlipped: false, age: 0, lifted: null, moved: 0, isDone: false, wasInPair: false, dig, isBehind: false, controls: NO_INPUT, brakeAt: at };
 };
 
 /** Seconds until a finger that is down steers. Only the thrusters that brake a hard fall start sooner. */
@@ -321,7 +337,7 @@ export class Steer {
     return controls;
   }
 
-  private steer(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull }: RigMotion, dt: number): Controls {
+  private steer(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull, isOverGlass, isSlamming }: RigMotion, dt: number): Controls {
     this.rig = rig;
     this.turn(pull);
     if (this.pair && (this.pair.age += dt) > MAX_PAIR) this.pair = null;
@@ -339,15 +355,17 @@ export class Steer {
     if (press.dig.kind === 'new') press.rig = rig;
     const { at } = press;
     const seen = isOnBoss ? rig : press.rig;
+    press.isBehind = degreesFromUp((press.from.x - press.rig.x) / rig.tile, ((press.from.y - press.rig.y) / rig.tile) * pull) < UP_ONLY;
     // A press that was meant for the joypad does nothing on a boss either.
-    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, ((at.y - seen.y) / seen.tile) * pull, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at), pull });
+    press.dig = nextDig(press.dig, (at.x - seen.x) / seen.tile, ((at.y - seen.y) / seen.tile) * pull, dt, { isStanding, isOnBoss: isOnBoss && !press.isMissed, canSlam, moved: distance(press.from, at), pull, isOverGlass });
     // Near town the camera slides, and a falling rig can pass a finger that rests above it. The thrusters stay on until it no longer falls.
     const keepsBraking = fallSpeed > 0 && press.controls.up && distance(press.brakeAt, press.at) < NEAR * rig.tile;
     const isWaiting = press.lifted === null && press.age < secondsToWait(press);
     const rests = press.wasInPair ? RESTS : NO_INPUT;
     if (isWaiting && !keepsBraking && fallSpeed <= HARD_FALL) return rests;
     if (!keepsBraking && !press.isMissed) {
-      press.controls = steerControls(x, y, press.dig, press.controls);
+      const isAiming = isOverGlass && !isStanding && (isSlamming || press.dig.kind === 'slam');
+      press.controls = isAiming ? steerSlam(x, press) : steerControls(x, y, press.dig, press.controls);
       press.brakeAt = press.at;
     }
     // This can still be a pinch or a double-tap. Then it slows the fall for a moment, which does no harm, but it must not turn the rig.

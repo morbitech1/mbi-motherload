@@ -86,3 +86,14 @@ it('gives every sign of the Keeper a sound of its own, and one to the rocks that
   expect(sounds).not.toContain('');
   expect(new Set(sounds).size).toBe(sounds.length);
 });
+
+it('gives each sign and each blow of the Understudy a sound of its own', () => {
+  const at = { x: 10, y: 525 };
+  const events: readonly GameEvent[] = [
+    ...(['claws', 'plate', 'rocks', 'bombs', 'dash', 'whirl', 'rev'] as const).map((attack) => ({ kind: 'bossWindup', attack }) as const),
+    { kind: 'knockedOver', how: 'duel', ...at }, { kind: 'understudyLanded', ...at }, { kind: 'bombBurst', ...at },
+  ];
+  const sounds = events.map((event) => soundOf(event));
+  expect(sounds).not.toContain('');
+  expect(new Set(sounds).size).toBe(events.length);
+});

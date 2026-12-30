@@ -87,12 +87,12 @@ describe('the script for test saves', () => {
   it('takes a map and a strength, for a driver who has just opened both', async () => {
     for (const [i, map] of BOSS_KINDS.entries()) {
       const { save, g } = await made('--map', map);
-      expect([g.boss.kind, g.bossPay, g.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([map, [500, 750, 1_000, 1_250][i], i, i]);
+      expect([g.boss.kind, g.bossPay, g.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([map, [500, 750, 1_000, 1_250, 1_500][i], i, i]);
     }
     const { save, g } = await made('--map', 'choir', '--strength', '3');
     expect([g.boss.kind, strengthOf(g.bossNumber), g.bossPay]).toEqual(['choir', 2, 1_125]);
     expect(loadProfile(storeOf(save)).bosses.choir).toEqual({ wins: 2, strengths: 2 });
-    expect((await made('--map', 'keeper', '--beaten', '9')).g).toMatchObject({ bossNumber: 0, beatenBefore: 4 });
+    expect((await made('--map', 'keeper', '--beaten', '9')).g).toMatchObject({ bossNumber: 0, beatenBefore: 5 });
     expect((await made('--strength', '2')).g).toMatchObject({ boss: { kind: 'keeper' }, bossPay: 625 });
   });
 
@@ -113,7 +113,7 @@ describe('the script for test saves', () => {
   });
 
   it('makes a run that knows of more wins than the profile', async () => {
-    for (const [args, fallen] of [[['--map', 'listener'], 2], [['--map', 'choir', '--strength', '3'], 2], [['--map', 'vise'], 3], [['--boss', '4'], 1]] as const) {
+    for (const [args, fallen] of [[['--map', 'listener'], 2], [['--map', 'choir', '--strength', '3'], 2], [['--map', 'vise'], 3], [['--map', 'understudy'], 4], [['--boss', '5'], 1]] as const) {
       const { save, g } = await made(...args, '--beaten', '0');
       const opened = loadGame(storeOf(save));
       expect([g.beatenBefore, opened.kind === 'loaded' && opened.game.beatenBefore, loadProfile(storeOf(save)).bossesBeaten]).toEqual([fallen, fallen, 0]);
@@ -121,7 +121,7 @@ describe('the script for test saves', () => {
   });
 
   it.each([
-    [['--map', 'moon'], /--map takes keeper, choir, listener, vise, not "moon"/],
+    [['--map', 'moon'], /--map takes keeper, choir, listener, vise, understudy, not "moon"/],
     [['--strength', '5'], /--strength takes a whole number from 1 to 4/],
     [['--map', 'choir', '--boss', '1'], /--boss already says/],
   ])('refuses a map or strength that is not there: %s', async (args, says) => {

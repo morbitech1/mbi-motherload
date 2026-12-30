@@ -213,7 +213,7 @@ describe('the sign of the wait', () => {
   });
 
   it('is on the rig too: the tooth is dull while it waits, and white once it is ready', () => {
-    const POSE: RigPose = { facing: 1, dig: null, thrusting: false, driving: false, time: 0, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0, tooth: null, charging: false };
+    const POSE: RigPose = { facing: 1, dig: null, thrusting: false, driving: false, time: 0, drillTier: 0, hullTier: 0, engineTier: 0, tilt: 0, tooth: null, charging: false, finish: 'paint' };
     const painted = (more: Partial<RigPose>): readonly unknown[] => {
       const seen: unknown[] = [];
       const ctx = makeContext(100, 100);

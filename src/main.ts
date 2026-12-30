@@ -2,6 +2,7 @@ import { FLIP, LOW_FRACTION } from './config';
 import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, ROUNDS, strengthOf } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
+import { bringsFinish, STONE_FINISH } from './data/finish';
 import { hasMove, movesFrom } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { Effects } from './render/fx';
@@ -10,7 +11,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { isInArena } from './sim/arena';
-import { canDrillBoss } from './sim/boss';
+import { canDrillBoss, isOverGlass } from './sim/boss';
 import { askCut } from './sim/cut';
 import { askFlip } from './sim/flip';
 import { heardRadio, newsInFight, resumeRadio, startRadio, step, useItem } from './sim/game';
@@ -20,7 +21,7 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
+import { cashIn, dropEndedSave, finishOf, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, forgetPresses, keptEchoes, maxFuel, NO_INPUT, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { lastStored, leaveRun, noteOf } from './sim/transfer';
@@ -42,7 +43,7 @@ import { Steer, STILL_REACHES } from './ui/steer';
 import { Stick, type Entry } from './ui/stick';
 import { joypadIsAway, joypadSide, loadJoypad, loadSide, setJoypadAway, switchSide, usesTouch, watchTouch } from './ui/touch';
 import { openSave, showExport, type TransferHooks } from './ui/transfer';
-import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen } from './ui/turnHint';
+import { HINT_SECONDS, turnHint, turnHintWasRead, turnHintWasSeen, type TurnHint } from './ui/turnHint';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from './ui/zoom';
 import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 
@@ -73,6 +74,10 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
   vise: 'The jaws of the Vise closed on the rig. When light falls into the chamber, fly to the rows of the white light.',
   tooth: 'A tooth that the Vise spat out went through the hull. A red line shows the row before it flies.',
   hinge: 'The hinge of the Vise burned through the hull. Back away from it when it glows red.',
+  understudy: 'The Understudy hit the rig with all of its weight. Keep away from its glowing plate, and get off its belly when it rattles.',
+  rocks: 'A rock that the Understudy shook loose went through the hull. Dust shows where they fall. Go where there is none.',
+  dash: 'The Understudy shot over the rig and tore rocks loose on its way. No dust warns you of those. When it rolls back, get behind it.',
+  bomb: 'A charge of the Understudy went off next to the rig. It takes a second from when it lies on the ground.',
   scuttle: 'You blew up the rig yourself. It was a clean job.',
 };
 
@@ -124,7 +129,7 @@ let lookIn = 0;
 /** Seconds since the rig last refused a dig. While a key is down, it does so at every step. */
 let refusedAgo = Infinity;
 /** What the page says about this turn of gravity, or null if the player has read it before. */
-let turnedHint: string | null = null;
+let turnedHint: TurnHint | null = null;
 /** Whether the rig was in the chamber with a boss that fights, in the last frame. */
 let isInFight = false;
 /** Tells this page from the same game in another tab. */
@@ -211,6 +216,7 @@ function begin(next: Game): void {
     banner.addEarlier(watched.earlier.length);
   }
   game.bossesBeaten = wins();
+  scene.finish = finishOf(loadProfile(realStore));
   saveIn = SAVE_EVERY;
   fuelWatch = new FuelWatch();
   lookIn = FIRST_LOOK;
@@ -602,7 +608,7 @@ function useJoypad(on: boolean): void {
   steer.forgetHabit();
   if (!on) steer.joypadLeft();
   const isFirst = setJoypadAway(store, !on);
-  if (isFirst && !on) toast.hint(JOYPAD_HINT, STILL_REACHES);
+  if (isFirst && !on) toast.hint(JOYPAD_HINT, STILL_REACHES, { isUrgent: true });
   if (on) toast.dropHint(JOYPAD_HINT);
 }
 
@@ -779,6 +785,7 @@ function showWin(win: Win, seen?: readonly Notice[]): void {
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', win.bossPay),
       ...movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
+      bringsFinish(win.bossNumber, win.bossKinds, win.beatenBefore) ? h('p', {}, h('strong', {}, `You got the ${STONE_FINISH.name.toLowerCase()}. `), STONE_FINISH.does) : null,
       ...whatOpened(win),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
       h('button', { class: 'wide', key: 'new', onClick: () => chooseMap() }, 'Start a new run'),
@@ -936,11 +943,18 @@ function warnAboutFuel(dt: number): void {
   if (news) toast.show(FUEL_TEXT[news]);
 }
 
-/** Says at the first turns which way the drill goes, for as long as that is so. */
+/** It is no longer true. */
+function dropTurnHint(): void {
+  if (turnedHint && toast.dropHint(turnedHint.text)) turnHintWasSeen(store, turnedHint);
+  turnedHint = null;
+}
+
+/** Says at the first turns what is new, for example which way the drill goes, for as long as that is so. */
 function tellOfTurn(isUpsideDown: boolean): void {
-  if (turnedHint !== null && toast.dropHint(turnedHint)) turnHintWasSeen(store);
-  turnedHint = isUpsideDown ? turnHint(store) : null;
-  if (turnedHint !== null) toast.hint(turnedHint, HINT_SECONDS, () => turnHintWasRead(store));
+  dropTurnHint();
+  const hint = turnHint(store, isUpsideDown, isOverGlass(game));
+  turnedHint = hint;
+  if (hint) toast.hint(hint.text, HINT_SECONDS, { onRead: () => turnHintWasRead(store, hint) });
 }
 
 type Landed = Extract<GameEvent, { kind: 'landed' }>;
@@ -997,8 +1011,8 @@ function frame(now: number): void {
   const running = isPlaying();
 
   if (running) {
-    const { rig: { action, grounded, press, vy }, flip: { pull } } = game;
-    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull }, dt);
+    const { rig: { action, grounded, press, slamming, vy }, flip: { pull } } = game;
+    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
     // If gravity turns within this frame, the finger waits for the next one.
     input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;
@@ -1007,7 +1021,7 @@ function frame(now: number): void {
       owed -= STEP;
     }
     if (game.status.kind === 'wrecked') owed = 0;
-    if (turnedHint !== null && game.flip.left <= FLIP.warn) tellOfTurn(false); // From here on, Up only brakes.
+    if (game.flip.pull < 0 && game.flip.left <= FLIP.warn) dropTurnHint(); // From here on, Up only brakes.
     const wasInFight = isInFight;
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
