@@ -3,6 +3,8 @@ import { layerAt } from '../data/maps';
 import { ORES } from '../data/ores';
 import { PARTS } from '../data/parts';
 import { drillNeed } from '../data/rocks';
+import { CEILING, FLOOR } from '../sim/arena';
+import { isOverGlass } from '../sim/boss';
 import { isRumbling } from '../sim/listener';
 import { cellAt } from '../sim/rig';
 import type { Game, GameEvent, Pull } from '../sim/state';
@@ -32,6 +34,8 @@ const RUMBLE = 0.05;
 const HALF_LETTER = 0.0625;
 /** How far apart two rows of words are, in tiles. */
 const WORD_ROW = 0.34;
+/** How fast words rise, in tiles a second. */
+const WORDS_RISE = 0.7;
 
 /** A label at the edge of the map or of the screen moves inward to stay whole. `half` is half of its width. */
 const inside = (x: number, half: number, from: number, to: number): number => clamp(x, Math.max(0, from) + half, Math.min(WORLD.width, to) - half);
@@ -57,15 +61,16 @@ export class Effects {
   get shake(): number { return this.shakePower; }
   addShake(amount: number): void { this.shakePower = Math.min(0.6, this.shakePower + amount); }
 
-  label(x: number, y: number, text: string, color: string, life = 1.3): void {
-    // It starts on the lowest free row, or it would cover another one. All labels rise at the same speed, so it stays clear of them.
+  /** `way` is up or down: where it goes if another label is in its place. */
+  label(x: number, y: number, text: string, color: string, life = 1.3, way: -1 | 1 = -1): void {
+    // It starts on the closest free row, or it would cover another one. All labels rise at the same speed, so it stays clear of them.
     const row = WORD_ROW * this.view.scale;
     const own = this.spanOf(x, text);
     let start = y;
-    for (const l of [...this.labels].sort((a, b) => b.y - a.y)) {
+    for (const l of [...this.labels].sort((a, b) => (a.y - b.y) * way)) {
       const other = this.spanOf(l.x, l.text);
       const isBeside = Math.abs(other.middle - own.middle) >= other.half + own.half;
-      if (!isBeside && Math.abs(l.y - start) < row * 0.99) start = l.y - row;
+      if (!isBeside && Math.abs(l.y - start) < row * 0.99) start = l.y + row * way;
     }
     this.labels.push({ x, y: start, text, color, age: 0, life });
   }
@@ -263,6 +268,16 @@ export class Effects {
     }
   }
 
+  /**
+   * Words at the rig. They rise from `up` above it. In the upper half of a chamber that fills the screen, they rise from below
+   * and end under the rig instead, or the health bar of the boss would cover them.
+   */
+  private say(g: Game, text: string, color: string, life = 1.3, up = 0.7): void {
+    const { x, y } = g.rig;
+    if (isOverGlass(g) && y < (CEILING + FLOOR) / 2) this.label(x, y + up + life * WORDS_RISE, text, color, life, 1);
+    else this.label(x, y - up, text, color, life);
+  }
+
   /** Effects that need the rig's position, or the ground of the map for the color of its dust. */
   onRigEvent(g: Game, event: GameEvent): void {
     const { x, y } = g.rig;
@@ -282,23 +297,23 @@ export class Effects {
     } else if (event.kind === 'landed' && event.speed > 5) {
       this.burst(x, y + feet, 8, ['#c9b9cf', '#8f7d98'], 2.2, { gravity: 2, life: 0.4 });
     } else if (event.kind === 'hurt' && event.amount >= 0.5) {
-      this.label(x, y - 0.6, `-${formatInt(event.amount)} hull`, '#ff8f80');
+      this.say(g, `-${formatInt(event.amount)} hull`, '#ff8f80', 1.3, 0.6);
     } else if (event.kind === 'explosion') {
       this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
     } else if (event.kind === 'blastSeen' || event.kind === 'hitWasted' || event.kind === 'rockHeld') {
       const why = event.kind === 'blastSeen' ? `Too high. It ${g.boss.kind === 'listener' ? 'heard that fall' : 'saw that coming'}` : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
       // The charge itself can be far below, off the screen.
-      this.label(x, y - 0.7, why, '#ffd27a', 1.8);
+      this.say(g, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
       this.hintWait = 1.6;
     } else if (event.kind === 'cutStopped' || event.kind === 'flipStopped') {
-      this.label(x, y - 0.7, event.why, '#ffd27a', 1.6);
+      this.say(g, event.why, '#ffd27a', 1.6);
       this.hintWait = 1.6;
     } else if (event.kind === 'job') {
       // A whole sentence takes longer to read than a count.
-      this.label(x, y - 0.7, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
+      this.say(g, event.text, '#8ff0da', event.ready || event.text.length > 30 ? 2.6 : 1.4);
     } else if (event.kind === 'firstBlast') {
-      this.label(x, y - 0.7, 'Charges hurt it less from now on', '#ffd27a', 2.6);
+      this.say(g, 'Charges hurt it less from now on', '#ffd27a', 2.6);
     } else if (event.kind === 'traveled' || (event.kind === 'itemUsed' && ['slingshot', 'recall', 'outpost'].includes(event.id))) {
       this.burst(x, y, 36, ['#9cc4ff', '#ffffff', '#4fd1b5'], 5, { gravity: 0 });
     } else if (event.kind === 'wrecked') {
@@ -352,7 +367,7 @@ export class Effects {
       p.size = Math.max(0, p.size + p.grow * dt);
     }
     this.particles = this.particles.filter((p) => p.age < p.life && p.size > 0);
-    for (const l of this.labels) { l.age += dt; l.y -= dt * 0.7; }
+    for (const l of this.labels) { l.age += dt; l.y -= dt * WORDS_RISE; }
     this.labels = this.labels.filter((l) => l.age < l.life);
   }
 

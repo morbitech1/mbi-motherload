@@ -314,7 +314,7 @@ const CASES: Readonly<Record<AchievementId, Case>> = {
   },
   tricked: {
     boss: 4,
-    almost: (d) => { wearUnderstudyDown(d); trickUnderstudy(d); },
+    almost: (d) => { wearUnderstudyDown(d); trickUnderstudy(d); trickUnderstudy(d); },
     now: endUnderstudy,
   },
   thinUnderstudy: {
@@ -533,7 +533,7 @@ describe('the text of an achievement', () => {
     switch (goal.kind) {
       case 'depth': return [meters(goal.row)];
       case 'bossAwake': return [meters(WORLD.soilRows), `wake the ${BOSS_NAMES[goal.boss]}`];
-      case 'bossBeaten': return [`Beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.trick ? ['after it has landed on one of its own charges'] : goal.without ? NEVER[goal.without] : goal.boss === 'choir' ? [`all ${word(CHOIR.bells)} bells`] : goal.boss === 'vise' ? ['both of its jaws'] : [])];
+      case 'bossBeaten': return [`Beat the ${BOSS_NAMES[goal.boss]}`, ...(goal.tricks === 2 ? ['after it has landed on its own charges twice in the fight'] : goal.tricks ? ['no word for it'] : goal.without ? NEVER[goal.without] : goal.boss === 'choir' ? [`all ${word(CHOIR.bells)} bells`] : goal.boss === 'vise' ? ['both of its jaws'] : [])];
       case 'thinShield': return goal.boss
         ? [`Beat the ${BOSS_NAMES[goal.boss]} with a shield of tier ${goal.tier + 1} or lower.`]
         : ['any boss', goal.tier === 0 ? 'first shield' : 'no word for it', ...(PARTS.cooling.tiers[goal.tier]?.value === 0 ? ['blocks nothing'] : [])];
@@ -847,12 +847,24 @@ describe('beating the Understudy', () => {
     expect([later.has('understudy'), later.has('unstruck')]).toEqual([true, false]);
   });
 
-  it('with a trick needs one of its own charges, and one from an earlier fight does not count', () => {
+  it('with a trick is there after more than two of its own charges too', () => {
+    const d = new Driver(makeStore(), plainGame(1, 4));
+    wakeBoss(d);
+    for (let i = 0; i < 3; i++) trickUnderstudy(d);
+    expect(d.g.feats.tricked).toBe(3);
+    wearUnderstudyDown(d);
+    expect(d.has('tricked')).toBe(false);
+    endUnderstudy(d);
+    expect(d.has('tricked')).toBe(true);
+  });
+
+  it('with a trick needs two of its own charges, because one happens by accident, and one from an earlier fight does not count', () => {
     const plain = new Driver(makeStore(), plainGame(1, 4));
     wakeBoss(plain);
+    trickUnderstudy(plain);
     // One of the driver knocks it over too, and is no trick.
     trickUnderstudy(plain, 'mine');
-    expect(plain.g.feats.tricked).toBe(false);
+    expect(plain.g.feats.tricked).toBe(1);
     wearUnderstudyDown(plain);
     endUnderstudy(plain);
     expect([plain.has('understudy'), plain.has('tricked')]).toEqual([true, false]);
@@ -860,7 +872,8 @@ describe('beating the Understudy', () => {
     const again = new Driver(makeStore(), plainGame(1, 4));
     wakeBoss(again);
     trickUnderstudy(again);
-    expect(again.g.feats.tricked).toBe(true);
+    trickUnderstudy(again);
+    expect(again.g.feats.tricked).toBe(2);
     again.visit(5, WORLD.soilRows - 40);
     expect(again.g.boss.mode).toBe('asleep');
     wearUnderstudyDown(again);
@@ -907,6 +920,19 @@ describe('a page that closes in the middle', () => {
     }
   });
 
+  it('of the fight with the Understudy keeps how often it fell for its own charges. In an older save, once was enough', () => {
+    for (const [older, isEnough] of [[false, false], [true, true]] as const) {
+      const start = new Driver(makeStore(), plainGame(1, 4));
+      wakeBoss(start);
+      trickUnderstudy(start);
+      const d = reopen(start, (data) => { if (older) data['feats'] = { ...start.g.feats, tricked: true }; });
+      expect(d.g.feats.tricked).toBe(older ? 2 : 1);
+      wearUnderstudyDown(d);
+      endUnderstudy(d);
+      expect([d.has('understudy'), d.has('tricked')]).toEqual([true, isEnough]);
+    }
+  });
+
   it('of the fight with the Keeper keeps whether a charge went off', () => {
     const d = new Driver();
     wakeBoss(d);
@@ -931,7 +957,7 @@ describe('a page that closes in the middle', () => {
     wakeBoss(start);
     const d = reopen(start, (data) => { data['feats'] = feats; });
     expect(d.g.boss.mode).toBe('fighting');
-    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true, struck: true, tricked: false });
+    expect(d.g.feats).toEqual({ deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true, struck: true, tricked: 0 });
     finish(d);
     expect(d.has('quiet')).toBe(false);
   });
@@ -1234,7 +1260,7 @@ describe('the job board', () => {
     const d = reopen(start, (data) => { data['feats'] = note(start); });
     expect(d.g.jobs).toEqual(start.g.jobs);
     expect(d.g.jobLevels).toEqual({ delivery: 5, survey: 5, gallery: 5 });
-    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true, struck: true, tricked: false });
+    expect(d.g.feats).toEqual(isWhole ? start.g.feats : { deepest: 0, leftEdge: 0, rightEdge: 0, flung: false, blasted: true, shocked: true, caught: true, bitten: true, struck: true, tricked: 0 });
     expect(d.has('payday')).toBe(false);
     finishJobs(d.g);
     d.visit(WORLD.width - 1, 40);

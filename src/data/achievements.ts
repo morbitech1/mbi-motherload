@@ -14,8 +14,8 @@ export type AchievementId = (typeof ACHIEVEMENT_IDS)[number];
 export type Goal =
   | { readonly kind: 'depth'; readonly row: number }
   | { readonly kind: 'bossAwake'; readonly boss: BossKind }
-  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, any hit of the Listener, a bite of the Vise, or any harm from the Understudy. `trick` says that the boss must have landed on its own charge. */
-  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' | 'bite' | 'harm'; readonly trick?: true }
+  /** `without` is what must not happen in the fight: a charge that goes off, a shock from the floor that hits the rig, any hit of the Listener, a bite of the Vise, or any harm from the Understudy. `tricks` says how often the boss must have landed on its own charges. Once happens by accident. */
+  | { readonly kind: 'bossBeaten'; readonly boss: BossKind; readonly without?: 'charge' | 'shock' | 'hit' | 'bite' | 'harm'; readonly tricks?: number }
   /** This boss, or any if there is none here, with this tier of the shield or a worse one. Counts from 0. */
   | { readonly kind: 'thinShield'; readonly tier: number; readonly boss?: BossKind }
   /** Both edges of the map in one trip, at this row or deeper. */
@@ -78,7 +78,7 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   double: { name: 'Spitting image', how: 'Break into the chamber at 2,600 m and wake the Understudy.', goal: { kind: 'bossAwake', boss: 'understudy' } },
   understudy: { name: 'The one and only', how: 'Beat the Understudy.', goal: { kind: 'bossBeaten', boss: 'understudy' } },
   unstruck: { name: 'Nothing to copy', how: 'Beat the Understudy, and never let it hurt the rig in the whole fight.', goal: { kind: 'bossBeaten', boss: 'understudy', without: 'harm' } },
-  tricked: { name: 'Taste of its own', how: 'Beat the Understudy after it has landed on one of its own charges.', goal: { kind: 'bossBeaten', boss: 'understudy', trick: true } },
+  tricked: { name: 'Taste of its own', how: 'Beat the Understudy after it has landed on its own charges twice in the fight.', goal: { kind: 'bossBeaten', boss: 'understudy', tricks: 2 } },
   thinUnderstudy: { name: 'Thin disguise', how: 'Beat the Understudy with a shield of tier 3 or lower.', goal: { kind: 'thinShield', tier: 2, boss: 'understudy' } },
   curtain: { name: 'Curtain call', how: 'Beat any boss with the first shield, the one that blocks nothing.', goal: { kind: 'thinShield', tier: 0 } },
   edges: { name: 'Wall to wall', how: 'Touch the left and the right edge of the map in one trip, both at 100 m or deeper.', goal: { kind: 'edges', row: 20 } },

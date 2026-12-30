@@ -574,7 +574,7 @@ const parseUnderstudy = (u: Record<string, unknown>, health: number): Understudy
     x: num(b, 'x', 0, WORLD.width), y: num(b, 'y', CEILING, FLOOR), vy: signed(b, 'vy', RIG.terminalFall), on: b['on'] === 1 || b['on'] === -1 ? b['on'] : null, fuse: num(b, 'fuse', 0, UNDERSTUDY.bombLies),
   })),
   since: u['since'] === -1 ? -1 : count(u['since']), fooled: count(u['fooled']), calm: u['calm'] === undefined ? 0 : num(u, 'calm', 0, UNDERSTUDY.harmless),
-  careless: u['careless'] === true, trick: parseHabit(u, 'trick', TRICKS), guard: parseHabit(u, 'guard', GUARDS), whirl: parseHabit(u, 'whirl', ['real', 'false']),
+  careless: u['careless'] === true, wary: u['wary'] === true, trick: parseHabit(u, 'trick', TRICKS), guard: parseHabit(u, 'guard', GUARDS), whirl: parseHabit(u, 'whirl', ['real', 'false']),
 });
 
 function parseFight(fight: Record<string, unknown>, { boss, bossNumber, bossKinds }: Game): Boss {
@@ -631,7 +631,9 @@ function parseFeats(value: unknown): Feats {
   return {
     deepest: count(feats['deepest']), leftEdge: count(feats['leftEdge']), rightEdge: count(feats['rightEdge']),
     flung: feats['flung'] === true, blasted: feats['blasted'] !== false, shocked: feats['shocked'] !== false, caught: feats['caught'] !== false, bitten: feats['bitten'] !== false,
-    struck: feats['struck'] !== false, tricked: feats['tricked'] === true,
+    struck: feats['struck'] !== false,
+    // In an older save it was a yes or no, and once was enough.
+    tricked: feats['tricked'] === true ? 2 : count(feats['tricked']),
   };
 }
 

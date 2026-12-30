@@ -7,9 +7,9 @@ import { canSeal } from '../sim/seal';
 import { keptEchoes, type Game } from '../sim/state';
 import { collectSave, isEmpty, lossFrom, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, withRun, type Loss, type Refusal, type Save, type Unreadable } from '../sim/transfer';
 import { formatEchoes, formatInt, formatMeters, formatTime } from '../util';
-import { h } from './dom';
+import { h, roomyText } from './dom';
 import type { MenuView } from './menu';
-import { slotFor } from './slot';
+import { linkTo, LONGEST_LINK, slotFor } from './slot';
 
 export interface TransferHooks {
   /** Whether this page runs on the slot for test saves. */
@@ -74,9 +74,16 @@ function saveFile(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(address), 60_000);
 }
 
+interface TextLine {
+  readonly row: HTMLElement;
+  readonly input: HTMLInputElement;
+}
+
 /** One line of text in a menu, with its label. Make it once for each menu, or a redraw would empty it. */
-function textLine(label: string, value = ''): { readonly row: HTMLElement; readonly input: HTMLInputElement } {
+function textLine(label: string, value = ''): TextLine {
   const input = Object.assign(h('input', { key: 'code' }), { type: 'text', value, readOnly: value !== '', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, enterKeyHint: 'go' });
+  // A second click on the button that this takes the place of lands in it.
+  if (input.readOnly) input.addEventListener('click', () => input.select());
   return { row: h('label', { class: 'line' }, label, input), input };
 }
 
@@ -93,7 +100,7 @@ export function deviceOf(k: TransferHooks, isTest: boolean): SaveStore {
 }
 
 /**
- * Offers everything in a slot as a file and as a code, or goes to the menu that opens a save if there is
+ * Offers everything in a slot as a file, a link, and a code, or goes to the menu that opens a save if there is
  * nothing. With `canOpen` it also has a button for that menu.
  */
 export async function showExport(k: TransferHooks, { isTest, back }: Leaving, canOpen = false): Promise<void> {
@@ -108,34 +115,55 @@ export async function showExport(k: TransferHooks, { isTest, back }: Leaving, ca
   if (!isStillThere()) return;
   const name = `gravelheart-${isTest ? 'test-' : ''}${new Date().toISOString().slice(0, 10)}.txt`;
   const parts = [save.run === null ? [] : 'run', save.profile === null ? [] : ['echoes', 'upgrades', 'achievements']].flat();
-  const { row, input } = textLine('Code', code);
-  let said = '';
-  let byHand = false;
-  const download = (): void => {
-    saveFile(name, code);
-    said = `Look for ${name} in your downloads. To load it, select Transfer progress on the title of the other device.`;
+  const link = linkTo(code);
+  const lines = { link: textLine('Link', link), code: textLine('Code', code) };
+  /** How the menu begins, and what comes of each button. */
+  const texts = {
+    start: `Make a copy of your ${list(parts)} for another device or browser. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`,
+    file: `Look for ${name} in your downloads. To load it, select Transfer progress on the title of the other device.`,
+    link: 'Copied. Open it on the other device. The game there asks before anything changes. Some chat apps cut long links, so send the file if it does not open.',
+    code: 'Copied. On the title of the other device, select Transfer progress, then Load from another device, and paste it.',
+    linkByHand: 'The browser did not copy it. The link is selected, so copy it yourself.',
+    codeByHand: 'The browser did not copy it. The code is selected, so copy it yourself.',
+  } as const;
+  let shown: keyof typeof texts = 'start';
+  const show = (next: keyof typeof texts): void => {
+    shown = next;
     k.refresh();
   };
-  const copy = async (): Promise<void> => {
+  const download = (): void => {
+    saveFile(name, code);
+    show('file');
+  };
+  const copy = async (what: 'link' | 'code'): Promise<void> => {
+    const { input } = lines[what];
     try {
-      await navigator.clipboard.writeText(code);
-      said = 'Copied. On the title of the other device, select Transfer progress, then Load from another device, and paste it.';
+      await navigator.clipboard.writeText(input.value);
     } catch {
-      byHand = true;
-      said = 'The browser did not copy it. Select the code and copy it yourself.';
+      show(`${what}ByHand`);
+      input.focus({ preventScroll: true });
+      input.select();
+      return;
     }
-    k.refresh();
-    if (byHand) input.select();
+    show(what);
+  };
+  /** A button that copies. If the browser refuses, the field takes its place, and the hidden button keeps the room. */
+  const copyRow = (what: 'link' | 'code', key: string, ...label: readonly HTMLElement[]): HTMLElement => {
+    const isByHand = shown === `${what}ByHand`;
+    return h('div', { class: 'roomy' },
+      h('button', { class: isByHand ? 'wide ghost' : 'wide', key, disabled: isByHand, onClick: () => void copy(what) }, ...label),
+      isByHand ? lines[what].row : null);
   };
   k.openMenu(() => ({
     title: 'Transfer progress', onClose: back,
     body: [
-      h('p', { class: 'dim' }, `Make a copy of your ${list(parts)} for another device or browser. ${isTest ? 'It is a test save on the other device as well.' : 'A run that ends on a device never opens there again.'}`),
+      roomyText(texts[shown], Object.values(texts), shown === 'start' ? '' : shown.endsWith('ByHand') ? 'bad' : 'good'),
       aboutUnreadable(unreadable, 'That stays behind.'),
-      said ? h('p', { class: byHand ? 'bad' : 'good' }, said) : null,
-      byHand ? row : null,
       h('button', { class: 'wide primary', key: 'file', onClick: download }, 'Download a file'),
-      h('button', { class: 'wide', key: 'copy', onClick: () => void copy() }, h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} characters`)),
+      link.length <= LONGEST_LINK
+        ? copyRow('link', 'link', h('span', {}, 'Copy a link', h('small', {}, 'Whoever has the link can open a copy of your save.')))
+        : h('p', { class: 'dim' }, 'Your save is too long for a link. Use the file or the code.'),
+      copyRow('code', 'copy', h('span', {}, 'Copy a code'), h('span', { class: 'dim' }, `${formatInt(code.length)} characters`)),
       canOpen ? h('button', { class: 'wide', key: 'open', onClick: () => showImport(k, back) }, 'Load from another device') : null,
       h('button', { class: 'wide', key: 'back', onClick: back }, 'Back'),
     ],
@@ -161,7 +189,7 @@ function showImport(k: TransferHooks, back: () => void): void {
   k.openMenu(() => ({
     title: 'Load from another device', onClose: back,
     body: [
-      h('p', { class: 'dim' }, 'On the other device or browser, select Transfer progress to get a file or a code. Nothing changes here before you have seen what is in it.'),
+      h('p', { class: 'dim' }, 'On the other device or browser, select Transfer progress to get a file, a link, or a code. Nothing changes here before you have seen what is in it.'),
       picker,
       h('button', { class: 'wide primary', key: 'pick', onClick: () => picker.click() }, 'Choose a file'),
       form,
