@@ -446,17 +446,20 @@ describe('what a hit costs', () => {
     });
 
     it.each(SIDES.flatMap((side) => [[side, 1], [side, -1]] as const))('and the shockwave throws the rig away from its body: from %s, with gravity %d', (side, pull) => {
-      const g = bursts(side, PLACES[side].ahead);
-      Object.assign(g.flip, { pull, left: pull > 0 ? 0 : 5 });
-      // Right under its body from above, and with room to fly up over the one from below.
-      if (side === 'above') g.rig.y = FLOOR_ROW + 1 - RIG.halfHeight;
-      open(g, 12, 19, CEILING + 2);
       const { left, right, top, bottom } = neckOf(spot(15, FLOOR_ROW, side));
+      // So close to its body that a throw the wrong way gets there within the burst, and with room to fly up over the one from below.
+      const near = { below: PLACES.below.ahead, above: [15.5, FLOOR_ROW + 1 - RIG.halfHeight], left: [right + 0.4, CEILING + 7], right: [left - 0.4, CEILING + 7] } as const satisfies Readonly<Record<Side, At>>;
+      const g = bursts(side, near[side]);
+      Object.assign(g.flip, { pull, left: pull > 0 ? 0 : 5 });
+      open(g, 12, 19, CEILING + 2);
+      const awayFrom = (): number => (side === 'left' ? g.rig.x - right : side === 'right' ? left - g.rig.x : 0);
+      const before = awayFrom();
       const isInBody = (): boolean => g.rig.x + RIG.halfWidth > left && g.rig.x - RIG.halfWidth < right && g.rig.y + RIG.halfHeight > top && g.rig.y - RIG.halfHeight < bottom;
       const seen: boolean[] = [];
       until(g, () => { seen.push(isInBody()); return kindOf(g) !== 'burst'; });
       expect(g.rig.mercy).toBeGreaterThan(0);
       expect(seen).not.toContain(true);
+      if (side === 'left' || side === 'right') expect(awayFrom()).toBeGreaterThan(before + 1);
     });
   });
 
