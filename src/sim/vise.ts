@@ -775,7 +775,7 @@ function stepClose(g: Game, v: Vise, bite: Bite, dt: number): void {
   const wasLit = isCrackLit(bite);
   const step = Math.min(bite.crank, VISE.speed * haste(g, v) * dt);
   bite.way += step;
-  if (isHidden && bite.shows < NEVER) {
+  if (isHidden) {
     // Whoever gets there too late waits for the next bite. Otherwise, it would be best to stay out of the light until the teeth are close.
     const left = tilesTo(bite.first, bite, across(bite.first, bite.meet));
     bite.shows = left < VISE.lateTiles[0] - 1 ? NEVER : Math.max(bite.shows, bite.way + LATER);
