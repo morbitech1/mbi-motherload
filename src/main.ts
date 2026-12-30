@@ -149,7 +149,7 @@ watchZoom(canvas, zoomBy);
 const isPlaying = (): boolean => (phase === 'playing' || phase === 'won') && !menu.isOpen;
 const input = new Input(isPlaying, onCommand);
 const send = (command: Command) => (): void => { if (isPlaying()) onCommand(command); };
-const stick = new Stick((controls) => { input.stick = controls; }, send({ kind: 'dock' }));
+const stick = new Stick((asks) => { input.stick.set({ isOn: asks(1).byScreen === true, asks }); }, send({ kind: 'dock' }));
 const hud = new Hud({
   onItem: (id) => send({ kind: 'item', id })(),
   onDock: send({ kind: 'dock' }),
@@ -1000,7 +1000,7 @@ function frame(now: number): void {
     const { rig: { action, grounded, press, vy }, flip: { pull } } = game;
     const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull }, dt);
     // If gravity turns within this frame, the finger waits for the next one.
-    input.pointer = (now) => (now === pull ? steered : NO_INPUT);
+    input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls(game), STEP);

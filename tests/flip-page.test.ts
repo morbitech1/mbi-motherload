@@ -470,6 +470,23 @@ describe('Dead weight toward the ceiling on a phone', () => {
     }
   });
 
+  it.each(WAYS)('comes with a fast double tap on a screen with 240 frames a second too: %s', (by) => {
+    const playFast = (frames: number): void => { for (let i = 0; i < frames; i++) playSlowFrame(1 / 240); };
+    // Every second frame is one without a step, so the gap has to fall into each kind. With a slow frame, it can end before the page draws again.
+    for (const held of [13, 14]) for (const pause of by === 'finger' ? [1, 10, 11] : [0, 1, 10, 11]) {
+      start();
+      openUp(30);
+      steerBy(by);
+      press();
+      playUntil(() => fallen(game) > SLAM.minFall + 0.5);
+      PUSHES[by]('pointerdown'); playFast(held); PUSHES[by]('pointerup');
+      playFast(pause);
+      PUSHES[by]('pointerdown'); playFast(13); PUSHES[by]('pointerup');
+      play(0.2);
+      expect(game.rig.slamming, `down for ${held} frames, and ${pause} between them`).toBe(true);
+    }
+  });
+
   it.each(WAYS)('leaves a driver who waits for the arrow 0.6 s to answer it: %s', (by) => {
     for (const isTap of [true, false]) {
       start();
