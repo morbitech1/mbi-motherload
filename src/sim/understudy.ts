@@ -799,13 +799,13 @@ export function stepUnderstudy(g: Game, u: Understudy, drilling: boolean, dt: nu
   if (u.mode === 'asleep') {
     if (!isInArena(g)) return;
     Object.assign(u, { mode: 'fighting', rigWay: g.flip.pull });
+    if (u.act.kind === 'wake' && g.radioLog.includes('wake')) u.act.left = Math.min(u.act.left, U.againSeconds);
     // The driver may have turned over right before this, where that costs a longer wait.
     g.flip.wait = Math.min(g.flip.wait, U.flipWait);
     return;
   }
   if (hasLeft(g)) {
     Object.assign(u, { ...createUnderstudy(g.bossNumber, g.bossKinds), saidHalf: u.saidHalf });
-    if (u.act.kind === 'wake') u.act.left = U.againSeconds;
     return;
   }
   u.calm = Math.max(0, u.calm - dt);

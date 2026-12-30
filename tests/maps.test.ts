@@ -296,6 +296,43 @@ describe('the strength of a boss', () => {
   });
 });
 
+describe('the title', () => {
+  it('has the map of the run that waits behind it, and leaves that run alone', () => {
+    for (const map of BOSS_KINDS) {
+      localStorage.clear();
+      const run = newRun(7, loadProfile(localStorage), map, 0);
+      Object.assign(run, { cash: 321, playTime: 60 });
+      saveGame(localStorage, run);
+      const before = localStorage.getItem('gravelheart.save');
+      reload('kill');
+      expect(menuTitle()).toBe('Gravelheart');
+      expect(currentGame(), map).toMatchObject({ boss: { kind: map }, playTime: 0 });
+      expect(currentGame().rig.y).toBeLessThan(0);
+      play(0.1);
+      expect(localStorage.getItem('gravelheart.save')).toBe(before);
+      button('continue').click();
+      expect(currentGame(), map).toMatchObject({ seed: 7, cash: 321, boss: { kind: map } });
+    }
+  });
+
+  it('still has a run behind it that the player has just left', () => {
+    const run = begin(newRun(7, loadProfile(localStorage), 'vise', 0));
+    tap('Escape');
+    button('title').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(currentGame()).toBe(run);
+  });
+
+  it('opens with a save that nobody can read too', () => {
+    openTitle(null);
+    localStorage.setItem('gravelheart.save', '{');
+    reload('kill');
+    expect(menuTitle()).toBe('Gravelheart');
+    button('continue').click();
+    expect(menuTitle()).toBe('Save not readable');
+  });
+});
+
 describe('the end of a run that was won', () => {
   const body = (): string => document.querySelector('.menu-body')?.textContent ?? '';
 
@@ -389,6 +426,7 @@ describe('the end of a run that was won', () => {
     for (const [strengths, strength, title, paid, opened] of [
       [0, 1, 'the Keeper', '500', /You can now choose the Keeper at strength 2\. A win over it pays 625 echoes\./],
       [1, 2, 'the Keeper at strength 2', '625', /You can now choose the Keeper at strength 3\. A win over it pays 750 echoes\./],
+      [1, 1, 'the Keeper', '500', null],
       [2, 1, 'the Keeper', '500', null],
       [3, 4, 'the Keeper at strength 4', '875', null],
     ] as const) {

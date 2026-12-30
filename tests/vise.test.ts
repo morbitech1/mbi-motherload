@@ -66,6 +66,12 @@ function atHinge(side: Side = 0, over: Partial<Extract<Turn, { kind: 'hinge' }>>
 }
 const toward = (side: Side): Partial<Controls> => (side === 0 ? { left: true } : { right: true });
 
+function load(text: string): Game {
+  const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
+  return loaded.game;
+}
+
 describe('the Vise wakes up', () => {
   it('when the rig comes in, and lies still for as long as the driver reads', () => {
     const g = plainGame(1, bossAt('vise'));
@@ -81,6 +87,21 @@ describe('the Vise wakes up', () => {
     const first = run(g, 1).find((e) => e.kind === 'bossWindup');
     expect(first).toEqual({ kind: 'bossWindup', attack: 'spit' });
     until(g, () => v.turn.kind === 'sign');
+  });
+
+  it('takes a moment only when the driver has met it before in this run, also after a reload', () => {
+    const met = plainGame(1, bossAt('vise'));
+    Object.assign(met.rig, { x: 20.5, y: CEILING + 5, hull: 1e6, fuel: 1e6 });
+    run(met, 1);
+    Object.assign(met.rig, { y: CEILING - 30 });
+    run(met, DT);
+    expect(viseOf(met).mode).toBe('asleep');
+    for (const g of [load(serialize(met)), met]) {
+      Object.assign(g.rig, { x: 20.5, y: CEILING + 5, vx: 0, vy: 0 });
+      run(g, DT);
+      expect(viseOf(g).mode).toBe('fighting');
+      expect(until(g, () => viseOf(g).turn.kind !== 'wake')).toBeCloseTo(VISE.againSeconds, 1);
+    }
   });
 });
 
@@ -1501,12 +1522,6 @@ describe('what it does next', () => {
 });
 
 describe('a save in the fight with the Vise', () => {
-  function load(text: string): Game {
-    const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
-    if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
-    return loaded.game;
-  }
-
   it('goes on exactly as it was, from every moment', () => {
     const seen = new Set<string>();
     for (const [seed, style] of [[1, STYLES.quick], [2, STYLES.holds], [3, STYLES.quick], [4, { ...STYLES.quick, misses: ['white'] }]] as const) {

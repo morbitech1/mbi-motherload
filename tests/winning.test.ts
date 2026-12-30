@@ -133,6 +133,21 @@ describe('beating the boss', () => {
     expect(radio.hidden).toBe(true);
   });
 
+  it('says that a strength is new only when it is, also after a look at practice', () => {
+    for (const isNew of [true, false]) {
+      game = begin(newRun(isNew ? 5 : 6, profile(), 'keeper', 0));
+      beat(game);
+      play(6.5);
+      readOn();
+      const summary = text('.menu-body');
+      expect(menuTitle()).toBe('You beat the Keeper');
+      expect(summary.includes('You can now choose the Keeper at strength 2. A win over it pays 625 echoes.')).toBe(isNew);
+      expect(summary.includes('You can now choose')).toBe(isNew);
+      click('practice', 'close');
+      expect(text('.menu-body')).toBe(summary);
+    }
+  });
+
   it('leaves no job or arrow on the screen that asks for a way home', () => {
     const job = game.jobs[0]!;
     job.accepted = true;

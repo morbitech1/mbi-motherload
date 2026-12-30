@@ -57,6 +57,11 @@ const toward = (g: Game, x: number): Partial<Controls> => ({ left: g.rig.x > x +
 const hurts = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hurt' ? [`${e.cause} ${Math.round(e.amount)}`] : []));
 const knocks = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'knockedOver' ? [e.how] : []));
 const wasted = (events: readonly GameEvent[]): readonly string[] => events.flatMap((e) => (e.kind === 'hitWasted' ? [e.why] : []));
+function load(text: string): Game {
+  const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
+  if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
+  return loaded.game;
+}
 const SAW_IT = 'It saw the charge. Slam into its claws first';
 const mineAt = (x: number, over: Partial<Charge> = {}): Charge => ({ x, y: DOWN, vy: 0, item: 'cap', fuse: 1.5, on: 1, ...over }) as Charge;
 
@@ -73,11 +78,20 @@ describe('the Understudy wakes up', () => {
     expect(hurts(events)).toEqual([]);
   });
 
-  it('starts again with a short wait and its whole health if the rig leaves', () => {
-    const { g, u } = meet({ hp: 300, fooled: 3, rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0, isTorn: false }] });
-    Object.assign(g.rig, { y: CEILING - 30 });
-    run(g, DT);
-    expect(u).toMatchObject({ mode: 'asleep', hp: understudyHealth(g.bossNumber), fooled: 0, rocks: [], act: { kind: 'wake', left: U.againSeconds } });
+  it('starts again with a short wait and its whole health if the rig leaves, also after a reload', () => {
+    for (const isReloaded of [false, true]) {
+      const met = meet({ hp: 300, fooled: 3, rocks: [{ x: 5, y: CEILING + 3, vy: 1, dust: 0, isTorn: false }] });
+      met.g.radioLog.push('wake');
+      Object.assign(met.g.rig, { y: CEILING - 30 });
+      run(met.g, DT);
+      expect(met.u).toMatchObject({ mode: 'asleep', hp: understudyHealth(met.g.bossNumber), fooled: 0, rocks: [], act: { kind: 'wake' } });
+      const g = isReloaded ? load(serialize(met.g)) : met.g;
+      const u = understudyOf(g);
+      Object.assign(g.rig, { x: 20, y: DOWN, vx: 0, vy: 0 });
+      const from = g.playTime;
+      play(g, () => ({}), () => u.mode === 'fighting' && u.act.kind !== 'wake');
+      expect(g.playTime - from, `reloaded: ${isReloaded}`).toBeCloseTo(U.againSeconds, 1);
+    }
   });
 });
 
@@ -1299,12 +1313,6 @@ it('whatever the driver presses, the rig and the Understudy stay in the chamber,
 });
 
 describe('a save in the fight with the Understudy', () => {
-  function load(text: string): Game {
-    const loaded = loadGame({ getItem: () => text, setItem: () => {}, removeItem: () => {} });
-    if (loaded.kind !== 'loaded') throw new Error(`the save is ${loaded.kind}`);
-    return loaded.game;
-  }
-
   it('goes on exactly as it was, from every moment', () => {
     const seen = new Set<string>();
     for (const [seed, style, hp] of [[1, STYLES.quick, 600], [2, { ...STYLES.quick, hasKit: true }, 1_000], [3, STYLES.ordinary, 600], [4, { ...STYLES.quick, misses: ['whirl'] }, 600], [5, STYLES.slammer, 1_000], [6, { ...STYLES.dodger, hasKit: true }, 1_000]] as const) {

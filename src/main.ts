@@ -1,5 +1,5 @@
 import { FLIP, LOW_FRACTION } from './config';
-import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, numberOf, ROUNDS, strengthOf } from './data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, numberOf, strengthOf, type BossKind } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
 import { bringsFinish, STONE_FINISH } from './data/finish';
@@ -111,7 +111,10 @@ const radio = new RadioPanel((message) => heardRadio(game, message));
 const toast = new Toast();
 const banner = new AchievementBanner(() => sound.unlock());
 
-let game: Game = createGame(20260);
+/** The town behind the title, on the map of this boss. */
+const titleGame = (kind: BossKind): Game => createGame(20260, undefined, numberOf(kind, 0));
+
+let game: Game = titleGame('keeper');
 let watch: Watch | null = null;
 let phase: Phase = 'title';
 /** Seconds until the menu opens that comes after a win or a lost rig, or after a win in a run that goes on. */
@@ -457,7 +460,7 @@ function controlsView(onClose: () => void): MenuView {
   const fly = canFlip ? 'Fly. You only dig upward with Wrong way up' : 'Fly. You cannot dig upward';
   const cut = (key: string, more: string): HTMLElement[] => hasMove(wins(), 'cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
   return {
-    title: 'Controls', onClose,
+    title: 'Controls', onClose, startsAtTop: true,
     body: [
       h('dl', { class: 'keys' },
         ...(usesTouch() ? [
@@ -524,14 +527,16 @@ function showTitle(): void {
   hud.show(false);
   radio.clear();
   dropEndedSave(store);
-  const saved = hasSave(store);
+  const saved = loadGame(store);
+  if (saved.kind === 'loaded' && saved.game.boss.kind !== game.boss.kind) showBehind(titleGame(saved.game.boss.kind));
+  const hasRun = saved.kind !== 'none';
   const profile = loadProfile(store);
   openMenu(() => ({
     title: 'Gravelheart', className: 'title',
     body: [
       isTest ? h('p', { class: 'note' }, `${noteOf(store)} ${TEST_TEXT}`) : h('p', {}, 'The moon hums at night. Your job is to dig.'),
-      saved ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
-      h('button', { class: saved ? 'wide' : 'wide primary', key: 'new', onClick: () => chooseMap() }, 'New game'),
+      hasRun ? h('button', { class: 'wide primary', key: 'continue', onClick: continueSaved }, 'Continue') : null,
+      h('button', { class: hasRun ? 'wide' : 'wide primary', key: 'new', onClick: () => chooseMap() }, 'New game'),
       // Early, because a phone held sideways does not show the last buttons.
       isTest ? h('button', { class: 'wide', key: 'leave', onClick: () => openPage(false) }, 'Back to your own game') : null,
       profile.echoes > 0 || profile.runsEnded > 0
@@ -759,14 +764,12 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
 /** What this win opened: the next map, and the next strength of this boss. */
 function whatOpened(win: Win): (Node | null)[] {
   const profile = loadProfile(store);
-  const [kind, strength] = [bossKind(win.bossNumber, win.bossKinds), strengthOf(win.bossNumber, win.bossKinds)];
+  const kind = bossKind(win.bossNumber, win.bossKinds);
   const map = isReturn(win.bossNumber, win.bossKinds, win.beatenBefore) ? undefined : BOSS_KINDS[BOSS_KINDS.indexOf(kind) + 1];
-  const next = strength + 1;
   return [
     map ? h('h3', {}, `You opened ${MAPS[map].place}`) : null,
     map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap())) : null,
-    next < ROUNDS && profile.bosses[kind].strengths === next
-      ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${next + 1}. A win over it pays ${formatEchoes(bossPay(kind, next))}.`) : null,
+    win.opened ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${win.opened}. A win over it pays ${formatEchoes(bossPay(kind, win.opened - 1))}.`) : null,
   ];
 }
 
@@ -774,8 +777,11 @@ function whatOpened(win: Win): (Node | null)[] {
  * The end of a run that was won. There is no way back into it. A win that is not the game on this page is from
  * an earlier page, and its echoes are stored already. This is the last the driver sees of it, so it does not come again.
  */
-function showWin(win: Win, seen?: readonly Notice[]): void {
-  if (win === game && !settle()) { showNotStored(game, () => showWin(win)); return; }
+function showWin(ended: Win, seen?: readonly Notice[]): void {
+  if (ended === game && !settle()) { showNotStored(game, () => showWin(ended)); return; }
+  // Only the stored win knows what it opened.
+  const stored = loadWin(store);
+  const win = stored?.seed === ended.seed ? stored : ended;
   forgetWin(store, win);
   const unseen = seen ?? banner.empty();
   openMenu(() => ({

@@ -3,8 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { layerAt } from '../src/data/maps';
 import { Effects } from '../src/render/fx';
+import { CHAMBER, withMap, type GroundSprites } from '../src/render/ground';
+import { LOOKS } from '../src/render/looks';
 import { Scene } from '../src/render/scene';
+import { paintCells } from '../src/render/terrain';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import type { Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { setCell } from '../src/sim/world';
 import { plainGame, putInCell } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
@@ -75,4 +81,22 @@ it.each(BOSS_KINDS)('the dust has the colors of the ground on the map of the %s'
   expect(dustOf((fx) => fx.emitRigTrail(g, 1))).toEqual(new Set([light]));
   vi.mocked(Math.random).mockRestore();
   expect([pebble, dark].every((color) => dustOf((fx) => { for (let i = 0; i < 20; i++) fx.onRigEvent(g, { kind: 'dug', x: 20, y: ROW }); }).has(color))).toBe(true);
+});
+
+it('has marks on the walls of its tunnels, but none in the chamber, where they could look like a part of the boss', () => {
+  for (const map of BOSS_KINDS) {
+    const marks = vi.spyOn(LOOKS[map], 'wallMarks').mockImplementation(() => {});
+    const sprites = withMap({ tile: 8 } as GroundSprites, map);
+    /** Whether this row has the wall of the chamber, and how often marks were painted for it. */
+    const wallAt = (row: number): readonly [isChamber: boolean, painted: number] => {
+      const { world } = gameOn(map);
+      setCell(world, 20, row, CELL.empty);
+      const ctx = makeContext(8, 8);
+      marks.mockClear();
+      paintCells(ctx, world, { left: 160, top: row * 8, tile: 8 }, { x0: 20, y0: row, x1: 20, y1: row }, sprites, () => false);
+      return [ctx.calls.find(({ name }) => name === 'drawImage')?.args[0] === sprites.wall.at(CHAMBER), marks.mock.calls.length];
+    };
+    expect(wallAt(CEILING - 8), map).toEqual([false, 1]);
+    for (const row of [CEILING, FLOOR - 1]) expect(wallAt(row), map).toEqual([true, 0]);
+  }
 });

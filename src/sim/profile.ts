@@ -285,14 +285,18 @@ export const newRun = (seed: number, { perks, bossesBeaten }: Profile, map: Boss
 export function cashIn(store: SaveStore, g: Game): boolean {
   const profile = loadProfile(store);
   const isPaid = hasEnded(store, g);
+  const after = withWin(profile, g);
   const kept = isPaid || saveProfile(store, {
-    ...withWin(profile, g),
+    ...after,
     echoes: profile.echoes + keptEchoes(g),
     runsEnded: profile.runsEnded + 1,
     endedSeeds: [...profile.endedSeeds, g.seed],
   });
   if (kept && savedSeed(store) === g.seed) eraseSave(store);
-  if (kept && !isPaid && hasWon(g)) keepWin(store, g);
+  if (kept && !isPaid && hasWon(g)) {
+    const open = openStrengths(after.bosses[g.boss.kind]);
+    keepWin(store, g, open > openStrengths(profile.bosses[g.boss.kind]) ? open : undefined);
+  }
   return kept;
 }
 

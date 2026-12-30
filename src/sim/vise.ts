@@ -901,12 +901,13 @@ function stepShots(g: Game, v: Vise, dt: number): void {
 
 export function stepVise(g: Game, v: Vise, dt: number): void {
   if (v.mode === 'asleep') {
-    if (isInArena(g)) v.mode = 'fighting';
+    if (!isInArena(g)) return;
+    v.mode = 'fighting';
+    if (v.turn.kind === 'wake' && g.radioLog.includes('wake')) v.turn.left = Math.min(v.turn.left, VISE.againSeconds);
     return;
   }
   if (hasLeft(g)) {
     Object.assign(v, { ...createVise(g.bossNumber, g.bossKinds), saidHalf: v.saidHalf });
-    if (v.turn.kind === 'wake') v.turn.left = VISE.againSeconds;
     return;
   }
   stepTurn(g, v, dt);
