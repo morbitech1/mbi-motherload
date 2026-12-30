@@ -22,12 +22,16 @@ function howToOpen(profile: Profile, map: BossKind): string {
   return `Beat the ${isMapOpen(profile, before) ? `${BOSS_NAMES[before]} in` : 'boss of'} ${MAPS[before].place}.`;
 }
 
-/** A button for each strength, and what the chosen one changes. `open` is how many the driver can choose, and `howToOpen` tells about the next one. Practice has the same. */
-export const strengthRow = (key: string, strength: number, open: number, howToOpen: string, onChoose: (strength: number) => void): HTMLElement =>
+/** What this strength changes, or strength at all if none is chosen, and what else there is to say. */
+export const aboutStrength = (strength: number | null, more: string): string =>
+  `${strength === null ? 'With more strength, a boss has more health and attacks faster.' : `Strength ${strength + 1}: ${strengthText(strength)}.`}${more === '' ? '' : ` ${more}`}`;
+
+/** A button for each strength, with the text about the chosen one below. `open` is how many the driver can choose. Practice has the same. */
+export const strengthRow = (key: string, strength: number | null, open: number, about: HTMLElement, onChoose: (strength: number) => void): HTMLElement =>
   h('div', { class: 'strengths' },
     h('div', { class: 'strength-row' }, ...Array.from({ length: ROUNDS }, (_, i) =>
-      h('button', { class: i === strength ? 'chosen' : '', key: `${key}-${i + 1}`, disabled: i >= open, title: `Strength ${i + 1}`, onClick: () => onChoose(i) }, String(i + 1)))),
-    h('p', { class: 'dim' }, `Strength ${strength + 1}: ${strengthText(strength)}.${open < ROUNDS ? ` ${howToOpen}` : ''}`));
+      h('button', { class: i === strength ? 'chosen' : '', pressed: i === strength, key: `${key}-${i + 1}`, disabled: i >= open, title: `Strength ${i + 1}`, onClick: () => onChoose(i) }, String(i + 1)))),
+    about);
 
 /** A press starts a run on this map. */
 export function openCard(profile: Profile, { map, strength }: MapChoice, isMain: boolean, onStart: () => void): HTMLElement {
@@ -39,10 +43,16 @@ export function openCard(profile: Profile, { map, strength }: MapChoice, isMain:
       h('span', { class: 'price' }, `A win pays ${formatEchoes(bossPay(map, strength))}.`)));
 }
 
-const lockedCard = (profile: Profile, map: BossKind): HTMLElement =>
+/** A press only chooses this map. For practice, where one row of strengths is for all maps. */
+export const choiceCard = (map: BossKind, isChosen: boolean, onChoose: () => void): HTMLElement =>
+  h('div', { class: isChosen ? 'map selected' : 'map' }, h('button', { class: 'map-card', pressed: isChosen, key: `map-${map}`, onClick: onChoose },
+    h('span', { class: 'map-picture' }, pictures.of(map, true)),
+    h('span', { class: 'map-text' }, h('strong', {}, MAPS[map].name), h('span', {}, `The ${BOSS_NAMES[map]}`))));
+
+export const lockedCard = (map: BossKind, ...lines: readonly HTMLElement[]): HTMLElement =>
   h('div', { class: 'map locked' }, h('div', { class: 'map-card' },
     h('span', { class: 'map-picture' }, pictures.of(map, false)),
-    h('span', { class: 'map-text' }, h('strong', {}, MAPS[map].name), h('span', { class: 'dim' }, 'Locked'), h('span', {}, howToOpen(profile, map)))));
+    h('span', { class: 'map-text' }, h('strong', {}, MAPS[map].name), ...lines)));
 
 /** `choices` are the open maps, each with the strength that a press on its card starts with. */
 export function mapsView(profile: Profile, choices: readonly MapChoice[], selected: BossKind, onStart: (choice: MapChoice) => void, onStrength: (choice: MapChoice) => void, onClose: () => void): MenuView {
@@ -51,10 +61,10 @@ export function mapsView(profile: Profile, choices: readonly MapChoice[], select
     const open = openStrengths(profile.bosses[map]);
     const isMain = map === selected;
     return h('div', { class: isMain ? 'map selected' : 'map' }, openCard(profile, choice, isMain, () => onStart(choice)),
-      open === 1 ? null : strengthRow(map, strength, open, `Beat strength ${open} to open ${open + 1}.`, (next) => onStrength({ map, strength: next })));
+      open === 1 ? null : strengthRow(map, strength, open, h('p', { class: 'dim' }, aboutStrength(strength, open < ROUNDS ? `Beat strength ${open} to open ${open + 1}.` : '')), (next) => onStrength({ map, strength: next })));
   });
   return {
     title: 'Choose a map', className: 'maps', onClose,
-    body: [h('div', { class: 'map-list' }, ...cards, ...BOSS_KINDS.slice(choices.length).map((map) => lockedCard(profile, map)))],
+    body: [h('div', { class: 'map-list' }, ...cards, ...BOSS_KINDS.slice(choices.length).map((map) => lockedCard(map, h('span', { class: 'dim' }, 'Locked'), h('span', {}, howToOpen(profile, map)))))],
   };
 }

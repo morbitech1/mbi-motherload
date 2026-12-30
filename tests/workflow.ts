@@ -20,7 +20,8 @@ export interface Step {
 }
 
 export interface Job {
-  readonly needs?: string;
+  readonly needs?: string | readonly string[];
+  readonly strategy?: { readonly 'fail-fast': string; readonly matrix: Readonly<Record<string, readonly string[]>> };
   readonly if?: string;
   readonly permissions: Texts;
   readonly env?: Texts;
@@ -108,11 +109,12 @@ const holds = (condition: string, contexts: Readonly<Record<string, unknown>>): 
 const all = (texts: Texts | undefined, contexts: Readonly<Record<string, unknown>>): Texts =>
   Object.fromEntries(Object.entries(texts ?? {}).map(([key, value]) => [key, evaluate(value, contexts)]));
 
-/** The jobs that run. A job is also skipped when the one it needs is. */
+/** The jobs that run if all goes well. A job is also skipped when one that it needs is, unless it always runs. */
 export function jobsFor(github: Run): string[] {
   const names: string[] = [];
   for (const [name, { needs, if: condition = 'true' }] of Object.entries(workflow.jobs)) {
-    if ((needs === undefined || names.includes(needs)) && holds(condition, { github })) names.push(name);
+    const canRun = condition.includes('always()') || [needs ?? []].flat().every((other) => names.includes(other));
+    if (canRun && holds(condition, { github, always: () => true })) names.push(name);
   }
   return names;
 }
@@ -131,9 +133,10 @@ export interface Result {
 
 /**
  * Runs a job the way GitHub does, with its own conditions and environment. Actions are only noted down.
- * `standIns` are shell functions for `gh`, `npm`, and `npx`, the only programs that a script finds.
+ * `standIns` are shell functions for `gh`, `npm`, and `npx`, the only programs that a script finds. `more` is what else
+ * its texts can name, such as `matrix` and `needs`.
  */
-export function runJob(name: string, github: Run, standIns: string, token = 'token'): Result {
+export function runJob(name: string, github: Run, standIns: string, token = 'token', more: Readonly<Record<string, unknown>> = {}): Result {
   const job = workflow.jobs[name];
   if (!job) throw new Error(`no job ${name}`);
   const folder = mkdtempSync(join(tmpdir(), 'gravelheart-'));
@@ -147,7 +150,7 @@ export function runJob(name: string, github: Run, standIns: string, token = 'tok
   try {
     const contexts = {
       github: { ...github, token: 'github', repository: 'owner/game' }, runner: { temp: folder }, steps,
-      secrets: { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: 'account' }, cancelled: () => false,
+      secrets: { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: 'account' }, cancelled: () => false, ...more,
     };
     const jobEnv = { ...all(workflow.env, contexts), ...all(job.env, contexts) };
     for (const step of job.steps) {

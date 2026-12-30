@@ -14,7 +14,7 @@ import { previewHost } from '../worker/redirect';
 import { bossAt, makeStore } from './helpers';
 
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
-const { begin, button, currentGame, down, menuTitle, mouseClick, newGame, place, play, reload, tap, up } = await import('./page');
+const { begin, button, chosenMap, currentGame, down, menuTitle, mouseClick, newGame, place, play, reload, tap, up } = await import('./page');
 
 const HERE = window.location.origin;
 const text = (selector = '.menu-body'): string => document.querySelector(`#screen ${selector}`)?.textContent ?? '';
@@ -413,6 +413,7 @@ A lot more.
   });
 
   it.each([['a run that waits', false], ['a lost run', true]])('from practice in the page of the real game names boss and strength, holds %s, and leads back', async (_, isLost) => {
+    noteMeeting(localStorage, createGame(3));
     noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     begin(Object.assign(createGame(11), { cash: 60 }));
     play(1.2);
@@ -420,6 +421,12 @@ A lot more.
     button('title').click();
     const before = { ...localStorage };
     button('practice').click();
+    await openPage();
+    expect((await report()).place).toMatch(/^Practice menu\. Practice with no map chosen, no strength chosen\./);
+    button('map-choir').click();
+    await openPage();
+    expect((await report()).place).toMatch(/^Practice menu\. Practice against the Choir, no strength chosen\./);
+    button('strength-2').click();
     button('start').click();
     play(0.5);
     tap('Escape');
@@ -432,7 +439,7 @@ A lot more.
     play(3);
     await openPage();
     const over = await report();
-    expect(menuTitle()).toBe('Practice: the Choir');
+    expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
     const ending = isLost ? ` ${BEFORE_END}` : '';
     expect(paused.place).toBe(`Pause menu. Practice against the Choir, strength 2 of 4.${ending}`);
     expect(over.place).toMatch(/^Practice menu\. .+ Practice against the Choir, strength 2 of 4\./);
