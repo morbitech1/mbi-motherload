@@ -181,7 +181,7 @@ describe('when they meet in the air', () => {
       run(g, 2 * DT);
       return u.act.kind === 'cross' ? Math.abs(u.act.slideTo - u.x) : NaN;
     });
-    for (const x of [1.5, U.cornerTiles - 0.1, WORLD.width - 1.5]) expect(Math.min(...slides(x)), `at column ${x}`).toBeGreaterThan(U.cornerSlide[0] - 0.05);
+    for (const x of [1.5, U.cornerTiles - 0.1, WORLD.width - 1.5]) expect(Math.min(...slides(x)), `at column ${x}`).toBeGreaterThan(U.slideTiles[1]);
     for (const x of [U.cornerTiles + 0.1, 20]) expect(Math.max(...slides(x)), `at column ${x}`).toBeLessThan(U.slideTiles[1] + 0.05);
   });
 

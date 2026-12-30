@@ -141,7 +141,11 @@ describe('what the Works says about a hard hit', () => {
         if (boss.kind === 'keeper') Object.assign(g.rig, { x: boss.x, y: boss.y - 3, vx: 0, vy: 0 });
         else if (boss.kind === 'choir') Object.assign(g.rig, { x: (boss.bells.find(({ place }) => place.kind === 'shake') ?? boss.bells[0]!).x, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0 });
         else if (boss.kind === 'listener') makeNoise(g, 'drill', g.rig.x, FLOOR);
-        else if (boss.kind === 'understudy' && boss.act.kind === 'mirror') boss.act = { kind: 'whirl', left: DT, isFalse: false };
+        else if (boss.kind === 'understudy' && boss.act.kind === 'mirror') {
+          // Right under its leap, and with nothing else on the way that hits first.
+          Object.assign(boss, { act: { kind: 'whirl', left: DT, isFalse: false }, rocks: [], bombs: [] });
+          Object.assign(g.rig, { x: boss.x, y: FLOOR - RIG.halfHeight, vx: 0, vy: 0 });
+        }
       }
       step(g, NO_INPUT, DT);
       for (const event of g.events.splice(0)) if (event.kind === 'hurt' && event.cause !== 'fall') hardest = Math.max(hardest, event.amount);
