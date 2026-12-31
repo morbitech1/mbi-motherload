@@ -34,6 +34,18 @@ export interface RigMotion {
   readonly isSlamming: boolean;
 }
 
+/** What the press does in a frame. */
+interface Steered {
+  readonly controls: Controls;
+  /** Whether it asks for something, or still rests. */
+  readonly isOn: boolean;
+  /**
+   * Whether it began while the one before was still on. A tap goes on after the finger has lifted, and the next one can
+   * come before that ends. The rig must see that the driver let go between them.
+   */
+  readonly isNext: boolean;
+}
+
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
 const NEAR = 0.5;
 const ARRIVED = 0.3;
@@ -162,11 +174,6 @@ const TAP_UP = 0.25;
 const REMEMBER = 0.8;
 /** Most seconds of a tap. A longer press ends when the finger lifts, and so does every dig down. */
 const MAX_TAP = 0.3;
-/**
- * When the next press comes before a tap has ended, the rig sees for so many seconds that the driver has let go. That is
- * more than one step of the rules, because on a fast screen not every frame moves the rig.
- */
-const LET_GO = 0.01;
 /** Most seconds that two thumbs are down together, when one takes over from the other or only brushes the screen. */
 const MAX_PAIR = 0.4;
 /** After this many presses or seconds, the player steers this way on purpose. */
@@ -254,8 +261,6 @@ export class Steer {
   private pull: Pull = 1;
   /** Whether a finger asked for something in the last frame, or still rested. */
   private wasOn = false;
-  /** Seconds that are left of `LET_GO`. */
-  private gap = 0;
   private presses = 0;
   private seconds = 0;
   /** The press that sent the joypad away, and for how many seconds after it a thumb can still reach for the joypad. */
@@ -336,14 +341,12 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, motion: RigMotion, dt: number): Controls {
-    // A tap goes on after the finger has lifted, and the next one can come before that ends. The rig must see that it did.
-    const isNew = this.press?.dig.kind === 'new';
-    if (isNew && this.wasOn) this.gap = LET_GO;
-    const controls = isNew && this.gap > 0 ? NO_INPUT : this.steer(rig, motion, dt);
-    this.gap = Math.max(0, this.gap - dt);
-    this.wasOn = controls.byScreen === true;
-    return controls;
+  update(rig: RigOnScreen, motion: RigMotion, dt: number): Steered {
+    const isNext = this.wasOn && this.press?.dig.kind === 'new';
+    const controls = this.steer(rig, motion, dt);
+    // A finger that brakes a hard fall can still turn into a pinch. Until then, it asks for Up and nothing else.
+    this.wasOn = controls.byScreen === true || controls.up;
+    return { controls, isOn: this.wasOn, isNext };
   }
 
   private steer(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull, isOverGlass, isSlamming }: RigMotion, dt: number): Controls {
