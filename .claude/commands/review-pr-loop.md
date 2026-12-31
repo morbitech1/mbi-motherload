@@ -52,7 +52,7 @@ Commit and push first. Then run `gh pr create --draft --title <title> --body-fil
 
 In the description, say what changes for the player, how to test it, and what nobody has checked yet. If the branch is stacked, use the branch below it as the base and name that pull request.
 
-CI starts by itself. Go on to step 3 without waiting for it.
+CI starts by itself, except while the branch conflicts with its base. In that case, merge the base into it first. Go on to step 3 without waiting for CI.
 
 ## 3. Review it while CI runs
 
@@ -152,7 +152,7 @@ Leave out the "Changed since" line in round 1, and the "Found" line if there is 
 If the round passed, go to step 6. List the should-fix findings that are left in your report. To fix them in this pull request, carry on here and review again.
 
 1. Reproduce each finding before you change anything. For a failed check, find the cause in its log.
-2. Fix every failed check and every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one. Each fix needs its own test, as described under Tests in step 1.
+2. Fix every failed check and every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one. Each fix needs its own test, as described under Tests in step 1. For a failed test, that test is enough.
 3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix finding yourself.
 4. Commit all of it, and push once. CI and the next review both start from that commit.
 5. Go back to step 3.
