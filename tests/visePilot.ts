@@ -4,7 +4,7 @@ import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
 import { loadRatio, maxHull, NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { MARK_TILES } from '../src/render/viseArt';
-import { across, backOf, biteOf, CHARGE_REACH, isCrackLit, isHeld, isNewLight, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
+import { across, backOf, biteOf, chargeReach, isCrackLit, isHeld, isNewLight, SIDES, slotTop, tipsOf, VISE, wholeSides, type Side, type Vise } from '../src/sim/vise';
 import { clamp, makeRng } from '../src/util';
 import { bossAt, DT, viseOf } from './helpers';
 import { enterChamber } from './listenerPilot';
@@ -359,9 +359,9 @@ export function plan(g: Game, v: Vise, style: Style, view: View, slip: boolean, 
         const far = Math.abs(tip - rig.x) + miss.x - (view.isStopped ? 0 : Math.min(VISE.speed * style.reaction, VISE.crankTiles[1]) * style.trust);
         const toward = { left: side === 0, right: side === 1 };
         const isClear = !sees(style, 'guard') || view.rows.every((at) => Math.abs(at - rig.y) > RIG.halfHeight + VISE.toothRadius);
-        if (isInRow && isClear && far < CHARGE_REACH) return { ...flyTo(g, goal, style.stopsWell), ...toward, cut: true };
+        if (isInRow && isClear && far < chargeReach(g)) return { ...flyTo(g, goal, style.stopsWell), ...toward, cut: true };
         // It stopped a bit too far away, so they go closer.
-        if (style.closesIn && view.isStopped && far < CHARGE_REACH + 3) return { ...flyTo(g, goal, style.stopsWell), ...toward };
+        if (style.closesIn && view.isStopped && far < chargeReach(g) + 3) return { ...flyTo(g, goal, style.stopsWell), ...toward };
       }
     }
     if (own) return { ...flyTo(g, goal, style.stopsWell), ...own };

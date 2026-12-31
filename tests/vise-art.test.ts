@@ -7,8 +7,8 @@ import { CEILING, FLOOR } from '../src/sim/arena';
 import { dangerAt, drillsBoss } from '../src/sim/boss';
 import { step } from '../src/sim/game';
 import { maxFuel, NO_INPUT, type Game } from '../src/sim/state';
-import { across, CHARGE_REACH, SIDES, slotTop, tipsOf, VISE, type Bite, type Side, type Turn, type Vise } from '../src/sim/vise';
-import { bossAt, DT, plainGame, run, viseOf } from './helpers';
+import { across, chargeReach, SIDES, slotTop, tipsOf, VISE, type Bite, type Side, type Turn, type Vise } from '../src/sim/vise';
+import { bossAt, DT, plainGame, run, viseOf, withAugment } from './helpers';
 import { contextOf, recordDrawing, type Call } from './recorder';
 import { enterVise, simulate, STYLES } from './visePilot';
 
@@ -150,11 +150,14 @@ describe('the light', () => {
     }
   });
 
-  it('of the crack is bright exactly as far as a charge gets to the tooth, and only there', () => {
+  it.each([
+    ['of a run from before the augments', null, 4], ['on loan', 1, 4], ['at tier 3', 3, 4], ['at tier 5', 5, 6], ['at tier 6', 6, 6],
+  ] as const)('of the crack is bright exactly as far as a charge gets to the tooth, and only there: %s', (_, tier, tiles) => {
     for (const cracked of SIDES) {
-      const { g, v } = show({ kind: 'close', bite: biteFor({ cracked }) });
+      const { g, v } = show({ kind: 'close', bite: biteFor({ cracked }) }, (it) => { if (tier !== null) withAugment(it, 'cut', tier); });
       const tip = tipsOf(v, cracked);
-      const bright = boxes(drawn(g)).filter(({ width, height }) => near(width, CHARGE_REACH) && height > 1);
+      expect(chargeReach(g)).toBeCloseTo(tiles - 0.15, 9);
+      const bright = boxes(drawn(g)).filter(({ width, height }) => near(width, tiles - 0.15) && height > 1);
       expect(bright).toHaveLength(1);
       expect(cracked === 0 ? bright[0]!.left : bright[0]!.left + bright[0]!.width).toBeCloseTo(tip, 5);
     }

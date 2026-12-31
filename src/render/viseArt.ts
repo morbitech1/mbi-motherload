@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { CEILING, FLOOR } from '../sim/arena';
 import type { Game } from '../sim/state';
-import { across, biteOf, CHARGE_REACH, HINGE, isCrackLit, isNewLight, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
+import { across, biteOf, chargeReach, HINGE, isCrackLit, isNewLight, isWhole, roomDepth, SIDES, slideOf, slotTop, tipsOf, VISE, wholeSides, type Bite, type Shot, type Side, type Vise } from '../sim/vise';
 import { clamp, hash2, lerp } from '../util';
 import { disc, poly, type Ctx } from './canvas';
 import type { Area } from './pointerPlaces';
@@ -204,14 +204,14 @@ function drawSlide(ctx: Ctx, left: number, right: number, y: number, by: -1 | 1,
   }
 }
 
-/** Arrowheads in the orange light run to the jaw with the cracked tooth. The light is bright as far as a charge gets to it. */
-function drawWay(ctx: Ctx, v: Vise, side: Side, length: number, top: number, strength: number, time: number): void {
+/** Arrowheads in the orange light run to the jaw with the cracked tooth. The light is bright as far as a charge of this rig gets to it. */
+function drawWay(ctx: Ctx, g: Game, v: Vise, side: Side, length: number, top: number, strength: number, time: number): void {
   const tip = tipsOf(v, side);
   const away = side === 0 ? 1 : -1;
   ctx.globalAlpha = strength;
   if (v.turn.kind === 'close') {
-    const reach = Math.min(length, CHARGE_REACH);
-    const glow = ctx.createLinearGradient(tip, 0, tip + away * CHARGE_REACH, 0);
+    const reach = Math.min(length, chargeReach(g));
+    const glow = ctx.createLinearGradient(tip, 0, tip + away * chargeReach(g), 0);
     glow.addColorStop(0, 'rgba(255,176,74,0.55)');
     glow.addColorStop(1, 'rgba(255,176,74,0.22)');
     ctx.fillStyle = glow;
@@ -231,7 +231,7 @@ function drawWay(ctx: Ctx, v: Vise, side: Side, length: number, top: number, str
 }
 
 /** Light through the gap and through the crack. It goes across the whole chamber, so a driver finds the rows on any screen. */
-function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
+function drawLight(ctx: Ctx, g: Game, v: Vise, bite: Bite, time: number): void {
   const [left, right] = openColumns(v);
   if (right <= left) return;
   const { grind } = bite;
@@ -269,7 +269,7 @@ function drawLight(ctx: Ctx, v: Vise, bite: Bite, time: number): void {
       ctx.fillStyle = AMBER_LIGHT;
       ctx.fillRect(left, top + at - width * 0.3, right - left, width * 0.6);
     }
-    drawWay(ctx, v, bite.cracked, right - left, top, flicker, time);
+    drawWay(ctx, g, v, bite.cracked, right - left, top, flicker, time);
   }
   ctx.restore();
 }
@@ -385,14 +385,14 @@ export function drawViseMarks(ctx: Ctx, v: Vise, { left, right, panels }: Shown,
 }
 
 /** The signs of what comes. They go over the darkness and over the rig. */
-export function drawViseSigns(ctx: Ctx, _g: Game, v: Vise, time: number): void {
+export function drawViseSigns(ctx: Ctx, g: Game, v: Vise, time: number): void {
   if (v.mode !== 'fighting') return;
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, CEILING, WORLD.width, FLOOR - CEILING);
   ctx.clip();
   const bite = biteOf(v);
-  if (bite && v.turn.kind !== 'part' && v.turn.kind !== 'hinge') drawLight(ctx, v, bite, time);
+  if (bite && v.turn.kind !== 'part' && v.turn.kind !== 'hinge') drawLight(ctx, g, v, bite, time);
   for (const shot of v.shots) drawShot(ctx, shot, time);
   ctx.restore();
 }
