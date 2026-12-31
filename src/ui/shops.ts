@@ -1,5 +1,7 @@
 import { PRICES, WORLD } from '../config';
+import { AUGMENT_IDS, LENT_ON, LEVEL_TIERS, PART_OF, type AugmentId } from '../data/augments';
 import type { BuildingId } from '../data/buildings';
+import { MAPS } from '../data/maps';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS, ITEMS } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
@@ -7,6 +9,8 @@ import { LAMP_ROWS, PART_IDS, PARTS, type PartId } from '../data/parts';
 import { radioOf } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
+import { rulesOf } from '../sim/augments';
+import { fitAugment, offerOf, type Offer } from '../sim/augments/fit';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
@@ -296,6 +300,55 @@ function zoomHint(k: ShopHooks): HTMLElement | null {
     h('button', { key: 'show-light', onClick: () => { k.showAllLight(); k.sound.click(); k.refresh(); } }, 'Zoom out'));
 }
 
+/** The end of the row of an augment: a button, or why there is none. */
+function offerEnd(k: ShopHooks, id: AugmentId, offer: Offer): HTMLElement {
+  const { game: g } = k;
+  const note = (text: string): HTMLElement => h('span', { class: 'dim' }, text);
+  switch (offer.kind) {
+    case 'fitted': return note('Fitted');
+    case 'unbuilt': return note('Not built yet');
+    case 'closed': return note('Not open yet');
+    case 'early': return note(`From tier ${LEVEL_TIERS[0] + 1}`);
+    case 'sale': return h('button', { key: `fit-${id}`, disabled: g.cash < offer.price, onClick: () => { if (fitAugment(g, id)) k.sound.buy(); k.refresh(); } },
+      offer.price > 0 ? formatCash(offer.price) : 'Choose');
+    default: {
+      const _exhaustive: never = offer;
+      return _exhaustive;
+    }
+  }
+}
+
+/** What an augment does at one of its levels, counted from 0. */
+function levelText(id: AugmentId, level: number): string {
+  const { levels, built } = rulesOf(id);
+  return `${levels[level] ?? ''}${level < built ? '' : ' (not built yet)'}`;
+}
+
+/** The two augments of the open part. The rows of the tiers say what the one on the part does, so only the other one says it here. A run without augments shows nothing. */
+function augmentRows(k: ShopHooks): readonly HTMLElement[] {
+  const { game: g } = k;
+  const rows = AUGMENT_IDS.filter((id) => PART_OF[id] === openPart).flatMap((id) => {
+    const offer = offerOf(g, id);
+    if (!offer) return [];
+    const { name, blurb, built } = rulesOf(id);
+    const isFitted = offer.kind === 'fitted';
+    const isLent = LENT_ON[g.boss.kind].includes(id);
+    return [h('div', { class: isFitted ? 'tier augment fitted' : 'tier augment' },
+      h('span', { class: 'grow' }, name, h('small', {}, blurb),
+        ...(isFitted ? [] : LEVEL_TIERS.map((from, i) => h('small', {}, `Tier ${from + 1}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`))),
+        isLent && !isFitted ? h('small', { class: 'good' }, `You have it on loan in ${MAPS[g.boss.kind].place}. Choose it here to make it stronger.`) : null),
+      offerEnd(k, id, offer))];
+  });
+  return rows.length === 0 ? [] : [h('h3', {}, 'Choose one augment'), h('div', { class: 'tiers' }, ...rows), h('h3', {}, 'Tiers')];
+}
+
+/** What this tier does for the augment that is on the part, or nothing. */
+function augmentAt(g: Game, tier: number): string {
+  const id = g.augments?.fitted[openPart];
+  const level = LEVEL_TIERS.findIndex((from) => from === tier);
+  return id && level >= 0 ? `. ${rulesOf(id).name}: ${levelText(id, level)}` : '';
+}
+
 function works(k: ShopHooks): MenuView {
   const { game: g } = k;
   const part = PARTS[openPart];
@@ -308,7 +361,7 @@ function works(k: ShopHooks): MenuView {
     const fitted = i === g.upgrades[openPart];
     return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
       h('span', { class: 'tier-n' }, String(i + 1)),
-      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(g, openPart, i, tier.value))),
+      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(g, openPart, i, tier.value) + augmentAt(g, i))),
       owned
         ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
         : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },
@@ -324,6 +377,7 @@ function works(k: ShopHooks): MenuView {
       tabs,
       h('p', { class: 'dim' }, part.blurb),
       openPart === 'lamp' ? zoomHint(k) : null,
+      ...augmentRows(k),
       tiers,
     ],
   };

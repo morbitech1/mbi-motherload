@@ -1,4 +1,5 @@
 import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, SLAM, WORLD } from '../config';
+import { AUGMENT_IDS, PART_OF, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -9,6 +10,10 @@ import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { radioOf } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
+import { readStates } from './augments';
+import { canCutDown, cutTiles, cutWait } from './augments/cut';
+import { flipRest } from './augments/flip';
+import type { Augments } from './augments/level';
 import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
@@ -19,7 +24,8 @@ import { LISTENER, listenerHealth, SIDES as BURST_SIDES, type Act, type Listener
 import { UNDERSTUDY, understudyHealth, type Act as Doing, type Guard, type Habit, type Trick, type Understudy } from './understudy';
 import { isWhole, jawHealth, SIDES as JAW_SIDES, VISE, type Bite, type Jaw, type Move, type Side as JawSide, type Turn as ViseTurn, type Vise } from './vise';
 import type { Outpost } from './outposts';
-import { newPitch, PITCH, type Pitch } from './pitch';
+import { wholeTurn } from './flip';
+import { FIND_KINDS, newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, newFlip, wreck, type Charge, type Cut, type Feats, type Flip, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
@@ -87,6 +93,7 @@ export function serialize(g: Game): string {
     feats: g.feats,
     playTime: g.playTime,
     ...storeBoss(g),
+    augments: g.augments ?? undefined,
     pitch: g.pitch,
     cut: g.cut,
     flip: g.flip,
@@ -315,8 +322,9 @@ const records = (source: Record<string, unknown>, key: string): readonly Record<
 function parseAction(g: Game, value: Record<string, unknown>, pull: Pull): RigAction {
   const { kind, dir } = { kind: value['kind'], dir: value['dir'] };
   if (kind === 'free') return { kind };
-  if (kind === 'charging' && (dir === 1 || dir === -1)) {
-    return { kind, dir, left: num(value, 'left', 0, CUT.tiles + 0.5), elapsed: num(value, 'elapsed', 0, CUT.tiles / CUT.speed), counts: value['counts'] !== false };
+  if (kind === 'charging' && (dir === 1 || dir === -1 || (dir === 0 && canCutDown(g)))) {
+    const most = cutTiles(g);
+    return { kind, dir, left: num(value, 'left', 0, most + 0.5), elapsed: num(value, 'elapsed', 0, most / CUT.speed), counts: value['counts'] !== false };
   }
   if (kind !== 'digging' || (dir !== 'left' && dir !== 'right' && dir !== 'down' && dir !== 'up') || dir === (pull > 0 ? 'up' : 'down')) throw new SaveError('unknown rig action');
   const fromX = num(value, 'fromX');
@@ -595,35 +603,54 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   const [wait, left] = [num(source, 'wait', 0, PITCH.every), num(source, 'left', 0, PITCH.shows)];
   if (source['find'] === null) return { wait, left: 0, find: null };
   const find = record(source, 'find');
-  const { what } = find;
-  if (what !== 'relic' && what !== 'echo' && what !== 'ore') throw new SaveError('unknown find');
+  const what = FIND_KINDS.find((kind) => kind === find['what']);
+  if (!what) throw new SaveError('unknown find');
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
 
-/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
-const parseCut = (data: Record<string, unknown>): Cut =>
+/**
+ * A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. A wait can have
+ * begun in a chamber, where it is that of tier 3, so it can be longer than one that begins here.
+ */
+const parseCut = (g: Game, data: Record<string, unknown>): Cut =>
   (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
     const cut = record(data, 'cut');
-    return { wait: num(cut, 'wait', 0, CUT.wait), asked: num(cut, 'asked', 0, CUT.remember) };
-  }) ?? { wait: CUT.wait, asked: 0 });
+    return { wait: num(cut, 'wait', 0, Math.max(CUT.wait, cutWait(g))), asked: num(cut, 'asked', 0, CUT.remember) };
+  }) ?? { wait: cutWait(g), asked: 0 });
 
 /**
  * A run from before the move can use it at once. If this is damaged, down is down, and the driver waits as after a turn.
- * A turn of the driver always leaves the whole wait.
+ * A turn of the driver always leaves the whole wait. As for Short cut, a wait can be longer than one that begins here.
  */
-const parseFlip = (data: Record<string, unknown>): Flip =>
+const parseFlip = (g: Game, data: Record<string, unknown>): Flip =>
   (data['flip'] === undefined ? newFlip() : readOrNull((): Flip => {
     const flip = record(data, 'flip');
     const pull = flip['pull'] === -1 ? -1 : 1;
     const by = flip['by'] === 'boss' ? 'boss' : 'driver';
-    const longest = by === 'boss' ? FLIP.longest : FLIP.seconds;
+    const longest = by === 'boss' ? FLIP.longest : wholeTurn(g);
     const due = flip['due'] === null || flip['due'] === undefined ? null : record(flip, 'due');
     return {
       pull, by, left: pull < 0 ? num(flip, 'left', 0, longest) : 0,
-      wait: pull < 0 && by === 'driver' ? FLIP.wait : num(flip, 'wait', 0, FLIP.wait), asked: num(flip, 'asked', 0, FLIP.remember),
+      wait: pull < 0 && by === 'driver' ? flipRest(g) : num(flip, 'wait', 0, Math.max(FLIP.wait, flipRest(g))), asked: num(flip, 'asked', 0, FLIP.remember),
       due: due && { pull: due['pull'] === -1 ? -1 : 1, seconds: num(due, 'seconds', 0, FLIP.longest), costsWait: due['costsWait'] === true },
     };
-  }) ?? { ...newFlip(), wait: FLIP.wait });
+  }) ?? { ...newFlip(), wait: flipRest(g) });
+
+/** A run without augments keeps its moves. An augment that only a newer version has is left out, and no run is lost over the rest. */
+function parseAugments(value: unknown): Augments | null {
+  if (!isRecord(value)) return null;
+  const known = (v: unknown): AugmentId | null => AUGMENT_IDS.find((id) => id === v) ?? null;
+  const { open, fitted, states } = value;
+  const onParts: Partial<Record<PartId, AugmentId>> = {};
+  for (const part of PART_IDS) {
+    const id = isRecord(fitted) ? known(fitted[part]) : null;
+    if (id && PART_OF[id] === part) onParts[part] = id;
+  }
+  return {
+    fitted: onParts, brought: known(value['brought']), open: AUGMENT_IDS.filter((id) => Array.isArray(open) && open.includes(id)),
+    states: readStates(isRecord(states) ? states : {}),
+  };
+}
 
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
@@ -637,16 +664,25 @@ function parseFeats(value: unknown): Feats {
   };
 }
 
+/** Whether the rig can be here. An augment that lets it into the ground can go by where the rig is, so it is there for the question. */
+function hasRoomAt(g: Game, at: { readonly x: number; readonly y: number }): boolean {
+  const { x, y } = g.rig;
+  Object.assign(g.rig, { x: at.x, y: at.y });
+  const isFree = !isInGround(g, at.x, at.y);
+  Object.assign(g.rig, { x, y });
+  return isFree;
+}
+
 /** Puts the rig back in the middle of what it was doing, with the charges that burn and the fight with the boss. */
 function resumeTrip(g: Game, data: Record<string, unknown>): void {
   const rig = record(data, 'rig');
-  const flip = parseFlip(data);
+  const flip = parseFlip(g, data);
   const x = num(rig, 'x', RIG.halfWidth, WORLD.width - RIG.halfWidth);
   const y = num(rig, 'y', -WORLD.skyCeiling, g.world.height - RIG.halfHeight);
   const action = parseAction(g, record(rig, 'action'), flip.pull);
   // A rig that digs is on its way into solid ground. The place it started from has to be open.
   const stands = action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x, y };
-  if (isInGround(g, stands.x, stands.y)) throw new SaveError('the rig is inside the ground');
+  if (!hasRoomAt(g, stands)) throw new SaveError('the rig is inside the ground');
   const charges = records(data, 'charges').map(parseCharge);
   const fight = data['fight'] === undefined ? null : parseFight(record(data, 'fight'), g);
   Object.assign(g.rig, {
@@ -699,6 +735,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   g.cash = num(data, 'cash');
   const upgrades = record(data, 'upgrades');
   for (const id of PART_IDS) g.upgrades[id] = id === 'lamp' && upgrades[id] === undefined ? OLD_LAMP : Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
+  // The trip needs them, because an augment can take the rig into the ground.
+  g.augments = parseAugments(data['augments']);
   const items = record(data, 'items');
   // Saves from before outposts have no kits and no list of them, and saves from before the Choir have no forks.
   for (const id of ITEM_IDS) g.items[id] = (id === 'outpost' || id === 'fork') && items[id] === undefined ? 0 : Math.floor(num(items, id));
@@ -752,8 +790,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   parseGear(g, data);
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
-  Object.assign(g.cut, parseCut(data));
-  g.flip.wait = parseFlip(data).wait;
+  Object.assign(g.cut, parseCut(g, data));
+  g.flip.wait = parseFlip(g, data).wait;
   // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
   if (g.trip.away && standsInTown(g)) loseTrip(g);
   if (data['keeperFallen'] === true) {

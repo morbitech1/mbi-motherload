@@ -316,6 +316,9 @@ export function drawFaintArrow(ctx: Ctx, time: number): void {
   ctx.restore();
 }
 
+/** More arrows than this would leave the light of the lamp. */
+const MOST_ARROWS = 12;
+
 /**
  * The ballast that hangs out under the rig while it slams. Each arrow stands for a row that will break, and all of it
  * is white once the fall is long enough to smash a shelf.
@@ -343,6 +346,6 @@ export function drawBallast(ctx: Ctx, rows: number, smashes: boolean, time: numb
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.04;
   ctx.stroke();
-  for (let i = 0; i < rows; i++) drawSlamArrow(ctx, 0.72 + i * 0.24 + Math.sin(time * 14) * 0.03, glow);
+  for (let i = 0; i < Math.min(rows, MOST_ARROWS); i++) drawSlamArrow(ctx, 0.72 + i * 0.24 + Math.sin(time * 14) * 0.03, glow);
   ctx.restore();
 }

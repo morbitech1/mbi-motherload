@@ -305,7 +305,7 @@ describe('a save with Perfect pitch', () => {
 
   it('starts anew when it says nothing about it, or nonsense', () => {
     const data = JSON.parse(serialize(inMine()));
-    for (const pitch of [undefined, null, 7, [], {}, { wait: 'x', left: 0, find: null }, { wait: 1, left: 1, find: { what: 'gas', x: 1, y: 1 } }, { wait: 1, left: 1, find: 3 }]) {
+    for (const pitch of [undefined, null, 7, [], {}, { wait: 'x', left: 0, find: null }, { wait: 1, left: 1, find: { what: 'nothing', x: 1, y: 1 } }, { wait: 1, left: 1, find: 3 }]) {
       expect(load(JSON.stringify({ ...data, pitch })).pitch, JSON.stringify(pitch)).toEqual(newPitch());
     }
     // A number that is far too large must not keep it quiet for the rest of the run.

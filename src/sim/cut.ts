@@ -1,7 +1,8 @@
 import { CUT, RIG, WORLD } from '../config';
-import { hasMove } from '../data/moves';
 import { drillNeed } from '../data/rocks';
 import { approach, clamp } from '../util';
+import { cutTiles, cutWait } from './augments/cut';
+import { canMove } from './augments/level';
 import { chargeBoss, makeNoise } from './boss';
 import { isOutpostCell } from './outposts';
 import { digFuel, finishDig } from './rig';
@@ -14,7 +15,7 @@ const { halfWidth: HW, halfHeight: HH } = RIG;
 const SKIN = 0.001;
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
-export const canCut = (g: Game): boolean => hasMove(g.bossesBeaten, 'cut') && g.status.kind === 'active' && g.rig.y > 0;
+export const canCut = (g: Game): boolean => canMove(g, 'cut') && g.status.kind === 'active' && g.rig.y > 0;
 
 const cutFuel = (g: Game, row: number, tile: Tile): number => digFuel(g, row, tile) * CUT.fuel;
 
@@ -45,8 +46,9 @@ function begin(g: Game, dir: -1 | 1): void {
   const wall = wallAt(g, column + dir, row);
   if (wall) { stopped(g, wall); return; }
   // An outpost is a place to stop at, because the driver can travel from there.
-  const outpost = Array.from({ length: CUT.tiles }, (_, i) => column + dir * (i + 1)).find((x) => isOutpostCell(g, x, row));
-  const end = outpost ?? column + dir * CUT.tiles;
+  const most = cutTiles(g);
+  const outpost = Array.from({ length: most }, (_, i) => column + dir * (i + 1)).find((x) => isOutpostCell(g, x, row));
+  const end = outpost ?? column + dir * most;
   rig.action = { kind: 'charging', dir, left: Math.abs(end + 0.5 - rig.x), elapsed: 0, counts: false };
   Object.assign(rig, { grounded: false, onBoss: false });
   endFall(rig);
@@ -72,7 +74,7 @@ type Charging = Extract<RigAction, { kind: 'charging' }>;
 /** From now on this charge costs the wait. Each step makes it full again, so nothing that ends a charge early makes the next one come sooner. */
 function count(g: Game, action: Charging): void {
   action.counts = true;
-  g.cut.wait = CUT.wait;
+  g.cut.wait = cutWait(g);
 }
 
 /** Cuts the tile in front of the rig as the drill would, but at once. Returns whether the rig can go on. */
@@ -105,7 +107,8 @@ export function stepCut(g: Game, dt: number): void {
   if (rig.y !== level) { rig.y = approach(rig.y, level, CUT.speed * dt); return; }
 
   const x = rig.x + dir * Math.min(action.left, CUT.speed * dt);
-  const met = chargeBoss(g, x, rig.y, dir);
+  // No level of Short cut goes straight down so far. Then the rig would only wait here.
+  const met = dir === 0 ? null : chargeBoss(g, x, rig.y, dir);
   if (rig.action !== action) return; // The boss has put the rig somewhere else.
   if (met === 'stop') { end(); return; }
   const cell = Math.floor(x + dir * (HW - SKIN));

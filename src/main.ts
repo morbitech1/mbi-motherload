@@ -3,7 +3,7 @@ import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenB
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
 import { bringsFinish, STONE_FINISH } from './data/finish';
-import { hasMove, movesFrom } from './data/moves';
+import { hasMove, movesFrom, type MoveId } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
@@ -11,6 +11,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { isInArena } from './sim/arena';
+import { canMove } from './sim/augments/level';
 import { canDrillBoss, isOverGlass } from './sim/boss';
 import { askCut } from './sim/cut';
 import { askFlip } from './sim/flip';
@@ -50,7 +51,7 @@ import { formatEchoes, formatInt, formatMeters, formatTime } from './util';
 const STEP = 1 / 120;
 
 /** Each of these saves the run at once. While nothing happens, it saves every SAVE_EVERY seconds. */
-const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'slam', 'cut', 'turned', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'tremor', 'job', 'radio']);
+const SAVED_EVENTS: ReadonlySet<GameEvent['kind']> = new Set(['dug', 'augment', 'slam', 'cut', 'turned', 'itemUsed', 'hurt', 'explosion', 'burst', 'caveIn', 'tremor', 'job', 'radio']);
 const SAVE_EVERY = 1;
 /** Seconds between two looks at the way home, and before the first, so that a rig can get going again. */
 const LOOK_EVERY = 0.25;
@@ -272,7 +273,8 @@ function startNew(choice: MapChoice): void {
   const profile = loadProfile(store);
   const { map, strength } = choice;
   saveProfile(store, { ...profile, lastMap: map, lastStrengths: { ...profile.lastStrengths, [map]: strength } });
-  begin(newRun(newSeed(), profile, map, strength));
+  // Players get the augments once all of them are there. Until then, only the page for test saves has them.
+  begin(newRun(newSeed(), profile, map, strength, isTest));
   replaces = true;
   startRadio(game);
   autosave();
@@ -453,12 +455,13 @@ const TWICE = 'twice while you fall up, and let go in between. In the chamber of
 
 function controlsView(onClose: () => void): MenuView {
   const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
-  const [canSlam, canFlip] = [hasMove(wins(), 'slam'), hasMove(wins(), 'flip')];
+  const can = (move: MoveId): boolean => (phase !== 'title' && game.augments ? canMove(game, move) : hasMove(wins(), move));
+  const [canSlam, canFlip] = [can('slam'), can('flip')];
   const slam = (how: string, up: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight${canFlip ? `, ${up}` : ''}. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
-  const pitch = hasMove(wins(), 'pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
+  const pitch = can('pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
   const flip = (key: string, how: string): HTMLElement[] => canFlip ? row(key, `Wrong way up. Below ground, you fall up for ${FLIP.seconds} seconds, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to stop early. After that, it needs ${FLIP.wait} seconds`) : [];
   const fly = canFlip ? 'Fly. You only dig upward with Wrong way up' : 'Fly. You cannot dig upward';
-  const cut = (key: string, more: string): HTMLElement[] => hasMove(wins(), 'cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
+  const cut = (key: string, more: string): HTMLElement[] => can('cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
   return {
     title: 'Controls', onClose, startsAtTop: true,
     body: [
@@ -1017,7 +1020,7 @@ function frame(now: number): void {
 
   if (running) {
     const { rig: { action, grounded, press, slamming, vy }, flip: { pull } } = game;
-    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && hasMove(game.bossesBeaten, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
+    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && canMove(game, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
     // If gravity turns within this frame, the finger waits for the next one.
     input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;

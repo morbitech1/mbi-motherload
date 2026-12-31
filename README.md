@@ -210,7 +210,7 @@ npm run test-save -- --row 517 --tier 5 --map choir --items fork=3 --note "Fight
 npm run test-save -- --cash 5000 --kept 800 --beaten 1 --url http://localhost:5178/
 ```
 
-The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one win over the Keeper, and also prints a link that opens the save. `--strength 2` makes the boss stronger. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
+The first one puts a rig with tier 5 parts right above the Choir. The second one starts in town with $5,000, 800 echoes, and one win over the Keeper, and also prints a link that opens the save. `--strength 2` makes the boss stronger, and `--augments saw` starts a run with augments. The script writes the code to `test-save.txt` and prints it. For all options, run `npm run test-save -- --help`.
 
 A test save holds only what differs from the ground that its seed makes, so its code has about 1,500 to 3,700 characters. After a change to `src/sim/world.ts`, older test saves may not open, and the game says so. Make them again with the same options.
 
@@ -238,6 +238,8 @@ To add an ore, add an entry at the end of `ORES` in `src/data/ores.ts`. Saves st
 To add a boss, add its name to `BOSS_KINDS` in `src/data/bosses.ts`. The type check then names what is missing: its rules, its drawing, its radio messages, its story, its map in `src/data/maps.ts`, and the look of that map in `src/render/looks`. The maps open in the order of that list, so add a new one at the end. `tests/contrast.test.ts` says where the ground of a new map hides an ore, a rock, or a danger more than the Old Claim does. A run stores its boss by name and with its strength, and a profile stores the wins for each boss, so both stay as they are when a new boss comes. If its chamber needs other ground, fill it after the rest of the world and only for that boss, because `tests/seedWorld.test.ts` checks that the world of a seed never changes.
 
 To add a move that a boss brings, add it to `MOVES` in `src/data/moves.ts` with the boss it comes from. The summary after the win and the permanent upgrades then list it. Its rules ask `hasMove` with `bossesBeaten` of the run, which the page sets from the profile. The Controls page needs a line in `controlsView` in `src/main.ts`. A run that is older than the move needs a message with the trigger `move` in `src/data/radio.ts`. It comes when that run goes on, until the driver had the time to read it. New runs only put it into the radio log, because their first message mentions the move. A move with a button of its own also needs one in `src/ui/moves.ts`, a key in `src/input.ts`, and an icon in `src/ui/icons.ts`.
+
+The moves will become augments, which go on the parts of the rig. So far, only new games at `?test` have them. `docs/augments.md` has the design and says how to add one.
 
 To add an achievement, add it to `src/data/achievements.ts` and draw its icon in `src/ui/badges.ts`. The board shows its text before and after, so write what to do ("Reach 100 m."), name every condition of its rule, and give nothing of the story away. `tests/achievements.test.ts` compares the text with the rule. A new boss also gets one for beating it with a shield of tier 3 or lower. A new kind of goal also needs its rule in `src/sim/achievements.ts`. The type check names what is missing.
 

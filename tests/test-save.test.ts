@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { AUGMENT_IDS } from '../src/data/augments';
 import { BOSS_KINDS, strengthOf } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
 import { JOB_DEPTH } from '../src/data/jobs';
@@ -62,6 +63,20 @@ describe('the script for test saves', () => {
     expect(said).toContain(code);
     expect(said).toContain(`https://example.com/game/#save=${code}`);
     expect(said[1]).toBe('Seed 77 in Bell Frost, with the Choir at the bottom. The rig is 1,505\u00a0m down, at column 8.');
+  });
+
+  it('starts a run with augments when asked, and puts them on their parts', async () => {
+    expect(await make('--tier', '5', '--augments', 'saw, flip')).toBe(0);
+    expect((await open(readFileSync(file, 'utf8'))).g.augments).toMatchObject({ fitted: { drill: 'saw', engine: 'flip' }, brought: null, open: AUGMENT_IDS });
+    // None on the rig yet, so the driver chooses in the Works.
+    expect(await make('--augments', '')).toBe(0);
+    expect((await open(readFileSync(file, 'utf8'))).g.augments?.fitted).toEqual({});
+    expect(await make('--tier', '5')).toBe(0);
+    expect((await open(readFileSync(file, 'utf8'))).g.augments).toBeNull();
+    for (const [wrong, why] of [['laser', 'does not know "laser"'], ['saw,cut', 'saw and cut, and both go on the same part']] as const) {
+      expect(await make('--augments', wrong)).toBe(1);
+      expect(said.join(' ')).toContain(why);
+    }
   });
 
   it('knows the seventh tier, which only the shield has', async () => {

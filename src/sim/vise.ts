@@ -703,7 +703,7 @@ function meetJaw(g: Game, v: Vise, side: Side, bite: Bite): void {
   }
   // The teeth come at least as fast as the charge, so they can be the ones that arrive.
   const { action } = rig;
-  if (action.kind === 'charging' && sideOf(action.dir) === side && breaksAt(v, side, bite, rig.y)) breakIn(g, v, side, bite);
+  if (action.kind === 'charging' && action.dir !== 0 && sideOf(action.dir) === side && breaksAt(v, side, bite, rig.y)) breakIn(g, v, side, bite);
   const room = roomAt(v, side, rig.y);
   if (!room) {
     if (isMoving(v, side, bite)) catchRig(g, bite);

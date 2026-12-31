@@ -6,6 +6,7 @@ import { isRumbling } from '../sim/listener';
 import type { Guard, Trick } from '../sim/understudy';
 import { stratumIndexAt } from '../data/strata';
 import { clamp, nearness, pick } from '../util';
+import { playCue } from './augments';
 
 interface Loop { readonly gain: GainNode; readonly filter: BiquadFilterNode }
 
@@ -130,7 +131,7 @@ export class Sound {
     return { gain, filter };
   }
 
-  private tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = 'triangle', delay = 0): void {
+  tone(from: number, to: number, seconds: number, volume: number, type: OscillatorType = 'triangle', delay = 0): void {
     const { ctx, master } = this;
     if (!ctx || !master) return;
     const t = ctx.currentTime + delay;
@@ -147,7 +148,7 @@ export class Sound {
     osc.stop(t + seconds + 0.05);
   }
 
-  private hiss(frequency: number, seconds: number, volume: number): void {
+  hiss(frequency: number, seconds: number, volume: number): void {
     const { ctx, master, noise } = this;
     if (!ctx || !master || !noise) return;
     const t = ctx.currentTime;
@@ -195,7 +196,7 @@ export class Sound {
   }
 
   /** The clang of a crystal bell. */
-  private ring(pitch: number, seconds: number): void {
+  ring(pitch: number, seconds: number): void {
     [1, 2.4, 3.9].forEach((ratio, i) => this.tone(pitch * ratio, pitch * ratio * 0.99, seconds / (i + 1), 0.22 / (i + 1), 'sine'));
   }
 
@@ -215,7 +216,8 @@ export class Sound {
   buy(): void { this.tone(300, 600, 0.12, 0.18, 'square'); this.tone(600, 900, 0.16, 0.14, 'triangle', 0.1); }
   unlock(): void { [0, 4, 9, 16].forEach((s, i) => this.tone(587 * 2 ** (s / 12), 587 * 2 ** (s / 12), 0.34, 0.12, 'triangle', i * 0.09)); }
 
-  onEvent(event: GameEvent, { rig, boss }: Game): void {
+  onEvent(event: GameEvent, game: Game): void {
+    const { rig, boss } = game;
     switch (event.kind) {
       case 'ore': {
         const base = 392 * 2 ** (event.index / 12);
@@ -284,6 +286,7 @@ export class Sound {
       case 'caveIn': this.hiss(260, 0.9, 0.6); return;
       case 'swallowed': this.tone(90, 30, 0.6, 0.8, 'sine'); this.hiss(420, 0.5, 0.7); return;
       case 'pitch': [0, 7].forEach((s, i) => this.tone(1_046 * 2 ** (s / 12), 1_046 * 2 ** (s / 12), 0.7, 0.07, 'sine', i * 0.12)); return;
+      case 'augment': playCue(this, event, game); return;
       case 'jawsShut': this.hiss(700, 0.6, 0.9); this.tone(80, 28, 0.6, 0.7, 'sine'); return;
       case 'toothSpat': this.tone(900, 240, 0.12, 0.16, 'triangle'); this.hiss(1_800, 0.12, 0.2); return;
       // A crack, and then two clear notes that go up. Nothing else in this fight rings.

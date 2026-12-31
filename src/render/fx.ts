@@ -10,6 +10,7 @@ import { cellAt } from '../sim/rig';
 import type { Game, GameEvent, Pull } from '../sim/state';
 import type { Knock } from '../sim/understudy';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
+import { emitAugments, showCue } from './augments';
 import { disc, type Ctx } from './canvas';
 
 interface Particle {
@@ -144,7 +145,7 @@ export class Effects {
         return;
       case 'slam':
         this.burst(event.x, event.y, event.smashed ? 26 : 12, ['#ffffff', '#ffe9a8', '#c9b9cf'], 6, { gravity: 4, life: 0.5 });
-        this.addShake(event.smashed ? 0.35 : 0.08 + event.rows * 0.05);
+        this.addShake(event.smashed ? 0.35 : Math.min(0.35, 0.08 + event.rows * 0.05));
         return;
       case 'bossSlammed':
         this.burst(event.x, event.y, 16, ['#ffffff', '#ffe9a8', '#ffb3cb'], 6, { gravity: 4, life: 0.5 });
@@ -254,6 +255,7 @@ export class Effects {
       case 'caught':
       case 'bitten':
       case 'pitch':
+      case 'augment':
       case 'cutStopped':
       case 'cutReady':
       case 'turned':
@@ -285,6 +287,8 @@ export class Effects {
     if (event.kind === 'dug') {
       const { light, pebble, dark } = layerAt(g.boss.kind, event.y);
       this.burst(event.x, event.y + 0.2, 9, [light, pebble, dark], 3);
+    } else if (event.kind === 'augment') {
+      showCue(this, g, event);
     } else if (event.kind === 'slam') {
       for (let i = 0; i < event.rows; i++) {
         const row = cellAt(event.y, event.pull) + event.pull * i;
@@ -324,6 +328,7 @@ export class Effects {
   }
 
   emitRigTrail(g: Game, dt: number): void {
+    emitAugments(this, g, dt);
     const { rig, flip: { pull } } = g;
     if (rig.thrusting && Math.random() < dt * 28) {
       const side = Math.random() < 0.5 ? -0.24 : 0.22;
@@ -331,7 +336,10 @@ export class Effects {
     }
     if (rig.action.kind === 'charging') {
       const { dir } = rig.action;
-      this.burst(rig.x - dir * 0.4, rig.y + (Math.random() - 0.5) * 0.6, 2, ['#fffaf0', '#ffe9a8'], 0.6, { gravity: 0, drag: 2, size: 0.05, life: 0.35, vx: -dir * 2 });
+      const aside = (Math.random() - 0.5) * 0.6;
+      const look = { gravity: 0, drag: 2, size: 0.05, life: 0.35 };
+      if (dir === 0) this.burst(rig.x + aside, rig.y - pull * 0.4, 2, ['#fffaf0', '#ffe9a8'], 0.6, { ...look, vy: -pull * 2 });
+      else this.burst(rig.x - dir * 0.4, rig.y + aside, 2, ['#fffaf0', '#ffe9a8'], 0.6, { ...look, vx: -dir * 2 });
     }
     if (rig.action.kind === 'digging' && Math.random() < dt * 40) {
       const s = layerAt(g.boss.kind, rig.action.ty);

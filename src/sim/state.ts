@@ -10,6 +10,8 @@ import type { RadioMessage } from '../data/radio';
 import { ROCKS, type Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
+import { feltLoad, onHurt, onWreck, type AugmentEvent } from './augments';
+import { levelOf, type Augments } from './augments/level';
 import { NO_LOOK, refreshBoard, type Job } from './jobs';
 import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { newGearLine, type GearLine } from './gear';
@@ -43,10 +45,11 @@ export type RigAction =
       /** The moves that the driver has asked for during this dig. They come when it ends. If anything calls it off, they are forgotten with it. */
       next?: readonly KeyMove[];
     }
-  /** Shoots sideways, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
+  /** Shoots off, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
   | {
       kind: 'charging';
-      readonly dir: -1 | 1;
+      /** Which way it goes across. With 0, it goes straight to where the feet of the rig are. */
+      readonly dir: -1 | 0 | 1;
       /** Tiles still to go. */
       left: number;
       elapsed: number;
@@ -242,8 +245,8 @@ export type GameEvent =
   | { readonly kind: 'swallowed'; readonly x: number; readonly y: number; readonly isBait: boolean }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
-  /** The rig shoots off sideways, from here. */
-  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 1 }
+  /** The rig shoots off from here, see `charging`. */
+  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 0 | 1 }
   /** Something stops it, or it does not even begin, and this is why. */
   | { readonly kind: 'cutStopped'; readonly why: string }
   /** The jaws of the Vise meet, at this place. */
@@ -275,6 +278,7 @@ export type GameEvent =
   | { readonly kind: 'flipReady' }
   /** The splinter on the dashboard has found something. */
   | { readonly kind: 'pitch' }
+  | AugmentEvent
   | { readonly kind: 'bossHurt'; readonly x: number; readonly y: number }
   | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
@@ -314,6 +318,8 @@ export interface Game extends Terms {
    * not in the save, which only knows how many had fallen before.
    */
   bossesBeaten: number;
+  /** Null in a run with the moves that bosses bring. */
+  augments: Augments | null;
   readonly boss: Boss;
   readonly pitch: Pitch;
   readonly cut: Cut;
@@ -361,9 +367,11 @@ export const maxFuel = (g: Game): number => partValue(g, 'tank');
 export const maxHull = (g: Game): number => partValue(g, 'hull');
 export const baySize = (g: Game): number => partValue(g, 'bay');
 export const cargoUnits = (g: Game): number => g.cargo.reduce((a, b) => a + b, 0);
+/** Whether one more unit of ore fits. */
+export const hasRoom = (g: Game): boolean => cargoUnits(g) < baySize(g) || levelOf(g, 'bottomless') > 0;
 export const cargoWeight = (g: Game): number => ORES.reduce((sum, ore, i) => sum + ore.weight * (g.cargo[i] ?? 0), 0);
-/** 0 is empty, 1 is as heavy as the engine can carry. */
-export const loadRatio = (g: Game): number => Math.min(1, cargoWeight(g) / partValue(g, 'engine'));
+/** 0 is empty, 1 is as heavy as the engine can carry. Only an augment can make it more. */
+export const loadRatio = (g: Game): number => feltLoad(g, cargoWeight(g) / partValue(g, 'engine'));
 /** Row of the ground the rig stands on or in. Above the surface this is 0 or less. */
 export const rigRow = (g: Game): number => Math.floor(g.rig.y + RIG.halfHeight - 0.001) + 1;
 export const depthMeters = (g: Game): number =>
@@ -404,6 +412,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     bossKinds,
     ...terms,
     bossesBeaten: terms.beatenBefore,
+    augments: null,
     boss,
     pitch: newPitch(),
     cut: { wait: 0, asked: 0 },
@@ -462,6 +471,7 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;
   g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
+  if (g.rig.hull > 0) onHurt(g, { amount: taken, cause });
 }
 
 /** Keeps a press until the dig that is on now has ended, however long that takes. Returns false if the rig does not dig. */
@@ -504,7 +514,7 @@ export function hitRig(g: Game, by: BossHit, damage: number, pushX: number, push
 export const hasWon = (g: Pick<Game, 'status'>): boolean => g.status.kind === 'won';
 
 export function wreck(g: Game, cause: WreckCause): void {
-  if (g.status.kind !== 'active') return;
+  if (g.status.kind !== 'active' || (cause !== 'scuttle' && onWreck(g, cause))) return;
   g.status = { kind: 'wrecked', cause };
   g.events.push({ kind: 'wrecked', cause });
 }
