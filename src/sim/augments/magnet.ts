@@ -29,11 +29,9 @@ function kept(g: Game, ore: number): number {
   return Math.max(heldForDelivery(g, ore), forBay);
 }
 
-/** The cheapest ore in the bay that no job needs, or null. */
-function cheapest(g: Game): number | null {
-  const spare = [...g.cargo.keys()].filter((ore) => (g.cargo[ore] ?? 0) > kept(g, ore));
-  return spare.sort((a, b) => valueOf(a) - valueOf(b))[0] ?? null;
-}
+/** The ores in the bay that no job needs, the cheapest one first. */
+const spareIn = (g: Game): readonly number[] =>
+  [...g.cargo.keys()].filter((ore) => (g.cargo[ore] ?? 0) > kept(g, ore)).sort((a, b) => valueOf(a) - valueOf(b));
 
 /** Whether a delivery that the driver has taken still needs this ore, and counts it from this place. */
 const isWanted = (g: Game, ore: number, x: number, y: number): boolean => takenJobs(g).some((job) => {
@@ -43,12 +41,17 @@ const isWanted = (g: Game, ore: number, x: number, y: number): boolean => takenJ
   return load !== undefined && heldForDelivery(g, ore) < load.units && y >= (job.place?.fromRow ?? 0) && x >= first && x <= last;
 });
 
-/** The best ore in reach that is worth more than `floor`. What a delivery needs is better than all other ore. If two are worth the same, it is the closer one. */
-function bestInReach(g: Game, reach: number, floor: number): Omit<MagnetCue, 'out'> | null {
+/**
+ * The best ore in reach, and what a full bay gives for it. What a delivery needs is better than all other ore. If two are
+ * worth the same, it is the closer one. Ore that a delivery counts from this place never goes out here, or ore from
+ * elsewhere would come back in as if it were from here.
+ */
+function bestInReach(g: Game, reach: number): MagnetCue | null {
   const { rig, world } = g;
   const [middleX, middleY] = [Math.floor(rig.x), Math.floor(rig.y)];
-  let best: Omit<MagnetCue, 'out'> | null = null;
-  let [value, away] = [floor, -Infinity];
+  const spare = hasRoom(g) ? null : spareIn(g);
+  let best: MagnetCue | null = null;
+  let [value, away] = [0, Infinity];
   for (let y = middleY - reach; y <= middleY + reach; y++) {
     for (let x = middleX - reach; x <= middleX + reach; x++) {
       const tile = tileOf(getCell(world, x, y));
@@ -56,7 +59,9 @@ function bestInReach(g: Game, reach: number, floor: number): Omit<MagnetCue, 'ou
       if (tile.kind !== 'ore' || far > reach + 0.5) continue;
       const own = isWanted(g, tile.index, x, y) ? Infinity : tile.ore.value;
       if (own < value || (own === value && far >= away)) continue;
-      best = { x, y, ore: tile.index };
+      const out = spare?.find((one) => !isWanted(g, one, x, y)) ?? null;
+      if (spare && (out === null || valueOf(out) >= own)) continue;
+      best = { x, y, ore: tile.index, out };
       [value, away] = [own, far];
     }
   }
@@ -72,12 +77,9 @@ function pull(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
   if (g.rig.y < 0) return;
   const beat = (time: number): number => Math.floor(time / EVERY[level]);
   if (beat(g.playTime) === beat(g.playTime - dt)) return;
-  const isFull = !hasRoom(g);
-  const out = isFull ? cheapest(g) : null;
-  if (isFull && out === null) return;
-  const find = bestInReach(g, REACH[level], out === null ? 0 : valueOf(out));
+  const find = bestInReach(g, REACH[level]);
   if (!find) return;
-  const { x, y, ore } = find;
+  const { x, y, ore, out } = find;
   if (out !== null) {
     g.cargo[out] = (g.cargo[out] ?? 0) - 1;
     noteThrown(g, out);

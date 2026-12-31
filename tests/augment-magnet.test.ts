@@ -159,6 +159,30 @@ describe('the Magnet', () => {
     expect(first({ fromRow: 0, side: 'left', found: [0, 0] })).toBe(MILK);
   });
 
+  it('never turns ore from elsewhere into ore that a delivery counts', () => {
+    const full = baySize(driver(3));
+    /** A full bay of Saltglass from elsewhere and Cobalt thread, one ore in the ground, and a delivery of Saltglass from this row on. */
+    const play = (salt: number, beside: number, fromRow = Y, second?: { readonly ore: number; readonly units: number }): { readonly found: unknown; readonly beside: number } => {
+      const g = driver(3);
+      g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: SALT, units: 9, ...(second && { second }), place: { fromRow, side: null, found: [0, 0] }, pay: 1, accepted: true });
+      Object.assign(g.cargo, { [SALT]: salt, [COBALT]: full - salt });
+      ore(g, X + 1, Y, beside);
+      run(g, 4);
+      const [job] = g.jobs;
+      return { found: job?.kind === 'delivery' ? job.place?.found : null, beside: at(g, X + 1, Y) };
+    };
+    // There is nothing else to give for it.
+    expect(play(full, SALT)).toEqual({ found: [0, 0], beside: oreCell(SALT) });
+    // The unit in the ground counts once, and something else goes out.
+    expect(play(12, SALT)).toEqual({ found: [1, 0], beside: oreCell(COBALT) });
+    // For better ore, the cheapest ore would go. Here it stays, and the next one goes.
+    expect(play(12, MILK)).toEqual({ found: [0, 0], beside: oreCell(COBALT) });
+    // Of two ores that the job wants, neither takes the place of the other.
+    expect(play(full, RUST, Y, { ore: RUST, units: 9 })).toEqual({ found: [0, 0], beside: oreCell(RUST) });
+    // Where the job does not count it, the cheapest ore goes as always.
+    expect(play(full, MILK, Y + 5)).toEqual({ found: [0, 0], beside: oreCell(SALT) });
+  });
+
   it('saves better ore from the drill, which would destroy it with a full bay', () => {
     const g = driver(3);
     g.cargo[RUST] = baySize(g);
