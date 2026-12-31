@@ -4,7 +4,6 @@ import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, type AugmentId } from '../s
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { MOVE_IDS, MOVES } from '../src/data/moves';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { radioOf } from '../src/data/radio';
 import { pitchTarget } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { newAugments, rulesOf } from '../src/sim/augments';
@@ -203,13 +202,9 @@ describe('the moves of the bosses', () => {
     expect(start(true)).toContain('The Works');
     // A new map tells its own story.
     expect(start(true, 'choir')).toBe(start(false, 'choir'));
-    // All the other messages stay as they are.
-    const [plain, own] = [false, true].map((hasAugments) => radioOf(newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, 'keeper', 0, hasAugments))) as [ReturnType<typeof radioOf>, ReturnType<typeof radioOf>];
-    expect(own.map(({ id }) => id)).toEqual(plain.map(({ id }) => id));
-    expect(own.filter((message, i) => message.text !== plain[i]?.text).map(({ id }) => id)).toEqual(['start']);
   });
 
-  it('have no message on the radio in a run with augments', () => {
+  it('have no message of their own on the radio in a run with augments', () => {
     const talk = (hasAugments: boolean): readonly string[] => {
       const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0, hasAugments);
       startRadio(g);

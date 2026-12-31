@@ -1,8 +1,10 @@
 # Augments
 
-An augment changes how a part of the rig works. Each part has two, and a driver puts one of them on. They will replace the four moves that bosses bring. Until all of them are there, only runs that begin at `?test` have them, and `Game.augments` is `null` in every other run.
+An augment changes how a part of the rig works. Each part has two, and a driver puts one of them on. Every new run has augments, and all 14 are built.
 
-This page has the design, the rules for adding one, and who changes which file while several people or sessions work at the same time.
+A run from before has the four moves that bosses brought, and `Game.augments` is `null` in it. It keeps these moves until it ends.
+
+This page has the design, the rules for adding or changing one, and what to look out for.
 
 ## The design
 
@@ -11,23 +13,23 @@ An augment gets stronger at tiers 3, 5, and 6 of its part. Tiers 2 and 4 only ra
 | Part | Augment | Id | Tier 3 | Tier 5 | Tier 6 |
 | --- | --- | --- | --- | --- | --- |
 | Drill | Saw | `saw` | Cuts 2 tiles wide | 3 wide | 5 wide |
-| Drill | Short cut | `cut` | 4 tiles sideways, every 8 seconds | 6 tiles, also straight down | Goes on until it hits a cave, and ore makes it ready at once |
+| Drill | Short cut | `cut` | 4 tiles sideways, every 8 seconds | 6 tiles, also straight down | Goes on until it hits a cave or the driver presses again, and ore makes it ready at once |
 | Hull | Living hull | `living` | Each ore repairs 1 hull | Repairs 3 | Once in each trip, a smaller rig escapes the wreck |
-| Hull | Dead weight | `slam` | Breaks up to 3 rows | Up to 8 rows, and you keep the ore | A row for each tile fallen, through any rock |
-| Engine | Rocket | `rocket` | Up twice launches you 150 m up an open shaft | All the way to town | Through solid ground |
-| Engine | Wrong way up | `flip` | 5 seconds, then a wait of 20 | 10 seconds, then a wait of 10 | As long as there is fuel |
-| Tank | Pipeline | `pipeline` | Refills within 10 tiles of an outpost | Within 25 tiles | Anywhere above the deepest outpost |
+| Hull | Dead weight | `slam` | A row for every 4 tiles fallen, up to 3, and the ore is lost | A row for every 2 tiles, up to 8, and you keep the ore | A row for each tile, through any rock |
+| Engine | Rocket | `rocket` | Up twice launches you 150 m up an open shaft, and twice again on the way adds 150 m | All the way to town, around bends | Through solid ground |
+| Engine | Wrong way up | `flip` | 5 seconds, then a wait of 20 | 10 seconds, then a wait of 10 | As long as there is fuel, then a wait of 2 |
+| Tank | Pipeline | `pipeline` | Refills within 10 tiles of an outpost or of town, for free | Within 25 tiles | Anywhere above the deepest outpost, and within 25 tiles of it or of town |
 | Tank | Freezer | `freezer` | Magma next to you becomes crystal that you can sell | Gas too | Everything hot that the lamp lights |
-| Shield | Burst | `burst` | Each hit, also a fall, blasts 3 by 3 tiles around you | 5 by 5 | 7 by 7, and you get the ore |
-| Shield | Ghost | `ghost` | After a hit, you pass through soil for 2 seconds | 3 seconds, rock too | 5 seconds, and you collect ore on the way |
+| Shield | Burst | `burst` | Each hit, also a hard landing, blasts 3 by 3 tiles around you, and the ore is lost | 5 by 5, and the ore is lost | 7 by 7, and you get the ore |
+| Shield | Ghost | `ghost` | After a hit by magma, gas, or the Listener, you pass through soil for 2 seconds | 3 seconds, rock too | 5 seconds, and you collect ore on the way |
 | Bay | Magnet | `magnet` | Pulls ore from 2 tiles away | 4 tiles | 8 tiles |
-| Bay | Bottomless | `bottomless` | Never full, and extra load slows you | A hard landing with a big load breaks 2 rows | A row for every 10 units |
-| Lamp | Burning lens | `lens` | Melts the soil in front of you | 3 tiles ahead | All soil within 2 tiles |
-| Lamp | Perfect pitch | `pitch` | A pointer every 20 seconds | Always on, and it warns of gas | Ore, relics, and caves glow through the ground |
+| Bay | Bottomless | `bottomless` | Never full, and extra load slows you | A hard landing with 20 units or more breaks 2 rows, not the hull | A row for every 10 units |
+| Lamp | Burning lens | `lens` | Melts the soil in front of you | 3 tiles ahead | Also all soil within 2 tiles |
+| Lamp | Perfect pitch | `pitch` | A pointer every 20 seconds | Always on, and it marks gas within 5 tiles | Ore, relics, echoes, and caves glow through the ground |
 
-**In a run.** From the second run on, a driver brings one opened augment, which is as strong as at tier 3 from the first minute. At tier 3 of any part, the driver chooses one of its two for free. To switch in town costs a share of what the tier has cost, see `SWITCH_SHARE`.
+**In a run.** From the second run on, a driver brings one opened augment, which is as strong as at tier 3 from the first minute. At tier 3 of any part, the driver chooses one of its two for free, also if the brought one is on that part. After that, a switch in town costs a share of what the tier has cost, see `SWITCH_SHARE`.
 
-**Across runs.** Saw, Rocket, Living hull, Pipeline, Burst, Magnet, and Burning lens are open from the start. Echoes open Freezer and Bottomless. Bosses open the others:
+**Across runs.** Saw, Rocket, Living hull, Pipeline, Burst, Magnet, and Burning lens are open from the start. Echoes open Freezer and Bottomless, for 60 each. Bosses open the others. What opens during a run counts from the next run on.
 
 | Map | Lends for the run | A win opens |
 | --- | --- | --- |
@@ -41,8 +43,9 @@ A lent augment is as strong as at tier 3, and takes no room on its part. The loa
 
 **Rules that hold for all.**
 
-- In the chamber of a boss, every augment is as strong as at tier 3. `levelOf` does that, so never read the tier of the part instead.
-- A new augment does no damage to a boss. The shield still decides how hard a boss is.
+- An augment has its full strength everywhere, also in the chamber of a boss. Late ones may be absurdly strong, and a boss may be easy after a long grind. Balance bosses around the lower tiers.
+- Ask `levelOf` how strong an augment is, and never read the tier of the part instead. A loan and a brought one count too.
+- Only Dead weight hurts a boss. Short cut breaks the cracked tooth of the Vise, but takes no health from any boss.
 - Only Short cut and Wrong way up have a button. The others work on their own or with the keys for driving.
 
 ## Add one
@@ -60,58 +63,50 @@ Each augment has a file with its name in three folders, and tests. The Saw is an
 2. Set `built` to the number of levels that work. The Works sells the augment from 1 on, and says "not built yet" at the levels above that. `tests/augment-play.test.ts` then plays each of these levels with random keys on every map.
 3. If it remembers something in a run, give it a `State` of plain data, with `start` for a new run and `read` for a save. `stateOf(g, id)` returns it, and the save keeps it. `read` gets whatever is in the save, so check it, and throw if it is wrong. Then only this augment starts anew.
 4. If the player has to see or hear something, give it a `Cue` and push `{ kind: 'augment', id, cue }` to `g.events`. The run is saved at each of these.
+5. If the driver needs to know something that the Works does not say, add a line to `AUGMENT_NEWS` in `src/data/radio.ts`. It comes once in a run, the first time that the rig has the augment at one of the levels you give.
 
 To take a tile out of the ground with all that comes of it, call `finishDig(g, x, y, true)`. It puts ore in the bay, counts jobs, and lets magma and gas out. `true` leaves the dust and the sound to you. To make a noise that the Listener hears, call `makeNoise`.
 
 ### The four moves
 
-They have their rules in `src/sim/cut.ts`, `slam.ts`, `flip.ts`, and `pitch.ts`. These ask `canMove`, which also works in a run without augments. Such a run must stay as it is: ask `levelOf` for what the higher levels add, because it is 0 there.
+They have their rules in `src/sim/cut.ts`, `slam.ts`, `flip.ts`, and `pitch.ts`. These ask `canMove`, which also works in a run from before augments. Such a run must stay as it is: ask `levelOf` for what the higher levels add, because it is 0 there.
 
-The files in `src/sim/augments` say how far, how long, and how many rows. The saves, the buttons, the clock around the rig, and the arrows already ask them, so a higher level changes only what these return:
+The files in `src/sim/augments` say how far, how long, and how many rows. The saves, the buttons, the clock around the rig, and the arrows ask them, so to change a level, change what these return:
 
 | File | Functions |
 | --- | --- |
-| `cut.ts` | `cutTiles`, `cutWait`, `canCutDown` |
+| `cut.ts` | `cutTiles`, `cutWait`, `canCutDown`, and `FAR`, the 6 tiles from the second level on |
 | `flip.ts` | `flipSeconds`, which is null for a turn without an end, and `flipRest` |
-| `slam.ts` | `slamRows`, `canSmash` |
+| `slam.ts` | `slamRows`, `canSmash`, `firstRows` for the first level, and `isCrusher`, which is true once any rock breaks like soil |
 
-A charge with `dir: 0` goes straight to where the feet are. The screen and the saves know it, but `stepCut` does not move the rig yet. For a new kind of find, such as gas, add it to `FIND_KINDS` in `src/sim/pitch.ts`.
+A charge of Short cut with `dir: 0` goes straight to where the feet are. For a new kind of find, add it to `FIND_KINDS` in `src/sim/pitch.ts`. Gas is not one of them, because Perfect pitch marks it in its own way.
 
 ### What to look out for
 
 - **Burst.** Magma or gas that a blast opens hits the rig, and that calls `hurt` again before the first blast has ended.
-- **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. `passes` can ask where the rig is. A hard landing is a hit too: if `hurt` counts the cause `fall`, the rig falls through one floor after the other.
+- **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. A hard landing is a hit too, but Ghost does not count the cause `fall`, or the rig would fall through one floor after the other.
+- **Ghost and `passes`.** This hook does not get the keys, so remember them in `step`. While a save loads, the game asks `passes` before it knows which way gravity pulls and whether a boss fights. During a dig, it asks about the place where the dig began.
 - **Rocket.** It has to brake below a ceiling. A hit on the head costs hull, and `landed` does not hear of it.
-- **Magnet.** `finishDig` counts each tile as dug and leaves a hole.
-- **Bottomless.** However heavy `load` makes the bay, the game stops at `RIG.mostLoad`, so the rig can always climb.
+- **Magnet.** `finishDig` counts each tile as dug and leaves a hole. The Magnet does not use it, and leaves soil.
+- **Bottomless.** However heavy `load` makes the bay, the game stops at `RIG.mostLoad`, so the rig can always climb. With the Pipeline, nothing sends the driver home: the bay is never full, and the tank fills below ground.
 - **Living hull and Ghost.** `pose` in `AugmentLook` makes the rig smaller or lets the ground show through.
 - **Freezer.** The crystal is one of the ores in `src/data/ores.ts`. A new ore would change the ground of every map.
-- **Burning lens.** At tier 6 it also melts the soil below the rig, which then falls and takes damage without a key pressed. Decide what holds the rig, for example that the soil under its feet stays.
-- **Bringing one.** It is on its part from the start, so at tier 3 `offerOf` asks 5% for the other one. The design says that the first choice is free.
+- **Burning lens.** The ground under the rig melts only while the driver holds Down, also at tier 6. Otherwise the rig would fall and take damage without a key pressed.
+- **Bringing one.** `fitAugment` clears `brought` when the driver chooses the other one for that part. From then on, each switch there costs 5%, also the way back.
 
-To play one, start a server of your own on a free port, and make a test save for it. Port 5178 can hold the save of the owner, and each host name has its own:
+To play one, start a server of your own on a free port, and make a test save for it. Port 5178 can hold a save that somebody plays, and each host name has its own:
 
 ```
 npx vite --port 5400 --strictPort
 npm run test-save -- --tier 5 --row 60 --augments saw,magnet --url http://augments.localhost:5400/
 ```
 
+`--augments` opens all 14 and puts these on. Without it, the run is like a real new one: the Works has what the driver has opened, and none is on. `--moves` makes a run from before augments.
+
 In the browser console, `dev.game.augments.fitted.drill = 'saw'` puts one on, in a run that has augments.
 
-## Work at the same time
+## Still open
 
-Each pull request changes only the files in its row, its own tests, and the three files of each of its augments.
-
-| Pull request | Files besides those of its augments |
-| --- | --- |
-| Short cut and Dead weight | `src/sim/cut.ts`, `src/sim/slam.ts` |
-| Wrong way up and Perfect pitch | `src/sim/flip.ts`, `src/sim/pitch.ts`, `src/render/pointers.ts`, and `src/ui/turnHint.ts` if the hint has to stay longer |
-| Magnet and Bottomless | None |
-| Burst, Ghost, and Living hull | None |
-| Rocket and Pipeline | None |
-| Burning lens and Freezer | None |
-| Opening, bringing, and choosing | `src/main.ts`, `src/sim/profile.ts`, `src/sim/augments/fit.ts`, `src/data/augments.ts`, `src/ui/shops.ts`, `src/ui/perks.ts`, `src/ui/maps.ts`, `src/ui/style.css`. Also `tests/augments.test.ts`, `tests/augment-page.test.ts`, and `tests/met.test.ts`, which expect that all augments are open and that a profile has the fields of today |
-
-If an augment needs a new hook or a change in any other file, that goes into a small pull request of its own first. Texts for the README and the radio wait in the description of the pull request. So does the text of the Controls page, which still has the numbers of tier 3.
-
-After these come three checks at the same time: all five bosses with each augment, the money, and all 84 pairs on different parts. The last pull request turns augments on for every new run, takes the moves of the bosses out, and updates the README, the radio, the achievements, the Controls page, the page of permanent upgrades, and what a win says about moves. Runs that are already going keep their moves.
+- At the Vise, a jaw can hold the rig in the middle of a flight with the Rocket until it opens. The longest one took 16 seconds, and no key helps meanwhile. That is in `fly` in `src/sim/augments/rocket.ts`.
+- The warning to turn back reckons with a normal flight home. It knows neither the Rocket nor the Pipeline. That is in `src/sim/home.ts`.
+- The prices do not take into account what tier 6 earns. In one minute at 2,200 m, a simulated driver who stood still made $210,000 with the Magnet, and $380,000 with the Magnet and the Freezer.

@@ -1,3 +1,4 @@
+import type { ActiveLevel, AugmentId } from './augments';
 import { bossKind, isReturn, winsToday, type BossKind } from './bosses';
 import type { JobKind } from './jobs';
 import { hasMove, type MoveId } from './moves';
@@ -11,6 +12,10 @@ export type RadioTrigger =
   | { readonly kind: 'start' }
   /** A run goes on that is older than a move that its driver has. */
   | { readonly kind: 'move'; readonly move: MoveId }
+  /** The driver has brought an augment into this run. */
+  | { readonly kind: 'brought' }
+  /** The rig has this augment for the first time in a run, at one of the levels between these two. */
+  | { readonly kind: 'augment'; readonly id: AugmentId; readonly from: ActiveLevel; readonly to: ActiveLevel }
   /** A run goes on from when the cooling did nothing against a boss, and the hits of its boss cost more now. */
   | { readonly kind: 'shield' }
   /**
@@ -348,12 +353,19 @@ const retell = (lines: Partial<Readonly<Record<MessageId, Line>>>): readonly Rad
 
 const withLastJaw = (messages: readonly RadioMessage[]): readonly RadioMessage[] => messages.flatMap((message) => (message.id === 'half' ? [message, LAST_JAW] : [message]));
 
-/** For the first meeting with each boss, and for every one after that. */
-const FIRST_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = { keeper: retell({}), choir: retell(CHOIR), listener: retell(LISTENER), vise: withLastJaw(retell(VISE)), understudy: retell(UNDERSTUDY) };
-const LATER_SETS: Readonly<Record<BossKind, readonly RadioMessage[]>> = {
-  keeper: retell({ ...LATER, ...RETURNS.keeper }), choir: retell({ ...LATER, ...RETURNS.choir }), listener: retell({ ...LATER, ...RETURNS.listener }), vise: withLastJaw(retell({ ...LATER, ...RETURNS.vise })),
-  understudy: retell({ ...LATER, ...RETURNS.understudy }),
+type Lines = Partial<Readonly<Record<MessageId, Line>>>;
+type Sets = Readonly<Record<BossKind, readonly RadioMessage[]>>;
+
+const setsOf = (linesFor: (kind: BossKind) => Lines): Sets => {
+  const tell = (kind: BossKind): readonly RadioMessage[] => retell(linesFor(kind));
+  return { keeper: tell('keeper'), choir: tell('choir'), listener: tell('listener'), vise: withLastJaw(tell('vise')), understudy: tell('understudy') };
 };
+
+const FIRST_LINES: Readonly<Record<BossKind, Lines>> = { keeper: {}, choir: CHOIR, listener: LISTENER, vise: VISE, understudy: UNDERSTUDY };
+
+/** For the first meeting with each boss, and for every one after that. */
+const FIRST_SETS = setsOf((kind) => FIRST_LINES[kind]);
+const LATER_SETS = setsOf((kind) => ({ ...LATER, ...RETURNS[kind] }));
 
 /** Again on an earlier map, before the boss has fallen that brings the hinge. */
 const NO_HINGE: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. Your ballast, splinter, and tooth still work. Press down while you fall in a deep shaft, or E to shoot sideways.');
@@ -371,11 +383,95 @@ export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = 
   return LATER_SETS[kind].map((message) => (message.id === 'start' ? { ...message, ...start } : message));
 }
 
-/** Again on an earlier map, in a run with augments. The moves are not there by themselves then. */
-const WITH_AUGMENTS: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. The Works has something new to put on your rig, once a part is good enough.');
+// ---- Runs with augments -------------------------------------------------------
 
-/** The messages of this run. */
+/** For a map that does not lend the ballast. */
+const NO_BALLAST = { d45: bellwether('Boulders from here. A Carbide helix cuts them, and blast caps break them. Or go around.') } as const;
+
+/**
+ * What is different at the first meeting. The reward of a boss goes to the Works, and a map lends some of them, so these only
+ * say that the rig has what `LENT_ON` in `augments.ts` gives it.
+ */
+const FIRST_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {
+  keeper: {},
+  choir: {},
+  listener: {
+    ...NO_BALLAST,
+    start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a splinter of the last bell on your dashboard for this claim. It turns to things worth digging for, but not away from magma or gas. The ballast is at the Works now, unless you brought it.'),
+    d470: quill('It is blind, and your lamp shows only 3 tiles. It comes for the last loud thing: your drill, a charge, a slam, a Short cut, or a burst of your shield. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open, unless it came for a charge. Drill it then. A charge does a fifth more in there. If you are quiet for too long, it goes for your engine. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  },
+  vise: {
+    ...NO_BALLAST,
+    start: bellwether('Morning, driller. New claim, same rules, same tow truck. A tooth of the Listener is on the front of your rig for this claim. That is your Short cut. Below ground, press E, or its round button, and you shoot sideways. The ballast and the splinter are at the Works, unless you brought one.'),
+  },
+  understudy: {
+    start: bellwether('Morning, driller. New claim, same rules, same tow truck. There is a second town in the sky here. Do not land on it. The hinge of the Vise is in your engine for this claim. Below ground, press Q, or its round button, and you fall up. You have the ballast too. Press down while you fall in a deep shaft.'),
+    d470: quill('It hangs from the ceiling, right above you. Nothing hurts it until it lies on its back. Turn over with Q or its round button, and slam into its claws in the air. Or let it land on a charge that you left. Then drill until it rattles. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
+  },
+};
+
+const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}The Works has an augment for every part of your rig, from tier 3 on.`);
+
+/** The same for every meeting after that. */
+const LATER_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {
+  keeper: {
+    ...NO_BALLAST,
+    start: again(),
+    d470: quill('The Keeper is below you again. The stone remembers my rig and rebuilds it. Nobody is in it. I looked, and I am here. Set charges one by one, from close up. The first hurts most. If you have my ballast on, slam it onto its back. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+  },
+  choir: { start: again('You have the ballast on loan. Press down while you fall in a deep shaft. ') },
+  listener: {
+    ...NO_BALLAST,
+    start: again('You have the splinter on loan, so keep an eye on the dashboard. '),
+    d470: quill('The Listener is below you again. Make a noise in a hollow, move away, and drill its throat. The more you hurt it, the more often it comes after you. It hears a slam, a Short cut, and a burst of your shield too. As bait, a charge keeps its throat shut. In the open throat, it does a fifth more. A win ends the run and pays a lot of echoes, so spend your cash first.'),
+  },
+  vise: { ...NO_BALLAST, start: again('You have the tooth on loan. Press E, or its round button, to shoot sideways. ') },
+  understudy: { start: again('You have the hinge and the ballast on loan. Press Q, or its round button, to fall up. Press down while you fall in a deep shaft. ') },
+};
+
+const BROUGHT: RadioMessage = {
+  id: 'brought', trigger: { kind: 'brought' },
+  ...quill('I bolted your augment on before you were up. Do not tell head office. If you want another one on that part, the first change is free, once the part has tier 3.'),
+};
+
+const news = (id: AugmentId, from: ActiveLevel, to: ActiveLevel, line: Line): RadioMessage => ({ id: `${id}.${from}`, trigger: { kind: 'augment', id, from, to }, ...line });
+
+/**
+ * What the Works does not say about an augment, or what a driver forgets on the way down. No two of them are for the same level
+ * of an augment. The others need no word: the first message of a run explains what its map lends.
+ */
+const AUGMENT_NEWS: readonly RadioMessage[] = [
+  news('saw', 1, 3, bellwether('The Saw cuts ore faster than you can carry it. What does not fit in the bay is gone, so come home before it is full.')),
+  news('cut', 2, 2, bellwether('Your Short cut goes down now too. Hold Down when you press E, or its round button.')),
+  news('cut', 3, 3, bellwether('Your Short cut goes on now until it finds a cave. Press E again, or its round button, when you have seen enough.')),
+  news('living', 3, 3, bellwether('Head office found a small rig inside your hull and wants to know who ordered it. If yours breaks, that one gets out with your ore. It does so once in each trip, so come home after that.')),
+  news('slam', 2, 2, bellwether('Your Dead weight keeps the ore that it breaks now. Look into your cargo bay after a slam.')),
+  news('slam', 3, 3, quill('My ballast goes through any rock now, one row for each tile you fall. It never did that for me. Press Up when you want it to stop.')),
+  news('rocket', 1, 2, quill('Your engine has a second gear now. Stand still, tap Up twice, and keep your hands in the cab. It needs an open way up, so leave one.')),
+  news('rocket', 3, 3, quill('The Rocket does not need a shaft anymore. It makes one, and takes the ore along. Press Down if you want to get off.')),
+  news('pipeline', 1, 2, quill('There is a fuel line in town now, and each of your outposts gets one too. Stay near one, and your tank fills through the ground. No charge, I checked twice.')),
+  news('pipeline', 3, 3, bellwether('The fuel line reaches everything above your deepest outpost now. Put the next one as deep as you dare.')),
+  news('freezer', 1, 1, bellwether('Drive up to the magma, driller. It turns to crystal, and the assay office pays for that. Gas still burns you, until your tank has tier 5.')),
+  news('freezer', 2, 3, bellwether('Gas turns to crystal for you now, like magma. Drive up to it, dig it out, and sell it. I told head office that it is a hobby.')),
+  news('burst', 1, 2, quill('Your shield bursts now when something hits you, and a hard landing counts. The ore around you goes with the rock, so do not land hard next to the good stuff.')),
+  news('burst', 3, 3, quill('Your shield brings you the ore that it blasts loose now. I am not telling you to land hard. I am only saying.')),
+  news('ghost', 1, 3, quill('New kit for your shield, driller. When magma or gas hits you, the ground lets you through for a moment. Hold Down to sink.')),
+  news('magnet', 1, 3, bellwether('That magnet is stronger than it looks. Stand near ore and wait. When the bay is full, it swaps your cheapest ore for something better.')),
+  news('bottomless', 1, 1, quill('I took the lid off your bay. It holds all that you put in, and you will feel it on the way up.')),
+  news('bottomless', 2, 3, quill('With 20 units in the bay, you can stop braking. Land hard, and the floor breaks in place of your hull.')),
+  news('lens', 1, 3, bellwether('The lens melts soil where you steer, and nothing but soil. It leaves the ground under you alone until you hold Down.')),
+];
+
+/** Nothing here is about a move. Those are augments in such a run. */
+const withNews = (messages: readonly RadioMessage[]): readonly RadioMessage[] => [...messages.filter(({ trigger }) => trigger.kind !== 'move'), BROUGHT, ...AUGMENT_NEWS];
+const withAllNews = (sets: Sets): Sets => ({ keeper: withNews(sets.keeper), choir: withNews(sets.choir), listener: withNews(sets.listener), vise: withNews(sets.vise), understudy: withNews(sets.understudy) });
+
+const FIRST_AUGMENT_SETS = withAllNews(setsOf((kind) => ({ ...FIRST_LINES[kind], ...FIRST_WITH_AUGMENTS[kind] })));
+const LATER_AUGMENT_SETS = withAllNews(setsOf((kind) => ({ ...LATER, ...RETURNS[kind], ...LATER_WITH_AUGMENTS[kind] })));
+
+/** The messages of this run. The game asks many times a second, so with augments, they are ready. */
 export function radioOf(run: { readonly bossNumber: number; readonly bossKinds: number; readonly beatenBefore: number; readonly augments: object | null }): readonly RadioMessage[] {
-  const messages = radioFor(run.bossNumber, run.bossKinds, run.beatenBefore);
-  return run.augments && isReturn(run.bossNumber, run.bossKinds, run.beatenBefore) ? messages.map((message) => (message.id === 'start' ? { ...message, ...WITH_AUGMENTS } : message)) : messages;
+  const { bossNumber, bossKinds, beatenBefore, augments } = run;
+  if (!augments) return radioFor(bossNumber, bossKinds, beatenBefore);
+  return (isReturn(bossNumber, bossKinds, beatenBefore) ? LATER_AUGMENT_SETS : FIRST_AUGMENT_SETS)[bossKind(bossNumber, bossKinds)];
 }
