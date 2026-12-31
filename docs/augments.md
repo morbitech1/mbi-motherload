@@ -87,6 +87,7 @@ A charge with `dir: 0` goes straight to where the feet are. The screen and the s
 - **Living hull and Ghost.** `pose` in `AugmentLook` makes the rig smaller or lets the ground show through.
 - **Freezer.** The crystal is one of the ores in `src/data/ores.ts`. A new ore would change the ground of every map.
 - **Burning lens.** At tier 6 it also melts the soil below the rig, which then falls and takes damage without a key pressed. Decide what holds the rig, for example that the soil under its feet stays.
+- **Bringing one.** It is on its part from the start, so at tier 3 `offerOf` asks 5% for the other one. The design says that the first choice is free.
 
 To play one, start a server of your own on a free port, and make a test save for it. Port 5178 can hold the save of the owner, and each host name has its own:
 
@@ -109,7 +110,7 @@ Each pull request changes only the files in its row, its own tests, and the thre
 | Burst, Ghost, and Living hull | None |
 | Rocket and Pipeline | None |
 | Burning lens and Freezer | None |
-| Opening, bringing, and choosing | `src/main.ts`, `src/sim/profile.ts`, `src/sim/augments/fit.ts`, `src/data/augments.ts`, `src/ui/shops.ts`, `src/ui/perks.ts`, `src/ui/maps.ts`, `src/ui/style.css` |
+| Opening, bringing, and choosing | `src/main.ts`, `src/sim/profile.ts`, `src/sim/augments/fit.ts`, `src/data/augments.ts`, `src/ui/shops.ts`, `src/ui/perks.ts`, `src/ui/maps.ts`, `src/ui/style.css`. Also `tests/augments.test.ts`, `tests/augment-page.test.ts`, and `tests/met.test.ts`, which expect that all augments are open and that a profile has the fields of today |
 
 If an augment needs a new hook or a change in any other file, that goes into a small pull request of its own first. Texts for the README and the radio wait in the description of the pull request. So does the text of the Controls page, which still has the numbers of tier 3.
 

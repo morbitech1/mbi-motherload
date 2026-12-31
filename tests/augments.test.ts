@@ -106,8 +106,10 @@ describe('how strong an augment is', () => {
     expect(levelOf(g, 'saw')).toBe(3);
     g.rig.y = CEILING + 1;
     expect(levelOf(g, 'saw')).toBe(1);
-    g.upgrades.drill = 0;
-    expect(levelOf(g, 'saw')).toBe(0);
+    // For every tier, up to the seventh that only the shield has.
+    const levels = (y: number): readonly number[] => [0, 1, 2, 3, 4, 5, 6].map((tier) => { g.rig.y = y; g.upgrades.drill = tier; return levelOf(g, 'saw'); });
+    expect(levels(CEILING - 1)).toEqual([0, 0, 1, 1, 2, 3, 3]);
+    expect(levels(CEILING + 1)).toEqual([0, 0, 1, 1, 1, 1, 1]);
   });
 
   it('is that of tier 3 from the first minute for the one that came along, for as long as it is on its part', () => {
@@ -261,6 +263,18 @@ describe('an augment can do something', () => {
     damageRig(g, 1_000, 'gas');
     expect(seen).toHaveLength(1);
     expect(g.status.kind).toBe('wrecked');
+
+    // It hears what the hit has cost, which the armor from earlier runs makes less. A rig with almost no hull left still runs.
+    const armored = Object.assign(digger('burst'), { perks: { ...g.perks, armor: 3 } });
+    armored.rig.hull = 5.1;
+    seen.splice(0);
+    damageRig(armored, 5, 'gas');
+    const cost = 5.1 - armored.rig.hull;
+    expect(cost).toBeLessThan(5);
+    armored.rig.hull = cost + 0.5;
+    damageRig(armored, 5, 'gas');
+    expect(armored.rig.hull).toBeCloseTo(0.5, 5);
+    expect(seen).toEqual([[1, expect.closeTo(cost, 5), 'gas'], [1, expect.closeTo(cost, 5), 'gas']]);
   });
 
   it('in place of the damage of a hard landing', () => {
