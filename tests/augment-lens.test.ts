@@ -322,14 +322,14 @@ describe('the Burning lens', () => {
     expect(near(TOWN_RESERVE.liters, TOWN_RESERVE.rows + 4)).toHaveLength(3);
   });
 
-  it('melts only the tile in front of the rig in the chamber of a boss', () => {
+  it('melts as much in the chamber of a boss as anywhere else', () => {
     const g = withAugment(plainGame(1, bossAt('listener')), 'lens', 6);
     const row = CEILING + 4;
     for (let y = row - 2; y <= row + 2; y++) for (let x = X - 4; x <= X + 4; x++) setCell(g.world, x, y, CELL.soil);
     putInCell(g, X, row);
     g.rig.fuel = maxFuel(g);
     run(g, DT / 2, { right: true });
-    expect(stateOf(g, 'lens').hot.map(({ x, y }) => [x, y])).toEqual([[X + 1, row]]);
+    expect(stateOf(g, 'lens').hot.map(({ x, y }) => `${x - X},${y - row}`).sort()).toEqual([...AROUND, '3,0'].sort());
   });
 
   it('leaves the ceiling of a boss chamber to the drill, from below and from above', () => {
@@ -345,7 +345,7 @@ describe('the Burning lens', () => {
     };
     for (const boss of ['keeper', 'understudy'] as const) {
       const g = under(boss);
-      expect(stateOf(g, 'lens').hot).toEqual([]);
+      expect(stateOf(g, 'lens').hot.filter(({ y }) => y === CEILING - 1)).toEqual([]);
       expect(getCell(g.world, X - 7, CEILING - 1)).toBe(CELL.soil);
     }
     // The way in is as wide as the drill.
