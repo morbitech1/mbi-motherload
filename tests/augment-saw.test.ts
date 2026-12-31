@@ -80,12 +80,38 @@ describe('the Saw', () => {
     expect([g.cargo[0], g.cargo[1], g.relics[0], g.stats.tilesDug, g.trip.tiles]).toEqual([1, 1, 1, 5, 5]);
   });
 
-  it('leaves ore in the ground that no longer fits, and goes on behind it', () => {
+  it('cuts ore that no longer fits in the bay too, so nothing stays behind in the shaft or the tunnel', () => {
+    for (const [tier, shaft, tunnel] of [
+      [3, ['0,1', '1,1'], ['1,-1', '1,0']],
+      [5, ['-1,1', '0,1', '1,1'], ['1,-2', '1,-1', '1,0']],
+      [6, ['-2,1', '-1,1', '0,1', '1,1', '2,1'], ['1,-4', '1,-3', '1,-2', '1,-1', '1,0']],
+    ] as const) {
+      for (const [input, tiles] of [[{ down: true }, shaft], [{ right: true }, tunnel]] as const) {
+        const g = sawyer(tier);
+        g.cargo[0] = baySize(g);
+        for (let y = Y - 4; y <= Y + 1; y++) for (let x = X - 2; x <= X + 2; x++) if (y > Y || x > X) setCell(g.world, x, y, oreCell(1));
+        expect(dig(g, input)).toEqual(tiles);
+        expect([g.cargo[0], g.cargo[1], g.trip.mined[1] ?? 0]).toEqual([baySize(g), 0, 0]);
+      }
+    }
+  });
+
+  it('fills the bay first, and only the ore after that is lost', () => {
+    const g = sawyer(6);
+    g.cargo[0] = baySize(g) - 2;
+    for (let x = X - 2; x <= X + 2; x++) setCell(g.world, x, Y + 1, oreCell(1));
+    expect(dig(g, { down: true })).toHaveLength(5);
+    expect(g.cargo[1]).toBe(2);
+  });
+
+  it('says only once for each dig that the bay is full', () => {
     const g = sawyer(6);
     g.cargo[0] = baySize(g);
-    setCell(g.world, X + 1, Y + 1, oreCell(1));
-    expect(dig(g, { down: true })).toEqual(['-2,1', '-1,1', '0,1', '2,1']);
-    expect(getCell(g.world, X + 1, Y + 1)).toBe(oreCell(1));
+    for (let y = Y + 1; y <= Y + 2; y++) for (let x = X - 2; x <= X + 2; x++) setCell(g.world, x, y, oreCell(1));
+    for (const dug of [5, 10]) {
+      until(g, () => g.stats.tilesDug === dug, { down: true });
+      expect(g.events.splice(0).filter(({ kind }) => kind === 'bayFull')).toHaveLength(1);
+    }
   });
 
   it.each([['magma', CELL.magma], ['gas', CELL.gas], ['rock that is too hard', rockCell(3)], ['a foundation', CELL.foundation]])('stops at %s, which costs nothing', (_, code) => {

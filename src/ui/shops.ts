@@ -1,5 +1,6 @@
 import { PRICES, WORLD } from '../config';
-import { AUGMENT_IDS, LENT_ON, LEVEL_TIERS, PART_OF, type AugmentId } from '../data/augments';
+import { AUGMENT_IDS, LENT_ON, LEVEL_TIERS, PART_OF, SWITCH_SHARE, type AugmentId } from '../data/augments';
+import { BOSS_KINDS } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
 import { MAPS } from '../data/maps';
 import { GEAR } from '../data/gear';
@@ -10,7 +11,7 @@ import { radioOf } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { rulesOf } from '../sim/augments';
-import { fitAugment, offerOf, type Offer } from '../sim/augments/fit';
+import { fitAugment, hasFreeChoice, isWorthChoosing, offerOf, type Offer } from '../sim/augments/fit';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
@@ -21,6 +22,7 @@ import {
 import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, hardestHit, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt, formatMeters, formatTime, pick } from '../util';
+import { augmentIcon, howToOpen, levelText } from './augments';
 import { h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
@@ -318,10 +320,18 @@ function offerEnd(k: ShopHooks, id: AugmentId, offer: Offer): HTMLElement {
   }
 }
 
-/** What an augment does at one of its levels, counted from 0. */
-function levelText(id: AugmentId, level: number): string {
-  const { levels, built } = rulesOf(id);
-  return `${levels[level] ?? ''}${level < built ? '' : ' (not built yet)'}`;
+/** What else there is to say about an augment in this run, or null. */
+function augmentNote(g: Game, id: AugmentId, offer: Offer): HTMLElement | null {
+  if (offer.kind === 'closed') return h('small', {}, howToOpen(id, (map) => BOSS_KINDS.indexOf(map) <= g.beatenBefore));
+  if (offer.kind !== 'fitted') {
+    if (!LENT_ON[g.boss.kind].includes(id)) return null;
+    const more = isWorthChoosing(g, id) ? 'Choose it here to make it stronger.' : `That is as strong as at tier ${LEVEL_TIERS[0] + 1}, so a choice pays off from tier ${LEVEL_TIERS[1] + 1} on.`;
+    return h('small', { class: 'good' }, `You have it on loan in ${MAPS[g.boss.kind].place}. ${more}`);
+  }
+  if (g.augments?.brought !== id) return null;
+  if (g.upgrades[PART_OF[id]] < LEVEL_TIERS[0]) return h('small', { class: 'good' }, `You brought it along. It is as strong as at tier ${LEVEL_TIERS[0] + 1} already.`);
+  const hasOther = AUGMENT_IDS.some((other) => PART_OF[other] === PART_OF[id] && isWorthChoosing(g, other));
+  return h('small', { class: 'good' }, `You brought it along.${hasOther ? ' If you want the other one, that is free the first time.' : ''}`);
 }
 
 /** The two augments of the open part. The rows of the tiers say what the one on the part does, so only the other one says it here. A run without augments shows nothing. */
@@ -332,14 +342,19 @@ function augmentRows(k: ShopHooks): readonly HTMLElement[] {
     if (!offer) return [];
     const { name, blurb, built } = rulesOf(id);
     const isFitted = offer.kind === 'fitted';
-    const isLent = LENT_ON[g.boss.kind].includes(id);
-    return [h('div', { class: isFitted ? 'tier augment fitted' : 'tier augment' },
+    return [h('div', { class: isFitted ? 'tier augment fitted' : 'tier augment' }, augmentIcon(id),
       h('span', { class: 'grow' }, name, h('small', {}, blurb),
         ...(isFitted ? [] : LEVEL_TIERS.map((from, i) => h('small', {}, `Tier ${from + 1}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`))),
-        isLent && !isFitted ? h('small', { class: 'good' }, `You have it on loan in ${MAPS[g.boss.kind].place}. Choose it here to make it stronger.`) : null),
+        augmentNote(g, id, offer)),
       offerEnd(k, id, offer))];
   });
-  return rows.length === 0 ? [] : [h('h3', {}, 'Choose one augment'), h('div', { class: 'tiers' }, ...rows), h('h3', {}, 'Tiers')];
+  if (rows.length === 0) return [];
+  return [
+    h('h3', {}, 'Choose one augment'),
+    h('p', { class: 'dim' }, `The first choice for each part is free, from tier ${LEVEL_TIERS[0] + 1} on. After that, a switch costs ${Math.round(SWITCH_SHARE * 100)}% of the price of the tier.`),
+    h('div', { class: 'tiers' }, ...rows),
+    h('h3', {}, 'Tiers'),
+  ];
 }
 
 /** What this tier does for the augment that is on the part, or nothing. */
@@ -355,7 +370,7 @@ function works(k: ShopHooks): MenuView {
   const repair = quoteRepair(g);
   const tabs = h('div', { class: 'tabs' }, ...PART_IDS.map((id) =>
     h('button', { class: id === openPart ? 'tab on' : 'tab', key: `tab-${id}`, onClick: () => { openPart = id; k.sound.click(); k.refresh(); } },
-      PARTS[id].label, h('small', {}, `Tier ${g.upgrades[id] + 1}`))));
+      PARTS[id].label, h('small', {}, `Tier ${g.upgrades[id] + 1}`), hasFreeChoice(g, id) ? h('span', { class: 'free-choice', title: 'You can choose an augment for free' }, '!') : null)));
   const tiers = h('div', { class: 'tiers' }, ...part.tiers.map((tier, i) => {
     const owned = i <= g.upgrades[openPart];
     const fitted = i === g.upgrades[openPart];

@@ -248,7 +248,8 @@ export function finishDig(g: Game, tx: number, ty: number, isQuiet = false): voi
   switch (tile.kind) {
     case 'ore':
       if (!hasRoom(g)) {
-        g.events.push({ kind: 'bayFull', ...at });
+        // An augment can take several ores at once, and saying it once is enough.
+        if (!g.events.some(({ kind }) => kind === 'bayFull')) g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
         g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
