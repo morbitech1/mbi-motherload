@@ -608,16 +608,19 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
 
-/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
+/**
+ * A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. A wait can have
+ * begun in a chamber, where it is that of tier 3, so it can be longer than one that begins here.
+ */
 const parseCut = (g: Game, data: Record<string, unknown>): Cut =>
   (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
     const cut = record(data, 'cut');
-    return { wait: num(cut, 'wait', 0, cutWait(g)), asked: num(cut, 'asked', 0, CUT.remember) };
+    return { wait: num(cut, 'wait', 0, Math.max(CUT.wait, cutWait(g))), asked: num(cut, 'asked', 0, CUT.remember) };
   }) ?? { wait: cutWait(g), asked: 0 });
 
 /**
  * A run from before the move can use it at once. If this is damaged, down is down, and the driver waits as after a turn.
- * A turn of the driver always leaves the whole wait.
+ * A turn of the driver always leaves the whole wait. As for Short cut, a wait can be longer than one that begins here.
  */
 const parseFlip = (g: Game, data: Record<string, unknown>): Flip =>
   (data['flip'] === undefined ? newFlip() : readOrNull((): Flip => {
@@ -628,7 +631,7 @@ const parseFlip = (g: Game, data: Record<string, unknown>): Flip =>
     const due = flip['due'] === null || flip['due'] === undefined ? null : record(flip, 'due');
     return {
       pull, by, left: pull < 0 ? num(flip, 'left', 0, longest) : 0,
-      wait: pull < 0 && by === 'driver' ? flipRest(g) : num(flip, 'wait', 0, flipRest(g)), asked: num(flip, 'asked', 0, FLIP.remember),
+      wait: pull < 0 && by === 'driver' ? flipRest(g) : num(flip, 'wait', 0, Math.max(FLIP.wait, flipRest(g))), asked: num(flip, 'asked', 0, FLIP.remember),
       due: due && { pull: due['pull'] === -1 ? -1 : 1, seconds: num(due, 'seconds', 0, FLIP.longest), costsWait: due['costsWait'] === true },
     };
   }) ?? { ...newFlip(), wait: flipRest(g) });

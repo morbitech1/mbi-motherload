@@ -16,7 +16,7 @@ import { resumeRadio, startRadio, useItem } from '../src/sim/game';
 import { loadProfile, newRun } from '../src/sim/profile';
 import { climbSpeed } from '../src/sim/rig';
 import { loadGame, saveGame, SAVE_KEY, serialize } from '../src/sim/save';
-import { baySize, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, win, wreck, type Controls, type Game } from '../src/sim/state';
+import { baySize, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, win, wreck, type Charge, type Controls, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
@@ -307,6 +307,27 @@ describe('an augment can do something', () => {
     expect(reloaded(g).rig.y).toBeCloseTo(g.rig.y, 5);
     g.augments = null;
     expect(reloaded(g).rig.y).toBeLessThan(0);
+  });
+
+  it('about the ground for the rig alone: a charge stays where the rig sets it, and stops below ground that it flies up to', () => {
+    hook('ghost', { passes: (_, __, x, y) => x === 10 && y >= 50 && y < 66 });
+    const set = (y: number): Charge => {
+      const g = digger('ghost');
+      Object.assign(g.rig, { y, vy: 0, grounded: false });
+      g.items.cap = 1;
+      useItem(g, 'cap');
+      const charge = g.charges[0]!;
+      if (y < 61) charge.vy = -12;
+      const from = charge.y;
+      run(g, 0.05);
+      if (y > 61) expect(charge.y).toBe(from);
+      return charge;
+    };
+    set(63.3);
+    // The top of its cave is at 60, and 0.05 seconds at this speed would take it higher.
+    const flies = set(60.5);
+    expect(flies.y).toBeCloseTo(60 + RIG.halfHeight, 1);
+    expect(flies.vy).toBeGreaterThanOrEqual(0);
   });
 
   it('about the ground beside the rig and over it', () => {

@@ -80,7 +80,7 @@ A charge with `dir: 0` goes straight to where the feet are. The screen and the s
 ### What to look out for
 
 - **Burst.** Magma or gas that a blast opens hits the rig, and that calls `hurt` again before the first blast has ended.
-- **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. `passes` can ask where the rig is.
+- **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. `passes` can ask where the rig is. A hard landing is a hit too: if `hurt` counts the cause `fall`, the rig falls through one floor after the other.
 - **Rocket.** It has to brake below a ceiling. A hit on the head costs hull, and `landed` does not hear of it.
 - **Magnet.** `finishDig` counts each tile as dug and leaves a hole.
 - **Bottomless.** However heavy `load` makes the bay, the game stops at `RIG.mostLoad`, so the rig can always climb.
@@ -111,4 +111,4 @@ Each pull request changes only the files in its row, its own tests, and the thre
 
 If an augment needs a new hook or a change in any other file, that goes into a small pull request of its own first. Texts for the README and the radio wait in the description of the pull request. So does the text of the Controls page, which still has the numbers of tier 3.
 
-After these come three checks at the same time: all five bosses with each augment, the money, and all 84 pairs on different parts. The last pull request turns augments on for every new run, takes the moves of the bosses out, and updates the README, the radio, the achievements, the Controls page, and what a win says about moves. Runs that are already going keep their moves.
+After these come three checks at the same time: all five bosses with each augment, the money, and all 84 pairs on different parts. The last pull request turns augments on for every new run, takes the moves of the bosses out, and updates the README, the radio, the achievements, the Controls page, the page of permanent upgrades, and what a win says about moves. Runs that are already going keep their moves.

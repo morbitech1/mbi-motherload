@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Sound } from '../src/audio/audio';
 import { AUGMENT_IDS, PART_OF, type AugmentId, type AugmentLevel } from '../src/data/augments';
 import { BUILDINGS } from '../src/data/buildings';
 import { PART_IDS } from '../src/data/parts';
 import { GHOST_LOOK } from '../src/render/augments/ghost';
+import { SAW_LOOK } from '../src/render/augments/saw';
 import { drawRig } from '../src/render/rigArt';
 import { newAugments, rulesOf } from '../src/sim/augments';
 import { placeRig } from '../src/sim/rig';
@@ -198,19 +200,53 @@ describe('on the page for test saves', () => {
     expect(stored()).toBe(String(game.cash));
   });
 
-  it('an augment can change how the rig looks, before anything of the rig is drawn', () => {
+  it('an augment draws behind the rig, on it, and over the darkness, and it can change the rig before anything of it is drawn', () => {
     const order: string[] = [];
-    undo.push(() => { delete GHOST_LOOK.pose; delete GHOST_LOOK.rig; });
-    Object.assign(GHOST_LOOK, { pose: () => { order.push('pose'); }, rig: () => { order.push('on top'); } });
-    inGround('ghost', 3);
+    const dust: unknown[] = [];
+    const own = { ...GHOST_LOOK };
+    undo.push(() => {
+      for (const name of ['world', 'pose', 'rig', 'overDark', 'frame'] as const) delete GHOST_LOOK[name];
+      Object.assign(GHOST_LOOK, own);
+    });
+    const draws = (name: string) => (_: unknown, __: Game, level: number): void => { order.push(`${name} ${level}`); };
+    Object.assign(GHOST_LOOK, { world: draws('world'), pose: draws('pose'), rig: draws('on top'), overDark: draws('over'), frame: (...args: readonly unknown[]) => { dust.push(args.slice(2)); } });
+    inGround('ghost', 5);
     vi.mocked(drawRig).mockImplementation(() => { order.push('rig'); });
     order.splice(0);
+    dust.splice(0);
     play(1 / 60);
     vi.mocked(drawRig).mockReset();
-    expect(order).toEqual(['pose', 'rig', 'on top']);
+    expect(order).toEqual(['world 2', 'pose 2', 'rig', 'on top 2', 'over 2']);
+    expect(dust).toEqual([[2, expect.closeTo(1 / 60, 3)]]);
   });
 
-  it('the Saw cuts, draws, and sounds while the page runs', () => {
+  it('what an augment says reaches its drawing and its sound', () => {
+    const game = inGround('saw', 3);
+    const shown = vi.spyOn(SAW_LOOK, 'cue');
+    const heard = vi.spyOn(Sound.prototype, 'hiss');
+    undo.push(() => { shown.mockRestore(); heard.mockRestore(); });
+    play(1 / 60);
+    expect([shown.mock.calls.length, heard.mock.calls.length]).toEqual([0, 0]);
+    const cue = { tiles: [[11, 60]] } as const;
+    game.events.push({ kind: 'augment', id: 'saw', cue });
+    play(1 / 60);
+    expect(shown.mock.calls.map((args) => args[2])).toEqual([cue]);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('the Works says which ones the driver has not opened, and says only once that one is not built', () => {
+    build('magnet', 0);
+    const game = fresh();
+    for (const id of PART_IDS) game.upgrades[id] = 5;
+    game.augments = newAugments(['saw']);
+    openWorks(game);
+    expect(rows()[1]).toMatch(/Not open yet$/);
+    expect(has('fit-cut')).toBe(false);
+    button('tab-bay').click();
+    expect(rows()[0]?.match(/not built yet/gi)).toHaveLength(1);
+  });
+
+  it('the Saw cuts as wide as it should while the page runs', () => {
     const game = plainGame();
     putInCell(game, 10, 60);
     begin(withAugment(game, 'saw', 6));

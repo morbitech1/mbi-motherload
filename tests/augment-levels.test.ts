@@ -7,10 +7,11 @@ import { cutTiles, cutWait } from '../src/sim/augments/cut';
 import { flipRest, flipSeconds } from '../src/sim/augments/flip';
 import { canSmash, slamRows } from '../src/sim/augments/slam';
 import { fuelToTurnBack } from '../src/sim/home';
+import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { plainGame, putInCell, withAugment } from './helpers';
+import { makeStore, plainGame, putInCell, withAugment } from './helpers';
 import { begin, button, currentGame, play, playUntil, reload, tap } from './page';
 import { makeContext } from './recorder';
 
@@ -204,6 +205,44 @@ describe('Dead weight for 8 rows', () => {
     expect(lines(3)).toBeGreaterThan(lines(2));
     expect(lines(12)).toBeGreaterThan(lines(11));
     expect(lines(60)).toBe(lines(12));
+  });
+});
+
+describe('a wait in a save', () => {
+  function stored(change: (data: Record<string, unknown>) => void): Game {
+    const store = makeStore();
+    const data: Record<string, unknown> = JSON.parse(serialize(game));
+    change(data);
+    store.setItem(SAVE_KEY, JSON.stringify(data));
+    const result = loadGame(store);
+    if (result.kind !== 'loaded') throw new Error(result.kind);
+    return result.game;
+  }
+  const waits = (seconds: number): readonly [cut: number, flip: number] => {
+    const { cut, flip } = stored((data) => { data['cut'] = { wait: seconds, asked: 0 }; data['flip'] = { ...game.flip, wait: seconds }; });
+    return [cut.wait, flip.wait];
+  };
+  beforeEach(() => { game = plainGame(); });
+
+  it('can be as long as the augment says', () => {
+    vi.mocked(cutWait).mockReturnValue(40);
+    vi.mocked(flipRest).mockReturnValue(50);
+    expect(waits(35)).toEqual([35, 35]);
+    expect(waits(1e9)).toEqual([40, 50]);
+  });
+
+  it('can be left from a chamber, where it is longer', () => {
+    vi.mocked(cutWait).mockReturnValue(2);
+    vi.mocked(flipRest).mockReturnValue(3);
+    expect(waits(CUT.wait)).toEqual([CUT.wait, CUT.wait]);
+    expect(waits(1e9)).toEqual([CUT.wait, FLIP.wait]);
+  });
+
+  it('is the whole one if the save is damaged there', () => {
+    vi.mocked(cutWait).mockReturnValue(2);
+    vi.mocked(flipRest).mockReturnValue(3);
+    const { cut, flip } = stored((data) => { data['cut'] = 7; data['flip'] = 'x'; });
+    expect([cut.wait, flip.wait, flip.pull]).toEqual([2, 3, 1]);
   });
 });
 
