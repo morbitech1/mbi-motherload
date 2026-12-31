@@ -1,0 +1,278 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { LENS_SOUND } from '../src/audio/augments/lens';
+import { TOWN_RESERVE } from '../src/config';
+import type { ActiveLevel } from '../src/data/augments';
+import { LENS_LOOK } from '../src/render/augments/lens';
+import { Effects } from '../src/render/fx';
+import { CEILING } from '../src/sim/arena';
+import { LENS_RULES, MELT_SECONDS } from '../src/sim/augments/lens';
+import { stateOf } from '../src/sim/augments/level';
+import { askCut } from '../src/sim/cut';
+import { askFlip } from '../src/sim/flip';
+import { maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { bossAt, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { makeContext, recordDrawing, type Call } from './recorder';
+
+recordDrawing();
+const [X, Y] = [20, 60];
+
+function burner(tier: number, x = X, y = Y): Game {
+  const g = withAugment(plainGame(), 'lens', tier);
+  putInCell(g, x, y);
+  g.rig.fallFrom = g.rig.y;
+  g.rig.fuel = maxFuel(g);
+  g.rig.hull = maxHull(g);
+  return g;
+}
+
+/** What the lens heats at once with these keys, as seen from the first tile of the rig. */
+function heated(g: Game, input: Partial<Controls> = {}): string[] {
+  run(g, DT / 2, input);
+  return stateOf(g, 'lens').hot.map(({ x, y }) => `${x - X},${y - Y}`).sort();
+}
+
+const AROUND = ['-1,-1', '-1,-2', '-1,0', '-2,-1', '-2,0', '0,-1', '0,-2', '1,-1', '1,-2', '1,0', '2,-1', '2,0'];
+
+describe('the Burning lens', () => {
+  it('melts 1 and then 3 tiles in front of the rig, and at last everything within 2 tiles', () => {
+    expect(heated(burner(2), { right: true })).toEqual([]);
+    for (const tier of [3, 4]) expect(heated(burner(tier), { right: true })).toEqual(['1,0']);
+    expect(heated(burner(5), { left: true })).toEqual(['-1,0', '-2,0', '-3,0']);
+    expect(heated(burner(6), { right: true })).toEqual([...AROUND, '3,0'].sort());
+  });
+
+  it('melts the ground under the rig only while the driver holds Down', () => {
+    for (const tier of [3, 5]) expect(heated(burner(tier))).toEqual([]);
+    expect(heated(burner(6))).toEqual(AROUND);
+    expect(heated(burner(3), { down: true })).toEqual(['0,1']);
+    expect(heated(burner(5), { down: true })).toEqual(['0,1', '0,2', '0,3']);
+    expect(heated(burner(6), { down: true })).toEqual([...AROUND, '-2,1', '-1,1', '0,1', '1,1', '2,1', '-1,2', '0,2', '1,2', '0,3'].sort());
+    expect(heated(burner(5), { down: true, up: true })).toEqual([]);
+  });
+
+  it('never drops a rig that stands still, or one that drives on', () => {
+    const g = burner(6);
+    const { x, y } = g.rig;
+    run(g, 5);
+    expect([g.rig.x, g.rig.y, g.rig.grounded, g.rig.hull]).toEqual([x, y, true, maxHull(g)]);
+    // The tiles around it are gone, and the ones that it stands on are not.
+    expect(getCell(g.world, X - 2, Y)).toBe(CELL.empty);
+    run(g, 2, { right: true });
+    expect(g.rig.x).toBeGreaterThan(X + 6);
+    expect(g.rig.y).toBeCloseTo(y, 5);
+    for (let column = X - 3; column < X + 12; column++) expect(getCell(g.world, column, Y + 1)).toBe(CELL.soil);
+  });
+
+  it('opens no fall that hurts, however long the driver holds Down', () => {
+    for (const tier of [3, 5, 6]) {
+      const g = burner(tier);
+      run(g, 5, { down: true });
+      expect(g.rig.y).toBeGreaterThan(Y + 10);
+      expect(g.rig.hull).toBe(maxHull(g));
+    }
+  });
+
+  it('gets through hard soil at least twice as fast as the drill alone, for less fuel', () => {
+    const deep = 360;
+    const work = (tier: number, hasLens: boolean, input: Partial<Controls>): [seconds: number, fuel: number] => {
+      const g = burner(tier, X, deep);
+      g.upgrades.drill = tier - 1;
+      if (!hasLens) g.augments = null;
+      const fuel = g.rig.fuel;
+      return [until(g, () => g.rig.x > X + 9 || g.rig.y > deep + 9, input), fuel - g.rig.fuel];
+    };
+    for (const tier of [3, 5, 6]) {
+      for (const input of [{ right: true }, { down: true }]) {
+        const [[alone, fuel], [seconds, less]] = [work(tier, false, input), work(tier, true, input)];
+        expect(seconds).toBeLessThan(alone / 2);
+        expect(less).toBeLessThan(fuel);
+      }
+    }
+  });
+
+  it('needs no fuel while the rig stands', () => {
+    const [g, other] = [burner(6), burner(6)];
+    other.augments = null;
+    run(g, 3);
+    run(other, 3);
+    expect(g.rig.fuel).toBe(other.rig.fuel);
+  });
+
+  it.each([
+    ['ore', oreCell(2)], ['a relic', relicCell(0)], ['echoes', CELL.echo], ['rock', rockCell(0)], ['magma', CELL.magma], ['gas', CELL.gas],
+    ['a foundation', CELL.foundation], ['the loose ground of the Listener', CELL.loose],
+  ])('leaves %s where it is, and melts what is behind it', (_, code) => {
+    const g = burner(6);
+    for (const [x, y] of [[X + 1, Y], [X, Y - 1], [X - 1, Y - 1]] as const) setCell(g.world, x, y, code);
+    run(g, 1);
+    for (const [x, y] of [[X + 1, Y], [X, Y - 1], [X - 1, Y - 1]] as const) expect(getCell(g.world, x, y)).toBe(code);
+    expect(getCell(g.world, X + 2, Y)).toBe(CELL.empty);
+    expect(getCell(g.world, X, Y - 2)).toBe(CELL.empty);
+    expect(g.rig.hull).toBe(maxHull(g));
+  });
+
+  it('melts into the wall while the rig flies, over the whole height of the rig, and never down', () => {
+    const fly = (tier: number, input: Partial<Controls>, up = 1): string[] => {
+      const g = burner(tier);
+      for (let y = Y - 4; y < Y; y++) setCell(g.world, X, y, CELL.empty);
+      // The edge between two rows goes through the middle of the rig.
+      Object.assign(g.rig, { y: Y - up, grounded: false });
+      return heated(g, input);
+    };
+    expect(fly(3, { right: true })).toEqual(['1,-1', '1,-2']);
+    expect(fly(5, { left: true, up: true })).toEqual(['-1,-1', '-1,-2', '-2,-1', '-2,-2', '-3,-1', '-3,-2']);
+    expect(fly(5, { down: true })).toEqual([]);
+    expect(fly(3, { right: true }, 0.5)).toEqual(['1,-1']);
+  });
+
+  it('turns over with the rig, where the floor is the ceiling', () => {
+    const turned = (tier: number): Game => {
+      const g = withAugment(burner(2), 'flip', 3);
+      askFlip(g);
+      until(g, () => g.flip.pull < 0 && g.rig.grounded);
+      return withAugment(g, 'lens', tier);
+    };
+    expect(heated(turned(5), { down: true })).toEqual(['0,-1', '0,-2', '0,-3']);
+    expect(heated(turned(5), { right: true })).toEqual(['1,0', '2,0', '3,0']);
+    const g = turned(6);
+    expect(heated(g).filter((place) => place.includes(',-'))).toEqual([]);
+    expect(heated(g)).toContain('0,2');
+  });
+
+  it('lets a tile cool when the driver looks away', () => {
+    const g = burner(5);
+    run(g, 0.05, { right: true });
+    expect(stateOf(g, 'lens').hot).not.toEqual([]);
+    run(g, DT / 2);
+    expect(stateOf(g, 'lens').hot).toEqual([]);
+    expect(getCell(g.world, X + 2, Y)).toBe(CELL.soil);
+  });
+
+  it('leaves the end of each dig to the drill, so other augments go on', () => {
+    const g = withAugment(burner(5), 'saw', 5);
+    const events: GameEvent[] = [];
+    while (g.stats.tilesDug < 3) events.push(...run(g, DT / 2, { down: true }));
+    expect(events).toContainEqual({ kind: 'dug', x: X + 0.5, y: Y + 1.5 });
+    expect(events).toContainEqual({ kind: 'augment', id: 'lens', cue: { tiles: [[X, Y + 1]] } });
+    for (const x of [X - 1, X + 1]) expect(getCell(g.world, x, Y + 1)).toBe(CELL.empty);
+  });
+
+  it('counts what it melts as dug, and says once which tiles that were', () => {
+    const g = burner(6);
+    const events = run(g, 1);
+    expect([g.stats.tilesDug, g.trip.tiles]).toEqual([AROUND.length, AROUND.length]);
+    const cues = events.filter(({ kind }) => kind === 'augment' || kind === 'dug');
+    expect(cues).toHaveLength(1);
+    expect(cues[0]).toMatchObject({ id: 'lens', cue: { tiles: expect.arrayContaining([[X + 2, Y], [X, Y - 2]]) } });
+  });
+
+  it('rests while the rig shoots off with Short cut', () => {
+    const g = withAugment(burner(6), 'cut', 6);
+    for (let y = Y - 2; y <= Y; y++) for (let x = X - 2; x <= X + 2; x++) setCell(g.world, x, y, CELL.empty);
+    g.rig.facing = 1;
+    askCut(g);
+    run(g, DT / 2);
+    let steps = 0;
+    while (g.rig.action.kind === 'charging') {
+      expect(stateOf(g, 'lens').hot).toEqual([]);
+      run(g, DT / 2);
+      steps += 1;
+    }
+    expect(steps).toBeGreaterThan(5);
+  });
+
+  it('opens no way down near town for a rig that is almost dry', () => {
+    const near = (fuel: number, y: number): readonly unknown[] => {
+      const g = burner(5, X, y);
+      g.rig.fuel = fuel;
+      run(g, DT / 2, { down: true });
+      return stateOf(g, 'lens').hot;
+    };
+    expect(near(TOWN_RESERVE.liters, TOWN_RESERVE.rows - 4)).toEqual([]);
+    expect(near(TOWN_RESERVE.liters + 1, TOWN_RESERVE.rows - 4)).toHaveLength(3);
+    expect(near(TOWN_RESERVE.liters, TOWN_RESERVE.rows + 4)).toHaveLength(3);
+  });
+
+  it('melts only the tile in front of the rig in the chamber of a boss', () => {
+    const g = withAugment(plainGame(1, bossAt('listener')), 'lens', 6);
+    const row = CEILING + 4;
+    for (let y = row - 2; y <= row + 2; y++) for (let x = X - 4; x <= X + 4; x++) setCell(g.world, x, y, CELL.soil);
+    putInCell(g, X, row);
+    g.rig.fuel = maxFuel(g);
+    run(g, DT / 2, { right: true });
+    expect(stateOf(g, 'lens').hot.map(({ x, y }) => [x, y])).toEqual([[X + 1, row]]);
+  });
+
+  it('comes back from a save with its hot tiles, and refuses anything else', () => {
+    const hot = [{ x: 3, y: 60, heat: 0.5 }];
+    expect(LENS_RULES.read({ hot })).toEqual({ hot });
+    for (const wrong of [null, 7, {}, { hot: 1 }, { hot: [null] }, { hot: [{ x: 1, y: 2 }] }, { hot: [{ x: 1.5, y: 2, heat: 0 }] }, { hot: [{ x: 1, y: 2, heat: 3 }] }, { hot: [{ x: 1, y: 2, heat: NaN }] }]) {
+      expect(() => LENS_RULES.read(wrong)).toThrow('hot tile');
+    }
+  });
+
+  it('has all of its levels, and each melts sooner', () => {
+    expect(LENS_RULES.built).toBe(3);
+    expect(MELT_SECONDS[2]).toBeLessThan(MELT_SECONDS[1]);
+    expect(MELT_SECONDS[3]).toBeLessThan(MELT_SECONDS[2]);
+  });
+});
+
+describe('the look and the sound of the Burning lens', () => {
+  const drawn = (draw: (ctx: ReturnType<typeof makeContext>) => void): readonly Call[] => {
+    const ctx = makeContext(100, 100);
+    draw(ctx);
+    return ctx.calls;
+  };
+  const hotGame = (): Game => {
+    const g = burner(5);
+    run(g, 0.05, { right: true });
+    return g;
+  };
+
+  it('is a glass on the rig that is larger at each level, and white while it burns', () => {
+    const glass = (g: Game, level: ActiveLevel): Call | undefined => drawn((ctx) => LENS_LOOK.rig?.(ctx, g, level, 1)).find(({ name }) => name === 'ellipse');
+    const sizes = ([1, 2, 3] as const).map((level) => Number(glass(burner(6), level)?.args[3]));
+    expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+    expect(new Set(sizes).size).toBe(3);
+    const fills = (g: Game): unknown[] => drawn((ctx) => LENS_LOOK.rig?.(ctx, g, 2, 1)).filter(({ name }) => name === 'fill').map(({ style }) => style);
+    expect(fills(hotGame())).not.toEqual(fills(burner(5)));
+  });
+
+  it('shows each hot tile, with a ray to all but the one under the drill', () => {
+    const g = hotGame();
+    const places = (calls: readonly Call[]): unknown[] => calls.filter(({ name }) => name === 'fillRect').map(({ args: [x, y] }) => [x, y]);
+    const all = [[X + 1, Y], [X + 2, Y], [X + 3, Y]];
+    expect(places(drawn((ctx) => LENS_LOOK.world?.(ctx, g, 2, 1)))).toEqual(all);
+    const over = (): readonly Call[] => drawn((ctx) => LENS_LOOK.overDark?.(ctx, g, 2, 1));
+    g.rig.action = { kind: 'free' };
+    expect(places(over())).toEqual(all);
+    until(g, () => g.rig.action.kind === 'digging', { right: true });
+    const { action } = g.rig;
+    if (action.kind !== 'digging') throw new Error('the drill rests');
+    expect(places(over())).not.toContainEqual([action.tx, action.ty]);
+    expect(places(over()).length).toBeGreaterThan(0);
+    expect(drawn((ctx) => LENS_LOOK.overDark?.(ctx, burner(5), 2, 1))).toEqual([]);
+  });
+
+  it('leaves embers at every tile that has melted', () => {
+    const fx = new Effects();
+    const burst = vi.spyOn(fx, 'burst');
+    LENS_LOOK.cue?.(fx, burner(5), { tiles: [[X + 1, Y], [X + 2, Y]] });
+    expect(new Set(burst.mock.calls.map(([x]) => Math.floor(x)))).toEqual(new Set([X + 1, X + 2]));
+  });
+
+  it('sizzles, and longer for more tiles', () => {
+    const seconds = (count: number): number => {
+      const sound = { tone: vi.fn(), hiss: vi.fn(), ring: vi.fn() };
+      LENS_SOUND(sound, { tiles: Array.from({ length: count }, (_, i) => [i, Y] as const) }, burner(5));
+      expect(sound.hiss).toHaveBeenCalledTimes(1);
+      return Number(sound.hiss.mock.calls[0]?.[1]);
+    };
+    expect(seconds(4)).toBeGreaterThan(seconds(1));
+    expect(seconds(1)).toBeGreaterThan(0);
+  });
+});
