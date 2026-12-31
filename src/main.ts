@@ -1018,7 +1018,8 @@ function frame(now: number): void {
     isInFight = game.boss.mode === 'fighting' && isInArena(game);
     // Again after a trip to the shops, because the rig can be a better one then.
     if (practice === null && isInFight && !wasInFight) noteMeeting(store, game);
-    if (isInFight && !wasInFight) radio.drop('shield');
+    // The panel could cover a sign of the boss.
+    if (isInFight && !wasInFight) { radio.drop('shield'); radio.drop('augment'); }
     if (game.tremorLeft > 0) fx.addShake(dt * 0.9);
     saveIn -= dt;
     refusedAgo += dt;

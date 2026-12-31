@@ -1,4 +1,4 @@
-import { AUGMENT_IDS, LEVEL_TIERS, levelAtTier, PART_OF, type AugmentId, type AugmentLevel } from '../data/augments';
+import { AUGMENT_IDS, LENT_ON, LEVEL_TIERS, levelAtTier, PART_OF, type AugmentId, type AugmentLevel } from '../data/augments';
 import type { BossKind } from '../data/bosses';
 import { MAPS } from '../data/maps';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
@@ -48,9 +48,10 @@ function withAugment(rig: Loadout, id: AugmentId): Loadout {
   return { ...rig, fitted: old === id ? others : { ...others, [part]: id }, brought: rig.brought === old ? null : rig.brought };
 }
 
-function levelOn(rig: Loadout, id: AugmentId): AugmentLevel {
+/** What the map lends works at any tier too. */
+function levelOn(map: BossKind | null, rig: Loadout, id: AugmentId): AugmentLevel {
   const level = levelAtTier(rig.parts[PART_OF[id]]);
-  return level === 0 && rig.brought === id ? 1 : level;
+  return level === 0 && (rig.brought === id || (map !== null && LENT_ON[map].includes(id))) ? 1 : level;
 }
 
 /** What an augment does at one of its levels, or what it needs. */
@@ -73,7 +74,7 @@ const tierRow = (key: string, tiers: readonly number[], chosen: number | null, l
   h('div', { class: 'strength-row tier-row' }, ...tiers.map((tier) =>
     h('button', { class: tier === chosen ? 'chosen' : '', pressed: tier === chosen, key: `${key}-${tier + 1}`, title: `${label}, tier ${tier + 1}`, onClick: () => onChoose(tier) }, String(tier + 1))));
 
-function partCard({ rig, choose }: RigHooks, part: PartId): HTMLElement {
+function partCard({ map, rig, choose }: RigHooks, part: PartId): HTMLElement {
   const { label, tiers } = PARTS[part];
   return h('div', { class: 'rig-part' },
     h('p', { class: 'row-name' }, label),
@@ -83,7 +84,7 @@ function partCard({ rig, choose }: RigHooks, part: PartId): HTMLElement {
       return h('button', { class: isOn ? 'rig-augment on' : 'rig-augment', pressed: isOn, key: `augment-${id}`, title: rulesOf(id).blurb, onClick: () => choose(withAugment(rig, id)) },
         augmentIcon(id),
         h('span', { class: 'roomy' }, h('strong', {}, rulesOf(id).name),
-          h('span', { class: 'roomy' }, ...withRoom('span', effect(id, levelOn(rig, id)), ([0, 1, 2, 3] as const).map((level) => effect(id, level)), 'dim'))));
+          h('span', { class: 'roomy' }, ...withRoom('span', effect(id, levelOn(map, rig, id)), ([0, 1, 2, 3] as const).map((level) => effect(id, level)), 'dim'))));
     }));
 }
 

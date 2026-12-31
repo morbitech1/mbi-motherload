@@ -82,7 +82,7 @@ describe('the bosses that a driver has met', () => {
     expect(choir).toEqual({ kind: 'choir', strengths: 1, rig: bare(rigFor(0, 3).upgrades) });
     expect(loadProfile(store)).toEqual(before);
     // Practice takes the permanent upgrades of today, so those of the fight are nowhere.
-    expect(JSON.parse(store.getItem(KEY) ?? '').met.keeper).toEqual({ strength: 1, upgrades: rigFor(0, 2).upgrades, augments: null });
+    expect(JSON.parse(store.getItem(KEY) ?? '').met.keeper).toEqual({ strength: 1, upgrades: rigFor(0, 2).upgrades, augments: { fitted: {}, brought: null } });
   });
 
   it('keep the augments of the last fight, and nothing about them from a run without any', () => {
@@ -95,6 +95,22 @@ describe('the bosses that a driver has met', () => {
     expect(JSON.parse(store.getItem(KEY) ?? '').met.keeper.augments).toEqual({ fitted: { drill: 'saw', engine: 'flip' }, brought: 'flip' });
     noteMeeting(store, rigFor(0, 2));
     expect(metBosses(store)[0]?.rig).toEqual(bare(rigFor(0, 2).upgrades));
+  });
+
+  it('keep the moves of a run from before the augments, as the augments of the same names', () => {
+    const store = driver();
+    for (const [bossesBeaten, fitted] of [
+      [0, {}], [1, { hull: 'slam' }], [2, { hull: 'slam', lamp: 'pitch' }], [3, { hull: 'slam', lamp: 'pitch', drill: 'cut' }],
+      [4, { hull: 'slam', lamp: 'pitch', drill: 'cut', engine: 'flip' }], [5, { hull: 'slam', lamp: 'pitch', drill: 'cut', engine: 'flip' }],
+    ] as const) {
+      const g = Object.assign(rigFor(0, 4), { bossesBeaten });
+      noteMeeting(store, g);
+      expect(g.augments).toBeNull();
+      const rig = metBosses(store)[0]?.rig;
+      expect(rig, String(bossesBeaten)).toEqual({ parts: g.upgrades, fitted, brought: null });
+      const again = practiceGame(1, 0, rig!);
+      expect(MOVE_IDS.map((id) => canMove(again, id))).toEqual(MOVE_IDS.map((id) => canMove(g, id)));
+    }
   });
 
   it('keep the parts if the augments are damaged, or are from a newer version', () => {

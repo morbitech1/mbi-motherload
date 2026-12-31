@@ -37,7 +37,7 @@ export const canCutDown = (g: Game): boolean => levelOf(g, 'cut') > 1;
 /** The rest of its rules is in `src/sim/cut.ts`. */
 export const CUT_RULES: AugmentRules<CutState> = {
   name: 'Short cut',
-  blurb: 'Shoot sideways through the ground with E, or the round button.',
+  blurb: 'Shoot sideways through the ground with E, or its round button.',
   levels: ['4 tiles, every 8 seconds', '6 tiles, also straight down while you hold Down', 'Goes on until it hits a cave or you press again, and ore makes it ready at once'],
   built: 3,
   start: () => ({ ore: false, down: 0 }),

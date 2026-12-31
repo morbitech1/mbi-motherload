@@ -1,5 +1,7 @@
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../data/achievements';
+import { PART_OF } from '../data/augments';
 import { BOSS_KINDS, ROUNDS, strengthOf, type BossKind } from '../data/bosses';
+import { hasMove, MOVE_IDS } from '../data/moves';
 import { PART_IDS, PARTS } from '../data/parts';
 import { loadProfile, readStored, saveProfile } from './profile';
 import { count, isRecord, parseFitted, type SaveStore } from './save';
@@ -31,7 +33,7 @@ function storedIn(store: SaveStore): Record<string, unknown> {
   return isRecord(met) ? met : {};
 }
 
-/** A run from before the augments had none, and an older version stores none. */
+/** An older version stores no augments. */
 function parseRig(v: unknown): Loadout | null {
   if (!isRecord(v) || !isRecord(v['upgrades'])) return null;
   const parts = { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 };
@@ -58,13 +60,24 @@ export function metBosses(store: SaveStore): readonly Met[] {
   });
 }
 
+/**
+ * What to put on a rig in practice for the same fight. Each move from before the augments is an augment of the same name, and no
+ * two of them go on the same part.
+ */
+function augmentsOf({ augments, bossesBeaten }: Game): Omit<Loadout, 'parts'> {
+  if (augments) return { fitted: augments.fitted, brought: augments.brought };
+  const fitted: Augments['fitted'] = {};
+  for (const id of MOVE_IDS) if (hasMove(bossesBeaten, id)) fitted[PART_OF[id]] = id;
+  return { fitted, brought: null };
+}
+
 /** Call this when a fight begins in a run that counts. Returns false if the browser refused to store it. */
-export function noteMeeting(store: SaveStore, { boss: { kind }, bossNumber, bossKinds, upgrades, augments }: Game): boolean {
+export function noteMeeting(store: SaveStore, g: Game): boolean {
+  const { boss: { kind }, bossNumber, bossKinds, upgrades } = g;
   const stored = storedIn(store);
   const before = isRecord(stored[kind]) ? stored[kind] : {};
   const strength = Math.max(count(before['strength']), strengthOf(bossNumber, bossKinds));
-  const onRig = augments && { fitted: augments.fitted, brought: augments.brought };
   // This writes everything that is in the object, also what is not a part of `Profile`.
-  const profile = { ...loadProfile(store), [KEY]: { ...stored, [kind]: { ...before, strength, upgrades, augments: onRig } } };
+  const profile = { ...loadProfile(store), [KEY]: { ...stored, [kind]: { ...before, strength, upgrades, augments: augmentsOf(g) } } };
   return saveProfile(store, profile);
 }

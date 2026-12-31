@@ -4,6 +4,7 @@ import { Sound } from '../src/audio/audio';
 import { AUGMENT_IDS, PART_OF, type AugmentId, type AugmentLevel } from '../src/data/augments';
 import { BUILDINGS } from '../src/data/buildings';
 import { PART_IDS } from '../src/data/parts';
+import { radioOf } from '../src/data/radio';
 import { GHOST_LOOK } from '../src/render/augments/ghost';
 import { SAW_LOOK } from '../src/render/augments/saw';
 import { drawRig } from '../src/render/rigArt';
@@ -13,6 +14,8 @@ import { loadProfile, openAugments } from '../src/sim/profile';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { baySize, createGame, maxFuel, wreck, type Game } from '../src/sim/state';
+import { CEILING } from '../src/sim/arena';
+import { practiceGame, TIER_FIVE } from '../src/sim/practice';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { slotFor } from '../src/ui/slot';
@@ -192,6 +195,21 @@ describe('on the page for test saves', () => {
     expect(currentGame()).toBe(game);
     expect(explained()).toEqual([]);
     expect(text()).toContain('Some augments add controls.');
+  });
+
+  it('the radio stops talking about an augment when a fight begins, because it could cover a sign', () => {
+    const onRadio = (): string => (document.querySelector<HTMLElement>('#radio')?.hidden ? '' : text('#radio p'));
+    // The rig stands in the cave above the chamber, and its driver has heard all the rest.
+    const game = begin(practiceGame(1, 0, { ...TIER_FIVE, fitted: { drill: 'saw' } }));
+    game.radioLog.splice(0, Infinity, ...radioOf(game).map(({ id }) => id).filter((id) => id !== 'saw.1'));
+    game.tremorIn = 1e9;
+    for (let t = 0; t < 13 && onRadio() === ''; t += 0.5) play(0.5);
+    expect(onRadio()).toContain('The Saw cuts ore');
+    play(0.5);
+    expect([onRadio() !== '', game.boss.mode]).toEqual([true, 'asleep']);
+    Object.assign(game.rig, { y: CEILING + 3, vy: 0, grounded: false, mercy: 1e6 });
+    play(0.2);
+    expect([onRadio(), game.boss.mode]).toEqual(['', 'fighting']);
   });
 
   it('the first of the moves belongs to the rig, and not to what its driver has beaten: the tooth of Short cut', () => {

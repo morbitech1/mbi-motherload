@@ -61,7 +61,7 @@ function read(value: unknown): FlipState {
 /** The rest of its rules is in `src/sim/flip.ts`. */
 export const FLIP_RULES: AugmentRules<FlipState> = {
   name: 'Wrong way up',
-  blurb: 'Turn gravity over with Q, or the second round button. Press again to turn it back.',
+  blurb: 'Turn gravity over with Q, or its round button. Press again to turn it back.',
   levels: ['For 5 seconds, then a wait of 20', 'For 10 seconds, then a wait of 10', 'For as long as you have fuel, then a wait of 2'],
   built: 3,
   start: () => ({ on: 0, told: 0 }),

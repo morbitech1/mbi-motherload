@@ -165,7 +165,10 @@ describe('the page of the rig for practice', () => {
     openPractice();
     expect(text()).toContain('The map lends you Dead weight.');
     toRig();
-    expect(text()).toContain(`${rulesOf('slam').name}`);
+    expect(text()).toContain('Bell Frost also lends you Dead weight.');
+    // It works at any tier there, and gets stronger with the part once it is on.
+    press('hull-2');
+    expect([says('augment-slam'), says('augment-living')]).toEqual([rulesOf('slam').levels[0], 'Works from tier 3']);
     press('done', 'start');
     expect(levelOf(currentGame(), 'slam')).toBe(1);
   });
