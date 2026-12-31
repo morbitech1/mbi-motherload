@@ -5,10 +5,11 @@ import { CUT_SOUND } from '../src/audio/augments/cut';
 import type { ActiveLevel } from '../src/data/augments';
 import { CUT_LOOK } from '../src/render/augments/cut';
 import { Effects } from '../src/render/fx';
+import { drawRig, type RigPose } from '../src/render/rigArt';
 import type { CutCue } from '../src/sim/augments/cut';
 import type { Game, Pull } from '../src/sim/state';
 import { plainGame, putInCell, withAugment } from './helpers';
-import { recordDrawing } from './recorder';
+import { makeContext, recordDrawing } from './recorder';
 
 recordDrawing();
 const [X, Y] = [20, 60];
@@ -44,6 +45,18 @@ describe('Short cut on the screen', () => {
     CUT_LOOK.cue?.(fx, driver(null), cue);
     return { rows: burst.mock.calls.map(([, y]) => Math.sign(y - cue.y)), labels: label.mock.calls.map(([, , text]) => text) };
   };
+
+  it('turns the tooth and the air with the drill on a charge straight down, and only then', () => {
+    const quarters = (change: Pick<RigPose, 'dig' | 'charging'>): number => {
+      const ctx = makeContext(100, 100);
+      drawRig(ctx, { facing: 1, thrusting: false, driving: false, time: 1, drillTier: 5, hullTier: 5, engineTier: 5, tilt: 0, tooth: 1, finish: 'paint', ...change });
+      return ctx.calls.filter(({ name, args: [turn] }) => name === 'rotate' && turn === Math.PI / 2).length;
+    };
+    expect(quarters({ dig: 'down', charging: true })).toBe(3);
+    // The drill alone turns for a dig.
+    expect(quarters({ dig: 'down', charging: false })).toBe(1);
+    expect(quarters({ dig: 'right', charging: true })).toBe(0);
+  });
 
   it('blows exhaust to the side that a charge straight down comes from', () => {
     for (const pull of [1, -1] satisfies readonly Pull[]) {

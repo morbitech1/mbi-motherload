@@ -1,7 +1,7 @@
 import { RIG, SLAM } from '../config';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { canMove, levelOf, stateOf } from './augments/level';
-import { atRest, canSmash, firstRows, isCrusher, slamRows, SURE_ROWS } from './augments/slam';
+import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
 import { CEILING, isInArena } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { fuelToTurnBack } from './home';
@@ -168,20 +168,28 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
   /** Whether it smashes this rock, which is too hard for the drill. At tier 5 that is one shelf in each slam, as at tier 3. */
   const canBreak = (at: Tile): boolean =>
     at.kind === 'rock' && state.smashes && (isCrusher(g) || (at.index === nextRockFor(drill) && state.smashed < SHELF_ROWS));
-  /** Why it does not break this tile, or null. */
-  const heldBy = (): string | null => {
-    if (isTooHard && tile.kind !== 'rock') return 'This ground does not break';
-    if (isTooHard && tile.kind === 'rock' && !canBreak(tile)) return !state.smashes && tile.index === nextRockFor(drill) ? `Fall ${SLAM.smashFall} tiles to smash it` : drillNeed(tile.rock);
+  /** Why this tile holds the weight, or null. */
+  const held = (): string | null => {
+    if (!isTooHard) return null;
+    if (tile.kind !== 'rock') return 'This ground does not break';
+    if (canBreak(tile)) return null;
+    return !state.smashes && tile.index === nextRockFor(drill) ? `Fall ${SLAM.smashFall} tiles to smash it` : drillNeed(tile.rock);
+  };
+  /**
+   * Why the tank does not pay for it, or null. One press can break a hundred rows, and the driver does not see how many. So
+   * after the rows that tier 3 breaks too, it keeps the fuel for the way home, unless it goes up and makes that shorter.
+   */
+  const unpaid = (): string | null => {
     if (rig.fuel <= liters) return 'Not enough fuel to break it';
-    // One press can break a hundred rows, and the driver does not see how many. So it must not cost the way home.
-    return isCrusher(g) && state.broken >= SURE_ROWS && rig.fuel - liters < fuelToTurnBack(g) ? 'The rest of the fuel is for the way home' : null;
+    return pull > 0 && state.broken >= SLAM.maxRows && rig.fuel - liters < fuelToTurnBack(g) ? 'The rest of the fuel is for the way home' : null;
   };
 
   if (isFirst) makeNoise(g, 'slam', x + 0.5, edge);
-  const why = heldBy();
+  const isHeld = held() !== null;
+  const why = held() ?? unpaid();
   if (why) {
     Object.assign(state, atRest());
-    if (isFirst || isTooHard) land(g, speed);
+    if (isFirst || isHeld) land(g, speed);
     g.events.push({ kind: 'hitWasted', why });
     return false;
   }
@@ -195,12 +203,17 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
     // It goes through the whole shelf, or the rig would stand in the middle of it.
     if (state.left === 0 && !isCrusher(g) && canBreak(tileOf(getCell(world, x, next)))) state.left = 1;
   }
-  const isOver = state.left === 0 || tile.kind === 'magma' || tile.kind === 'gas' || next >= CEILING || next < 0;
+  const heat = tile.kind === 'magma' || tile.kind === 'gas' ? tile.kind : null;
+  const isOver = state.left === 0 || heat !== null || next >= CEILING || next < 0;
   Object.assign(rig, { x: x + 0.5, vx: 0, vy: pull * (isOver ? SLAM.sinkSpeed : speed), grounded: false });
-  if (isFirst) g.events.push({ kind: 'slam', x: x + 0.5, y: edge, pull, rows: 1, smashed: isTooHard });
+  // A row that costs hull is a slam of its own. The game takes damage without one for a bad landing, and gives advice on that.
+  if (isFirst || costsHull) g.events.push({ kind: 'slam', x: x + 0.5, y: edge, pull, rows: 1, smashed: isTooHard });
   else g.events.push({ kind: 'augment', id: 'slam', cue: { x: x + 0.5, y: row + 0.5, pull, isHard: isTooHard, broken: state.broken } });
   if (isOver) Object.assign(state, atRest());
-  finishDig(g, x, row, true);
+  // What goes into the bay counts like a dig. What the weight only breaks is no work of the drill, as at tier 3.
+  if (treasure(tile)) finishDig(g, x, row, true);
+  else setCell(world, x, row, CELL.empty);
+  if (heat) openHeat(g, heat, x, row);
   if (costsHull) damageRig(g, fallDamage(speed), 'fall');
   return !isOver;
 }

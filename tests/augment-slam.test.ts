@@ -97,6 +97,16 @@ describe('the rows that Dead weight breaks', () => {
     expect(first.filter(({ kind }) => kind === 'slam')).toMatchObject([{ rows: 2 }]);
   });
 
+  it('go down under a rig whose side stands on the edge of another shaft', () => {
+    for (const [tier, rows] of [[5, 6], [6, 12]] as const) {
+      const g = above(12, tier);
+      for (let y = GROUND - 60; y < GROUND + 30; y++) setCell(g.world, COLUMN + 1, y, CELL.empty);
+      placeRig(g, COLUMN + 1.1, GROUND - 12 - RIG.halfHeight);
+      fall(g);
+      expect([g.rig.x, depth(g), lostHull(g)]).toEqual([COLUMN + 0.5, rows, 0]);
+    }
+  });
+
   it('are what the arrows show, before the ground and on the way through it', () => {
     const g = above(16, 5);
     expect([slamRows(g, 16), slamRows(g, 10), canSmash(g, 11.9), canSmash(g, 12)]).toEqual([8, 5, false, true]);
@@ -120,8 +130,9 @@ describe('the rows that Dead weight breaks', () => {
 
   it('go up while gravity is turned, and end at the surface', () => {
     /** A shaft over which `rows` rows are left. The rig falls up in it. */
-    const under = (rows: number): Game => {
+    const under = (rows: number, fuel = Infinity): Game => {
       const g = withAugment(above(0, 6), 'flip', 3);
+      g.rig.fuel = Math.min(g.rig.fuel, fuel);
       for (let y = 0; y < 40; y++) setCell(g.world, COLUMN, y, y < rows ? CELL.soil : CELL.empty);
       placeRig(g, COLUMN + 0.5, rows + 12 + RIG.halfHeight);
       Object.assign(g.flip, { pull: -1, left: 5, by: 'driver' });
@@ -129,8 +140,10 @@ describe('the rows that Dead weight breaks', () => {
       until(g, () => !g.rig.slamming && getCell(g.world, COLUMN, rows - 1) === CELL.empty);
       return g;
     };
-    const deep = under(20);
-    expect(Array.from({ length: 20 }, (_, y) => y).filter((y) => getCell(deep.world, COLUMN, y) === CELL.empty)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    // With little fuel it does the same, because each row makes the way home shorter.
+    for (const deep of [under(20), under(20, 5)]) {
+      expect(Array.from({ length: 20 }, (_, y) => y).filter((y) => getCell(deep.world, COLUMN, y) === CELL.empty)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    }
     const high = under(5);
     expect([0, 1, 2, 3, 4].map((y) => getCell(high.world, COLUMN, y))).toEqual([0, 0, 0, 0, 0]);
     expect([stateOf(high, 'slam'), lostHull(high)]).toEqual([AT_REST, 0]);
@@ -157,6 +170,18 @@ describe('what Dead weight does with the ground', () => {
     layer(g, oreCell(1), 1);
     expect(fall(g).map(({ kind }) => kind)).toContain('bayFull');
     expect([g.cargo[1], depth(g)]).toEqual([0, 6]);
+  });
+
+  it('is no work of the drill, except for what goes into the bay', () => {
+    for (const tier of [5, 6]) {
+      const g = above(12, tier, { drill: 2 });
+      layer(g, oreCell(1), 0);
+      layer(g, rockCell(0), 2);
+      layer(g, CELL.magma, 4);
+      fall(g);
+      expect(depth(g)).toBe(5);
+      expect([g.stats.tilesDug, g.trip.tiles, g.trip.mined[1], g.rocksCut[0], g.trip.heat]).toEqual([1, 1, 1, 0, 0]);
+    }
   });
 
   it('is to stop at magma and gas, which hurt', () => {
@@ -189,13 +214,28 @@ describe('rock that is too hard for the drill', () => {
     layer(g, rockCell(0), 1, 2);
     const events = fall(g);
     expect([depth(g), reasons(events)]).toEqual([8, []]);
-    expect(cues(events).filter(({ isHard }) => isHard).map(({ broken }) => broken)).toEqual([2, 3]);
+    expect(events.filter(({ kind }) => kind === 'slam')).toMatchObject([{ y: GROUND, smashed: false }, { y: GROUND + 1, smashed: true }]);
+    expect(cues(events).filter(({ isHard }) => isHard).map(({ broken }) => broken)).toEqual([3]);
     expect(lostHull(g)).toBeCloseTo(damageTaken(g, fallDamage(RIG.terminalFall)), 5);
     // The second shelf stops it, and says what it needs.
     const two = above(20, 5, { drill });
     layer(two, rockCell(0), 1, 2, 4, 5);
     expect(reasons(fall(two))).toEqual([drillNeed(ROCKS[0]!)]);
     expect(depth(two)).toBe(4);
+  });
+
+  it('hurts as part of a slam, so the game gives no advice on bad landings', () => {
+    const g = above(20, 5, { drill });
+    layer(g, rockCell(0), 1, 2);
+    let hurts = 0;
+    for (let t = 0; !g.rig.grounded; t += DT) {
+      step(g, { ...NO_INPUT, down: t < 0.1 }, DT);
+      const events = g.events.splice(0).map(({ kind }) => kind);
+      if (!events.includes('hurt')) continue;
+      hurts += 1;
+      expect(events).toContain('slam');
+    }
+    expect(hurts).toBe(1);
   });
 
   it('breaks as a whole shelf, also if the last row is the first one of it', () => {
@@ -255,25 +295,26 @@ describe('the fuel of Dead weight', () => {
     }
   });
 
-  it('is kept for the way home at tier 6, after the 8 rows that tier 5 also breaks', () => {
-    /** Hits the ground with this much more than the way home takes from there. */
+  it('is kept for the way home after the 3 rows that tier 3 also breaks', () => {
+    /** Hits the ground with this much more than the way home takes from there. The weight would also break the rock in the next two rows, so it hurts nobody. */
     const start = (tier: number, spare: number): { readonly g: Game; readonly events: readonly GameEvent[] } => {
-      const g = above(40, tier, { drill: 5 });
+      const g = above(40, tier, { drill: 4 });
+      layer(g, rockCell(3), 3, 4);
       const { y } = g.rig;
       g.rig.y = GROUND - RIG.halfHeight;
       const liters = fuelToTurnBack(g) + spare;
       Object.assign(g.rig, { y, fuel: liters });
       return { g, events: fall(g) };
     };
-    const low = start(6, -3);
-    expect([depth(low.g), reasons(low.events), lostHull(low.g)]).toEqual([8, [WHY.home], 0]);
+    for (const tier of [5, 6]) {
+      const low = start(tier, -3);
+      expect([depth(low.g), reasons(low.events), lostHull(low.g)]).toEqual([3, [WHY.home], 0]);
+    }
     const some = start(6, 5);
-    expect(depth(some.g)).toBeGreaterThan(8);
+    expect(depth(some.g)).toBeGreaterThan(3);
     expect(depth(some.g)).toBeLessThan(40);
     expect(reasons(some.events)).toEqual([WHY.home]);
     expect(some.g.rig.fuel).toBeGreaterThan(fuelToTurnBack(some.g) * 0.98);
-    const five = start(5, -3);
-    expect([depth(five.g), reasons(five.events)]).toEqual([8, []]);
   });
 });
 

@@ -7,10 +7,11 @@ import { stateOf } from '../src/sim/augments/level';
 import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { step } from '../src/sim/game';
+import { fuelToTurnBack } from '../src/sim/home';
 import { buildOutpost } from '../src/sim/outposts';
 import { digFuel, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
-import { baySize, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, forgetPresses, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { DT, plainGame, putInCell, run, until, withAugment } from './helpers';
@@ -111,7 +112,47 @@ describe('Short cut straight down', () => {
     }
   });
 
-  it('gives way to a side that the driver also holds, because a thumb often points a bit down', () => {
+  /** A press while the rig digs. The driver lets go of all keys then, and presses these once the dig is over. */
+  function pressInDig(tier: number, dig: Partial<Controls>, after: Partial<Controls> = {}): Game {
+    const g = ready(tier);
+    until(g, () => g.rig.action.kind === 'digging', dig);
+    askCut(g);
+    until(g, () => isCharging(g), after);
+    finish(g, after);
+    return g;
+  }
+
+  it('comes from a press while the rig digs down, also if the driver has let go of Down by the end of the dig', () => {
+    for (const tier of [5, 6]) {
+      const g = ready(tier);
+      openUp(g, X, Y + 8, X + 1, Y + 9);
+      until(g, () => g.rig.action.kind === 'digging', { down: true });
+      askCut(g);
+      until(g, () => isCharging(g));
+      expect(g.rig.action).toMatchObject({ dir: 0 });
+      finish(g);
+      expect([g.rig.x, opened(g, 1, 0)]).toEqual([X + 0.5, 0]);
+      expect(Math.floor(g.rig.y)).toBeGreaterThanOrEqual(Y + 7);
+    }
+    // A side that the driver holds then still comes first, and a dig to a side goes on to that side.
+    expect(pressInDig(5, { down: true }, { right: true }).rig.x).toBe(X + 6.5);
+    expect(pressInDig(5, { right: true }).rig.x).toBe(X + 7.5);
+    // At tier 3, there is no way down.
+    expect(pressInDig(3, { down: true }).rig.x).toBe(X + 4.5);
+  });
+
+  it('does not come from a press that something has called off', () => {
+    const g = ready(5);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    askCut(g);
+    forgetPresses(g);
+    until(g, () => g.rig.grounded && g.rig.action.kind === 'free');
+    run(g, 2 * DT);
+    charge(g);
+    expect(g.rig.x).toBe(X + 6.5);
+  });
+
+  it('gives way to a side that the driver also holds', () => {
     const g = ready(5);
     charge(g, { down: true, right: true });
     expect([g.rig.x, opened(g, 0, 1)]).toEqual([X + 6.5, 0]);
@@ -194,6 +235,29 @@ describe('Short cut at tier 6', () => {
     }
   });
 
+  it('ends in a shaft or a tunnel that crosses its way, such as one of the driver, and in a hole with a way out to only one side', () => {
+    for (const sides of [[-1, 0, 1], [-1, 0], [0, 1]]) {
+      const right = ready(6);
+      for (const side of sides) openUp(right, X + 9, Y + side);
+      charge(right, { right: true });
+      expect(right.rig.x, `${sides}`).toBe(X + 9.5);
+      const down = ready(6);
+      for (const side of sides) openUp(down, X + side, Y + 9);
+      charge(down, { down: true });
+      expect(Math.floor(down.rig.y), `${sides}`).toBe(Y + 9);
+    }
+  });
+
+  it('is never shorter than at tier 5, so it flies through a cave in its first 6 tiles', () => {
+    for (const [last, end] of [[8, 6], [4, 12]] as const) {
+      const g = ready(6);
+      openUp(g, X + 2, Y - 1, X + last, Y);
+      openUp(g, X + 12, Y - 1, X + 13, Y);
+      charge(g, { right: true });
+      expect(g.rig.x).toBe(X + end + 0.5);
+    }
+  });
+
   it('goes past a hole of a single tile, because that is no cave', () => {
     for (const [dx, dy, input] of [[1, 0, { right: true }], [0, 1, { down: true }]] as const) {
       const g = ready(6);
@@ -222,13 +286,41 @@ describe('Short cut at tier 6', () => {
     expect(Math.floor(g.rig.x)).toBe(WORLD.width - 1);
   });
 
-  it('ends before it takes the last fuel, and says why', () => {
-    const g = ready(6);
-    g.rig.fuel = 10 * CUT.fuel * digFuel(g, Y, tileOf(CELL.soil));
-    expect(reasons(charge(g, { right: true }))).toEqual(['Not enough fuel to cut it']);
-    expect(opened(g, 1, 0)).toBeGreaterThan(5);
-    expect(opened(g, 1, 0)).toBeLessThan(10);
-    expect(g.rig.fuel).toBeGreaterThan(0);
+  it('ends before it takes the last fuel, as at tier 5, and says why', () => {
+    for (const tier of [5, 6]) {
+      const g = ready(tier);
+      g.rig.fuel = 4 * CUT.fuel * digFuel(g, Y, tileOf(CELL.soil));
+      expect(reasons(charge(g, { right: true }))).toEqual(['Not enough fuel to cut it']);
+      expect(opened(g, 1, 0)).toBeGreaterThan(1);
+      expect(opened(g, 1, 0)).toBeLessThan(4);
+      expect(g.rig.fuel).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps the fuel for the way home after its first 6 tiles', () => {
+    const why = 'The rest of the fuel is for the way home';
+    for (const [dx, dy, input] of [[1, 0, { right: true }], [0, 1, { down: true }]] as const) {
+      const low = ready(6);
+      low.rig.fuel = fuelToTurnBack(low) - 1;
+      expect(reasons(charge(low, input))).toEqual([why]);
+      expect(opened(low, dx, dy)).toBe(6);
+      const some = ready(6);
+      some.rig.fuel = fuelToTurnBack(some) + 1;
+      expect(reasons(charge(some, input))).toEqual([why]);
+      expect(opened(some, dx, dy)).toBeGreaterThan(6);
+      expect(opened(some, dx, dy)).toBeLessThan(29);
+      expect(some.rig.fuel).toBeGreaterThan(fuelToTurnBack(some) - 0.3);
+    }
+  });
+
+  it('goes on when it goes up, because that makes the way home shorter', () => {
+    const g = withAugment(ready(6), 'flip', 3);
+    openUp(g, X, Y - 15, X + 1, Y - 14);
+    askFlip(g);
+    until(g, () => g.flip.pull < 0 && g.rig.grounded);
+    g.rig.fuel = fuelToTurnBack(g) - 5;
+    expect(reasons(charge(g, { down: true }))).toEqual([]);
+    expect(Math.floor(g.rig.y)).toBe(Y - 14);
   });
 
   it('ends in the next tile when the driver presses again', () => {
@@ -341,8 +433,7 @@ describe('Short cut and a save', () => {
         run(g, seconds, input);
         expect(isCharging(g)).toBe(true);
         const loaded = reload(g);
-        // How long it has gone on only counts up to the sixth tile.
-        expect([loaded.rig.action, loaded.augments]).toEqual([{ ...g.rig.action, elapsed: expect.any(Number) }, g.augments]);
+        expect([loaded.rig.action, loaded.augments]).toEqual([g.rig.action, g.augments]);
         finish(loaded, input);
         expect([loaded.rig.x, loaded.rig.y, loaded.cut.wait]).toEqual([expect.closeTo(plain.rig.x, 5), expect.closeTo(plain.rig.y, 5), plain.cut.wait]);
       }
@@ -351,10 +442,11 @@ describe('Short cut and a save', () => {
 
   it('start anew if what it remembers is damaged', () => {
     const g = ready(6);
-    stateOf(g, 'cut').ore = true;
+    const good = { ore: true, down: true };
     const withState = (state: unknown): Game => reload(g, (data) => { Object.assign(Object(Object(data['augments'])['states']), { cut: state }); });
-    expect(stateOf(withState({ ore: true }), 'cut')).toEqual({ ore: true });
-    for (const bad of [null, 7, {}, { ore: 'yes' }]) expect(stateOf(withState(bad), 'cut')).toEqual({ ore: false });
+    expect(stateOf(withState(good), 'cut')).toEqual(good);
+    for (const bad of [null, 7, {}, { ...good, ore: 'yes' }]) expect(stateOf(withState(bad), 'cut')).toEqual({ ore: false, down: false });
+    expect(stateOf(withState({ ...good, down: 1 }), 'cut')).toEqual({ ore: true, down: false });
   });
 });
 

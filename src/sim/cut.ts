@@ -2,9 +2,10 @@ import { CUT, RIG, WORLD } from '../config';
 import { drillNeed } from '../data/rocks';
 import { approach, clamp } from '../util';
 import { isInArena } from './arena';
-import { canCutDown, cutTiles, cutWait, isEndless } from './augments/cut';
+import { canCutDown, cutTiles, cutWait, FAR } from './augments/cut';
 import { canMove, stateOf } from './augments/level';
 import { chargeBoss, makeNoise } from './boss';
+import { fuelToTurnBack } from './home';
 import { isOutpostCell } from './outposts';
 import { digFuel, finishDig } from './rig';
 import { endFall, waitForDig, type Controls, type Game, type Pull, type RigAction } from './state';
@@ -33,6 +34,9 @@ function wallAt(g: Game, x: number, row: number): string | null {
 
 type Charging = Extract<RigAction, { kind: 'charging' }>;
 
+/** Whether a charge goes on through the ground until it comes into a cave, and ore on the way makes the next one ready at once. */
+const isEndless = (g: Game): boolean => cutTiles(g) > FAR;
+
 /** The column that the front of a rig is in, on its way to a side. */
 const columnAhead = (x: number, dir: -1 | 1): number => Math.floor(x + dir * (HW - SKIN));
 /** The row that its feet are in. */
@@ -43,7 +47,7 @@ const standIn = (row: number, pull: Pull): number => (pull > 0 ? row + 1 - HH : 
 /** The driver has gone far enough. The charge ends in the tile that its front is in. A press in the first tiles is only a double press. */
 function stopCut(g: Game, action: Charging): void {
   const { rig, flip: { pull } } = g;
-  if (!isEndless(g) || action.elapsed * CUT.speed < cutTiles(g)) return;
+  if (!isEndless(g) || action.elapsed * CUT.speed < FAR) return;
   const { dir } = action;
   action.left = Math.max(0, dir === 0 ? pull * (standIn(rowAhead(rig.y, pull), pull) - rig.y) : dir * (columnAhead(rig.x, dir) + 0.5 - rig.x));
 }
@@ -55,6 +59,8 @@ export function askCut(g: Game): void {
   if (rig.action.kind === 'charging') { stopCut(g, rig.action); return; }
   if (cut.wait > CUT.remember) stopped(g, `Ready in ${Math.ceil(cut.wait)} s`);
   else if (!waitForDig(g, 'cut')) cut.asked = CUT.remember;
+  // The driver has mostly let go of Down when the dig ends, but still means it.
+  else if (canCutDown(g)) stateOf(g, 'cut').down = rig.action.kind === 'digging' && (rig.action.dir === 'down' || rig.action.dir === 'up');
 }
 
 /** With 0, the charge goes straight to where the feet are. */
@@ -67,7 +73,7 @@ function begin(g: Game, dir: Charging['dir']): void {
   const wall = wallAt(g, column + dx, row + dy);
   if (wall) { stopped(g, wall); return; }
   // An outpost is a place to stop at, because the driver can travel from there.
-  const most = cutTiles(g);
+  const most = Math.min(cutTiles(g), FAR);
   const tiles = Array.from({ length: most }, (_, i) => i + 1).find((i) => isOutpostCell(g, column + dx * i, row + dy * i)) ?? most;
   const left = dir === 0 ? Math.abs(standIn(row + pull * tiles, pull) - rig.y) : Math.abs(column + dir * tiles + 0.5 - rig.x);
   rig.action = { kind: 'charging', dir, left, elapsed: 0, counts: false };
@@ -85,13 +91,16 @@ export function readyCut(g: Game, { left, right, down }: Controls, dt: number): 
     cut.wait = Math.max(0, cut.wait - dt);
     if (cut.wait === 0 && canCut(g)) g.events.push({ kind: 'cutReady' });
   }
-  if (cut.asked <= 0) return;
+  if (cut.asked <= 0) {
+    if (canCutDown(g) && rig.action.kind !== 'digging') stateOf(g, 'cut').down = false;
+    return;
+  }
   cut.asked = Math.max(0, cut.asked - dt);
   if (cut.wait > 0 || rig.action.kind !== 'free' || !canCut(g)) return;
   cut.asked = 0;
-  // A thumb that pushes to the side often also points a bit down, so a side comes first.
+  // A side comes first, so a driver who has pressed during a dig can still turn to it.
   if (left !== right) begin(g, left ? -1 : 1);
-  else begin(g, down && canCutDown(g) ? 0 : rig.facing);
+  else begin(g, canCutDown(g) && (down || stateOf(g, 'cut').down) ? 0 : rig.facing);
 }
 
 /** From now on this charge costs the wait. Each step makes it full again, so nothing that ends a charge early makes the next one come sooner. Only ore does. */
@@ -109,6 +118,13 @@ function foundOre(g: Game, x: number, row: number): void {
   g.events.push({ kind: 'augment', id: 'cut', cue: { kind: 'ready', x: x + 0.5, y: row + 0.5 } });
 }
 
+/**
+ * Whether this fuel is for the way home. One press can cut a hundred tiles, and the driver does not see how many. So after the
+ * tiles that every charge of tier 5 goes, it keeps that fuel, unless it goes up and makes the way shorter.
+ */
+const isForHome = (g: Game, { dir, elapsed }: Charging, liters: number): boolean =>
+  isEndless(g) && elapsed * CUT.speed >= FAR && !(dir === 0 && g.flip.pull < 0) && g.rig.fuel - liters < fuelToTurnBack(g);
+
 /** Cuts the tile in front of the rig as the drill would, but at once. Returns whether the rig can go on. */
 function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
   const { rig } = g;
@@ -116,8 +132,10 @@ function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
   if (wall) { stopped(g, wall); return false; }
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return true;
+  const liters = cutFuel(g, row, tile);
+  if (isForHome(g, action, liters)) { stopped(g, 'The rest of the fuel is for the way home'); return false; }
   count(g, action);
-  rig.fuel -= cutFuel(g, row, tile);
+  rig.fuel -= liters;
   finishDig(g, x, row);
   makeNoise(g, 'drill', x + 0.5, row + 1, action.elapsed);
   if (tile.kind === 'ore' && isEndless(g)) foundOre(g, x, row);
@@ -125,8 +143,8 @@ function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
 }
 
 /**
- * Whether a charge of the highest level goes on behind this cell, which it has just come into. It does behind ground, so it
- * ends in the first open cell after that. A hole of a single tile is no cave, and there are many of them.
+ * Whether a charge of the highest level goes on behind this cell, which it has just come into. It does behind ground, so after
+ * its first tiles it ends in the first open cell. A hole of a single tile is no cave, and there are many of them.
  */
 function goesOn(g: Game, dir: Charging['dir'], x: number, row: number, wasGround: boolean): boolean {
   if (!isEndless(g) || isOutpostCell(g, x, row)) return false;
@@ -150,7 +168,7 @@ function stepDown(g: Game, action: Charging, dt: number): void {
       end();
       return;
     }
-    if (goesOn(g, 0, column, cell, wasGround)) action.left = pull * (standIn(cell + pull, pull) - rig.y);
+    if (goesOn(g, 0, column, cell, wasGround)) action.left = Math.max(action.left, pull * (standIn(cell + pull, pull) - rig.y));
   }
   rig.y = y;
   action.left -= CUT.speed * dt;
@@ -188,7 +206,7 @@ export function stepCut(g: Game, dt: number): void {
       end();
       return;
     }
-    if (goesOn(g, dir, cell, row, wasGround)) action.left = dir * (cell + dir + 0.5 - rig.x);
+    if (goesOn(g, dir, cell, row, wasGround)) action.left = Math.max(action.left, dir * (cell + dir + 0.5 - rig.x));
   }
   rig.x = x;
   action.left -= CUT.speed * dt;

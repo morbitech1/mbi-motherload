@@ -30,8 +30,6 @@ export interface SlamState {
 
 /** At tier 5, a row breaks for every so many tiles, but never more than the most. */
 const HEAVY = { tilesPerRow: 2, maxRows: 8 } as const;
-/** As many rows break however little fuel is left for the way home. */
-export const SURE_ROWS = HEAVY.maxRows;
 
 // The rules and the arrows under the rig ask here. A run without augments has level 0 and the numbers of level 1.
 

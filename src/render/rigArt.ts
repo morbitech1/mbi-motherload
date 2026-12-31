@@ -140,7 +140,14 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  if (pose.charging) drawRush(ctx, time);
+  // A charge straight down turns the tooth and the air with it.
+  const alongCharge = (draw: () => void): void => {
+    ctx.save();
+    if (pose.charging && dig === 'down') ctx.rotate(Math.PI / 2);
+    draw();
+    ctx.restore();
+  };
+  if (pose.charging) alongCharge(() => { drawRush(ctx, time); });
 
   // Drill. It swings down for a vertical dig.
   ctx.save();
@@ -219,7 +226,8 @@ export function drawRig(ctx: Ctx, pose: RigPose): void {
   ctx.lineWidth = 0.04;
   ctx.stroke();
 
-  if (pose.tooth !== null) drawTooth(ctx, pose.tooth, pose.charging, time);
+  const { tooth } = pose;
+  if (tooth !== null) alongCharge(() => { drawTooth(ctx, tooth, pose.charging, time); });
 
   // Cabin porthole and driver.
   disc(ctx, 0.13, -0.09, 0.125);
