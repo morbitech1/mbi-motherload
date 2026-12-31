@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { FLIP, WORLD } from '../src/config';
+import { FLIP, TOWN_RESERVE, WORLD } from '../src/config';
 import { drawPointers } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { FLIP_RULES, flipRest, flipSeconds, isTelling } from '../src/sim/augments/flip';
@@ -190,6 +190,29 @@ describe('the way back from a turn without an end', () => {
     expect(lengths.length).toBeGreaterThan(5);
     expect(lengths.length).toBeLessThan(60);
     expect(Math.min(...lengths)).toBeGreaterThan(FLIP.warn - 0.05);
+  });
+
+  it.each([
+    ['at tier 3', 3, 300], ['at tier 4', 4, 300], ['at tier 5 in the chamber', 5, CEILING + 5], ['at tier 6 in the chamber', 6, CEILING + 5],
+  ])('is %s as in a run without augments, down to the reserve, also where a dig takes more than that', (_, tier, row) => {
+    /** What the clock says in each step. */
+    const turn = (hasAugments: boolean): readonly number[] => {
+      const g = pilot(tier);
+      g.upgrades.drill = 2;
+      putInCell(g, X, row);
+      g.rig.fuel = 1;
+      if (!hasAugments) Object.assign(g, { augments: null, bossesBeaten: 9 });
+      press(g);
+      expect(isUp(g)).toBe(true);
+      const clock: number[] = [];
+      until(g, () => {
+        clock.push(g.flip.left);
+        return !isUp(g);
+      });
+      expect(g.rig.fuel).toBeCloseTo(TOWN_RESERVE.liters, 1);
+      return clock;
+    };
+    expect(turn(true)).toEqual(turn(false));
   });
 
   it('is announced only once while the rig falls up a shaft, where each row needs less fuel for a dig', () => {

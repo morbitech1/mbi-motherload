@@ -40,7 +40,10 @@ function leastFuel(g: Game): number {
   return TOWN_RESERVE.liters + longest * (1 + TURNED / (BURN.idle + BURN.dig));
 }
 
-/** Seconds until the fuel ends a turn, if the rig also flies and drives. Nothing burns more, so there is never less time than this. */
+/**
+ * Seconds until the fuel ends a turn, if the rig also flies and drives. Nothing burns more. There is only less time than this
+ * if the rig comes deeper, where a dig needs more fuel.
+ */
 const fuelSeconds = (g: Game): number =>
   Math.max(0, g.rig.fuel - leastFuel(g)) / ((BURN.idle + TURNED + BURN.thrust + BURN.drive) * (1 - perkValue(g.perks, 'fuel')));
 
