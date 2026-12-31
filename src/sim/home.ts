@@ -1,6 +1,6 @@
 import { BURN, FLIP, LOW_FRACTION, TURN_BACK } from '../config';
 import { perkValue } from '../data/perks';
-import { isOwnTurn } from './flip';
+import { isOwnTurn, turnLeft } from './flip';
 import { isOutpostCell } from './outposts';
 import { climbSpeed, driveSpeed, soilSeconds } from './rig';
 import { maxFuel, type Game } from './state';
@@ -24,8 +24,8 @@ export function fuelHome(g: Game): number {
 export function fuelToTurnBack(g: Game, way = fuelHome(g)): number {
   const deeper = litersPerRow(g) / soilSeconds(g, g.rig.y);
   const digOn = TURN_BACK.seconds * (BURN.idle + BURN.dig + deeper) * (1 - perkValue(g.perks, 'fuel'));
-  // The rest of a turn burns a lot, and most drivers do not end one early.
-  const turned = isOwnTurn(g) ? g.flip.left * BURN.thrust * FLIP.fuel * (1 - perkValue(g.perks, 'fuel')) : 0;
+  // The rest of a turn burns a lot, and most drivers do not end one early. One without an end, they have to.
+  const turned = isOwnTurn(g) ? (turnLeft(g).seconds ?? 0) * BURN.thrust * FLIP.fuel * (1 - perkValue(g.perks, 'fuel')) : 0;
   return way * TURN_BACK.slack + digOn + turned;
 }
 

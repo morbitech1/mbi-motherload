@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { AUGMENT_IDS, PART_OF } from '../src/data/augments';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUGMENT_IDS, PART_OF, type AugmentId, type AugmentLevel } from '../src/data/augments';
 import { BUILDINGS } from '../src/data/buildings';
 import { PART_IDS } from '../src/data/parts';
+import { GHOST_LOOK } from '../src/render/augments/ghost';
+import { drawRig } from '../src/render/rigArt';
 import { newAugments, rulesOf } from '../src/sim/augments';
+import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
-import { createGame, maxFuel, type Game } from '../src/sim/state';
+import { baySize, createGame, maxFuel, type Game } from '../src/sim/state';
+import { CELL } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
 import { slotFor } from '../src/ui/slot';
 import { bossAt, plainGame, putInCell, withAugment } from './helpers';
 
+vi.mock('../src/render/rigArt', { spy: true });
 window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
-const { begin, button, currentGame, down, menuTitle, newGame, play, reload, tap, up } = await import('./page');
+const { begin, button, currentGame, down, menuTitle, newGame, play, playUntil, reload, rigOnScreen, tap, up } = await import('./page');
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
 const rows = (): readonly string[] => [...document.querySelectorAll('#screen .augment')].map((row) => row.textContent ?? '');
@@ -28,7 +34,28 @@ function openWorks(game: Game, part = 'drill'): void {
 /** A run with augments that has just begun, on the map of the Keeper. */
 const fresh = (bossNumber = 0): Game => begin(Object.assign(createGame(1, undefined, bossNumber), { augments: newAugments() }));
 
+/** As if so many levels of this one were built, until the test ends. */
+function build(id: AugmentId, built: AugmentLevel): void {
+  const rules = rulesOf(id);
+  const before = rules.built;
+  undo.push(() => Object.assign(rules, { built: before }));
+  Object.assign(rules, { built });
+}
+let undo: (() => void)[] = [];
+
+/** A rig that stands in the ground, on the map of the Keeper, whose driver has beaten so many bosses. */
+function inGround(id: AugmentId, tier: number, bossesBeaten = 0): Game {
+  const game = Object.assign(plainGame(), { bossesBeaten });
+  putInCell(game, 10, 60);
+  game.tremorIn = 1e9;
+  begin(withAugment(game, id, tier));
+  game.rig.fuel = maxFuel(game);
+  play(0.1);
+  return game;
+}
+
 beforeEach(() => { localStorage.clear(); });
+afterEach(() => { for (const back of undo.splice(0)) back(); });
 
 describe('on the page for test saves', () => {
   it('a new game has augments, and the Works offers the ones that are there', () => {
@@ -45,6 +72,7 @@ describe('on the page for test saves', () => {
   });
 
   it('a driver chooses one for free at tier 3, and pays to switch', () => {
+    build('cut', 1);
     const game = fresh();
     Object.assign(game, { cash: 1_000_000 });
     openWorks(game);
@@ -64,8 +92,10 @@ describe('on the page for test saves', () => {
     expect(game.cash).toBeLessThan(cash);
     expect(game.augments?.fitted).toEqual({ drill: 'cut' });
     // It only has the levels that somebody has built.
-    expect(text()).toContain('Short cut: 4 tiles, every 8 seconds');
-    expect(text()).toContain('Short cut: 6 tiles, also straight down (not built yet)');
+    const [now, later] = rulesOf('cut').levels;
+    expect(text()).toContain(`Short cut: ${now}`);
+    expect(text()).not.toContain(`${now} (not built yet)`);
+    expect(text()).toContain(`Short cut: ${later} (not built yet)`);
     // It is still there after the page was closed.
     reload();
     button('continue').click();
@@ -80,6 +110,7 @@ describe('on the page for test saves', () => {
   });
 
   it('every part has two, and the ones to come have no button', () => {
+    build('magnet', 0);
     const game = fresh();
     for (const id of PART_IDS) game.upgrades[id] = 5;
     openWorks(game);
@@ -109,6 +140,74 @@ describe('on the page for test saves', () => {
     expect(text()).toContain('Short cut.');
     expect(text()).not.toContain('Perfect pitch');
     expect(text()).not.toContain('Dead weight');
+  });
+
+  it('the first of the moves belongs to the rig, and not to what its driver has beaten: the tooth of Short cut', () => {
+    const tooth = (): number | null | undefined => vi.mocked(drawRig).mock.lastCall?.[1].tooth;
+    inGround('cut', 3);
+    expect(tooth()).toBe(1);
+    inGround('saw', 3, 4);
+    expect(tooth()).toBeNull();
+  });
+
+  it('a finger lets the weight down with Dead weight only', () => {
+    const rowsBroken = (id: AugmentId, bossesBeaten: number): number => {
+      const game = inGround(id, 3, bossesBeaten);
+      game.upgrades.hull = 3;
+      for (let y = 45; y <= 60; y++) setCell(game.world, 10, y, CELL.empty);
+      const point = (kind: string): void => {
+        const { x, y, tile } = rigOnScreen();
+        document.querySelector('#game')?.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: x, clientY: y + 3 * tile, pointerId: 11, pointerType: 'touch', isPrimary: true }));
+      };
+      // The camera glides to the rig, so the rig waits there until it has arrived.
+      for (let i = 0; i < 90; i++) { placeRig(game, 10.5, 47.5); play(1 / 60); }
+      play(0.3);
+      point('pointerdown');
+      playUntil(() => game.rig.grounded);
+      point('pointerup');
+      let rows = 0;
+      while (getCell(game.world, 10, 61 + rows) === CELL.empty) rows += 1;
+      return rows;
+    };
+    expect(rowsBroken('slam', 0)).toBeGreaterThan(0);
+    expect(rowsBroken('living', 4)).toBe(0);
+  });
+
+  it('the gauge of a bay that is over its size warns nobody who has Bottomless', () => {
+    const warns = (id: AugmentId): boolean | undefined => {
+      const game = inGround(id, 3);
+      game.cargo[0] = baySize(game) + 5;
+      play(0.1);
+      return document.querySelectorAll('.gauge')[2]?.classList.contains('alert');
+    };
+    expect(warns('magnet')).toBe(true);
+    expect(warns('bottomless')).toBe(false);
+  });
+
+  it('saves the run as soon as an augment has done something', () => {
+    const game = inGround('saw', 3);
+    // Right after one of the saves that come every second.
+    const stored = (): string => { const save = loadGame(slotFor(true)); return save.kind === 'loaded' ? String(save.game.cash) : save.kind; };
+    const wait = (): void => { game.cash += 1; const { cash } = game; playUntil(() => stored() === String(cash), 3); };
+    wait();
+    game.cash += 1;
+    play(1 / 60);
+    expect(stored()).not.toBe(String(game.cash));
+    game.events.push({ kind: 'augment', id: 'saw', cue: { tiles: [] } });
+    play(1 / 60);
+    expect(stored()).toBe(String(game.cash));
+  });
+
+  it('an augment can change how the rig looks, before anything of the rig is drawn', () => {
+    const order: string[] = [];
+    undo.push(() => { delete GHOST_LOOK.pose; delete GHOST_LOOK.rig; });
+    Object.assign(GHOST_LOOK, { pose: () => { order.push('pose'); }, rig: () => { order.push('on top'); } });
+    inGround('ghost', 3);
+    vi.mocked(drawRig).mockImplementation(() => { order.push('rig'); });
+    order.splice(0);
+    play(1 / 60);
+    vi.mocked(drawRig).mockReset();
+    expect(order).toEqual(['pose', 'rig', 'on top']);
   });
 
   it('the Saw cuts, draws, and sounds while the page runs', () => {

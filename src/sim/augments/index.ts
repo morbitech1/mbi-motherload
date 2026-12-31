@@ -1,3 +1,4 @@
+import { RIG } from '../../config';
 import { AUGMENT_IDS, PART_OF, type ActiveLevel, type AugmentId } from '../../data/augments';
 import type { Controls, Game, WreckCause } from '../state';
 import { BOTTOMLESS_RULES, type BottomlessCue, type BottomlessState } from './bottomless';
@@ -112,31 +113,34 @@ export const newAugments = (open: readonly AugmentId[] = AUGMENT_IDS, brought: A
   fitted: brought ? { [PART_OF[brought]]: brought } : {}, brought, open, states: statesFrom((id) => rulesOf(id).start()),
 });
 
-/** Asks each augment that the rig has now, until one of them says yes. */
-function some(g: Game, ask: (hooks: AugmentHooks, level: ActiveLevel) => boolean | void): boolean {
+/** Asks the augments that the rig has now one after the other, until one of them says yes. */
+function some(g: Game, ask: (hooks: AugmentHooks, level: ActiveLevel) => boolean | undefined): boolean {
   if (!g.augments) return false;
   for (const id of AUGMENT_IDS) {
     const level = levelOf(g, id);
-    if (level !== 0 && ask(rulesOf(id), level) === true) return true;
+    if (level !== 0 && ask(rulesOf(id), level)) return true;
   }
   return false;
 }
 
+/** Tells all of them, whatever they give back. */
+const each = (g: Game, tell: (hooks: AugmentHooks, level: ActiveLevel) => void): void => { some(g, (hooks, level) => { tell(hooks, level); return false; }); };
+
 // The game calls these at the moments that `AugmentHooks` describes. In a run without augments, none of them does anything.
 
-export const onStep = (g: Game, input: Controls, dt: number): void => { some(g, (hooks, level) => hooks.step?.(g, level, input, dt)); };
-export const onDug = (g: Game, dig: Dig): void => { some(g, (hooks, level) => hooks.dug?.(g, level, dig)); };
-export const onMined = (g: Game, tx: number, ty: number): void => { some(g, (hooks, level) => hooks.mined?.(g, level, tx, ty)); };
-export const onHurt = (g: Game, hurt: Hurt): void => { some(g, (hooks, level) => hooks.hurt?.(g, level, hurt)); };
+export const onStep = (g: Game, input: Controls, dt: number): void => each(g, (hooks, level) => hooks.step?.(g, level, input, dt));
+export const onDug = (g: Game, dig: Dig): void => each(g, (hooks, level) => hooks.dug?.(g, level, dig));
+export const onMined = (g: Game, tx: number, ty: number): void => each(g, (hooks, level) => hooks.mined?.(g, level, tx, ty));
+export const onHurt = (g: Game, hurt: Hurt): void => each(g, (hooks, level) => hooks.hurt?.(g, level, hurt));
 /** Whether an augment takes the place of the damage. */
 export const onLanding = (g: Game, speed: number): boolean => some(g, (hooks, level) => hooks.landed?.(g, level, speed));
 /** Whether an augment saves the rig. */
 export const onWreck = (g: Game, cause: WreckCause): boolean => some(g, (hooks, level) => hooks.wrecked?.(g, level, cause));
 export const canPass = (g: Game, x: number, y: number): boolean => some(g, (hooks, level) => hooks.passes?.(g, level, x, y));
 
-/** How heavy a load feels, from its weight as a share of what the engine carries. */
+/** How heavy a load feels, from its weight as a share of what the engine carries. The rig can always climb with it. */
 export function feltLoad(g: Game, ratio: number): number {
-  let felt: number | null = null;
-  some(g, (hooks, level) => { if (hooks.load) felt = hooks.load(g, level, ratio); });
-  return felt ?? Math.min(1, ratio);
+  let felt = Math.min(1, ratio);
+  each(g, (hooks, level) => { if (hooks.load) felt = Math.min(RIG.mostLoad, hooks.load(g, level, ratio)); });
+  return felt;
 }

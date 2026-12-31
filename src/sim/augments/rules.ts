@@ -17,15 +17,15 @@ export interface AugmentHooks {
   dug?(g: Game, level: ActiveLevel, dig: Dig): void;
   /** One unit of ore from this cell went into the bay. */
   mined?(g: Game, level: ActiveLevel, tx: number, ty: number): void;
-  /** The rig comes down on the ground at this speed, and not on a boss, on its head, or in a slam. True if this takes the place of the damage. */
+  /** The rig falls on the ground at this speed, and not on a boss, on its head, or in a slam. A step down from one tile counts too, so look at the speed. True if this takes the place of the damage. */
   landed?(g: Game, level: ActiveLevel, speed: number): boolean;
-  /** A hit has cost hull, and the rig still runs. */
+  /** A hit has cost hull, and the rig still runs. If this opens magma or gas, that hits the rig too and comes back here before it ends. */
   hurt?(g: Game, level: ActiveLevel, hurt: Hurt): void;
   /** The rig is about to be lost, but not because the driver blew it up. True if it goes on. Then this has to put hull or fuel back, whichever is empty. */
   wrecked?(g: Game, level: ActiveLevel, cause: WreckCause): boolean;
-  /** Whether the rig passes through this solid cell. Charges and bosses do not. */
+  /** Whether the rig passes through this solid cell. It does not dig it then. Charges and bosses do not pass. */
   passes?(g: Game, level: ActiveLevel, x: number, y: number): boolean;
-  /** How heavy the load feels. `ratio` is the weight as a share of what the engine carries, and can be more than 1. Without this, 1 is the most. */
+  /** How heavy the load feels. `ratio` is the weight as a share of what the engine carries, and can be more than 1. Without this, 1 is the most, and with it `RIG.mostLoad`. */
   load?(g: Game, level: ActiveLevel, ratio: number): number;
 }
 

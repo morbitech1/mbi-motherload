@@ -1,7 +1,7 @@
-import { CUT, FLIP } from '../config';
 import { MOVES } from '../data/moves';
+import { cutWait } from '../sim/augments/cut';
 import { canCut } from '../sim/cut';
-import { canFlip, flipWait, isOwnTurn } from '../sim/flip';
+import { canFlip, flipWait, isOwnTurn, turnLeft } from '../sim/flip';
 import { isWaiting, type Game } from '../sim/state';
 import { clamp } from '../util';
 import { h } from './dom';
@@ -11,8 +11,8 @@ import { showMoves } from './touch';
 /** What the button for a move shows. */
 interface Sign {
   readonly isThere: boolean;
-  /** Seconds until the move is ready, or until it ends while it is on. */
-  readonly seconds: number;
+  /** Seconds until the move is ready, or until it ends while it is on. Null for one that goes on without an end. */
+  readonly seconds: number | null;
   /** The same as a share of all of its seconds. */
   readonly share: number;
   /** Whether the move goes on now, and whether it is about to end. */
@@ -54,12 +54,12 @@ class MoveButton {
 
   update({ isThere, seconds, share, isOn = false, isEnding = false, isAsked, turned, isTaken = false }: Sign): void {
     const steps = Math.round(clamp(share, 0, 1) * 60) / 60;
-    const count = seconds > 0 ? String(Math.ceil(seconds)) : '';
+    const count = seconds !== null && seconds > 0 ? String(Math.ceil(seconds)) : '';
     const next = [isThere, steps, count, isOn, isEnding, isAsked, turned, isTaken].join('|');
     if (next === this.last) return;
     this.last = next;
     this.root.hidden = !isThere;
-    for (const [name, on] of [['ready', seconds <= 0], ['on', isOn], ['ending', isEnding], ['asked', isAsked], ['taken', isTaken]] as const) this.root.classList.toggle(name, on);
+    for (const [name, on] of [['ready', seconds !== null && seconds <= 0], ['on', isOn], ['ending', isEnding], ['asked', isAsked], ['taken', isTaken]] as const) this.root.classList.toggle(name, on);
     this.root.style.setProperty('--wait', String(steps));
     this.wait.textContent = count;
     this.icon.style.transform = turned;
@@ -68,14 +68,14 @@ class MoveButton {
 
 function cutSign(g: Game): Sign {
   const seconds = Math.max(0, g.cut.wait);
-  return { isThere: canCut(g), seconds, share: seconds / CUT.wait, isAsked: isWaiting(g, 'cut'), turned: g.rig.facing < 0 ? 'scaleX(-1)' : '' };
+  return { isThere: canCut(g), seconds, share: seconds / cutWait(g), isAsked: isWaiting(g, 'cut'), turned: g.rig.facing < 0 ? 'scaleX(-1)' : '' };
 }
 
 function flipSign(g: Game): Sign {
   const isThere = canFlip(g);
-  const { left, wait } = g.flip;
+  const { wait } = g.flip;
   const isAsked = isWaiting(g, 'flip');
-  if (isOwnTurn(g)) return { isThere, seconds: left, share: left / FLIP.seconds, isOn: true, isEnding: left <= FLIP.warn, isAsked, turned: 'scaleY(-1)' };
+  if (isOwnTurn(g)) return { isThere, ...turnLeft(g), isOn: true, isAsked, turned: 'scaleY(-1)' };
   return { isThere, seconds: wait, share: wait / flipWait(g), isAsked, turned: '' };
 }
 

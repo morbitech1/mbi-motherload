@@ -45,10 +45,11 @@ export type RigAction =
       /** The moves that the driver has asked for during this dig. They come when it ends. If anything calls it off, they are forgotten with it. */
       next?: readonly KeyMove[];
     }
-  /** Shoots sideways, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
+  /** Shoots off, see `cut`. The ground opens in front of the rig, so it is never in the ground. */
   | {
       kind: 'charging';
-      readonly dir: -1 | 1;
+      /** Which way it goes across. With 0, it goes straight to where the feet of the rig are. */
+      readonly dir: -1 | 0 | 1;
       /** Tiles still to go. */
       left: number;
       elapsed: number;
@@ -244,8 +245,8 @@ export type GameEvent =
   | { readonly kind: 'swallowed'; readonly x: number; readonly y: number; readonly isBait: boolean }
   /** The hollow in which it hung falls in. */
   | { readonly kind: 'caveIn'; readonly x: number; readonly y: number }
-  /** The rig shoots off sideways, from here. */
-  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 1 }
+  /** The rig shoots off from here, see `charging`. */
+  | { readonly kind: 'cut'; readonly x: number; readonly y: number; readonly dir: -1 | 0 | 1 }
   /** Something stops it, or it does not even begin, and this is why. */
   | { readonly kind: 'cutStopped'; readonly why: string }
   /** The jaws of the Vise meet, at this place. */

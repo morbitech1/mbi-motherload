@@ -371,6 +371,11 @@ export function radioFor(bossNumber: number, bossKinds?: number, beatenBefore = 
   return LATER_SETS[kind].map((message) => (message.id === 'start' ? { ...message, ...start } : message));
 }
 
+/** Again on an earlier map, in a run with augments. The moves are not there by themselves then. */
+const WITH_AUGMENTS: Line = bellwether('New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. The Works has something new to put on your rig, once a part is good enough.');
+
 /** The messages of this run. */
-export const radioOf = (run: { readonly bossNumber: number; readonly bossKinds: number; readonly beatenBefore: number }): readonly RadioMessage[] =>
-  radioFor(run.bossNumber, run.bossKinds, run.beatenBefore);
+export function radioOf(run: { readonly bossNumber: number; readonly bossKinds: number; readonly beatenBefore: number; readonly augments: object | null }): readonly RadioMessage[] {
+  const messages = radioFor(run.bossNumber, run.bossKinds, run.beatenBefore);
+  return run.augments && isReturn(run.bossNumber, run.bossKinds, run.beatenBefore) ? messages.map((message) => (message.id === 'start' ? { ...message, ...WITH_AUGMENTS } : message)) : messages;
+}

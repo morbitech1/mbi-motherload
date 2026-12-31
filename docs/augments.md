@@ -58,12 +58,34 @@ Each augment has a file with its name in three folders, and tests. The Saw is an
 
 1. Write the hooks that it needs. `AugmentHooks` in `src/sim/augments/rules.ts` says when the game calls each one. A hook only runs while the rig has the augment.
 2. Set `built` to the number of levels that work. The Works sells the augment from 1 on, and says "not built yet" at the levels above that. `tests/augment-play.test.ts` then plays each of these levels with random keys on every map.
-3. If it remembers something in a run, give it a `State` of plain data, with `start` for a new run and `read` for a save. `stateOf(g, id)` returns it, and the save keeps it. `read` gets whatever is in the save, so check it and throw if it is wrong. Then only this augment starts anew.
+3. If it remembers something in a run, give it a `State` of plain data, with `start` for a new run and `read` for a save. `stateOf(g, id)` returns it, and the save keeps it. `read` gets whatever is in the save, so check it, and throw if it is wrong. Then only this augment starts anew.
 4. If the player has to see or hear something, give it a `Cue` and push `{ kind: 'augment', id, cue }` to `g.events`. The run is saved at each of these.
 
 To take a tile out of the ground with all that comes of it, call `finishDig(g, x, y, true)`. It puts ore in the bay, counts jobs, and lets magma and gas out. `true` leaves the dust and the sound to you. To make a noise that the Listener hears, call `makeNoise`.
 
-The four moves have their rules in `src/sim/cut.ts`, `slam.ts`, `flip.ts`, and `pitch.ts`. They ask `canMove`, which also works in a run without augments. Such a run must stay as it is: ask `levelOf` for what the higher levels add, because it is 0 there.
+### The four moves
+
+They have their rules in `src/sim/cut.ts`, `slam.ts`, `flip.ts`, and `pitch.ts`. These ask `canMove`, which also works in a run without augments. Such a run must stay as it is: ask `levelOf` for what the higher levels add, because it is 0 there.
+
+The files in `src/sim/augments` say how far, how long, and how many rows. The saves, the buttons, the clock around the rig, and the arrows already ask them, so a higher level changes only what these return:
+
+| File | Functions |
+| --- | --- |
+| `cut.ts` | `cutTiles`, `cutWait`, `canCutDown` |
+| `flip.ts` | `flipSeconds`, which is null for a turn without an end, and `flipRest` |
+| `slam.ts` | `slamRows`, `canSmash` |
+
+A charge with `dir: 0` goes straight to where the feet are. The screen and the saves know it, but `stepCut` does not move the rig yet. For a new kind of find, such as gas, add it to `FIND_KINDS` in `src/sim/pitch.ts`.
+
+### What to look out for
+
+- **Burst.** Magma or gas that a blast opens hits the rig, and that calls `hurt` again before the first blast has ended.
+- **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. `passes` can ask where the rig is.
+- **Rocket.** It has to brake below a ceiling. A hit on the head costs hull, and `landed` does not hear of it.
+- **Magnet.** `finishDig` counts each tile as dug and leaves a hole.
+- **Bottomless.** However heavy `load` makes the bay, the game stops at `RIG.mostLoad`, so the rig can always climb.
+- **Living hull and Ghost.** `pose` in `AugmentLook` makes the rig smaller or lets the ground show through.
+- **Freezer.** The crystal is one of the ores in `src/data/ores.ts`. A new ore would change the ground of every map.
 
 To play one, make a test save:
 
@@ -80,13 +102,13 @@ Each pull request changes only the files in its row, its own tests, and the thre
 | Pull request | Files besides those of its augments |
 | --- | --- |
 | Short cut and Dead weight | `src/sim/cut.ts`, `src/sim/slam.ts` |
-| Wrong way up and Perfect pitch | `src/sim/flip.ts`, `src/sim/pitch.ts`, `src/render/pointers.ts` |
+| Wrong way up and Perfect pitch | `src/sim/flip.ts`, `src/sim/pitch.ts`, `src/render/pointers.ts`, and `src/ui/turnHint.ts` if the hint has to stay longer |
 | Magnet and Bottomless | None |
 | Burst, Ghost, and Living hull | None |
 | Rocket and Pipeline | None |
 | Burning lens and Freezer | None |
-| Opening, bringing, and choosing | `src/sim/profile.ts`, `src/sim/augments/fit.ts`, `src/data/augments.ts`, `src/ui/shops.ts`, `src/ui/perks.ts`, `src/ui/maps.ts` |
+| Opening, bringing, and choosing | `src/main.ts`, `src/sim/profile.ts`, `src/sim/augments/fit.ts`, `src/data/augments.ts`, `src/ui/shops.ts`, `src/ui/perks.ts`, `src/ui/maps.ts` |
 
-If an augment needs a new hook or a change in any other file, that goes into a small pull request of its own first. Texts for the README and the radio wait in the description of the pull request.
+If an augment needs a new hook or a change in any other file, that goes into a small pull request of its own first. Texts for the README and the radio wait in the description of the pull request. So does the text of the Controls page, which still has the numbers of tier 3.
 
-After these come three checks at the same time: all five bosses with each augment, the money, and all 84 pairs on different parts. The last pull request turns augments on for every new run, takes the moves of the bosses out, and updates the README, the radio, the achievements, and the Controls page. Runs that are already going keep their moves.
+After these come three checks at the same time: all five bosses with each augment, the money, and all 84 pairs on different parts. The last pull request turns augments on for every new run, takes the moves of the bosses out, and updates the README, the radio, the achievements, the Controls page, and what a win says about moves. Runs that are already going keep their moves.

@@ -1,10 +1,19 @@
+import { FLIP } from '../../config';
+import type { Game } from '../state';
 import { NO_STATE, type AugmentRules } from './rules';
 
 /** What happens that the player can see or hear. */
 export type FlipCue = never;
 export type FlipState = null;
 
-/** The rules of today are in `src/sim/flip.ts`. */
+// Everything that has to know these numbers asks here: the rules, the saves, and the screen. A run without augments has level 0 and those of level 1.
+
+/** How many seconds the driver falls up. Null is for as long as there is fuel. */
+export const flipSeconds = (_: Game): number | null => FLIP.seconds;
+/** Seconds from the end of that to the next time. */
+export const flipRest = (_: Game): number => FLIP.wait;
+
+/** The rest of its rules is in `src/sim/flip.ts`. */
 export const FLIP_RULES: AugmentRules<FlipState> = {
   ...NO_STATE,
   name: 'Wrong way up',

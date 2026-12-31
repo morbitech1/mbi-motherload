@@ -27,6 +27,8 @@ export const RIG = {
   baseClimb: 5.6,
   climbPerEngineTier: 1.1,
   climbAccel: 11,
+  /** An augment can make a load feel heavier than 1, but no heavier than this. From 1.43 on, the rig could not take off. */
+  mostLoad: 1.25,
   /** Landings slower than this do no damage. */
   safeLanding: 9.5,
   landingDamagePerSpeed: 2.4,

@@ -30,7 +30,9 @@ const AROUND = 2;
 /** Every way costs at least this many tiles, because a rich place is never dug up in one go. */
 const LEAST_WAY = 4;
 
-export type FindKind = 'relic' | 'echo' | 'ore';
+/** All that it can point to. A save with something else in it is damaged. */
+export const FIND_KINDS = ['relic', 'echo', 'ore'] as const;
+export type FindKind = (typeof FIND_KINDS)[number];
 
 /** The cell that it points to. */
 export interface Find { readonly what: FindKind; readonly x: number; readonly y: number }

@@ -1,7 +1,7 @@
 import { RIG, SLAM } from '../config';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
-import { clamp } from '../util';
 import { canMove } from './augments/level';
+import { canSmash, slamRows } from './augments/slam';
 import { isInArena } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { cellAt, digFuel, fallDamage, land, openHeat, type Landing } from './rig';
@@ -14,10 +14,6 @@ const ABOUT = 0.01;
 
 /** How many tiles the rig has fallen freely. Standing, flying up, and braking all start this anew. */
 export const fallen = ({ rig: { y, fallFrom }, flip: { pull } }: Pick<Game, 'rig' | 'flip'>): number => (y - fallFrom) * pull + ABOUT;
-/** How many rows a slam breaks after a fall of so many tiles. */
-export const slamRows = (tiles: number): number => clamp(Math.floor(tiles / SLAM.tilesPerRow), 1, SLAM.maxRows);
-/** Whether it also smashes a shelf that is one kind too hard for the drill. */
-export const canSmash = (tiles: number): boolean => tiles >= SLAM.smashFall;
 
 /**
  * Follows the key before each step. A press counts until the rig stands or flies up, so a short tap in the air is
@@ -103,7 +99,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
   const first = cellAt(edge, pull);
   const x = columnUnder(g, first);
   const tiles = fallen(g);
-  const most = slamRows(tiles);
+  const most = slamRows(g, tiles);
   const nextRock = ROCKS.findIndex(({ minDrill }) => minDrill > drill);
   const sink = (rows: number, smashed: boolean): void => {
     // Ground on top of a shelf makes a hole of one row more. The rig starts that much lower, or the drop would hurt too.
@@ -135,7 +131,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
   if (isTooHard) {
     if (tile.kind !== 'rock') why = 'This ground does not break';
     else if (tile.index !== nextRock) why = drillNeed(tile.rock);
-    else if (!canSmash(tiles)) why = `Fall ${SLAM.smashFall} tiles to smash it`;
+    else if (!canSmash(g, tiles)) why = `Fall ${SLAM.smashFall} tiles to smash it`;
     else while (rows < cut + SHELF_ROWS && tile.kind === 'rock' && tile.index === nextRock && breakNext());
   }
   if (rows === 0) land(g, speed);

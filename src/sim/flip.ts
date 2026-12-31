@@ -1,4 +1,5 @@
 import { FLIP, TOWN_RESERVE } from '../config';
+import { flipRest, flipSeconds } from './augments/flip';
 import { canMove } from './augments/level';
 import { CEILING } from './arena';
 import { endFall, waitForDig, type Charge, type Game, type Pull, type TurnedBy } from './state';
@@ -14,7 +15,26 @@ export const isOwnTurn = ({ flip }: Pick<Game, 'flip'>): boolean => flip.pull < 
 export const pullOn = ({ flip }: Pick<Game, 'flip'>, { on }: Charge): Pull => on ?? flip.pull;
 
 /** Seconds from the end of a turn to the next time. Everything that needs this asks here, so a boss can change it. */
-export const flipWait = ({ boss }: Game): number => (boss.kind === 'understudy' && boss.mode === 'fighting' ? UNDERSTUDY.flipWait : FLIP.wait);
+export const flipWait = (g: Game): number => (g.boss.kind === 'understudy' && g.boss.mode === 'fighting' ? UNDERSTUDY.flipWait : flipRest(g));
+
+/** What a turn of the driver begins with. One without an end stays near the top of this, so that `left` is always a number that a save can hold. */
+export const wholeTurn = (g: Game): number => flipSeconds(g) ?? FLIP.longest;
+
+/** What is left of the turn, for everything that shows it or reckons with it. */
+export interface TurnLeft {
+  /** Null if only the driver or the fuel ends it. */
+  readonly seconds: number | null;
+  /** The same as a share of the whole turn. */
+  readonly share: number;
+  /** Whether the rig is about to fall back. */
+  readonly isEnding: boolean;
+}
+
+export function turnLeft(g: Game): TurnLeft {
+  const { left } = g.flip;
+  if (isOwnTurn(g) && flipSeconds(g) === null) return { seconds: null, share: 1, isEnding: false };
+  return { seconds: left, share: Math.min(1, left / (isOwnTurn(g) ? wholeTurn(g) : FLIP.seconds)), isEnding: left <= FLIP.warn };
+}
 
 /** Why it would not turn over now, or null. The driver can always end what they began. */
 function problem(g: Game): string | null {
@@ -31,7 +51,7 @@ function problem(g: Game): string | null {
  */
 export function askFlip(g: Game): void {
   if (!canMove(g, 'flip') || g.status.kind !== 'active') return;
-  if (isOwnTurn(g) && FLIP.seconds - g.flip.left < FLIP.sure) return;
+  if (isOwnTurn(g) && wholeTurn(g) - g.flip.left < FLIP.sure) return;
   const why = problem(g);
   if (why) g.events.push({ kind: 'flipStopped', why });
   else if (!waitForDig(g, 'flip')) g.flip.asked = FLIP.remember;
@@ -95,8 +115,11 @@ export function stepFlip(g: Game, dt: number): void {
   const isAsked = flip.asked > 0;
   flip.asked = Math.max(0, flip.asked - dt);
   if (flip.pull < 0) {
-    const before = flip.left;
-    flip.left = endsNow(g) ? 0 : Math.max(0, before - dt);
+    // With an augment, it can have begun where the driver had more time than here, right above a chamber.
+    const before = g.augments && isOwnTurn(g) ? Math.min(flip.left, wholeTurn(g)) : flip.left;
+    // Without an end, it still has to count far enough that the next press is no double press.
+    const least = isOwnTurn(g) && flipSeconds(g) === null ? FLIP.longest - 2 * FLIP.sure : 0;
+    flip.left = endsNow(g) ? 0 : Math.max(least, before - dt);
     if (before > FLIP.warn && flip.left <= FLIP.warn) g.events.push({ kind: 'turnEnds' });
   }
   if (rig.action.kind !== 'free') return;
@@ -107,6 +130,6 @@ export function stepFlip(g: Game, dt: number): void {
   } else if (isAsked && canFlip(g) && (isOwnTurn(g) || flip.wait === 0)) {
     // Against a turn of a boss, this counts like any other use.
     flip.wait = flipWait(g);
-    turn(g, flip.pull > 0 ? -1 : 1, 'driver', FLIP.seconds);
+    turn(g, flip.pull > 0 ? -1 : 1, 'driver', wholeTurn(g));
   }
 }

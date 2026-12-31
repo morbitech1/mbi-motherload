@@ -46,6 +46,7 @@ function each(g: Game, act: (id: AugmentId, level: ActiveLevel) => void): void {
   }
 }
 
+export const poseRig = (ctx: Ctx, g: Game, time: number): void => each(g, (id, level) => LOOKS[id].pose?.(ctx, g, level, time));
 export const drawOnRig = (ctx: Ctx, g: Game, time: number): void => each(g, (id, level) => LOOKS[id].rig?.(ctx, g, level, time));
 export const drawInWorld = (ctx: Ctx, g: Game, time: number): void => each(g, (id, level) => LOOKS[id].world?.(ctx, g, level, time));
 export const drawOverDark = (ctx: Ctx, g: Game, time: number): void => each(g, (id, level) => LOOKS[id].overDark?.(ctx, g, level, time));

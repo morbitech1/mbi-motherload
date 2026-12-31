@@ -1,19 +1,21 @@
-import { CUT, FLIP, RIG, WORLD } from '../config';
+import { RIG, WORLD } from '../config';
 import type { BossKind } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
+import { cutWait } from '../sim/augments/cut';
 import { canMove } from '../sim/augments/level';
+import { canSmash, slamRows } from '../sim/augments/slam';
 import { CEILING, FLOOR } from '../sim/arena';
 import { bossHealth, drillsBoss, isOverGlass } from '../sim/boss';
-import { pullOn } from '../sim/flip';
+import { pullOn, turnLeft } from '../sim/flip';
 import { isChamberLit, lampColumns, lightOf, sightAt } from '../sim/sight';
-import { canSmash, fallen, needsAgain, slamRows } from '../sim/slam';
+import { fallen, needsAgain } from '../sim/slam';
 import type { Game } from '../sim/state';
 import { CELL } from '../sim/tiles';
 import { getCell } from '../sim/world';
 import { roomEdges } from '../ui/room';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
 import { approach, clamp, hash2, lerp, smoothstep } from '../util';
-import { drawInWorld, drawOnRig, drawOverDark } from './augments';
+import { drawInWorld, drawOnRig, drawOverDark, poseRig } from './augments';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
@@ -41,6 +43,8 @@ const REST = 0.2;
 const PAINT_TIME = 4;
 /** Seconds in which the rig rolls over when gravity turns, and how flat it gets on the way. */
 const ROLL_TIME = 0.24;
+/** Where the drill points during a charge. */
+const CHARGES = { [-1]: 'left', 0: 'down', 1: 'right' } as const;
 const FLATTEST = 0.2;
 
 /** The ground is packed around the Listener, the Vise has bitten the crystal off, and the Understudy is made of it. */
@@ -323,7 +327,10 @@ export class Scene {
     }
     if (chamberVisible && g.boss.kind === 'understudy') drawUnderstudyFight(ctx, g, g.boss, time);
     if (!hideRig && isLast) this.drawRigAt(g, time, dt);
-    if (!hideRig && g.flip.pull < 0) drawTurnClock(ctx, g.rig, g.flip.left / FLIP.seconds, g.flip.left <= FLIP.warn, time);
+    if (!hideRig && g.flip.pull < 0) {
+      const { share, isEnding } = turnLeft(g);
+      drawTurnClock(ctx, g.rig, share, isEnding, time);
+    }
     if (!hideRig) drawOverDark(ctx, g, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
@@ -386,7 +393,7 @@ export class Scene {
     const { rig } = g;
     const { action } = rig;
     const charging = action.kind === 'charging';
-    const digging = action.kind === 'digging' ? action.dir : charging ? (action.dir < 0 ? 'left' : 'right') : drillsBoss(g);
+    const digging = action.kind === 'digging' ? action.dir : charging ? CHARGES[action.dir] : drillsBoss(g);
     const lean = rig.grounded ? 0 : clamp(rig.vx * 0.045, -0.28, 0.28);
     this.tilt = lerp(this.tilt, digging ? 0 : lean, 1 - Math.exp(-dt * 10));
     this.rolled = approach(this.rolled, g.flip.pull < 0 ? 1 : 0, dt / ROLL_TIME);
@@ -396,7 +403,8 @@ export class Scene {
     // It rolls over, and everything below is drawn as if its feet were down.
     ctx.scale(1, Math.sign(upright || 1) * Math.max(FLATTEST, Math.abs(upright)));
     if (rig.mercy > 0 && Math.sin(time * 50) > 0) ctx.globalAlpha = 0.45;
-    if (rig.slamming) drawBallast(ctx, slamRows(fallen(g)), canSmash(fallen(g)), time);
+    poseRig(ctx, g, time);
+    if (rig.slamming) drawBallast(ctx, slamRows(g, fallen(g)), canSmash(g, fallen(g)), time);
     if (needsAgain(g)) drawFaintArrow(ctx, time);
     drawRig(ctx, {
       facing: digging === 'left' ? -1 : digging === 'right' ? 1 : rig.facing,
@@ -408,7 +416,7 @@ export class Scene {
       hullTier: g.upgrades.hull,
       engineTier: g.upgrades.engine,
       tilt: this.tilt,
-      tooth: canMove(g, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
+      tooth: canMove(g, 'cut') ? 1 - g.cut.wait / cutWait(g) : null,
       charging,
       finish: this.finish,
     });

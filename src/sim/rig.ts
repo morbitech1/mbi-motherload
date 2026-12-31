@@ -86,7 +86,8 @@ export function bump(g: Game, x: number, y: number, pull: Pull, isRig = false): 
 export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.safeLanding) * RIG.landingDamagePerSpeed;
 
 export function land(g: Game, speed: number, onHead = false): void {
-  if (speed > 2) g.events.push({ kind: 'landed', speed, pull: g.flip.pull, onHead });
+  if (speed <= 2) return; // It stands, or it has only rolled down a bit.
+  g.events.push({ kind: 'landed', speed, pull: g.flip.pull, onHead });
   if (!isOverGlass(g) && (onHead || !onLanding(g, speed))) damageRig(g, fallDamage(speed), 'fall');
 }
 
@@ -198,7 +199,7 @@ function tryDig(g: Game, input: Controls, dt: number): void {
     const tile = tileOf(getCell(world, cx, ty));
     if (isOverGlass(g)) {
       g.events.push({ kind: 'blocked', x: cx + 0.5, y: pull > 0 ? ty : ty + 1, rock: null });
-    } else if (tile.kind === 'empty') {
+    } else if (tile.kind === 'empty' || canPass(g, cx, ty)) {
       // Balanced on a ledge: slide over the gap so the rig drops in.
       rig.vx = clamp((cx + 0.5 - rig.x) * 8, -3, 3);
     } else if (isDiggable(tile, g.upgrades.drill)) {
@@ -213,7 +214,7 @@ function tryDig(g: Game, input: Controls, dt: number): void {
   const wall = input.left ? Math.floor(rig.x - HW - TOUCH) : Math.floor(rig.x + HW + TOUCH);
   if (wall !== cx + dir) return;
   const tile = tileOf(getCell(world, wall, cy));
-  if (tile.kind === 'empty') return;
+  if (tile.kind === 'empty' || canPass(g, wall, cy)) return;
   if (isDiggable(tile, g.upgrades.drill)) startDig(g, input.left ? 'left' : 'right', wall, cy, tile, dt);
   else g.events.push({ kind: 'blocked', x: input.left ? wall + 1 : wall, y: cy + 0.5, rock: rockOf(tile) });
 }
