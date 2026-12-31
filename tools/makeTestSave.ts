@@ -43,7 +43,8 @@ The run
   --health <points>     What is left of the hull. Default: all of it
   --cash <number>       Default: 20
   --echoes <number>     Found in this run. Default: 0
-  --augments <list>     Starts a run with augments in place of the moves of the bosses, and puts these on, for example saw,magnet. At most one for each part: ${AUGMENT_IDS.join(', ')}
+  --augments <list>     Opens all augments in this run, and puts these on, for example saw,magnet. At most one for each part: ${AUGMENT_IDS.join(', ')}. Default: open are the ones that the wins of the driver have opened, and none is on
+  --moves               A run from before the augments, with the moves of the bosses that the driver has beaten
   --items <list>        For example jerrycan=2,cap=5. Up to ${MAX_ITEM_STACK} each: ${ITEM_IDS.join(', ')}
 What the driver has from earlier runs
   --beaten <number>     Wins, one boss after the other and then again from the first. Default: just enough to choose this map and strength
@@ -109,7 +110,7 @@ function parse(args: readonly string[]) {
       args: [...args],
       options: {
         seed: text, map: text, strength: text, boss: text, row: text, column: text, tier: text, fuel: text, health: text, cash: text, echoes: text, items: text, augments: text,
-        beaten: text, kept: text, perks: text, note: text, out: text, url: text, help: { type: 'boolean' },
+        beaten: text, kept: text, perks: text, note: text, out: text, url: text, help: { type: 'boolean' }, moves: { type: 'boolean' },
         drill: text, hull: text, engine: text, tank: text, cooling: text, bay: text, lamp: text,
       },
     }).values;
@@ -154,6 +155,8 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   const g = newRun(number('seed', 0, 2 ** 31 - 1) ?? 1, { ...profile, bossesBeaten }, kind, strengthOf(boss));
   const tier = number('tier', 1, TIERS) ?? 1;
   for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, PARTS[id].tiers.length) ?? tier) - 1;
+  if (o.moves && o.augments !== undefined) throw new WrongOption('--moves is for a run without augments, so it does not go with --augments');
+  if (o.moves) g.augments = null;
   if (o.augments !== undefined) {
     g.augments = newAugments();
     for (const name of o.augments.split(',').map((text) => text.trim()).filter((text) => text !== '')) {
