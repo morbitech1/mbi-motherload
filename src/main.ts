@@ -1020,9 +1020,11 @@ function frame(now: number): void {
 
   if (running) {
     const { rig: { action, grounded, press, slamming, vy }, flip: { pull } } = game;
-    const steered = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && canMove(game, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
+    const { controls: steered, isOn, isNext } = steer.update(scene.rigOnScreen(game), { isDigging: action.kind !== 'free', isStanding: grounded, isOnBoss: canDrillBoss(game), canSlam: press !== 'new' && canMove(game, 'slam'), fallSpeed: grounded ? 0 : Math.max(0, vy * pull), pull, isOverGlass: isOverGlass(game), isSlamming: slamming || press === 'new' }, dt);
+    // One step of the rules sees the gap before the next press, however many of them this frame has.
+    if (isNext) input.pointer.set({ isOn: false, asks: () => NO_INPUT });
     // If gravity turns within this frame, the finger waits for the next one.
-    input.pointer.set({ isOn: steered.byScreen === true, asks: (now) => (now === pull ? steered : NO_INPUT) });
+    input.pointer.set({ isOn, asks: (now) => (now === pull ? steered : NO_INPUT) });
     owed += dt;
     while (owed >= STEP && game.status.kind !== 'wrecked') {
       step(game, input.controls(game), STEP);

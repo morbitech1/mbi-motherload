@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { CUT, RIG, WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS } from '../src/data/achievements';
 import { BUILDINGS } from '../src/data/buildings';
+import { Input } from '../src/input';
 import { CHOIR, hurtBell } from '../src/sim/choir';
 import { KEEPER } from '../src/sim/keeper';
 import { sightAt } from '../src/sim/sight';
@@ -12,7 +13,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { coveredByControls, joypadIsAway, joypadSide, loadJoypad, loadSide } from '../src/ui/touch';
 import { choirOf, keeperOf, listenerOf, plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, mouseClick, play, playHalfStep, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, mouseClick, play, playHalfStep, playSlowFrame, reload, rigOnScreen, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double-click. */
@@ -1522,6 +1523,42 @@ describe('the mouse', () => {
     lift(0, -4, MOUSE);
     pass(0.05);
     expect(game.rig.thrusting).toBe(false);
+  });
+
+  it.each([
+    ['clicks of the mouse', 30, MOUSE, 0],
+    ['clicks of the mouse', 60, MOUSE, 0],
+    ['clicks of the mouse', 240, MOUSE, 0],
+    ['taps that brake a hard fall', 60, FINGER, 12.9],
+    ['taps that brake a hard fall', 240, FINGER, 12.9],
+  ])('lets go for one step of the rules between two quick %s at %d frames per second, so the rig can count them', (_, fps, who, fallSpeed) => {
+    const controls = vi.spyOn(Input.prototype, 'controls');
+    /** Lets so many frames pass, and says for each step in them whether Up was on. */
+    const upIn = (frames: number): boolean[] => {
+      controls.mockClear();
+      for (let i = 0; i < frames; i++) { clock += 1000 / fps; playSlowFrame(1 / fps); }
+      return controls.mock.results.map(({ type, value }) => type === 'return' && value.up);
+    };
+    for (let x = 14; x < 28; x++) for (let y = 0; y < 30; y++) setCell(game.world, x, y, CELL.empty);
+    for (const gap of [0.1, 0.15]) {
+      // At 240 frames per second, only every second frame has a step. So the next press comes right before one and right after one.
+      for (const more of [0, 1]) {
+        Object.assign(game.rig, { x: 20.5, y: 1, vx: 0, vy: fallSpeed, grounded: false });
+        upIn(1);
+        press(0, -4, who);
+        upIn(Math.round(0.05 * fps));
+        lift(0, -4, who);
+        // The first one goes on after it has lifted, and has not ended yet.
+        expect(upIn(Math.round((gap - 0.05) * fps) + more)).not.toContain(false);
+        press(0, -4, who);
+        const next = upIn(Math.round(0.07 * fps));
+        expect(next.filter((up) => !up)).toHaveLength(1);
+        expect(next.at(-1)).toBe(true);
+        lift(0, -4, who);
+        pass(0.3); // Until the second one has ended too, but not until the rig lands.
+      }
+    }
+    controls.mockRestore();
   });
 
   it('digs down like a finger does', () => {
