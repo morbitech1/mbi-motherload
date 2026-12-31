@@ -1,5 +1,6 @@
 import { RIG, WORLD } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
+import { CEILING } from '../../sim/arena';
 import { closestEnd, lineEnds, lowestEnd, PIPELINE, reachOf, type LineEnd, type PipelineCue } from '../../sim/augments/pipeline';
 import { stateOf } from '../../sim/augments/level';
 import { maxFuel, type Game } from '../../sim/state';
@@ -71,20 +72,20 @@ function around({ x, y, isTown }: LineEnd, tiles: number): readonly Point[] {
   });
 }
 
-/** Where the line ends, in pieces. A place that it still reaches from another end is no edge. */
+/** Where the line ends, in pieces. A place that it still reaches from another end is no edge. It never gets into the chamber. */
 function edgesOf(g: Game, level: ActiveLevel): readonly (readonly Point[])[] {
   const tiles = reachOf(level);
   const ends = lineEnds(g);
   if (level === 3) {
     const { y, isTown } = lowestEnd(g);
-    return [COLUMNS.map((column) => [column, Math.max(isTown ? 0 : y + 0.5, ...ends.map((end) => lowestIn(end, tiles, column)))])];
+    return [COLUMNS.map((column) => [column, Math.min(CEILING, Math.max(isTown ? 0 : y + 0.5, ...ends.map((end) => lowestIn(end, tiles, column))))])];
   }
   const pieces: Point[][] = [];
   for (const end of ends) {
     let piece: Point[] = [];
     pieces.push(piece);
     for (const at of around(end, tiles)) {
-      if (!ends.some((other) => other !== end && covers(other, tiles, at))) piece.push(at);
+      if (at[1] < CEILING && !ends.some((other) => other !== end && covers(other, tiles, at))) piece.push(at);
       else if (piece.length > 0) {
         piece = [];
         pieces.push(piece);

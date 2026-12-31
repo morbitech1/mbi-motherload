@@ -4,6 +4,7 @@ import { PIPELINE_SOUND } from '../src/audio/augments/pipeline';
 import type { ActiveLevel } from '../src/data/augments';
 import { PIPELINE_LOOK } from '../src/render/augments/pipeline';
 import { Effects } from '../src/render/fx';
+import { CEILING } from '../src/sim/arena';
 import { PIPELINE, reachOf } from '../src/sim/augments/pipeline';
 import { maxFuel, type Game } from '../src/sim/state';
 import { DT, plainGame, putInCell, run, withAugment } from './helpers';
@@ -66,6 +67,22 @@ describe('the Pipeline on the screen', () => {
       // The rows 176 and 256 are at the outer edge of all of them.
       expect(line.length > 0, `row ${row}`).toBe(row === 40 || row === ROW - 24 || row === ROW + 56);
     }
+  });
+
+  it('ends at the ceiling of the chamber', () => {
+    const rows = (tier: number, level: ActiveLevel, column: number, row: number): readonly number[] => {
+      const g = withAugment(plainGame(), 'pipeline', tier);
+      // Its reach would go on for 3 rows in the chamber.
+      g.outposts.push({ x: 5, row: CEILING - 23 });
+      putInCell(g, column, row);
+      return drawn(g, 'overDark', level).filter(({ name }) => name === 'lineTo').map(({ args: [, y] }) => Number(y));
+    };
+    expect(rows(5, 2, 5, CEILING - 3)).toEqual([]);
+    expect(Math.max(...rows(6, 3, 5, CEILING - 3))).toBe(CEILING);
+    // Beside the outpost, the line shows as far down as the ceiling.
+    const beside = Math.max(...rows(5, 2, 27, CEILING - 23));
+    expect(beside).toBeGreaterThan(CEILING - 2);
+    expect(beside).toBeLessThanOrEqual(CEILING);
   });
 
   it('shows one edge below everything at tier 6, which is lowest under the outpost', () => {

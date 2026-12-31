@@ -4,6 +4,7 @@ import { perkValue } from '../src/data/perks';
 import { CEILING, isInArena } from '../src/sim/arena';
 import { stateOf } from '../src/sim/augments/level';
 import { ROCKET, ROCKET_RULES, type Flight, type RocketCue } from '../src/sim/augments/rocket';
+import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { loadGame, saveGame } from '../src/sim/save';
 import { baySize, damageRig, maxFuel, type Controls, type Game, type GameEvent } from '../src/sim/state';
@@ -290,6 +291,48 @@ describe('what ends a flight', () => {
     expect(g.rig.y).toBeGreaterThan(Y - 20);
   });
 
+  it('is Down at any moment of a way with many bends', () => {
+    const winding = (): Game => {
+      const g = pilot(5);
+      for (let i = 0; i < 10; i++) {
+        openRows(g, Y - 4 * (i + 1), Y - 4 * i + 1, X + i);
+        setCell(g.world, X + i + 1, Y - 4 * (i + 1), CELL.empty);
+      }
+      openRows(g, 0, Y - 39, X + 10);
+      return launch(g);
+    };
+    const whole = flyOn(winding());
+    expect(whole).toBeGreaterThan(3);
+    for (let at = 0.05; at < whole - 0.5; at += 0.07) {
+      const g = winding();
+      run(g, at);
+      const { x, y } = g.rig;
+      run(g, 0.05, { down: true });
+      expect(flyOn(g), `${at.toFixed(2)} s after the launch`).toBeLessThan(0.7);
+      expect(Math.hypot(g.rig.x - x, g.rig.y - y), `${at.toFixed(2)} s after the launch`).toBeLessThan(7);
+      expect(g.rig.y).toBeGreaterThan(0);
+    }
+  });
+
+  it('is a turn of gravity', () => {
+    const g = launch(pilot(5, { top: 0, bossNumber: bossAt('understudy') }));
+    run(g, 0.3);
+    const { hull } = g.rig;
+    askFlip(g);
+    expect(cues(run(g, 3 * DT))).toEqual([{ kind: 'over', isHome: false }]);
+    expect([g.flip.pull, flightOf(g), g.rig.hull]).toEqual([-1, null, hull]);
+  });
+
+  it('is a charge of Short cut', () => {
+    const g = launch(pilot(5, { top: 0, bossNumber: bossAt('vise') }));
+    run(g, 0.3);
+    askCut(g);
+    expect(cues(run(g, 3 * DT))).toEqual([{ kind: 'over', isHome: false }]);
+    expect([g.rig.action.kind, flightOf(g)]).toEqual(['charging', null]);
+    until(g, () => g.rig.action.kind === 'free');
+    expect(Math.abs(g.rig.x - X - 0.5)).toBeGreaterThan(1);
+  });
+
   it('is a finger that holds below the rig, but no tap there, no pinch, and not the finger that launched it', () => {
     const [above, below] = [{ up: true, byScreen: true }, { byScreen: true }];
     const g = pilot(5);
@@ -408,7 +451,25 @@ describe('the Rocket in the chamber of a boss', () => {
       const g = launch(inChamber(tier));
       flyOn(g);
       expect(g.rig.y).toBeCloseTo(CEILING + 0.5, 1);
+      expect(g.rig.vy).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('never flies into it on the way home', () => {
+    // The rig stands beside a hole into the chamber, and the only shaft to town begins in there.
+    const g = pilot(5, { top: CEILING - 6, y: CEILING - 6, bossNumber: bossAt('keeper') });
+    openRows(g, CEILING - 6, CEILING, X + 1);
+    openRows(g, 0, CEILING, X + 8);
+    expect(twice(g)).toEqual([{ kind: 'blocked', why: 'No open way up' }]);
+    // A longer way that stays above it is fine.
+    for (let x = X; x >= X - 8; x--) setCell(g.world, x, CEILING - 6, CELL.empty);
+    openRows(g, 0, CEILING - 6, X - 8);
+    g.upgrades.tank = 5;
+    g.rig.fuel = maxFuel(g);
+    run(g, 1);
+    launch(g);
+    flyOn(g);
+    expect(g.rig.y).toBeLessThan(0);
   });
 
   it('never leaves it with quick taps either, which can begin in a flight and end after it', () => {

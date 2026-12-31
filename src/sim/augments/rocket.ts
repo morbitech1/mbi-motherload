@@ -124,11 +124,11 @@ function straightUp(g: Game, level: ActiveLevel, most: number): readonly Spot[] 
   return y < 0 ? overTown(g, x) : [[middle(x), middle(y)]];
 }
 
-/** The shortest open way to town, or nothing if there is none. */
+/** The shortest open way to town that does not lead through the chamber of the boss, or nothing if there is none. */
 function openWay(g: Game): readonly Spot[] {
   const [fromX, fromY] = cellOf(g.rig);
   const { width } = g.world;
-  const cells = [...openWaysHome(g.world, fromX, fromY, () => false)].reverse().map((cell) => [cell % width, Math.floor(cell / width)] as const);
+  const cells = [...openWaysHome(g.world, fromX, fromY, () => false, (_, y) => y < CEILING)].reverse().map((cell) => [cell % width, Math.floor(cell / width)] as const);
   const last = cells.at(-1);
   if (!last) return [];
   const way = [...cells, [last[0], -1] as const];
@@ -312,8 +312,8 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
   const isUpright = Math.abs(to[1] - rig.y) >= Math.abs(to[0] - rig.x);
   const dir = Math.sign(isUpright ? to[1] - rig.y : to[0] - rig.x);
   let left = Math.abs(isUpright ? to[1] - rig.y : to[0] - rig.x);
-  /** Where it ends now, if that comes before the next bend. */
-  let end: number | null = isStopped && brakeWay(flight.speed) < left ? Math.max(0, brakeWay(flight.speed)) : null;
+  /** How far from here it ends, if it does not go on after that. Before a bend it is still fast, so there it ends at the bend. */
+  let end: number | null = isStopped ? clamp(brakeWay(flight.speed), 0, left) : null;
   // A tremor can close a way that was open at the launch.
   const [x, y] = cellOf(rig);
   const cells = Math.abs(isUpright ? Math.floor(to[1]) - y : Math.floor(to[0]) - x);
