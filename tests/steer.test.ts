@@ -1499,6 +1499,8 @@ describe('achievements and presses on the game', () => {
     mouseClick('new');
     clock += 1000;
     mouseClick('map-keeper');
+    clock += 1000;
+    mouseClick('bring-saw');
     game = currentGame();
     expect(menuTitle()).toBeNull();
     const { x } = game.rig;
@@ -1648,6 +1650,8 @@ describe('a press when a run ends, starts, or goes on', () => {
     mouseClick('new');
     clock += 1000;
     mouseClick('map-keeper');
+    clock += 1000;
+    mouseClick('bring-saw');
     expect(menuTitle()).toBeNull();
     const { rig } = currentGame();
     const { x } = rig;
@@ -2063,6 +2067,8 @@ describe('the joypad steps back', () => {
     mouseClick('new');
     clock += 1000;
     mouseClick('map-keeper');
+    clock += 1000;
+    mouseClick('bring-saw');
     pass(3);
     expect(reopen()).toEqual(['away', 'left']);
     // The other way around, going back to the joypad leaves the save alone.

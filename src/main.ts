@@ -1,10 +1,9 @@
 import { FLIP, LOW_FRACTION } from './config';
 import { openedByWin, type AugmentId } from './data/augments';
-import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, numberOf, strengthOf, type BossKind } from './data/bosses';
+import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, isReturn, numberOf, strengthOf, type BossKind } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
 import { bringsFinish, STONE_FINISH } from './data/finish';
-import { hasMove, movesFrom, type MoveId } from './data/moves';
 import { bossStory, STORY_TITLES } from './data/stories';
 import { Effects } from './render/fx';
 import { Scene } from './render/scene';
@@ -22,7 +21,7 @@ import { openGearJobs } from './sim/gear';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
-import { practiceGame } from './sim/practice';
+import { equip, practiceGame, TIER_FIVE } from './sim/practice';
 import { rideHome } from './sim/rig';
 import { bringable, cashIn, dropEndedSave, finishOf, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin, type Profile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
@@ -34,12 +33,14 @@ import { partName } from './ui/augments';
 import { bringView, firstToBring } from './ui/bring';
 import { byId, h, isField } from './ui/dom';
 import { showFeedback, type EndedRun } from './ui/feedback';
+import { controlsView } from './ui/controls';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
 import { mapsView, openCard, type MapChoice } from './ui/maps';
 import { MenuHost, type MenuView } from './ui/menu';
 import { Moves } from './ui/moves';
 import { perksView } from './ui/perks';
-import { everyBoss, isAgain, metAs, practiceBoss, practiceStore, practiceView, settled, type LastTry, type Practice, type PracticeChoice } from './ui/practice';
+import { everyBoss, isAgain, lastRig, practiceBoss, practiceStore, practiceView, rigOf, settled, type LastTry, type Practice, type PracticeChoice } from './ui/practice';
+import { rigView } from './ui/practiceRig';
 import { cargoView, shopView } from './ui/shops';
 import { Corner } from './ui/corner';
 import { shieldText } from './ui/shield';
@@ -99,13 +100,11 @@ if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a can
 
 /** Whether this page runs on the slot for test saves. */
 const isTest = isTestPage(window.location.search);
-/** Whether new runs have augments. Players get them once all of them are there. Until then, only the page for test saves does. */
-const hasAugments = isTest;
 const realStore = slotFor(isTest);
 /** The boss that the address asks to practice against, or null. */
 const asked = practiceBoss(window.location.search);
 /** What the player practices, or null in the real game. */
-let practice: Practice | null = asked === null ? null : { map: asked, strength: null, wanted: null, isOwnRig: false, wins: loadProfile(realStore).bossesBeaten, leave: () => openPage(isTest) };
+let practice: Practice | null = asked === null ? null : { map: asked, strength: null, wanted: null, rig: TIER_FIVE, leave: () => openPage(isTest) };
 /** Where the run and the driver are. Practice has a store in memory, so nothing of it can get into the real one. */
 let store = practice === null ? realStore : practiceStore(realStore);
 const zooms = loadZooms(store);
@@ -211,9 +210,8 @@ function closeMenu(): void {
   sound.click();
 }
 
-/** How many bosses the driver has beaten. A run also knows of its own and of the ones before it, if the profile is gone. */
-const wins = (): number =>
-  (practice === null ? Math.max(withWin(loadProfile(store), game).bossesBeaten, game.beatenBefore) : winsInPractice(practice));
+/** How many bosses the driver has beaten. A run also knows of its own and of the ones before it, if the profile is gone. They bring the moves of a run without augments. */
+const wins = (): number => Math.max(withWin(loadProfile(store), game).bossesBeaten, game.beatenBefore);
 
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
@@ -269,7 +267,7 @@ function autosave(): void {
 
 /** What the driver wants for a new run. */
 interface RunChoice extends MapChoice {
-  /** The augment that comes along, or null in a first run and in a run without augments. */
+  /** The augment that comes along, or null in a first run. */
   readonly brought: AugmentId | null;
 }
 
@@ -285,14 +283,11 @@ function startNew(choice: RunChoice): void {
   const profile = loadProfile(store);
   const { map, strength, brought } = choice;
   saveProfile(store, { ...profile, lastMap: map, lastStrengths: { ...profile.lastStrengths, [map]: strength }, lastBrought: brought ?? profile.lastBrought });
-  begin(newRun(newSeed(), profile, map, strength, hasAugments, brought));
+  begin(newRun(newSeed(), profile, map, strength, brought));
   replaces = true;
   startRadio(game);
   autosave();
 }
-
-/** The address also shows bosses that the driver has not met. It gives at least the moves that come before them. */
-const winsInPractice = (p: Practice): number => (asked === null || p.map === null ? p.wins : Math.max(p.wins, fallenBefore(p.map, p.strength ?? 0)));
 
 function toPractice(): readonly Met[] {
   const met = metBosses(realStore);
@@ -314,7 +309,7 @@ function enterPractice(choice: PracticeChoice, back: () => void): void {
   const before = game;
   const notices = banner.empty();
   const entered: Practice = {
-    ...choice, wanted: choice.strength, isOwnRig: true, wins: wins(),
+    ...choice, wanted: choice.strength, rig: null,
     leave: () => {
       practice = null;
       store = realStore;
@@ -325,25 +320,28 @@ function enterPractice(choice: PracticeChoice, back: () => void): void {
   };
   store = practiceStore(realStore);
   watch = null;
+  // Practice changes the rig behind the menu, and that must not be the one of a run.
+  showBehind(createGame(newSeed(), undefined, numberOf(before.boss.kind, 0)));
   showPractice(entered);
 }
 
 function startPractice(p: Practice): void {
   if (p.map === null || p.strength === null) return;
   sound.start();
-  const own = p.isOwnRig ? metAs(toPractice(), p.map)?.parts : null;
   // The permanent upgrades are the ones of today, because the next run has them too.
-  begin(practiceGame(newSeed(), numberOf(p.map, p.strength), own ?? undefined, loadProfile(realStore).perks));
+  begin(practiceGame(newSeed(), numberOf(p.map, p.strength), rigOf(toPractice(), p), loadProfile(realStore).perks));
 }
 
-/** Takes the place of the title in practice, with the chosen map behind it. */
+/** Takes the place of the title in practice, with the chosen map and the chosen rig behind it. */
 function showPractice(p: Practice, last?: LastTry): void {
   let chosen = p;
   const choose = (change: Partial<Practice>): void => {
     practice = chosen = settled(toPractice(), { ...chosen, ...change });
     const { map } = chosen;
     if (map !== null && game.boss.kind !== map) showBehind(createGame(newSeed(), undefined, numberOf(map, 0)));
+    equip(game, rigOf(toPractice(), chosen));
   };
+  const back = (): void => showPractice(chosen, last);
   phase = 'title';
   hud.show(false);
   radio.clear();
@@ -354,13 +352,24 @@ function showPractice(p: Practice, last?: LastTry): void {
       choose(change);
       menu.refresh();
     },
+    chooseRig: () => openMenu(() => rigView({
+      map: chosen.map, rig: rigOf(toPractice(), chosen), isAsLast: chosen.rig === null, last: lastRig(toPractice(), chosen.map), onClose: back,
+      choose: (rig) => {
+        choose({ rig });
+        sound.click();
+        menu.refresh();
+      },
+    })),
     start: () => startPractice(chosen),
-    controls: () => openMenu(() => controlsView(() => showPractice(chosen, last))),
-    feedback: feedbackButton(isAgain(chosen, last) ? `Practice menu. ${last.result}` : 'Practice menu.', () => showPractice(chosen, last)),
+    controls: () => openMenu(() => controlsView(chosen.map === null ? null : game, back)),
+    feedback: feedbackButton(isAgain(toPractice(), chosen, last) ? `Practice menu. ${last.result}` : 'Practice menu.', back),
     onClose: asked === null ? p.leave : undefined,
     leaveText: asked === null ? 'Back' : 'Back to the real game',
   }));
 }
+
+/** Back to the menu after a try, with what came of it. */
+const endTry = (p: Practice, result: string): void => showPractice(p, { map: p.map, strength: p.strength, rig: rigOf(toPractice(), p), result });
 
 /** Leads to practice against the boss of a run, once the driver has met it. After a loss, it stands out. */
 function practiceButton({ bossNumber, bossKinds }: Win, isLost: boolean, back: () => void): HTMLElement | null {
@@ -445,7 +454,7 @@ function chooseMap(then: (choice: RunChoice) => void = confirmNew, wanted?: RunC
   };
   if (wanted) choose({ map: wanted.map, strength: wanted.strength });
   const go = (choice: MapChoice): void => chooseAugment(profile, { ...choice, brought: wanted?.map === choice.map ? wanted.brought : null }, then);
-  openMenu(() => mapsView(profile, choices, selected, go, (choice) => { choose(choice); menu.refresh(); }, showTitle, hasAugments));
+  openMenu(() => mapsView(profile, choices, selected, go, (choice) => { choose(choice); menu.refresh(); }, showTitle));
 }
 
 /** Comes after the map, because each map lends some. A driver who can bring none goes on at once. */
@@ -455,7 +464,7 @@ function chooseAugment(profile: Profile, choice: RunChoice, then: (choice: RunCh
   openMenu(() => bringView(profile, choice.map, selected, (brought) => then({ ...choice, brought }), () => chooseMap(then, choice)));
 }
 
-const canBring = (profile: Profile): boolean => hasAugments && bringable(profile).length > 0;
+const canBring = (profile: Profile): boolean => bringable(profile).length > 0;
 
 function confirmNew(choice: RunChoice): void {
   if (!hasSave(store)) { startNew(choice); return; }
@@ -473,65 +482,6 @@ function confirmNew(choice: RunChoice): void {
       h('button', { class: 'wide', key: 'maps', onClick: () => chooseMap(confirmNew, choice) }, 'Back to the maps'),
     ],
   }));
-}
-
-/** How often a thumb has to push for a slam toward the ceiling. */
-const TWICE = 'twice while you fall up, and let go in between. In the chamber of a boss, once is enough';
-
-function controlsView(onClose: () => void): MenuView {
-  const row = (key: string, text: string): HTMLElement[] => [h('dt', {}, key), h('dd', {}, text)];
-  const can = (move: MoveId): boolean => (phase !== 'title' && game.augments ? canMove(game, move) : hasMove(wins(), move));
-  const [canSlam, canFlip] = [can('slam'), can('flip')];
-  const slam = (how: string, up: string): HTMLElement[] => canSlam ? row('In the air', `${how} for Dead weight${canFlip ? `, ${up}` : ''}. After a fall of 3 tiles, you break the ground. After 12, you smash rock one kind too hard for your drill, but that costs about 8 hull. Anything inside is lost`) : [];
-  const pitch = can('pitch') ? row('No key', 'Perfect pitch works by itself. Below ground, a pointer shows for 3 seconds, at most every 20. It turns to a relic within 15 tiles, or to an echo or a lot of ore while you see nothing good nearby. In a fight, it turns red and points to where the next hit comes from') : [];
-  const flip = (key: string, how: string): HTMLElement[] => canFlip ? row(key, `Wrong way up. Below ground, you fall up for ${FLIP.seconds} seconds, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to stop early. After that, it needs ${FLIP.wait} seconds`) : [];
-  const fly = canFlip ? 'Fly. You only dig upward with Wrong way up' : 'Fly. You cannot dig upward';
-  const cut = (key: string, more: string): HTMLElement[] => can('cut') ? row(key, `Short cut. Below ground, you shoot 4 tiles in the direction you hold or face, through ground or air. After that, it needs 8 seconds. ${more}`) : [];
-  return {
-    title: 'Controls', onClose, startsAtTop: true,
-    body: [
-      h('dl', { class: 'keys' },
-        ...(usesTouch() ? [
-          ...(joypadIsAway() ? [
-            ...row('Hold the game', 'The rig goes toward your finger. It drives, flies, or digs sideways'),
-            ...row('Hold below it', 'Dig down. Press right below the rig while it stands, and hold until the ring is full. If the ring is dashed, lift and press again'),
-            ...slam('Hold below the rig', `or above it ${TWICE}`),
-            ...row('Tap the game', 'Move about one tile, or dig one'),
-            ...row('Yellow name', 'Tap it, or tap the rig, to enter a building or travel to and from an outpost'),
-            ...row('Small joypad', 'Tap it to get the joypad back'),
-          ] : [
-            ...row('Joypad left, right', 'Drive, and dig sideways when you push against a wall'),
-            ...row('Joypad up', fly),
-            ...row('Joypad down', 'Dig down'),
-            ...slam('Push down', `or up ${TWICE}`),
-            ...row('Joypad middle', 'Tap it while it is yellow, to enter a building or travel to and from an outpost'),
-            ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
-          ]),
-          ...cut('Round button', 'It is above the place of the joypad'),
-          ...flip('Second round button', joypadIsAway() ? 'To drill into the ceiling, press right above the rig and hold' : 'Push the joypad up to drill into the ceiling'),
-          ...row('Icons', 'Open the cargo bay, pause, or use an item'),
-          ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
-          ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
-        ] : [
-          ...row('Left, right', 'Drive, and dig sideways when you push against a wall'),
-          ...row('Up or Space', fly),
-          ...row('Down', 'Dig down'),
-          ...slam('Press down', 'also while you fall up'),
-          ...row('Mouse', 'Hold the left button where the rig should go. To dig down, press right below the rig and hold'),
-          ...row('E or Enter', 'Enter a building, or travel to and from an outpost'),
-          ...cut('E elsewhere', 'At an outpost, E travels'),
-          ...flip('Q', 'Down drills into the ceiling then, and Up flies away from it'),
-          ...row('1 to 8', 'Use an item'),
-          ...row('C', 'Open the cargo bay'),
-          ...row('Esc', 'Pause'),
-          ...row('M', 'Sound on or off'),
-          ...row('+ and -', 'Zoom in and out. The mouse wheel does too'),
-        ]),
-        ...pitch),
-      h('p', { class: 'dim' }, `${usesTouch() ? '' : 'W, A, S and D also work. '}You can only dig while standing on the ground${canFlip ? ', or on the ceiling while you are upside down' : ''}.`),
-      h('button', { class: 'wide primary', key: 'ok', onClick: onClose }, 'Back'),
-    ],
-  };
 }
 
 /** Opens the board over a menu. Closing it goes back to that menu. */
@@ -572,7 +522,7 @@ function showTitle(): void {
         : null,
       metBosses(store).length === 0 ? null : h('button', { class: 'wide', key: 'practice', onClick: () => enterPractice({ map: null, strength: null }, showTitle) }, 'Practice'),
       boardButton(showTitle),
-      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showTitle)) }, 'Controls'),
+      h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(null, showTitle)) }, 'Controls'),
       transferButton(() => void showExport(transfer, { isTest, back: showTitle }, true)),
       feedbackButton('Title.', showTitle),
     ],
@@ -647,7 +597,7 @@ function useJoypad(on: boolean): void {
 /** What the player can change in the middle of a run. */
 function settings(): readonly (HTMLElement | null)[] {
   return [
-    h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(showPause)) }, 'Controls'),
+    h('button', { class: 'wide', key: 'controls', onClick: () => openMenu(() => controlsView(game, showPause)) }, 'Controls'),
     h('button', { class: 'wide', key: 'sound', onClick: () => { sound.setMuted(!sound.muted); menu.refresh(); } },
       h('span', {}, 'Sound'), h('span', { class: 'price' }, sound.muted ? 'Off' : 'On')),
     usesTouch()
@@ -803,7 +753,7 @@ function whatOpened(win: Win): (Node | null)[] {
   const map = isReturn(win.bossNumber, win.bossKinds, win.beatenBefore) ? undefined : BOSS_KINDS[BOSS_KINDS.indexOf(kind) + 1];
   return [
     map ? h('h3', {}, `You opened ${MAPS[map].place}`) : null,
-    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap(), hasAugments)) : null,
+    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap())) : null,
     win.opened ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${win.opened}. A win over it pays ${formatEchoes(bossPay(kind, win.opened - 1))}.`) : null,
   ];
 }
@@ -824,7 +774,7 @@ function showWin(ended: Win, seen?: readonly Notice[]): void {
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', win.bossPay),
-      ...(hasAugments ? augmentsFrom(win) : movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does))),
+      ...augmentsFrom(win),
       bringsFinish(win.bossNumber, win.bossKinds, win.beatenBefore) ? h('p', {}, h('strong', {}, `You got the ${STONE_FINISH.name.toLowerCase()}. `), STONE_FINISH.does) : null,
       ...whatOpened(win),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
@@ -853,7 +803,7 @@ function confirmScuttle(): void {
 function showPerks(): void {
   phase = 'title';
   hud.show(false);
-  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: () => chooseMap(), close: showTitle, hasAugments }));
+  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: () => chooseMap(), close: showTitle }));
 }
 
 function showStory(win: Win, page = 0): void {
@@ -1032,9 +982,9 @@ function drainEvents(): boolean {
       case 'hurt': if (event.cause === 'fall' && !game.events.some(({ kind }) => kind === 'slam' || kind === 'hitWasted')) toast.show(landingAdvice(landing)); break;
       case 'bossFell':
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
-        else endRun('won', PRACTICE_DELAY, () => showPractice(tried, { ...tried, result: `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.` }));
+        else endRun('won', PRACTICE_DELAY, () => endTry(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : showPractice(tried, { ...tried, result: `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}` }))); break;
+      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : endTry(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`))); break;
       default: break;
     }
   }

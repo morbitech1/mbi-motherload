@@ -4,7 +4,6 @@ import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, type AugmentId } from '../s
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { MOVE_IDS, MOVES } from '../src/data/moves';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { radioOf } from '../src/data/radio';
 import { pitchTarget } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { newAugments, rulesOf } from '../src/sim/augments';
@@ -198,7 +197,8 @@ describe('the moves of the bosses', () => {
 
   it('are not what the first message of a run with augments talks about, on a map that the driver has won before', () => {
     const start = (hasAugments: boolean, map: BossKind = 'keeper'): string => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       return g.events.flatMap((event) => (event.kind === 'radio' ? [event.message.text] : [])).join();
     };
@@ -207,15 +207,12 @@ describe('the moves of the bosses', () => {
     expect(start(true)).toContain('The Works');
     // A new map tells its own story.
     expect(start(true, 'choir')).toBe(start(false, 'choir'));
-    // All the other messages stay as they are.
-    const [plain, own] = [false, true].map((hasAugments) => radioOf(newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, 'keeper', 0, hasAugments))) as [ReturnType<typeof radioOf>, ReturnType<typeof radioOf>];
-    expect(own.map(({ id }) => id)).toEqual(plain.map(({ id }) => id));
-    expect(own.filter((message, i) => message.text !== plain[i]?.text).map(({ id }) => id)).toEqual(['start']);
   });
 
-  it('have no message on the radio in a run with augments', () => {
+  it('have no message of their own on the radio in a run with augments', () => {
     const talk = (hasAugments: boolean): readonly string[] => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       g.radioLog.splice(0);
       g.events.splice(0);
@@ -567,9 +564,9 @@ describe('a save', () => {
     const g = plainGame();
     expect(serialize(g)).not.toContain('augment');
     expect(reloaded(g).augments).toBeNull();
-    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0).augments).toBeNull();
+    // Every new run has them.
     const profile = loadProfile(makeStore());
-    expect(newRun(1, profile, 'keeper', 0, true).augments).toEqual(newAugments(openAugments(profile)));
+    expect(newRun(1, profile, 'keeper', 0).augments).toEqual(newAugments(openAugments(profile)));
   });
 
   it('that is damaged there loses no more than what is damaged', () => {

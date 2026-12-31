@@ -357,11 +357,11 @@ function augmentRows(k: ShopHooks): readonly HTMLElement[] {
   ];
 }
 
-/** What this tier does for the augment that is on the part, or nothing. */
-function augmentAt(g: Game, tier: number): string {
+/** What this tier does for the augment that is on the part, or nothing. It stands after the text about the tier, which can end with a period. */
+function augmentAt(g: Game, tier: number, about: string): string {
   const id = g.augments?.fitted[openPart];
   const level = LEVEL_TIERS.findIndex((from) => from === tier);
-  return id && level >= 0 ? `. ${rulesOf(id).name}: ${levelText(id, level)}` : '';
+  return id && level >= 0 ? `${about.endsWith('.') ? '' : '.'} ${rulesOf(id).name}: ${levelText(id, level)}` : '';
 }
 
 function works(k: ShopHooks): MenuView {
@@ -374,9 +374,10 @@ function works(k: ShopHooks): MenuView {
   const tiers = h('div', { class: 'tiers' }, ...part.tiers.map((tier, i) => {
     const owned = i <= g.upgrades[openPart];
     const fitted = i === g.upgrades[openPart];
+    const about = tierEffect(g, openPart, i, tier.value);
     return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
       h('span', { class: 'tier-n' }, String(i + 1)),
-      h('span', { class: 'grow' }, tier.name, h('small', {}, tierEffect(g, openPart, i, tier.value) + augmentAt(g, i))),
+      h('span', { class: 'grow' }, tier.name, h('small', {}, about + augmentAt(g, i, about))),
       owned
         ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
         : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },

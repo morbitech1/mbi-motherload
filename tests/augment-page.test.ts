@@ -168,7 +168,7 @@ describe('on the page for test saves', () => {
     expect(text()).not.toContain('Dead weight');
   });
 
-  it('the Controls page explains the moves of the rig during a run, and in the title the ones that the driver has won', () => {
+  it('the Controls page explains the moves of the rig during a run, and none in the title', () => {
     const NAMES = ['Short cut', 'Wrong way up', 'Dead weight', 'Perfect pitch'] as const;
     const explained = (): readonly string[] => { button('controls').click(); return NAMES.filter((name) => text().includes(name)); };
     const inRun = (id: AugmentId, bossesBeaten: number): readonly string[] => {
@@ -190,7 +190,8 @@ describe('on the page for test saves', () => {
     button('title').click();
     expect(menuTitle()).toBe('Gravelheart');
     expect(currentGame()).toBe(game);
-    expect(explained()).toEqual(['Dead weight', 'Perfect pitch']);
+    expect(explained()).toEqual([]);
+    expect(text()).toContain('Some augments add controls.');
   });
 
   it('the first of the moves belongs to the rig, and not to what its driver has beaten: the tooth of Short cut', () => {

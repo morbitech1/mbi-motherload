@@ -100,7 +100,7 @@ describe('beating the boss', () => {
     expect(menuTitle()).toBe('You beat the Keeper');
     expect(text('.stats')).toBe('Deepest point2,670 mTime played2 h 1 minEchoes found9Echoes for the Keeper500');
     expect(text('.menu-body')).toContain('You opened Bell Frost');
-    expect(text('.menu-body')).toMatch(/You got Dead weight for every run\..*Press down while you fall.*3 tiles.*12.*smash rock.*about 8 hull.*lost/);
+    expect(text('.menu-body')).toMatch(/You opened Dead weight\. .*Bring it along to a new run, or choose it in the Works once your hull has tier 3\./);
     expect(document.activeElement).toBe(button('perks'));
     expect(has('resume')).toBe(false);
     tap('Escape');
@@ -383,14 +383,15 @@ describe('an ending that the page closed on', () => {
     expect(text('.menu-body')).toContain('750 echoes');
   });
 
-  it('brings a move only the first time that a boss falls', () => {
+  it('opens an augment only the first time that a boss falls', () => {
     // A win from before the third boss does not say how many there were, and then there were two.
     for (const bossKinds of [undefined, 2, 3, 4]) for (let bossNumber = 0; bossNumber <= 6; bossNumber++) {
       localStorage.setItem(WIN, JSON.stringify({ seed: 1, bossNumber, bossKinds, deepestRow: 534, playTime: 60, echoes: 0 }));
       reload();
       click('summary');
       expect(menuTitle()).toBe(`You beat the ${bossTitle(bossNumber, bossKinds ?? 2)}`);
-      expect(/You got (.+?) for every run/.exec(text('.menu-body'))?.[1], `boss ${bossNumber} of ${bossKinds}`).toBe(['Dead weight', 'Perfect pitch', 'Short cut', 'Wrong way up'].slice(0, bossKinds ?? 2)[bossNumber]);
+      const opened = ['Dead weight', 'Perfect pitch', 'Short cut', 'Wrong way up'].slice(0, bossKinds ?? 2)[bossNumber];
+      expect([...document.querySelectorAll('.menu-body strong')].map((name) => name.textContent).filter((name) => name.startsWith('You opened')), `boss ${bossNumber} of ${bossKinds}`).toEqual(opened === undefined ? [] : [`You opened ${opened}. `]);
     }
   });
 

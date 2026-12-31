@@ -1,7 +1,6 @@
 import { AUGMENT_IDS, OPENED_BY, openedByWin, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, BOSS_NAMES } from '../data/bosses';
 import { STONE_FINISH } from '../data/finish';
-import { hasMove, MOVE_IDS, MOVES } from '../data/moves';
 import { PERK_IDS, PERKS, type PerkId } from '../data/perks';
 import { rulesOf } from '../sim/augments';
 import { augmentPrice, buyAugment, buyPerk, finishOf, hasStoneFinish, isAugmentOpen, loadProfile, perkPrice, switchFinish, type Profile } from '../sim/profile';
@@ -17,8 +16,6 @@ export interface PerkHooks {
   readonly refresh: () => void;
   readonly start: () => void;
   readonly close: () => void;
-  /** Whether new runs have augments. They take the place of the moves that bosses bring. */
-  readonly hasAugments: boolean;
 }
 
 function perkRow(k: PerkHooks, profile: Profile, id: PerkId): HTMLElement {
@@ -44,7 +41,6 @@ function augmentRow(id: AugmentId, more: string, end: HTMLElement): HTMLElement 
 
 /** The ones that echoes open. A driver buys the choice, and nothing here makes one stronger. */
 function augmentsForSale(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
-  if (!k.hasAugments) return [];
   return [
     h('h3', {}, 'Augments'),
     h('p', { class: 'dim' }, 'An augment changes how a part of your rig works. You bring one along to each new run, and choose others in the Works. Echoes open these two for good.'),
@@ -62,8 +58,8 @@ const augmentsWon = (profile: Profile): readonly HTMLElement[] => BOSS_KINDS.fla
   openedByWin(kind).filter((id) => isAugmentOpen(profile, id)).map((id) => augmentRow(id, '', h('span', { class: 'good' }, `From the ${BOSS_NAMES[kind]}`))));
 
 /** What the driver won from bosses. It has no price, so it stands on its own. */
-function movesList(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
-  const won = k.hasAugments ? augmentsWon(profile) : movesWon(profile);
+function wonList(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
+  const won = augmentsWon(profile);
   const finish = finishRow(k, profile);
   if (won.length + finish.length === 0) return [];
   return [
@@ -71,11 +67,6 @@ function movesList(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
     h('div', { class: 'tiers' }, ...won, ...finish),
   ];
 }
-
-const movesWon = (profile: Profile): readonly HTMLElement[] =>
-  MOVE_IDS.filter((id) => hasMove(profile.bossesBeaten, id)).map((id) => MOVES[id]).map(({ name, does, from }) => h('div', { class: 'tier' },
-    h('span', { class: 'grow' }, name, h('small', {}, does)),
-    h('span', { class: 'good' }, `From the ${BOSS_NAMES[from]}`)));
 
 /** The only thing here that a driver can take off again. */
 function finishRow(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
@@ -95,7 +86,7 @@ export function perksView(k: PerkHooks): MenuView {
       h('p', { class: 'dim' }, 'These count in every run you start from now on. You get echoes by digging and by beating a boss, and you keep them when a run ends.'),
       h('div', { class: 'tiers' }, ...PERK_IDS.map((id) => perkRow(k, profile, id))),
       ...augmentsForSale(k, profile),
-      ...movesList(k, profile),
+      ...wonList(k, profile),
       h('button', { class: 'wide', key: 'start', onClick: k.start }, 'Start a new run'),
     ],
   };

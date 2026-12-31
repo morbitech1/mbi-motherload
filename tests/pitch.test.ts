@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
 import { BOSS_KINDS } from '../src/data/bosses';
-import { MOVES } from '../src/data/moves';
 import { ORES } from '../src/data/ores';
 import { layPointers, type Area, type Places, type Target } from '../src/render/pointerPlaces';
 import { drawPointers, pitchTarget, pointerTargets } from '../src/render/pointers';
@@ -241,7 +240,6 @@ describe('the time of Perfect pitch', () => {
     expect(until(g, () => !isShowing(g))).toBeCloseTo(3, 1);
     expect(until(g, () => isShowing(g))).toBeCloseTo(17, 1);
     expect([PITCH.every, PITCH.shows]).toEqual([20, 3]);
-    expect(MOVES.pitch.does).toMatch(/for 3 seconds, at most every 20.*within 15 tiles.*nothing about gas or magma/s);
   });
 
   it('chimes once for each find', () => {

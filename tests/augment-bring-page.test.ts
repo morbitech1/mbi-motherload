@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AUGMENT_IDS, OPENED_BY, PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, BOSS_NAMES, strengthOf, type BossKind } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
-import { MOVES } from '../src/data/moves';
 import { rulesOf } from '../src/sim/augments';
 import { cashIn, loadProfile, PROFILE_KEY } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
@@ -268,7 +267,6 @@ describe('the end of a run that was won', () => {
     const before = beaten(...BOSS_KINDS.slice(0, BOSS_KINDS.indexOf(map)));
     const page = win(before, map);
     expect(page).toContain(`You opened ${nameOf(id)}. ${rulesOf(id).blurb} Bring it along to a new run, or choose it in the Works once your ${part} has tier 3.`);
-    for (const { name } of Object.values(MOVES)) expect(page).not.toContain(`You got ${name}`);
     button('new').click();
     button('map-keeper').click();
     button(`bring-${id}`).click();

@@ -636,18 +636,23 @@ const parseFlip = (g: Game, data: Record<string, unknown>): Flip =>
     };
   }) ?? { ...newFlip(), wait: flipRest(g) });
 
-/** A run without augments keeps its moves. An augment that only a newer version has is left out, and no run is lost over the rest. */
-function parseAugments(value: unknown): Augments | null {
-  if (!isRecord(value)) return null;
+/** What is on the parts of a rig. An augment that only a newer version has is left out. */
+export function parseFitted({ fitted, brought }: Readonly<Record<string, unknown>>): Pick<Augments, 'fitted' | 'brought'> {
   const known = (v: unknown): AugmentId | null => AUGMENT_IDS.find((id) => id === v) ?? null;
-  const { open, fitted, states } = value;
   const onParts: Partial<Record<PartId, AugmentId>> = {};
   for (const part of PART_IDS) {
     const id = isRecord(fitted) ? known(fitted[part]) : null;
     if (id && PART_OF[id] === part) onParts[part] = id;
   }
+  return { fitted: onParts, brought: known(brought) };
+}
+
+/** A run without augments keeps its moves. No run is lost over an augment that this version does not have. */
+function parseAugments(value: unknown): Augments | null {
+  if (!isRecord(value)) return null;
+  const { open, states } = value;
   return {
-    fitted: onParts, brought: known(value['brought']), open: AUGMENT_IDS.filter((id) => Array.isArray(open) && open.includes(id)),
+    ...parseFitted(value), open: AUGMENT_IDS.filter((id) => Array.isArray(open) && open.includes(id)),
     states: readStates(isRecord(states) ? states : {}),
   };
 }

@@ -267,13 +267,13 @@ function showReplace(k: TransferHooks, { save, place, back, isAgain }: Question)
 const depthOf = (g: Game): string => formatMeters(g.deepestRow * WORLD.metersPerRow);
 
 /** What the player loses, and whether a copy can bring it back. Null if there is nothing to say. */
-function aboutLoss({ run, runEchoes, echoes, levels, achievements, wins }: Loss, fault: Refusal | null): HTMLElement | null {
+function aboutLoss({ run, runEchoes, echoes, levels, achievements, augments, wins }: Loss, fault: Refusal | null): HTMLElement | null {
   const some = (count: number, one: string): string => (count === 0 ? '' : `${count} ${one}${count === 1 ? '' : 's'}`);
   const lost = [
     run ? `your run (${formatTime(run.playTime)}, ${depthOf(run)} deep)` : '',
     runEchoes ? `${formatEchoes(runEchoes)} ${run ? 'in it' : 'of your run'}` : '',
     echoes ? `${formatEchoes(echoes)} to spend` : '',
-    some(levels, 'upgrade level'), some(achievements, 'achievement'), some(wins, 'boss win'),
+    some(levels, 'upgrade level'), some(augments, 'open augment'), some(achievements, 'achievement'), some(wins, 'boss win'),
   ].filter(Boolean);
   const said = [
     lost.length > 0 ? `You lose ${list(lost)}.` : '',

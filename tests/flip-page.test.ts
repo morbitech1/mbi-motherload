@@ -14,7 +14,7 @@ import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { TOAST_SECONDS } from '../src/ui/hud';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, hold, menuTitle, play, playSlowFrame, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, hold, menuTitle, oldControls, play, playSlowFrame, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 vi.mock('../src/render/rigArt', { spy: true });
 
@@ -1097,23 +1097,21 @@ describe('the words about Wrong way up', () => {
     ['keys', [], 'Q', /Down drills into the ceiling/, 'Up or Space', 'Press down for Dead weight, also while you fall up. After a fall'],
     ['the joypad', ['touch'], 'Second round button', /Push the joypad up/, 'Joypad up', 'Push down for Dead weight, or up twice while you fall up, and let go in between. In the chamber of a boss, once is enough. After a fall'],
     ['a finger', ['touch', 'joypad-away'], 'Second round button', /press right above the rig/, null, 'Hold below the rig for Dead weight, or above it twice while you fall up, and let go in between. In the chamber of a boss, once is enough. After a fall'],
-  ])('stand on the Controls page for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly, slam) => {
+  ])('stand on the Controls page of a run from before the augments for %s, once the Vise has fallen, and nothing says then that nobody can dig up', (_, classes, name, how, fly, slam) => {
     for (const count of [0, 3, 4]) {
       localStorage.clear();
       beaten(count);
-      reload('kill');
       document.body.classList.remove('touch', 'joypad-away');
       document.body.classList.add(...classes);
-      button('controls').click();
-      const line = (of: string): string | undefined => [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === of)?.nextElementSibling?.textContent;
-      const own = line(name);
+      const lines = oldControls();
+      const own = lines.get(name);
       expect(own === undefined, `${count} beaten`).toBe(count < 4);
       if (own) {
         expect(own).toMatch(new RegExp(`Wrong way up.*fall up for ${FLIP.seconds} seconds.*${FLIP.wait} seconds`));
         expect(own).toMatch(how);
       }
-      expect(line('In the air')?.startsWith(slam) ?? false, `${count} beaten`).toBe(count === 4);
-      if (fly) expect(line(fly)).toBe(count < 4 ? 'Fly. You cannot dig upward' : 'Fly. You only dig upward with Wrong way up');
+      expect(lines.get('In the air')?.startsWith(slam) ?? false, `${count} beaten`).toBe(count === 4);
+      if (fly) expect(lines.get(fly)).toBe(count < 4 ? 'Fly. You cannot dig upward' : 'Fly. You only dig upward with Wrong way up');
       expect(/on the ceiling while you are upside down/.test(find('#screen').textContent)).toBe(count === 4);
     }
   });
