@@ -147,11 +147,13 @@ describe('the way back from a turn without an end', () => {
     expect(isUp(press(loaded))).toBe(false);
   });
 
-  it.each<[string, Partial<Controls>]>([['rests', {}], ['drills', { down: true }], ['flies', { up: true, right: true }]])('comes by itself before the tank is empty while the rig %s, with the signs of any other turn for at least a second', (_, input) => {
-    const g = press(pilot(6));
-    g.rig.fuel = 8;
-    until(g, () => g.events.splice(0).some(isWarning), input);
-    expect(turnLeft(g)).toMatchObject({ seconds: expect.closeTo(FLIP.warn, 1), share: expect.closeTo(1, 1), isEnding: true });
+  const WORK: readonly (readonly [string, Partial<Controls>])[] = [['rests', {}], ['drills', { down: true }], ['flies', { up: true, right: true }]];
+  it.each(WORK.flatMap(([name, input]) => [5, 6].map((tier) => [tier, name, input] as const)))('comes at tier %i by itself before the tank is empty while the rig %s, with the signs of any other turn for at least a second', (tier, _, input) => {
+    const g = press(pilot(tier));
+    g.rig.fuel = 5;
+    // That is before the 10 seconds of tier 5 are over.
+    expect(until(g, () => g.events.splice(0).some(isWarning), input)).toBeLessThan(8);
+    expect(turnLeft(g)).toMatchObject({ seconds: expect.closeTo(FLIP.warn, 1), share: expect.closeTo(tier === 5 ? 0.1 : 1, 1), isEnding: true });
     expect(until(g, () => !isUp(g), input)).toBeGreaterThan(FLIP.warn - 0.05);
     expect(g.events.filter(isWarning)).toEqual([]);
     expect(g.status.kind).toBe('active');
@@ -160,7 +162,7 @@ describe('the way back from a turn without an end', () => {
 
   it.each([5, 6])('comes at tier %i before a rig that drills has no fuel left, whatever is in the tank and however hard the ground is', (tier) => {
     for (const ground of [CELL.soil, rockCell(1)]) {
-      for (let fuel = 5; fuel < 10; fuel += 0.3) {
+      for (let fuel = 5.5; fuel < 10.5; fuel += 0.3) {
         const g = pilot(tier);
         g.upgrades.drill = 3;
         putInCell(g, X, 300);
@@ -174,12 +176,33 @@ describe('the way back from a turn without an end', () => {
     }
   });
 
-  it('does not begin with too little fuel for that', () => {
-    const g = pilot(6);
-    g.rig.fuel = 0.8;
-    askFlip(g);
-    expect(run(g, 0.1)).toContainEqual({ kind: 'flipStopped', why: 'Not enough fuel to turn over' });
-    expect(isUp(g)).toBe(false);
+  it.each([5, 6])('does not begin at tier %i with too little fuel for that and for a second of the turn', (tier) => {
+    const lengths: number[] = [];
+    for (let fuel = 0.6; fuel < 4; fuel += 0.05) {
+      const g = pilot(tier);
+      g.rig.fuel = fuel;
+      askFlip(g);
+      const refused = run(g, 2 * DT).some((event) => event.kind === 'flipStopped' && event.why === 'Not enough fuel to turn over');
+      expect(refused, `${fuel} L`).toBe(!isUp(g));
+      if (isUp(g)) lengths.push(until(g, () => !isUp(g)));
+    }
+    // The first amounts are too little, and the others are enough.
+    expect(lengths.length).toBeGreaterThan(5);
+    expect(lengths.length).toBeLessThan(60);
+    expect(Math.min(...lengths)).toBeGreaterThan(FLIP.warn - 0.05);
+  });
+
+  it('is announced only once while the rig falls up a shaft, where each row needs less fuel for a dig', () => {
+    for (let fuel = 11; fuel < 14; fuel += 0.25) {
+      const g = pilot(6);
+      g.upgrades.drill = 2;
+      putInCell(g, X, 460);
+      for (let y = 200; y < 460; y++) setCell(g.world, X, y, CELL.empty);
+      g.rig.fuel = fuel;
+      press(g);
+      until(g, () => !isUp(g));
+      expect(g.events.filter(isWarning), `${fuel} L`).toHaveLength(1);
+    }
   });
 
   it('is off again if more fuel comes in that last second', () => {

@@ -32,11 +32,11 @@ const TURNED = BURN.thrust * FLIP.fuel;
 /**
  * A turn ends when no more than this is in the tank. A dig cannot stop halfway, and a turn waits for its end. So at the
  * higher levels, the longest dig of this drill at this depth has to fit in, or a rig that drills would run dry first.
+ * The depth is no whole row. With one, the time left would jump up a little with each row on the way up.
  */
 function leastFuel(g: Game): number {
   if (flipLevel(g) <= 1) return TOWN_RESERVE.liters;
-  const row = Math.max(0, Math.floor(g.rig.y));
-  const longest = Math.max(...ROCKS.map((_, index) => digFuel(g, row, tileOf(rockCell(index)))));
+  const longest = Math.max(...ROCKS.map((_, index) => digFuel(g, Math.max(0, g.rig.y), tileOf(rockCell(index)))));
   return TOWN_RESERVE.liters + longest * (1 + TURNED / (BURN.idle + BURN.dig));
 }
 
@@ -66,7 +66,9 @@ function problem(g: Game): string | null {
   if (isOwnTurn(g)) return null;
   if (rig.y <= 0) return 'Not up here. You would fall into the sky';
   if (flip.wait > FLIP.remember) return `Ready in ${Math.ceil(flip.wait)} s`;
-  return rig.fuel <= leastFuel(g) ? 'Not enough fuel to turn over' : null;
+  // At the higher levels, a turn lasts at least as long as its last second, or it would be over before anybody could see it.
+  const isTooLittle = flipLevel(g) > 1 ? fuelSeconds(g) <= FLIP.warn : rig.fuel <= leastFuel(g);
+  return isTooLittle ? 'Not enough fuel to turn over' : null;
 }
 
 /** Whether the rig has come to a place where a turn is shorter or the wait is another one, such as a chamber, since the last step. */
@@ -132,12 +134,15 @@ function endsNow(g: Game): boolean {
 }
 
 /**
- * What is left of a turn without an end. It still counts far enough that the next press is no double press. The last second
- * before the fuel ends it is like that of any other turn, with all of its signs, and more fuel brings the time back.
+ * What is left of a turn after this step, if `left` is what its clock says. At the higher levels, the last second before the
+ * fuel ends it is like that of any other turn, with all of its signs. A turn without an end still counts far enough that the
+ * next press is no double press, and more fuel in its last second brings the time back.
  */
-function endlessLeft(g: Game, left: number): number {
+function timeLeft(g: Game, left: number): number {
+  if (!isOwnTurn(g) || flipLevel(g) <= 1) return Math.max(0, left);
   const byFuel = fuelSeconds(g);
-  return byFuel <= FLIP.warn ? byFuel : Math.max(FLIP.longest - 2 * FLIP.sure, left);
+  if (byFuel <= FLIP.warn) return Math.max(0, Math.min(byFuel, left));
+  return isEndless(g) ? Math.max(FLIP.longest - 2 * FLIP.sure, left) : Math.max(0, left);
 }
 
 /** Lets the time run, and turns gravity over when the driver, a boss, or the time wants that. */
@@ -153,7 +158,7 @@ export function stepFlip(g: Game, dt: number): void {
   const isAsked = flip.asked > 0;
   flip.asked = Math.max(0, flip.asked - dt);
   if (flip.pull < 0) {
-    flip.left = endsNow(g) ? 0 : isEndless(g) ? endlessLeft(g, before - dt) : Math.max(0, before - dt);
+    flip.left = endsNow(g) ? 0 : timeLeft(g, before - dt);
     if (before > FLIP.warn && flip.left <= FLIP.warn) g.events.push({ kind: 'turnEnds' });
   }
   if (rig.action.kind !== 'free') return;
