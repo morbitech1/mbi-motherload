@@ -4,10 +4,10 @@ import { approach, clamp } from '../util';
 import { isInArena } from './arena';
 import { canCutDown, cutTiles, cutWait, FAR } from './augments/cut';
 import { canMove, stateOf } from './augments/level';
-import { chargeBoss, makeNoise } from './boss';
+import { bossPlatforms, chargeBoss, isOverGlass, makeNoise } from './boss';
 import { fuelToTurnBack } from './home';
 import { isOutpostCell } from './outposts';
-import { digFuel, finishDig } from './rig';
+import { digFuel, finishDig, landing } from './rig';
 import { endFall, waitForDig, type Controls, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, tileOf, type Tile } from './tiles';
 import { getCell, isSolid } from './world';
@@ -158,7 +158,7 @@ function goesOn(g: Game, dir: Charging['dir'], x: number, row: number, wasGround
   return wasGround || ([[dx, dy], [dy, dx], [-dy, -dx]] as const).every(([ax, ay]) => isSolid(g.world, x + ax, row + ay));
 }
 
-/** Shoots the rig straight to where its feet are. In a chamber no charge does that, so one that gets there ends. */
+/** Shoots the rig straight to where its feet are. One that comes into the chamber of a boss from above ends there. */
 function stepDown(g: Game, action: Charging, dt: number): void {
   const { rig, flip: { pull } } = g;
   const end = (): void => { rig.action = { kind: 'free' }; };
@@ -166,6 +166,14 @@ function stepDown(g: Game, action: Charging, dt: number): void {
   if (rig.x !== column + 0.5) { rig.x = approach(rig.x, column + 0.5, CUT.speed * dt); return; }
 
   const y = rig.y + pull * Math.min(action.left, CUT.speed * dt);
+  // A boss holds it as it holds a rig that falls, and so does the glass of the Understudy.
+  const held = landing(g, rig.x, rig.y + pull * HH, y + pull * HH, bossPlatforms(g.boss, false, pull), pull, true);
+  if (held && (held.onBoss || isOverGlass(g))) {
+    rig.y = held.row - pull * HH;
+    end();
+    return;
+  }
+  const wasInside = isInArena(g);
   const cell = rowAhead(y, pull);
   if (cell !== rowAhead(rig.y, pull)) {
     const wasGround = isSolid(g.world, column, cell);
@@ -178,7 +186,7 @@ function stepDown(g: Game, action: Charging, dt: number): void {
   }
   rig.y = y;
   action.left -= CUT.speed * dt;
-  if (rig.y <= 0 || isInArena(g)) { end(); return; }
+  if (rig.y <= 0 || (isInArena(g) && !wasInside)) { end(); return; }
   if (action.left > 0) return;
   rig.y = standIn(Math.floor(rig.y), pull);
   end();

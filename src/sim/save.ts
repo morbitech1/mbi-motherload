@@ -608,10 +608,7 @@ function parsePitch(source: Record<string, unknown>): Pitch {
   return { wait, left, find: { what, x: Math.floor(num(find, 'x', 0, WORLD.width - 1)), y: Math.floor(num(find, 'y', 0, WORLD.soilRows - 1)) } };
 }
 
-/**
- * A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. A wait can have
- * begun in a chamber, where it is that of tier 3, so it can be longer than one that begins here.
- */
+/** A run from before the move can use it at once. If this is damaged, the driver waits as after a charge. */
 const parseCut = (g: Game, data: Record<string, unknown>): Cut =>
   (data['cut'] === undefined ? { wait: 0, asked: 0 } : readOrNull(() => {
     const cut = record(data, 'cut');
@@ -620,7 +617,7 @@ const parseCut = (g: Game, data: Record<string, unknown>): Cut =>
 
 /**
  * A run from before the move can use it at once. If this is damaged, down is down, and the driver waits as after a turn.
- * A turn of the driver always leaves the whole wait. As for Short cut, a wait can be longer than one that begins here.
+ * A turn of the driver always leaves the whole wait. A better engine makes that shorter, but not one that has begun.
  */
 const parseFlip = (g: Game, data: Record<string, unknown>): Flip =>
   (data['flip'] === undefined ? newFlip() : readOrNull((): Flip => {

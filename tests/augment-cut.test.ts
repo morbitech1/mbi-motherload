@@ -8,13 +8,14 @@ import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { step } from '../src/sim/game';
 import { fuelToTurnBack } from '../src/sim/home';
+import { KEEPER } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
 import { digFuel, isInGround, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { baySize, forgetPresses, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { DT, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, DT, keeperOf, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 const [X, Y] = [10, 200];
 const HH = RIG.halfHeight;
@@ -451,19 +452,43 @@ describe('Short cut and the chamber of a boss', () => {
     expect(g.rig.y).toBeLessThan(CEILING + 0.5);
   });
 
-  it('is there as at tier 3: 4 tiles, never down, and with the whole wait', () => {
+  it('goes as far in there as through any open air, to a side and straight down', () => {
+    for (const tier of [5, 6]) {
+      for (const [input, dx, dy] of [[{ right: true }, 6, 0], [{ down: true }, 0, 6]] as const) {
+        const g = ready(tier);
+        placeRig(g, 5.5, CEILING + 6.5);
+        charge(g, input);
+        expect([g.rig.x, Math.floor(g.rig.y)], `tier ${tier}`).toEqual([5.5 + dx, CEILING + 6 + dy]);
+        expect(g.cut.wait).toBeCloseTo(CUT.wait, 1);
+      }
+    }
+  });
+
+  it('ends straight down on the back of the boss, and does it no harm', () => {
     for (const tier of [5, 6]) {
       const g = ready(tier);
-      placeRig(g, 20.5, CEILING + 6.5);
-      stateOf(g, 'cut').ore = true;
-      askCut(g);
-      step(g, { ...NO_INPUT, down: true }, DT);
-      expect(g.rig.action).toMatchObject({ kind: 'charging', dir: 1, left: expect.closeTo(CUT.tiles, 0) });
-      const from = g.rig.x;
-      finish(g);
-      expect(g.rig.x - from).toBeLessThanOrEqual(CUT.tiles);
-      expect(g.cut.wait).toBeCloseTo(CUT.wait, 1);
+      g.boss.mode = 'fighting';
+      const k = keeperOf(g);
+      Object.assign(k, { attack: { kind: 'idle', left: 1e6 }, shards: [], waves: [], rocks: [] });
+      const { hp } = k;
+      placeRig(g, Math.floor(k.x) + 0.5, k.y - KEEPER.halfHeight - HH - 4);
+      charge(g, { down: true });
+      run(g, 0.1);
+      expect([g.rig.onBoss, k.hp], `tier ${tier}`).toEqual([true, hp]);
+      expect(g.rig.y).toBeCloseTo(k.y - KEEPER.halfHeight - HH, 1);
     }
+  });
+
+  it('ends upside down at the glass of the Understudy', () => {
+    const g = withAugment(withAugment(plainGame(1, bossAt('understudy')), 'cut', 6), 'flip', 6);
+    Object.assign(g.rig, { fuel: maxFuel(g), hull: maxHull(g), mercy: 1e9 });
+    placeRig(g, 5.5, CEILING + 3.5);
+    g.boss.mode = 'fighting';
+    askFlip(g);
+    until(g, () => g.flip.pull < 0);
+    charge(g, { down: true });
+    expect(g.rig.y).toBeCloseTo(CEILING + HH, 1);
+    expect(getCell(g.world, 5, CEILING - 1)).toBe(CELL.soil);
   });
 });
 

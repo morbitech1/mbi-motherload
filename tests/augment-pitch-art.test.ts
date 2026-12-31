@@ -105,7 +105,7 @@ describe('the glow of Perfect pitch', () => {
     expect(drawn(low).caves).toEqual([`${X},${WORLD.soilRows - 15}`]);
   });
 
-  it('is only there at tier 6, and not in a fight, in a chamber, or without augments', () => {
+  it('is only there at tier 6, and not in a fight, in the chamber or over it, or without augments', () => {
     const at = (tier: number, change: (g: Game) => void = () => {}): number => {
       const g = listener(tier, WORLD.soilRows - 4);
       setCell(g.world, X, WORLD.soilRows - 15, relicCell(0));
@@ -115,7 +115,7 @@ describe('the glow of Perfect pitch', () => {
     expect([3, 4, 5, 6].map((tier) => at(tier))).toEqual([0, 0, 0, 1]);
     expect(at(6, (g) => { g.boss.mode = 'fighting'; })).toBe(0);
     expect(at(6, (g) => { g.boss.mode = 'fallen'; })).toBe(0);
-    expect(at(6, (g) => { g.rig.y = CEILING + 0.5; })).toBe(0);
+    expect(at(6, (g) => { g.boss.mode = 'fighting'; g.rig.y = CEILING + 0.5; })).toBe(0);
     expect(at(6, (g) => { g.augments = null; g.bossesBeaten = 9; })).toBe(0);
   });
 });

@@ -1,7 +1,6 @@
 import { LENT_ON, levelAtTier, PART_OF, type AugmentId, type AugmentLevel } from '../../data/augments';
 import { hasMove, type MoveId } from '../../data/moves';
 import type { PartId } from '../../data/parts';
-import { isInArena } from '../arena';
 import type { Game } from '../state';
 import type { AugmentStates } from './index';
 
@@ -16,7 +15,8 @@ export interface Augments {
   readonly states: AugmentStates;
 }
 
-function fullLevel(g: Game, id: AugmentId): AugmentLevel {
+/** How strong an augment is now. A boss changes nothing about that. Where a move needs another rule in a chamber, its own file says so. */
+export function levelOf(g: Game, id: AugmentId): AugmentLevel {
   const { augments, upgrades, boss } = g;
   if (!augments) return 0;
   const part = PART_OF[id];
@@ -24,12 +24,6 @@ function fullLevel(g: Game, id: AugmentId): AugmentLevel {
   const own = isFitted ? levelAtTier(upgrades[part]) : 0;
   const isGiven = LENT_ON[boss.kind].includes(id) || (isFitted && augments.brought === id);
   return own === 0 && isGiven ? 1 : own;
-}
-
-/** How strong an augment is here and now. In the chamber of a boss, each one is as strong as at tier 3, so the shield still decides how hard the boss is. */
-export function levelOf(g: Game, id: AugmentId): AugmentLevel {
-  const level = fullLevel(g, id);
-  return level > 1 && isInArena(g) ? 1 : level;
 }
 
 /** Whether the rig has this move: as an augment, or in a run without them, from a boss that has fallen. */
