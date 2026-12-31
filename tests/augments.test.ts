@@ -14,7 +14,7 @@ import type { AugmentHooks } from '../src/sim/augments/rules';
 import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
 import { resumeRadio, startRadio, useItem } from '../src/sim/game';
-import { loadProfile, newRun } from '../src/sim/profile';
+import { loadProfile, newRun, openAugments } from '../src/sim/profile';
 import { climbSpeed } from '../src/sim/rig';
 import { loadGame, saveGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { baySize, cargoWeight, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, partValue, win, wreck, type Charge, type Controls, type Game } from '../src/sim/state';
@@ -564,7 +564,8 @@ describe('a save', () => {
     expect(serialize(g)).not.toContain('augment');
     expect(reloaded(g).augments).toBeNull();
     expect(newRun(1, loadProfile(makeStore()), 'keeper', 0).augments).toBeNull();
-    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0, true).augments).toEqual(newAugments());
+    const profile = loadProfile(makeStore());
+    expect(newRun(1, profile, 'keeper', 0, true).augments).toEqual(newAugments(openAugments(profile)));
   });
 
   it('that is damaged there loses no more than what is damaged', () => {

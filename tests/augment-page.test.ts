@@ -9,6 +9,7 @@ import { SAW_LOOK } from '../src/render/augments/saw';
 import { drawRig } from '../src/render/rigArt';
 import { newAugments, rulesOf } from '../src/sim/augments';
 import { offerOf } from '../src/sim/augments/fit';
+import { loadProfile, openAugments } from '../src/sim/profile';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { baySize, createGame, maxFuel, wreck, type Game } from '../src/sim/state';
@@ -64,9 +65,10 @@ describe('on the page for test saves', () => {
   it('a new game has augments, and the Works offers the ones that are there', () => {
     reload();
     newGame();
-    expect(currentGame().augments).toEqual(newAugments());
+    const expected = newAugments(openAugments(loadProfile(slotFor(true))));
+    expect(currentGame().augments).toEqual(expected);
     const stored = loadGame(slotFor(true));
-    expect(stored.kind === 'loaded' && stored.game.augments).toEqual(newAugments());
+    expect(stored.kind === 'loaded' && stored.game.augments).toEqual(expected);
     openWorks(currentGame());
     expect(text()).toContain('Choose one augment');
     expect(rows()).toHaveLength(2);

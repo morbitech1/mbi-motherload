@@ -1,6 +1,6 @@
 import type { ActiveLevel } from '../../data/augments';
 import { finishDig } from '../rig';
-import { hasRoom, type Game } from '../state';
+import type { Game } from '../state';
 import { isDiggable, tileOf } from '../tiles';
 import { getCell } from '../world';
 import { NO_STATE, type AugmentRules, type Dig } from './rules';
@@ -32,7 +32,7 @@ function cut(g: Game, level: ActiveLevel, { dir, tx, ty }: Dig): void {
       if (tile.kind === 'empty') continue;
       // It stops before heat, so a driver who digs around it is safe.
       if (tile.kind === 'magma' || tile.kind === 'gas' || !isDiggable(tile, g.upgrades.drill)) break;
-      if (tile.kind === 'ore' && !hasRoom(g)) continue; // It can wait here for the next trip.
+      // Ore that no longer fits in the bay goes too, as it does below the drill. Else it would stay behind in the shaft.
       finishDig(g, x, y, true);
       tiles.push([x, y]);
     }
