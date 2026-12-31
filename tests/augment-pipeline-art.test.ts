@@ -69,20 +69,15 @@ describe('the Pipeline on the screen', () => {
     }
   });
 
-  it('ends at the ceiling of the chamber', () => {
-    const rows = (tier: number, level: ActiveLevel, column: number, row: number): readonly number[] => {
+  it('shows its edge in the chamber too, because it fills the tank there', () => {
+    for (const [tier, level] of [[5, 2], [6, 3]] as const) {
       const g = withAugment(plainGame(), 'pipeline', tier);
-      // Its reach would go on for 3 rows in the chamber.
+      // It gets 3 rows into the chamber.
       g.outposts.push({ x: 5, row: CEILING - 23 });
-      putInCell(g, column, row);
-      return drawn(g, 'overDark', level).filter(({ name }) => name === 'lineTo').map(({ args: [, y] }) => Number(y));
-    };
-    expect(rows(5, 2, 5, CEILING - 3)).toEqual([]);
-    expect(Math.max(...rows(6, 3, 5, CEILING - 3))).toBe(CEILING);
-    // Beside the outpost, the line shows as far down as the ceiling.
-    const beside = Math.max(...rows(5, 2, 27, CEILING - 23));
-    expect(beside).toBeGreaterThan(CEILING - 2);
-    expect(beside).toBeLessThanOrEqual(CEILING);
+      putInCell(g, 5, CEILING + 1);
+      const rows = drawn(g, 'overDark', level).filter(({ name }) => name === 'lineTo').map(({ args: [, y] }) => Number(y));
+      expect(Math.max(...rows), `tier ${tier}`).toBeCloseTo(CEILING + 3, 1);
+    }
   });
 
   it('shows one edge below everything at tier 6, which is lowest under the outpost', () => {
