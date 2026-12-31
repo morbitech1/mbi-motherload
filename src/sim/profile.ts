@@ -1,9 +1,10 @@
 import { ACHIEVEMENT_IDS, type AchievementId } from '../data/achievements';
+import { AUGMENT_IDS, OPENED_BY, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, bossPay, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, winsInTurn, type BossKind } from '../data/bosses';
 import { STONE_FINISH } from '../data/finish';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
-import { newAugments } from './augments';
+import { newAugments, rulesOf } from './augments';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import { createGame, hasWon, keptEchoes, type Game } from './state';
 import { pick } from '../util';
@@ -51,11 +52,16 @@ export interface Profile {
   readonly relicsFound: readonly number[];
   /** The driver wants the paint back in place of the stone finish. */
   readonly wantsPaint: boolean;
+  /** Augments that the driver has opened with echoes. The ones that bosses open follow from `bosses`. */
+  readonly boughtAugments: readonly AugmentId[];
+  /** The augment that last came along to a run, or null if none ever did. */
+  readonly lastBrought: AugmentId | null;
 }
 
-const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bosses: eachBoss(() => ({ wins: 0, strengths: 0 })), bossesBeaten: 0, lastMap: null, lastStrengths: eachBoss(() => 0), endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [], wantsPaint: false };
+const EMPTY: Profile = { echoes: 0, perks: NO_PERKS, runsEnded: 0, bosses: eachBoss(() => ({ wins: 0, strengths: 0 })), bossesBeaten: 0, lastMap: null, lastStrengths: eachBoss(() => 0), endedSeeds: [], achievements: {}, oresSold: [], relicsFound: [], wantsPaint: false, boughtAugments: [], lastBrought: null };
 
 const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n) => typeof n === 'number') : []);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []);
 
 const kinds = (v: unknown, length: number): number[] =>
   Array.from({ length }, (_, i) => i).filter((i) => Array.isArray(v) && v.includes(i));
@@ -173,6 +179,8 @@ export function loadProfile(store: SaveStore): Profile {
     oresSold: kinds(data['oresSold'], ORES.length),
     relicsFound: kinds(data['relicsFound'], RELICS.length),
     wantsPaint: data['wantsPaint'] === true,
+    boughtAugments: AUGMENT_IDS.filter((id) => OPENED_BY[id].by === 'echoes' && strings(data['boughtAugments']).includes(id)),
+    lastBrought: AUGMENT_IDS.find((id) => id === data['lastBrought']) ?? null,
   };
 }
 
@@ -189,6 +197,7 @@ export function saveProfile(store: SaveStore, profile: Omit<Profile, 'bossesBeat
   const levels = others('perks');
   const perks = { ...levels, ...profile.perks };
   for (const id of PERK_IDS) perks[id] = Math.max(perks[id], count(levels[id]));
+  const bought = new Set<string>([...profile.boughtAugments, ...strings(data?.['boughtAugments'])]);
   try {
     const old = store.getItem(KEY);
     if (!data && old !== null) store.setItem(UNREADABLE_KEY, old);
@@ -203,6 +212,9 @@ export function saveProfile(store: SaveStore, profile: Omit<Profile, 'bossesBeat
       achievements: { ...others('achievements'), ...profile.achievements },
       oresSold: [...profile.oresSold, ...numbers(data?.['oresSold']).filter((i) => i >= ORES.length)],
       relicsFound: [...profile.relicsFound, ...numbers(data?.['relicsFound']).filter((i) => i >= RELICS.length)],
+      // Nothing about augments is in the profile of a driver who has none.
+      boughtAugments: bought.size > 0 ? [...bought] : undefined,
+      lastBrought: profile.lastBrought ?? data?.['lastBrought'] ?? undefined,
     }));
     return true;
   } catch {
@@ -242,6 +254,42 @@ export function buyPerk(store: SaveStore, id: PerkId): boolean {
   });
 }
 
+export function isAugmentOpen({ bosses, boughtAugments }: Profile, id: AugmentId): boolean {
+  const opening = OPENED_BY[id];
+  switch (opening.by) {
+    case 'start': return true;
+    case 'echoes': return boughtAugments.includes(id);
+    case 'boss': return bosses[opening.boss].wins > 0;
+    default: {
+      const _exhaustive: never = opening;
+      return _exhaustive;
+    }
+  }
+}
+
+export const openAugments = (profile: Profile): readonly AugmentId[] => AUGMENT_IDS.filter((id) => isAugmentOpen(profile, id));
+
+/** What it costs to open this augment, or null if it is open or if no echoes open it. */
+export function augmentPrice(profile: Profile, id: AugmentId): number | null {
+  const opening = OPENED_BY[id];
+  return opening.by === 'echoes' && !isAugmentOpen(profile, id) ? opening.price : null;
+}
+
+/** Opens an augment for every run that starts from now on. */
+export function buyAugment(store: SaveStore, id: AugmentId): boolean {
+  const profile = loadProfile(store);
+  const price = augmentPrice(profile, id);
+  if (price === null || profile.echoes < price) return false;
+  return saveProfile(store, { ...profile, echoes: profile.echoes - price, boughtAugments: [...profile.boughtAugments, id] });
+}
+
+/**
+ * The augments that can come along to the next run. There are none for the first run of a driver. As for the achievements,
+ * a run counts once it has ended. A win proves one too, because the count can be younger than that.
+ */
+export const bringable = (profile: Profile): readonly AugmentId[] =>
+  (profile.runsEnded > 0 || BOSS_KINDS.some((kind) => profile.bosses[kind].wins > 0) ? openAugments(profile).filter((id) => rulesOf(id).built > 0) : []);
+
 function savedSeed(store: SaveStore): number | null {
   const result = loadGame(store);
   return result.kind === 'loaded' ? result.game.seed : null;
@@ -272,10 +320,14 @@ export function withWin(profile: Profile, g: Game): Profile {
   return { ...profile, bosses, bossesBeaten: countBeaten(bosses) };
 }
 
-/** A new run on this map, with the boss as strong as the driver wants it. With augments, all of them are open for now. */
-export function newRun(seed: number, { perks, bossesBeaten }: Profile, map: BossKind, strength: number, hasAugments = false): Game {
+/**
+ * A new run on this map, with the boss as strong as the driver wants it. With augments, it has the ones that are open now, and
+ * `brought` is on its part, if it can come along.
+ */
+export function newRun(seed: number, profile: Profile, map: BossKind, strength: number, hasAugments = false, brought: AugmentId | null = null): Game {
+  const { perks, bossesBeaten } = profile;
   const g = createGame(seed, perks, numberOf(map, strength), BOSS_KINDS.length, { beatenBefore: bossesBeaten, bossPay: bossPay(map, strength) });
-  if (hasAugments) g.augments = newAugments();
+  if (hasAugments) g.augments = newAugments(openAugments(profile), brought && bringable(profile).includes(brought) ? brought : null);
   return g;
 }
 
