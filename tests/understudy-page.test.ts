@@ -192,7 +192,7 @@ describe('the words of the radio, by touch', () => {
 describe('what a turn changes in this fight', () => {
   const message = (): string => (find('#toast').hidden ? '' : find('#toast').textContent);
   beforeEach(silence);
-  const RUN_OUT = 'In this fight, you can turn over again after 8 seconds.';
+  const RUN_OUT = 'In this fight, you can turn over again after at most 8 seconds.';
 
   it.each([
     ['keys', [], 'You are upside down. Down slams toward the ceiling. To fly away from it, press Up.'],

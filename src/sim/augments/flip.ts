@@ -22,13 +22,10 @@ const REST = [FLIP.wait, FLIP.wait, 10, 2] as const;
 const SHOWS = 2.6;
 const TELLS = 2;
 
-/**
- * How strong it is here. The shaft over a chamber is as good as the chamber while the boss is awake. Or a rig could go up
- * there for a longer turn and a shorter wait. After a win no key works, so a turn needs its end then too.
- */
+/** How strong it is now. After a win no key works, so a turn needs its end then, as at tier 3. */
 export const flipLevel = (g: Game): AugmentLevel => {
   const level = levelOf(g, 'flip');
-  return level > 1 && g.boss.mode !== 'asleep' ? 1 : level;
+  return level > 1 && g.boss.mode === 'fallen' ? 1 : level;
 };
 
 // Everything that has to know these numbers asks here: the rules, the saves, and the screen.

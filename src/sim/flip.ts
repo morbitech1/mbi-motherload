@@ -18,8 +18,8 @@ export const isOwnTurn = ({ flip }: Pick<Game, 'flip'>): boolean => flip.pull < 
 /** Which way this charge falls. One that lies on something holds on to that. */
 export const pullOn = ({ flip }: Pick<Game, 'flip'>, { on }: Charge): Pull => on ?? flip.pull;
 
-/** Seconds from the end of a turn to the next time. Everything that needs this asks here, so a boss can change it. */
-export const flipWait = (g: Game): number => (g.boss.kind === 'understudy' && g.boss.mode === 'fighting' ? UNDERSTUDY.flipWait : flipRest(g));
+/** Seconds from the end of a turn to the next time. Everything that needs this asks here, so a boss can make it shorter. */
+export const flipWait = (g: Game): number => (g.boss.kind === 'understudy' && g.boss.mode === 'fighting' ? Math.min(UNDERSTUDY.flipWait, flipRest(g)) : flipRest(g));
 
 /** What a turn of the driver begins with. One without an end stays near the top of this, so that `left` is always a number that a save can hold. */
 export const wholeTurn = (g: Game): number => flipSeconds(g) ?? FLIP.longest;
@@ -74,7 +74,7 @@ function problem(g: Game): string | null {
   return isTooLittle ? 'Not enough fuel to turn over' : null;
 }
 
-/** Whether the rig has come to a place where a turn is shorter or the wait is another one, such as a chamber, since the last step. */
+/** Whether a turn is shorter now or the wait is another one than at the last step, because a fight has begun or is won. */
 const isElsewhere = (g: Game): boolean => g.augments !== null && (g.flip.wait !== flipWait(g) || g.flip.left > wholeTurn(g));
 
 /**
@@ -151,7 +151,7 @@ function timeLeft(g: Game, left: number): number {
 /** Lets the time run, and turns gravity over when the driver, a boss, or the time wants that. */
 export function stepFlip(g: Game, dt: number): void {
   const { flip, rig } = g;
-  // A turn that comes to a chamber gets the time that it has there. It has not begun just now, so the next press is no double press.
+  // A turn that goes on after a win gets the time that it has then. It has not begun just now, so the next press is no double press.
   const before = isOwnTurn(g) && isElsewhere(g) ? Math.min(flip.left, wholeTurn(g) - FLIP.sure) : flip.left;
   if (isOwnTurn(g)) flip.wait = flipWait(g);
   else if (flip.wait > 0) {
