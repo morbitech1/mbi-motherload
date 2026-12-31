@@ -98,8 +98,9 @@ export function readyCut(g: Game, { left, right, down }: Controls, dt: number): 
     return;
   }
   cut.asked = Math.max(0, cut.asked - dt);
-  // While the press waits, Down can start a dig, and the press goes on into it.
-  if (state && down) state.down = pull;
+  // While the press waits, Down can start a dig, and the press goes on into it. The last way that the driver holds counts.
+  if (state && left !== right) state.down = 0;
+  else if (state && down) state.down = pull;
   if (cut.wait > 0 || rig.action.kind !== 'free' || !canCut(g)) return;
   cut.asked = 0;
   // A side comes first, so a driver who has pressed during a dig can still turn to it. If gravity has turned since the press,

@@ -155,6 +155,28 @@ describe('Short cut straight down', () => {
     }
   });
 
+  it('gives way to a side that the driver holds later, while the press still waits', () => {
+    const g = ready(5);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    askCut(g);
+    until(g, () => g.rig.action.kind === 'free');
+    g.cut.wait = 0.3;
+    run(g, 2 * DT, { right: true });
+    until(g, () => isCharging(g));
+    expect(g.rig.action).toMatchObject({ dir: 1 });
+  });
+
+  it('comes from a press while the rig digs to its feet, also while gravity is turned', () => {
+    const g = withAugment(ready(5), 'flip', 3);
+    askFlip(g);
+    until(g, () => g.flip.pull < 0 && g.rig.grounded);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    askCut(g);
+    until(g, () => isCharging(g));
+    finish(g);
+    expect([g.rig.x, opened(g, 0, -1), opened(g, 1, 0), opened(g, 0, 1)]).toEqual([X + 0.5, 7, 0, 0]);
+  });
+
   it('does not come from a press before a turn of gravity, because down is the other way then', () => {
     const g = withAugment(ready(5), 'flip', 3);
     askFlip(g);
