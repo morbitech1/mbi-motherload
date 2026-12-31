@@ -48,8 +48,9 @@ export const LIVING_LOOK: AugmentLook<LivingCue> = {
     switch (cue.kind) {
       case 'healed':
         fx.burst(x, y, 5 + Math.ceil(cue.hull) * 3, SAP, 1.8, { gravity: -2, life: 0.6 });
-        // The ore has a label of its own, right over its cell. A repair of less than one hull is not worth reading.
-        if (cue.hull >= 0.5) fx.label(x, y + 0.6, `+${formatInt(cue.hull)} hull`, '#a8f08c', 1, 1);
+        // Below the label of the ore, because a blast brings many at once, and all of them at the rig would hide it. A repair of
+        // less than half a hull is not worth reading.
+        if (cue.hull >= 0.5) fx.label(cue.x + 0.5, cue.y + 0.5, `+${formatInt(cue.hull)} hull`, '#a8f08c', 1, 1);
         return;
       case 'escaped':
         fx.burst(cue.x, cue.y, 60, ['#4a4356', '#c9b9cf', '#8f7d98', '#1f5c3a'], 7, { gravity: 12, life: 1.1, size: 0.12 });

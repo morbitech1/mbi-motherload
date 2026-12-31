@@ -105,6 +105,7 @@ describe('Living hull', () => {
     it('does it once in each trip, and has its old size again in town', () => {
       const g = grower(6);
       damageRig(g, 1e6, 'magma');
+      g.events.length = 0;
       const events = [...comeHome(g), ...run(g, 2 * DT)];
       expect(cuesOf(events)).toEqual([{ kind: 'grown' }]);
       expect(isSmall(g)).toBe(false);

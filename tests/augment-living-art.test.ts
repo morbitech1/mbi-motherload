@@ -64,9 +64,11 @@ describe('Living hull on the rig', () => {
     const fx = new Effects();
     const label = vi.spyOn(fx, 'label');
     const cues: readonly LivingCue[] = [
-      { kind: 'healed', hull: 3, x: X, y: Y }, { kind: 'healed', hull: 0.2, x: X, y: Y }, { kind: 'escaped', x: X, y: Y }, { kind: 'grown' },
+      { kind: 'healed', hull: 3, x: X + 3, y: Y }, { kind: 'healed', hull: 0.2, x: X, y: Y }, { kind: 'escaped', x: X, y: Y }, { kind: 'grown' },
     ];
     for (const cue of cues) LIVING_LOOK.cue?.(fx, grower(), cue);
     expect(label.mock.calls.map(([, , text]) => text)).toEqual(['+3 hull', 'A smaller rig escapes the wreck', 'The hull has grown back']);
+    // At the ore, or the labels of a blast would lie over the rig.
+    expect(label.mock.calls[0]?.slice(0, 2)).toEqual([X + 3.5, Y + 0.5]);
   });
 });
