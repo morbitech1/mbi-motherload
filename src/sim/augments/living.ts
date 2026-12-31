@@ -9,8 +9,8 @@ const REPAIRS = { 1: 1, 2: 3, 3: 3 } as const satisfies Readonly<Record<ActiveLe
 export const LEFT_OVER = 0.4;
 
 export type LivingCue =
-  /** Ore from this cell has repaired so much hull, together with all other ore that came at the same time. */
-  | { readonly kind: 'healed'; hull: number; readonly x: number; readonly y: number }
+  /** So much hull is repaired, by all of the ore that came at the same time. */
+  | { readonly kind: 'healed'; hull: number }
   /** The smaller rig gets away from here. */
   | { readonly kind: 'escaped'; readonly x: number; readonly y: number }
   /** It has its old size again. */
@@ -24,7 +24,7 @@ export interface LivingState {
 /** Whether the rig is the smaller one now. The drawing asks this. */
 export const isSmall = (g: Game): boolean => stateOf(g, 'living').escaped;
 
-function heal(g: Game, level: ActiveLevel, x: number, y: number): void {
+function heal(g: Game, level: ActiveLevel): void {
   const { rig } = g;
   const hull = Math.min(REPAIRS[level], maxHull(g) - rig.hull);
   if (hull <= 0) return;
@@ -35,7 +35,7 @@ function heal(g: Game, level: ActiveLevel, x: number, y: number): void {
     event.cue.hull += hull;
     return;
   }
-  g.events.push({ kind: 'augment', id: 'living', cue: { kind: 'healed', hull, x, y } });
+  g.events.push({ kind: 'augment', id: 'living', cue: { kind: 'healed', hull } });
 }
 
 /** Once in each trip, up to its last landing. A rig that is home already does not escape, or a driver could wreck it there for a cheap repair. All of the ore comes along. */

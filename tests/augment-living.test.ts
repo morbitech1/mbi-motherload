@@ -37,7 +37,7 @@ describe('Living hull', () => {
   it.each([[3, 1], [4, 1], [5, 3], [6, 3]])('repairs the hull with each ore: at tier %i by %i', (tier, hull) => {
     const g = grower(tier);
     g.rig.hull = 10;
-    expect(cuesOf(mine(g))).toEqual([{ kind: 'healed', hull, x: X, y: Y + 1 }]);
+    expect(cuesOf(mine(g))).toEqual([{ kind: 'healed', hull }]);
     expect(g.rig.hull).toBe(10 + hull);
     mine(g);
     expect(g.rig.hull).toBe(10 + 2 * hull);
@@ -57,7 +57,7 @@ describe('Living hull', () => {
   it('stops at a full hull, and says nothing then', () => {
     const g = grower(5);
     g.rig.hull = maxHull(g) - 0.5;
-    expect(cuesOf(mine(g))).toEqual([{ kind: 'healed', hull: 0.5, x: X, y: Y + 1 }]);
+    expect(cuesOf(mine(g))).toEqual([{ kind: 'healed', hull: 0.5 }]);
     expect(g.rig.hull).toBe(maxHull(g));
     expect(cuesOf(mine(g))).toEqual([]);
     expect(g.rig.hull).toBe(maxHull(g));
@@ -76,7 +76,7 @@ describe('Living hull', () => {
     g.rig.hull = 100;
     for (const x of [X - 2, X + 1, X + 3]) setCell(g.world, x, Y, oreCell(0));
     damageRig(g, 1, 'gas');
-    expect([g.cargo[0], cuesOf(g.events)]).toEqual([3, [{ kind: 'healed', hull: 9, x: X - 2, y: Y }]]);
+    expect([g.cargo[0], cuesOf(g.events)]).toEqual([3, [{ kind: 'healed', hull: 9 }]]);
   });
 
   describe('at tier 6', () => {
@@ -168,7 +168,7 @@ describe('Living hull', () => {
   });
 
   it('has a sound for each thing that happens', () => {
-    const sounds = ([{ kind: 'healed', hull: 1, x: X, y: Y }, { kind: 'healed', hull: 3, x: X, y: Y }, { kind: 'escaped', x: X, y: Y }, { kind: 'grown' }] as const).map((cue) => {
+    const sounds = ([{ kind: 'healed', hull: 1 }, { kind: 'healed', hull: 3 }, { kind: 'escaped', x: X, y: Y }, { kind: 'grown' }] as const).map((cue) => {
       const sound = { tone: vi.fn(), hiss: vi.fn(), ring: vi.fn() };
       LIVING_SOUND(sound, cue, plainGame());
       expect(sound.tone).toHaveBeenCalled();
