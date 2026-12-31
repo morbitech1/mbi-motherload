@@ -4,7 +4,7 @@ import { PIPELINE_SOUND } from '../src/audio/augments/pipeline';
 import type { ActiveLevel } from '../src/data/augments';
 import { PIPELINE_LOOK } from '../src/render/augments/pipeline';
 import { Effects } from '../src/render/fx';
-import { PIPELINE } from '../src/sim/augments/pipeline';
+import { PIPELINE, reachOf } from '../src/sim/augments/pipeline';
 import { maxFuel, type Game } from '../src/sim/state';
 import { DT, plainGame, putInCell, run, withAugment } from './helpers';
 import { makeContext, recordDrawing, type Call } from './recorder';
@@ -52,10 +52,26 @@ describe('the Pipeline on the screen', () => {
     expect(edge(PIPELINE.tiles[1])).toBeGreaterThan(edge(PIPELINE.tiles[1] + 5));
   });
 
+  it('shows no edge where another outpost or the town still reaches', () => {
+    const ends = [[X, 20], [X, ROW], [X, ROW + 32]] as const;
+    for (const row of [22, 40, ROW - 24, ROW + 16, ROW + 56]) {
+      const g = plumber(0, 5);
+      for (const [x, y] of ends) if (y !== ROW) g.outposts.push({ x, row: y });
+      putInCell(g, X, row);
+      const line = drawn(g, 'overDark', 2).filter(({ name }) => name === 'lineTo');
+      for (const { args: [x, y] } of line) {
+        const tiles = Math.min(Number(y), ...ends.map(([endX, endY]) => Math.hypot(Number(x) - endX - 0.5, Number(y) - endY - 0.5)));
+        expect(tiles, `row ${row}: ${Number(x)}, ${Number(y)}`).toBeGreaterThan(reachOf(2) - 0.1);
+      }
+      // The rows 176 and 256 are at the outer edge of all of them.
+      expect(line.length > 0, `row ${row}`).toBe(row === 40 || row === ROW - 24 || row === ROW + 56);
+    }
+  });
+
   it('shows one edge below everything at tier 6, which is lowest under the outpost', () => {
     const line = drawn(plumber(20, 6), 'overDark', 3).filter(({ name }) => name === 'lineTo').map(({ args: [x, y] }) => [Number(x), Number(y)] as const);
     const lowest = Math.max(...line.map(([, y]) => y));
-    expect(lowest).toBeCloseTo(ROW + 0.5 + PIPELINE.tiles[3], 0);
+    expect(lowest).toBeCloseTo(ROW + 0.5 + reachOf(3), 0);
     expect(line.filter(([, y]) => y === lowest).every(([x]) => Math.abs(x - X) <= 1)).toBe(true);
     for (const [, y] of line) expect(y).toBeGreaterThanOrEqual(ROW + 0.5);
   });

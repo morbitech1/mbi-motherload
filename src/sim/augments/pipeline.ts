@@ -4,12 +4,12 @@ import { stateOf } from './level';
 import type { AugmentRules } from './rules';
 
 export const PIPELINE = {
-  /** How far the line reaches from its end, in tiles. At tier 6 it also reaches everything above the deepest outpost. */
+  /** How many tiles from its end the line reaches. At tier 6 it also reaches everything above the deepest outpost. */
   tiles: { 1: 10, 2: 25, 3: 25 },
   /** The share of the tank that it fills in a second. */
   fill: 0.25,
   /** The line lets go this much further away than where it takes hold, or a rig at the edge would hear it again and again. */
-  slack: 0.5,
+  slack: 0.4,
   /** The player hears that the tank is full again if it had less than this share. */
   low: 0.9,
 } as const;
@@ -28,6 +28,9 @@ export interface PipelineState {
   wasLow: boolean;
 }
 
+/** How far the middle of the rig can be from the end of the line. A rig in the last tile stands a bit lower than the middle of it. */
+export const reachOf = (level: ActiveLevel): number => PIPELINE.tiles[level] + 0.5;
+
 /** Where a line begins: at an outpost, or in town, which is as wide as the map. */
 export interface LineEnd { readonly x: number; readonly y: number; readonly isTown: boolean }
 
@@ -45,7 +48,7 @@ export const closestEnd = (g: Game): LineEnd => lineEnds(g).reduce((best, end) =
 
 /** How many tiles the rig is outside of what the line reaches. Inside, it is 0. */
 function tilesOutside(g: Game, level: ActiveLevel): number {
-  const outside = Math.max(0, tilesTo(g, closestEnd(g)) - PIPELINE.tiles[level]);
+  const outside = Math.max(0, tilesTo(g, closestEnd(g)) - reachOf(level));
   // The rig can stand on the floor of the outpost, a bit lower than the middle of it.
   return level === 3 ? Math.min(outside, Math.max(0, g.rig.y - lowestEnd(g).y - 0.5)) : outside;
 }
@@ -55,15 +58,14 @@ export const isInReach = (g: Game, level: ActiveLevel): boolean => tilesOutside(
 function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {
   const { rig } = g;
   const s = stateOf(g, 'pipeline');
-  const outside = tilesOutside(g, level);
-  const isLinked = outside <= (s.isLinked ? PIPELINE.slack : 0);
+  const isLinked = tilesOutside(g, level) <= (s.isLinked ? PIPELINE.slack : 0);
   if (isLinked !== s.isLinked) {
     s.isLinked = isLinked;
     g.events.push({ kind: 'augment', id: 'pipeline', cue: { kind: isLinked ? 'linked' : 'left' } });
   }
   const full = maxFuel(g);
   if (rig.fuel < full * PIPELINE.low) s.wasLow = true;
-  if (outside > 0) return;
+  if (!isLinked) return;
   rig.fuel = Math.min(full, rig.fuel + full * PIPELINE.fill * dt);
   if (rig.fuel < full || !s.wasLow) return;
   s.wasLow = false;
@@ -73,7 +75,7 @@ function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {
 export const PIPELINE_RULES: AugmentRules<PipelineState> = {
   name: 'Pipeline',
   blurb: 'A line from town and from each outpost fills your tank through solid ground. The fuel is free.',
-  levels: ['Within 10 tiles of an outpost or of town', 'Within 25 tiles of an outpost or of town', 'Anywhere above your deepest outpost'],
+  levels: ['Within 10 tiles of an outpost or of town', 'Within 25 tiles of an outpost or of town', 'Anywhere above your deepest outpost, and within 25 tiles of it or of town'],
   built: 3,
   start: () => ({ isLinked: false, wasLow: false }),
   read(value) {

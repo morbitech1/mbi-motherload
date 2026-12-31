@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { OUTPOST } from '../src/data/outposts';
 import { CEILING } from '../src/sim/arena';
 import { stateOf } from '../src/sim/augments/level';
-import { closestEnd, lowestEnd, PIPELINE, PIPELINE_RULES, type PipelineCue } from '../src/sim/augments/pipeline';
+import { closestEnd, lowestEnd, PIPELINE, PIPELINE_RULES, reachOf, type PipelineCue } from '../src/sim/augments/pipeline';
 import { loadGame, saveGame } from '../src/sim/save';
 import { maxFuel, type Game, type GameEvent } from '../src/sim/state';
 import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
@@ -31,6 +32,23 @@ const cues = (events: readonly GameEvent[]): PipelineCue['kind'][] =>
 describe('where the Pipeline reaches', () => {
   it('has all of its levels', () => {
     expect(PIPELINE_RULES.built).toBe(3);
+  });
+
+  it('includes the last tile, and always fills while it says that it has the rig', () => {
+    for (const [tier, tiles] of [[3, 10], [5, 25]] as const) {
+      const g = plumber(tier, [[5, ROW]]);
+      for (const [x, y] of [[0, tiles], [tiles, 0], [0, -tiles]] as const) expect(fills(g, 5 + x, ROW + y), `tier ${tier}: ${x}, ${y}`).toBe(true);
+      for (const [x, y] of [[0, tiles + 1], [tiles + 1, 0], [0, -tiles - 1]] as const) expect(fills(g, 5 + x, ROW + y), `tier ${tier}: ${x}, ${y}`).toBe(false);
+      // Out of the last tile bit by bit, from inside.
+      putInCell(g, 5, ROW);
+      run(g, 0.1);
+      for (let out = tiles - 0.5; out < tiles + 1.5; out += 0.05) {
+        Object.assign(g.rig, { x: 5.5 + out, y: ROW + 0.5, vx: 0, vy: 0, fuel: 5 });
+        run(g, DT / 2);
+        expect(g.rig.fuel > 5, `${out.toFixed(2)} tiles away`).toBe(stateOf(g, 'pipeline').isLinked);
+      }
+      expect(stateOf(g, 'pipeline').isLinked).toBe(false);
+    }
   });
 
   it('is within 10 tiles of an outpost at tier 3, in every direction', () => {
@@ -73,6 +91,10 @@ describe('where the Pipeline reaches', () => {
       expect(fills(g, X, CEILING + 3), `tier ${tier}`).toBe(true);
       expect(fills(g, X, CEILING + 7), `tier ${tier}`).toBe(false);
     }
+  });
+
+  it('never gets into a chamber from the lowest row where an outpost can stand', () => {
+    for (const tier of [3, 5, 6]) expect(fills(plumber(tier, [[X, OUTPOST.maxRow]], bossAt('listener')), X, CEILING), `tier ${tier}`).toBe(false);
   });
 
   it('comes from the end that is closest', () => {
@@ -133,13 +155,13 @@ describe('what the Pipeline says', () => {
 
   it('is nothing more while the rig moves about at the edge', () => {
     const g = plumber(3);
-    const at = (tiles: number): PipelineCue['kind'][] => {
-      Object.assign(g.rig, { x: X + 0.5, y: ROW + 0.5 + tiles, vx: 0, vy: 0 });
+    const at = (past: number): PipelineCue['kind'][] => {
+      Object.assign(g.rig, { x: X + 0.5, y: ROW + 0.5 + reachOf(1) + past, vx: 0, vy: 0 });
       return cues(run(g, DT));
     };
-    expect(at(PIPELINE.tiles[1] - 0.1)).toEqual(['linked']);
-    for (let i = 0; i < 5; i++) expect([...at(PIPELINE.tiles[1] + 0.3), ...at(PIPELINE.tiles[1] - 0.1)]).toEqual([]);
-    expect(at(PIPELINE.tiles[1] + PIPELINE.slack + 0.2)).toEqual(['left']);
+    expect(at(-0.1)).toEqual(['linked']);
+    for (let i = 0; i < 5; i++) expect([...at(0.3), ...at(-0.1)]).toEqual([]);
+    expect(at(PIPELINE.slack + 0.2)).toEqual(['left']);
   });
 
   it('is once that the tank is full, and only after it was low', () => {

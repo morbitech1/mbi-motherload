@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, TOWN_RESERVE, WORLD } from '../src/config';
+import { perkValue } from '../src/data/perks';
 import { CEILING, isInArena } from '../src/sim/arena';
 import { stateOf } from '../src/sim/augments/level';
 import { ROCKET, ROCKET_RULES, type Flight, type RocketCue } from '../src/sim/augments/rocket';
@@ -151,6 +152,15 @@ describe('how far the Rocket goes', () => {
     for (let y = 0; y < Y; y++) for (const x of [X - 1, X + 1]) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.soil);
   });
 
+  it('burns ground away at tier 6, which counts for no job of the drill', () => {
+    const g = pilot(6);
+    setCell(g.world, X, 60, rockCell(0));
+    const { trip: { tiles }, stats: { tilesDug } } = g;
+    launch(g);
+    flyOn(g);
+    expect([g.rocksCut[0] ?? 0, g.trip.tiles, g.stats.tilesDug]).toEqual([0, tiles, tilesDug]);
+  });
+
   it('burns up magma and gas without harm', () => {
     const g = pilot(6);
     setCell(g.world, X, 60, CELL.magma);
@@ -218,12 +228,28 @@ describe('when the Rocket launches', () => {
     expect(cues(seen)).toEqual([]);
   });
 
-  it('is not a hop to the side with the keys, but a thumb that points a bit aside counts', () => {
-    expect(twice(pilot(3, { top: 10 }), { right: true })).toEqual([]);
-    expect(twice(pilot(3, { top: 10 }), { left: true })).toEqual([]);
+  it('is not a hop to the side, with the keys or by touch', () => {
+    for (const keys of [{ right: true }, { left: true }, { right: true, byScreen: true }]) {
+      expect(twice(pilot(3, { top: 10 }), keys), JSON.stringify(keys)).toEqual([]);
+    }
     const g = pilot(3, { top: 10 });
-    const thumb = { up: true, right: true, byScreen: true };
-    expect(cues([...run(g, 0.08, thumb), ...run(g, 0.08), ...run(g, 0.08, thumb), ...run(g, DT)])).toEqual([{ kind: 'launch' }]);
+    const aside = { up: true, right: true, byScreen: true };
+    expect(cues([...run(g, 0.08, aside), ...run(g, 0.08), ...run(g, 0.08, aside), ...run(g, DT)])).toEqual([]);
+  });
+
+  it('needs a rig that stands still, and not one that just drove', () => {
+    const g = pilot(3, { top: 10 });
+    for (let x = X; x <= X + 6; x++) setCell(g.world, x, Y, CELL.empty);
+    run(g, 0.5, { right: true });
+    expect(twice(g)).toEqual([]);
+    run(g, 0.5);
+    for (let y = 10; y < Y; y++) setCell(g.world, Math.floor(g.rig.x), y, CELL.empty);
+    run(g, 0.4);
+    expect(twice(g)).toEqual([{ kind: 'launch' }]);
+  });
+
+  it('takes the shortest break between two presses, as two quick clicks of the mouse have', () => {
+    expect(twice(pilot(3, { top: 10 }), { byScreen: true }, DT / 2)).toEqual([{ kind: 'launch' }]);
   });
 
   it('waits for the end of a dig', () => {
@@ -262,6 +288,20 @@ describe('what ends a flight', () => {
     expect(g.rig.vy).toBeLessThan(-20);
     expect(cues(run(g, 0.5, { down: true }))).toEqual([{ kind: 'over', isHome: false }]);
     expect(g.rig.y).toBeGreaterThan(Y - 20);
+  });
+
+  it('is a finger that holds below the rig, but no tap there, no pinch, and not the finger that launched it', () => {
+    const [above, below] = [{ up: true, byScreen: true }, { byScreen: true }];
+    const g = pilot(5);
+    openRows(g, 0, Y);
+    launch(g);
+    run(g, 0.1, above);
+    // The rig flies past the finger, which is below it then.
+    expect(cues(run(g, ROCKET.hold + 0.2, below))).toEqual([]);
+    run(g, 0.05);
+    for (let i = 0; i < 3; i++) expect(cues([...run(g, ROCKET.hold - 0.05, below), ...run(g, 0.05)])).toEqual([]);
+    expect(cues(run(g, ROCKET.hold + 0.4, below))).toEqual([{ kind: 'over', isHome: false }]);
+    expect(g.rig.y).toBeGreaterThan(0);
   });
 
   it('is a hit, and the rig is slow enough then to hit its head', () => {
@@ -313,6 +353,35 @@ describe('what the Rocket costs', () => {
     }
   });
 
+  it('is nearly nothing on a way that leads down, as in a fall', () => {
+    const used = (down: number): number => {
+      const g = pilot(5, { top: 40 });
+      for (let x = X; x <= X + 8; x++) setCell(g.world, x, x <= X + 4 ? 40 : 40 + down, CELL.empty);
+      openRows(g, 40, 41 + down, X + 4);
+      openRows(g, 0, 41 + down, X + 8);
+      const { fuel } = g.rig;
+      launch(g);
+      flyOn(g);
+      expect(g.rig.y).toBeLessThan(0);
+      return fuel - g.rig.fuel;
+    };
+    // The longer way has 25 rows more down and 25 more up. Only the ones up cost as much as the 90 rows of the short way.
+    const short = used(0);
+    expect(used(25) - short).toBeLessThan((short / 90) * 25 * 1.2);
+  });
+
+  it('is less with the permanent upgrade for fuel', () => {
+    const used = (level: number): number => {
+      const g = pilot(5, { top: 0 });
+      Object.assign(g, { perks: { ...g.perks, fuel: level } });
+      const { fuel } = g.rig;
+      launch(g);
+      flyOn(g);
+      return (fuel - g.rig.fuel) / (1 - perkValue(g.perks, 'fuel'));
+    };
+    expect(used(1)).toBeCloseTo(used(0), 1);
+  });
+
   it('leaves the last fuel for town, as the thrusters do', () => {
     const g = pilot(3, { top: 0, y: TOWN_RESERVE.rows - 1 });
     g.rig.fuel = TOWN_RESERVE.liters;
@@ -340,6 +409,39 @@ describe('the Rocket in the chamber of a boss', () => {
       flyOn(g);
       expect(g.rig.y).toBeCloseTo(CEILING + 0.5, 1);
     }
+  });
+
+  it('never leaves it with quick taps either, which can begin in a flight and end after it', () => {
+    for (const kind of ['keeper', 'listener'] as const) {
+      for (const tier of [3, 6]) {
+        for (const between of [0.07, 0.1, 0.13, 0.14, 0.15, 0.16, 0.2]) {
+          for (const press of [0.07, 0.1]) {
+            const g = pilot(tier, { bossNumber: bossAt(kind) });
+            openRows(g, CEILING - 60, CEILING + WORLD.chamberRows);
+            Object.assign(g.rig, { x: X + 0.5, y: CEILING + 10, vx: 0, vy: 0, hull: 1e9 });
+            run(g, 2.5);
+            for (let i = 0; i < 14; i++) {
+              for (const [seconds, up] of [[press, true], [between, false]] as const) {
+                run(g, seconds, { up });
+                expect(flightOf(g) === null || isInArena(g), `${kind}, tier ${tier}, ${press} s and ${between} s`).toBe(true);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('does not launch with one press in it and one in the shaft above', () => {
+    const g = inChamber(6);
+    // It has just stood there, and is right below the ceiling now.
+    Object.assign(g.rig, { x: X + 0.5, y: CEILING + 0.3, vx: 0, vy: 0, grounded: true });
+    expect(isInArena(g)).toBe(true);
+    run(g, 0.2, { up: true });
+    expect(isInArena(g)).toBe(false);
+    run(g, DT);
+    expect(cues(run(g, 0.1, { up: true }))).toEqual([]);
+    expect(flightOf(g)).toBeNull();
   });
 
   it('is loud, so the Listener comes', () => {

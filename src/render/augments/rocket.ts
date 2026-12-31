@@ -1,7 +1,7 @@
 import { RIG } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
 import { layerAt } from '../../data/maps';
-import { ROCKET, type RocketCue } from '../../sim/augments/rocket';
+import { ROCKET, type Flight, type RocketCue } from '../../sim/augments/rocket';
 import { stateOf } from '../../sim/augments/level';
 import type { Game } from '../../sim/state';
 import { box, poly, type Ctx } from '../canvas';
@@ -13,6 +13,9 @@ const FIRE = ['#ff6a2e', '#ffb04a', '#fff0c0'] as const;
 const SMOKE = ['rgba(200,190,215,0.45)', 'rgba(120,108,130,0.45)'] as const;
 /** The two boosters, to the sides of the rig. */
 const SIDES = [-0.41, 0.41] as const;
+
+/** The flight that is on. A run that has just been won stops in the middle of it, and the rig only falls then. */
+const flightOf = (g: Game): Flight | null => (g.status.kind === 'active' ? stateOf(g, 'rocket').flight : null);
 
 /** Which way the rocket flies now, along one of the axes. */
 function heading({ rig: { vx, vy } }: Game): readonly [x: number, y: number] {
@@ -34,14 +37,14 @@ function drawFlame(ctx: Ctx, width: number, length: number, time: number): void 
 
 /** How long the flame of a booster is: a small one says that it is ready, and a larger one that it waits for the second press. */
 function flameLength(g: Game, level: ActiveLevel): number {
-  const { flight, again, asked, rest } = stateOf(g, 'rocket');
-  if (flight) return 0.7 + 0.15 * level;
+  const { again, asked, rest } = stateOf(g, 'rocket');
+  if (flightOf(g)) return 0.7 + 0.15 * level;
   if (again > 0 || asked) return 0.3;
   return g.rig.y > 0 && rest >= ROCKET.rest ? 0.1 : 0;
 }
 
 function drawBoosters(ctx: Ctx, g: Game, level: ActiveLevel, time: number): void {
-  const { flight } = stateOf(g, 'rocket');
+  const flight = flightOf(g);
   const [x, y] = heading(g);
   const length = flameLength(g, level);
   if (flight) {
@@ -76,7 +79,7 @@ function drawBoosters(ctx: Ctx, g: Game, level: ActiveLevel, time: number): void
 
 /** Light that it leaves behind on its way. */
 function drawTrail(ctx: Ctx, g: Game): void {
-  const { flight } = stateOf(g, 'rocket');
+  const flight = flightOf(g);
   if (!flight) return;
   const { rig: { x, y } } = g;
   const [toX, toY] = heading(g);
@@ -98,7 +101,7 @@ export const ROCKET_LOOK: AugmentLook<RocketCue> = {
   rig: drawBoosters,
   world: drawTrail,
   frame(fx, g, level, dt) {
-    const { flight } = stateOf(g, 'rocket');
+    const flight = flightOf(g);
     if (!flight) return;
     const { rig: { x, y } } = g;
     const [toX, toY] = heading(g);

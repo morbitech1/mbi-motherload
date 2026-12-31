@@ -29,6 +29,8 @@ export const ROCKET = {
   aside: 8,
   /** The second press has to begin so many seconds after the first one. */
   twice: 0.4,
+  /** A finger below the rig stops it after so many seconds. The two fingers of a pinch rest on the game for a bit less. */
+  hold: 0.5,
   /** The rig has to stand for so many seconds first, or short presses that brake a landing would launch it. */
   rest: 0.25,
   /** Over town, the middle of the rig stops at this row, and drops from there to the ground beside its shaft. The drop does not hurt. */
@@ -73,6 +75,10 @@ export interface Flight {
 export interface RocketState {
   isUp: boolean;
   isDown: boolean;
+  /** Seconds that a finger or the mouse has been on the game without asking for anything. Null once it has asked for something. */
+  held: number | null;
+  /** Whether the rig is in the chamber of a boss. */
+  isInside: boolean;
   /** Seconds that the rig has stood without the thrusters. It counts to `ROCKET.rest`. */
   rest: number;
   /** Seconds in which another press of Up launches the rig. */
@@ -194,29 +200,43 @@ function launch(g: Game, level: ActiveLevel, s: RocketState): void {
  */
 function goOn(g: Game, level: ActiveLevel, flight: Flight): void {
   if (level !== 1) return;
-  const { rig } = g;
   const way = wayFrom(g, level);
   const [next, old] = [way.at(-1), flight.way.at(-1)];
   if (!next || !old || next[1] > old[1] - 1) return;
   flight.way = way;
   tell(g, { kind: 'launch' });
-  makeNoise(g, 'slam', rig.x, rig.y + HH);
 }
 
 /**
  * Whether the driver has just asked for a launch: the rig stood on the ground or the rocket is on, and Up went down twice.
- * In the air without the rocket, short presses of Up only hover. A key to the side means that the driver hops over
- * something. A thumb that pushes up often points a bit to the side, so by touch that does not count.
+ * In the air without the rocket, short presses of Up only hover. A press to the side as well means that the driver hops
+ * over something. A thumb can point 25 degrees to the side before it counts as that.
  */
-function isAsked({ rig }: Game, s: RocketState, { left, right, up, byScreen = false }: Controls, dt: number): boolean {
+function isAsked({ rig }: Game, s: RocketState, { left, right, up }: Controls, dt: number): boolean {
   const isNew = up && !s.isUp;
   s.isUp = up;
   s.again = Math.max(0, s.again - dt);
   const isSecond = isNew && s.again > 0;
   if (isNew) s.again = !isSecond && (s.flight !== null || s.rest >= ROCKET.rest) ? ROCKET.twice : 0;
-  const stands = rig.action.kind === 'digging' || (rig.action.kind === 'free' && rig.grounded);
+  const stands = rig.action.kind === 'digging' || (rig.action.kind === 'free' && rig.grounded && left === right);
   s.rest = stands && !up ? Math.min(ROCKET.rest, s.rest + dt) : 0;
-  return isSecond && (byScreen || left === right);
+  return isSecond && left === right;
+}
+
+/**
+ * Whether the driver has just asked it to stop: with Down, or with a finger that holds below the rig as for a dig. In
+ * the air, such a finger asks for nothing. The one that launched the rig can end up there too, and does not count.
+ */
+function isCalledOff(s: RocketState, { left, right, up, down, byScreen = false }: Controls, dt: number): boolean {
+  const isNew = down && !s.isDown;
+  s.isDown = down;
+  if (!byScreen) s.held = 0;
+  else if (left || right || up || down) s.held = null;
+  if (!byScreen || s.held === null) return isNew;
+  s.held += dt;
+  if (s.held < ROCKET.hold) return isNew;
+  s.held = null;
+  return true;
 }
 
 /** Ends it where the rig is, because something came in between. */
@@ -237,7 +257,10 @@ function pushAside(g: Game, x: number, y: number): boolean {
   return true;
 }
 
-/** Opens the ground where the rig is and where it will be after this step. Magma and gas burn up in the flame. */
+/**
+ * Opens the ground where the rig is and where it will be after this step. All of it burns up in the flame, also magma
+ * and gas. The drill did not do that, so it counts for no job of the drill. What a driver wants to have is collected.
+ */
 function breakGround(g: Game, flight: Flight, [nextX, nextY]: Spot): void {
   const { x, y } = g.rig;
   const last = Math.floor(Math.max(y, nextY) + HH - GAP);
@@ -246,16 +269,21 @@ function breakGround(g: Game, flight: Flight, [nextX, nextY]: Spot): void {
       const { kind } = tileOf(getCell(g.world, column, row));
       if (kind === 'empty' || isHard(g, column, row)) continue;
       flight.breaks = true;
-      if (kind === 'magma' || kind === 'gas') setCell(g.world, column, row, CELL.empty);
+      const isFind = kind === 'ore' || kind === 'relic' || kind === 'echo';
+      if (!isFind) setCell(g.world, column, row, CELL.empty);
       else if (kind !== 'ore' || hasRoom(g) || !pushAside(g, column, row)) finishDig(g, column, row, true);
     }
   }
 }
 
-/** It burns what the engine would burn on the same way, and only saves time. The step of the rig already takes a part of that. */
-function burn(g: Game, { left, right, up }: Controls, across: number, rows: number, dt: number): void {
+/**
+ * It burns what the engine would burn on the same way, and only saves time. Down, a rig falls almost for free. The step
+ * of the rig already takes a part of that.
+ */
+function burn(g: Game, { left, right, up }: Controls, across: number, down: number, dt: number): void {
   const { rig } = g;
-  const way = rows * ((BURN.idle + BURN.thrust) / climbSpeed(g)) + across * ((BURN.idle + BURN.drive) / driveSpeed(g));
+  const upright = down > 0 ? down * (BURN.idle / RIG.terminalFall) : -down * ((BURN.idle + BURN.thrust) / climbSpeed(g));
+  const way = upright + across * ((BURN.idle + BURN.drive) / driveSpeed(g));
   const taken = (BURN.idle + (up ? BURN.thrust : 0) + (left !== right ? BURN.drive : 0)) * dt;
   const least = rig.y <= TOWN_RESERVE.rows ? Math.min(rig.fuel, TOWN_RESERVE.liters) : 0;
   rig.fuel = Math.max(least, rig.fuel - Math.max(0, way - taken) * (1 - perkValue(g.perks, 'fuel')));
@@ -274,7 +302,8 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
   if (!to) {
     s.flight = null;
     const isHome = rig.y < 0;
-    Object.assign(rig, { vx: 0, vy: isHome ? 0 : -ROCKET.end });
+    // At the ceiling of the chamber, the rest of its speed would carry it into the shaft above.
+    Object.assign(rig, { vx: 0, vy: isHome || isInArena(g) ? 0 : -ROCKET.end });
     endFall(rig);
     tell(g, { kind: 'over', isHome });
     return;
@@ -307,7 +336,7 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
   const [dx, dy] = isUpright ? [over, along] : [along, over];
   flight.next = [rig.x + dx, rig.y + dy];
   if (level === 3) breakGround(g, flight, flight.next);
-  burn(g, input, Math.abs(dx), Math.abs(dy), dt);
+  burn(g, input, Math.abs(dx), dy, dt);
   Object.assign(rig, { vx: dx / dt, vy: dy / dt, ...(!isUpright && { facing: dir < 0 ? -1 : 1 }) });
   flight.roar -= dt;
   if (flight.roar > 0) return;
@@ -317,8 +346,10 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
 
 function step(g: Game, level: ActiveLevel, input: Controls, dt: number): void {
   const s = stateOf(g, 'rocket');
-  const isStopped = input.down && !s.isDown;
-  s.isDown = input.down;
+  const isInside = isInArena(g);
+  // A press in the chamber and one in the shaft above it would launch the rig out of the fight.
+  if (isInside !== s.isInside) Object.assign(s, { isInside, again: 0, asked: false });
+  const isStopped = isCalledOff(s, input, dt);
   const isNew = isAsked(g, s, input, dt) && canLaunch(g);
   if (s.flight) {
     if (isNew) goOn(g, level, s.flight);
@@ -364,11 +395,12 @@ export const ROCKET_RULES: AugmentRules<RocketState> = {
   blurb: 'Stand still and press Up twice to shoot up. Down stops it. It burns as much fuel as a normal flight.',
   levels: ['150 m up an open shaft. Press Up twice on the way for 150 m more', 'All the way to town, around every bend', 'Straight to town, through solid ground'],
   built: 3,
-  start: () => ({ isUp: false, isDown: false, rest: 0, again: 0, asked: false, flight: null }),
+  start: () => ({ isUp: false, isDown: false, held: 0, isInside: false, rest: 0, again: 0, asked: false, flight: null }),
   read(value) {
     if (!isRecord(value)) throw new Error('the rocket has no state');
     return {
-      isUp: value['isUp'] === true, isDown: value['isDown'] === true,
+      isUp: value['isUp'] === true, isDown: value['isDown'] === true, isInside: value['isInside'] === true,
+      held: typeof value['held'] === 'number' ? number(value['held'], 0, ROCKET.hold) : null,
       rest: number(value['rest'], 0, ROCKET.rest), again: number(value['again'], 0, ROCKET.twice),
       asked: value['asked'] === true, flight: readFlight(value['flight']),
     };

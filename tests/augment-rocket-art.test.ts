@@ -56,6 +56,12 @@ describe('the Rocket on the rig', () => {
     expect(fire(flying())).toBeGreaterThan(waiting);
   });
 
+  it('goes out with a win in the middle of a flight', () => {
+    const g = flying();
+    g.status = { kind: 'won' };
+    expect([fire(g), drawn(g, 'world')]).toEqual([0, []]);
+  });
+
   it('has a flame that says nothing in town', () => {
     const g = pilot();
     Object.assign(g.rig, { x: X + 1.5, y: -0.36, grounded: true });

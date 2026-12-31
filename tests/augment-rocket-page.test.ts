@@ -27,11 +27,11 @@ function find(selector: string): HTMLElement {
 }
 
 type Kind = 'pointerdown' | 'pointerup';
-/** A finger on the game, 3 tiles above the rig. */
-function finger(kind: Kind): void {
+/** A finger on the game, 3 tiles above the rig or somewhere else. */
+function finger(kind: Kind, x = 0, y = -3, pointerId = 11): void {
   const rig = rigOnScreen();
-  const who = { pointerId: 11, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true };
-  find('#game').dispatchEvent(new PointerEvent(kind, { ...who, clientX: rig.x, clientY: rig.y - 3 * rig.tile }));
+  const who = { pointerId, pointerType: 'touch', isPrimary: pointerId === 11, bubbles: true, cancelable: true };
+  find('#game').dispatchEvent(new PointerEvent(kind, { ...who, clientX: rig.x + x * rig.tile, clientY: rig.y + y * rig.tile }));
 }
 /** A thumb at the upper edge of the joypad, a bit to the right as thumbs are. */
 function thumb(kind: Kind): void {
@@ -79,8 +79,42 @@ describe('the Rocket launches with Up twice', () => {
     expect(isFlying()).toBe(true);
   });
 
+  it('not with a finger that points to the upper right', () => {
+    twice(() => { finger('pointerdown', 2.5, -2.5); }, () => { finger('pointerup', 2.5, -2.5); });
+    expect(isFlying()).toBe(false);
+  });
+
   it('on the joypad', () => {
     twice(() => { thumb('pointerdown'); }, () => { thumb('pointerup'); });
     expect(isFlying()).toBe(true);
+  });
+});
+
+describe('on the way', () => {
+  const launch = (): void => {
+    // A longer flight, all the way to town.
+    withAugment(game, 'rocket', 5);
+    for (let y = 0; y < 10; y++) setCell(game.world, X, y, CELL.empty);
+    twice(() => { finger('pointerdown'); }, () => { finger('pointerup'); });
+    expect(isFlying()).toBe(true);
+  };
+
+  it('a finger that holds below the rig stops it', () => {
+    launch();
+    finger('pointerdown', 0, 4);
+    pass(1.2);
+    expect(isFlying()).toBe(false);
+    expect(game.rig.y).toBeGreaterThan(Y / 2);
+    finger('pointerup', 0, 4);
+  });
+
+  it('two fingers that pinch do not stop it', () => {
+    launch();
+    finger('pointerdown', -2, 2);
+    finger('pointerdown', 2, 2, 12);
+    pass(0.5);
+    expect(isFlying()).toBe(true);
+    finger('pointerup', -2, 2);
+    finger('pointerup', 2, 2, 12);
   });
 });

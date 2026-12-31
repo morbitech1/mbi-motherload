@@ -1,9 +1,8 @@
 import { RIG, WORLD } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
-import { closestEnd, lineEnds, lowestEnd, PIPELINE, type LineEnd, type PipelineCue } from '../../sim/augments/pipeline';
+import { closestEnd, lineEnds, lowestEnd, PIPELINE, reachOf, type LineEnd, type PipelineCue } from '../../sim/augments/pipeline';
 import { stateOf } from '../../sim/augments/level';
 import { maxFuel, type Game } from '../../sim/state';
-import { clamp } from '../../util';
 import { box, disc, type Ctx } from '../canvas';
 import type { AugmentLook } from './look';
 
@@ -18,6 +17,7 @@ const SEEN_FROM = 9;
 const DROPS = 1.4;
 /** No screen shows more of the pipe than this many tiles. */
 const LONGEST = 40;
+const COLUMNS = Array.from({ length: WORLD.width + 1 }, (_, column) => column);
 
 const isFilling = (g: Game): boolean => g.rig.fuel < maxFuel(g) * PIPELINE.low;
 
@@ -50,46 +50,65 @@ function drawPipe(ctx: Ctx, g: Game, _level: ActiveLevel, time: number): void {
   ctx.restore();
 }
 
-/** The lowest place in this column that the line reaches from one end. Null if it does not get there. */
-function lowestIn({ x, y, isTown }: LineEnd, tiles: number, column: number): number | null {
+type Point = readonly [x: number, y: number];
+
+const covers = ({ x, y, isTown }: LineEnd, tiles: number, [atX, atY]: Point): boolean =>
+  (isTown ? atY : Math.hypot(atX - x, atY - y)) < tiles - 0.01;
+
+/** The lowest place in this column that the line reaches from one end, or the surface if it does not get there. */
+function lowestIn({ x, y, isTown }: LineEnd, tiles: number, column: number): number {
   const aside = isTown ? 0 : column - x;
-  return Math.abs(aside) > tiles ? null : y + Math.sqrt(tiles ** 2 - aside ** 2);
+  return Math.abs(aside) > tiles ? 0 : y + Math.sqrt(tiles ** 2 - aside ** 2);
+}
+
+/** Everything that is this far from one end of the line: a row under the town, or a circle. */
+function around({ x, y, isTown }: LineEnd, tiles: number): readonly Point[] {
+  if (isTown) return COLUMNS.map((column) => [column, tiles]);
+  const count = Math.ceil(tiles * 8);
+  return Array.from({ length: count + 1 }, (_, i) => {
+    const angle = (i / count) * Math.PI * 2;
+    return [x + Math.cos(angle) * tiles, y + Math.sin(angle) * tiles];
+  });
+}
+
+/** Where the line ends, in pieces. A place that it still reaches from another end is no edge. */
+function edgesOf(g: Game, level: ActiveLevel): readonly (readonly Point[])[] {
+  const tiles = reachOf(level);
+  const ends = lineEnds(g);
+  if (level === 3) {
+    const { y, isTown } = lowestEnd(g);
+    return [COLUMNS.map((column) => [column, Math.max(isTown ? 0 : y + 0.5, ...ends.map((end) => lowestIn(end, tiles, column)))])];
+  }
+  const pieces: Point[][] = [];
+  for (const end of ends) {
+    let piece: Point[] = [];
+    pieces.push(piece);
+    for (const at of around(end, tiles)) {
+      if (!ends.some((other) => other !== end && covers(other, tiles, at))) piece.push(at);
+      else if (piece.length > 0) {
+        piece = [];
+        pieces.push(piece);
+      }
+    }
+  }
+  return pieces;
 }
 
 /** Where the line ends, as a dashed line. It gets brighter as the rig comes closer to it. */
 function drawEdge(ctx: Ctx, g: Game, level: ActiveLevel): void {
   const { rig } = g;
   if (rig.y < 0) return;
-  const tiles = PIPELINE.tiles[level];
   ctx.save();
   ctx.lineWidth = 0.08;
   ctx.lineCap = 'round';
   ctx.setLineDash([0.45, 0.35]);
-  const stroke = (away: number): void => {
-    const near = 1 - clamp(away / SEEN_FROM, 0, 1);
-    if (near === 0) return;
+  for (const piece of edgesOf(g, level)) {
+    const near = 1 - Math.min(1, ...piece.map(([x, y]) => Math.hypot(x - rig.x, y - rig.y) / SEEN_FROM));
+    if (near === 0) continue;
+    ctx.beginPath();
+    for (const [x, y] of piece) ctx.lineTo(x, y);
     ctx.strokeStyle = `rgba(${EDGE},${(0.25 + near * 0.55).toFixed(2)})`;
     ctx.stroke();
-  };
-  if (level === 3) {
-    // All above the deepest outpost, and around that one.
-    const end = lowestEnd(g);
-    const floor = (column: number): number => Math.max(end.isTown ? 0 : end.y + 0.5, lowestIn(end, tiles, column) ?? 0);
-    ctx.beginPath();
-    for (let column = 0; column <= WORLD.width; column++) ctx.lineTo(column, floor(column));
-    stroke(Math.abs(floor(rig.x) - rig.y));
-  } else {
-    for (const end of lineEnds(g)) {
-      ctx.beginPath();
-      if (end.isTown) {
-        ctx.moveTo(0, tiles);
-        ctx.lineTo(WORLD.width, tiles);
-        stroke(Math.abs(tiles - rig.y));
-      } else {
-        ctx.arc(end.x, end.y, tiles, 0, Math.PI * 2);
-        stroke(Math.abs(tiles - Math.hypot(end.x - rig.x, end.y - rig.y)));
-      }
-    }
   }
   ctx.restore();
 }
