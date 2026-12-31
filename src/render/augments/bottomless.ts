@@ -3,6 +3,7 @@ import type { ActiveLevel } from '../../data/augments';
 import { layerAt } from '../../data/maps';
 import { ORES } from '../../data/ores';
 import { climbShare, crashRows, overload, type BottomlessCue } from '../../sim/augments/bottomless';
+import { stateOf } from '../../sim/augments/level';
 import { baySize, cargoUnits, type Game } from '../../sim/state';
 import { pick } from '../../util';
 import { disc, poly, type Ctx } from '../canvas';
@@ -66,7 +67,7 @@ function drawLoad(ctx: Ctx, g: Game, level: ActiveLevel): void {
   ctx.restore();
 }
 
-/** An arrow under the rig for each row that this fall would break. */
+/** An arrow under the rig for each row that this fall would break, or still breaks. */
 function drawArrows(ctx: Ctx, rows: number, time: number): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -96,7 +97,8 @@ export const BOTTOMLESS_LOOK: AugmentLook<BottomlessCue> = {
   rig(ctx, g, level, time) {
     drawLoad(ctx, g, level);
     const { rig: { grounded, vy, y, slamming }, flip: { pull } } = g;
-    if (!grounded && !slamming && y > 0 && vy * pull > RIG.safeLanding) drawArrows(ctx, crashRows(g, level), time);
+    const isHard = !grounded && !slamming && y > 0 && vy * pull > RIG.safeLanding;
+    drawArrows(ctx, stateOf(g, 'bottomless').left ?? (isHard ? crashRows(g, level) : 0), time);
   },
   frame(fx, g, _, dt) {
     const { rig: { x, y, thrusting }, flip: { pull } } = g;

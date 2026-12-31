@@ -2,7 +2,7 @@ import type { ActiveLevel } from '../../data/augments';
 import { GEAR } from '../../data/gear';
 import { ORES } from '../../data/ores';
 import { pick } from '../../util';
-import { heldForDelivery, noteMined, noteThrown } from '../jobs';
+import { columnsOf, heldForDelivery, noteMined, noteThrown, takenJobs } from '../jobs';
 import { hasRoom, type Controls, type Game } from '../state';
 import { CELL, oreCell, tileOf } from '../tiles';
 import { startTrip } from '../trip';
@@ -35,8 +35,17 @@ function cheapest(g: Game): number | null {
   return spare.sort((a, b) => valueOf(a) - valueOf(b))[0] ?? null;
 }
 
-/** The best ore in reach that is worth more than `floor`. If two are worth the same, it is the closer one. */
-function bestInReach({ rig, world }: Game, reach: number, floor: number): Omit<MagnetCue, 'out'> | null {
+/** Whether a delivery that the driver has taken still needs this ore, and counts it from this place. */
+const isWanted = (g: Game, ore: number, x: number, y: number): boolean => takenJobs(g).some((job) => {
+  if (job.kind !== 'delivery') return false;
+  const load = [job, job.second].find((one) => one?.ore === ore);
+  const [first, last] = columnsOf(job.place?.side ?? null);
+  return load !== undefined && heldForDelivery(g, ore) < load.units && y >= (job.place?.fromRow ?? 0) && x >= first && x <= last;
+});
+
+/** The best ore in reach that is worth more than `floor`. What a delivery needs is better than all other ore. If two are worth the same, it is the closer one. */
+function bestInReach(g: Game, reach: number, floor: number): Omit<MagnetCue, 'out'> | null {
+  const { rig, world } = g;
   const [middleX, middleY] = [Math.floor(rig.x), Math.floor(rig.y)];
   let best: Omit<MagnetCue, 'out'> | null = null;
   let [value, away] = [floor, -Infinity];
@@ -45,9 +54,10 @@ function bestInReach({ rig, world }: Game, reach: number, floor: number): Omit<M
       const tile = tileOf(getCell(world, x, y));
       const far = Math.hypot(x - middleX, y - middleY);
       if (tile.kind !== 'ore' || far > reach + 0.5) continue;
-      if (tile.ore.value < value || (tile.ore.value === value && far >= away)) continue;
+      const own = isWanted(g, tile.index, x, y) ? Infinity : tile.ore.value;
+      if (own < value || (own === value && far >= away)) continue;
       best = { x, y, ore: tile.index };
-      [value, away] = [tile.ore.value, far];
+      [value, away] = [own, far];
     }
   }
   return best;
@@ -84,7 +94,7 @@ function pull(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
 export const MAGNET_RULES: AugmentRules<MagnetState> = {
   ...NO_STATE,
   name: 'Magnet',
-  blurb: 'Pulls ore through the ground, the best first. When the bay is full, it swaps your cheapest ore for better ore.',
+  blurb: 'Pulls ore through the ground, first what a delivery needs, then the best. When the bay is full, it swaps your cheapest ore for better ore.',
   levels: ['Pulls ore from 2 tiles away', 'Pulls ore from 4 tiles away', 'Pulls ore from 8 tiles away'],
   built: 3,
   step: pull,

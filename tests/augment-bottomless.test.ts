@@ -10,10 +10,10 @@ import { BOTTOMLESS_RULES, climbShare, type BottomlessCue } from '../src/sim/aug
 import { askFlip } from '../src/sim/flip';
 import { climbSpeed } from '../src/sim/rig';
 import { loadGame, saveGame } from '../src/sim/save';
-import { baySize, cargoUnits, loadRatio, maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, cargoUnits, loadRatio, maxFuel, maxHull, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing, type Call } from './recorder';
 
 recordDrawing();
@@ -120,6 +120,44 @@ describe('a hard landing with Bottomless', () => {
     expect(HARD).toBeGreaterThan(5);
   });
 
+  it.each([
+    ['tier 5, and a tile is open below the last row', 5, 20, [3], 2],
+    ['tier 5, and more tiles are open', 5, 20, [3, 6, 9], 2],
+    ['tier 6, and a tile is open between the rows', 6, 50, [3], 5],
+    ['tier 6, and many tiles are open', 6, 50, [2, 5, 6, 10, 15], 5],
+    ['a deep cave below the last row', 6, 20, [3, 4, 5, 6, 7, 8, 9], 2],
+  ])('breaks no more rows at %s, and costs no hull', (_, tier, units, open, rows) => {
+    const g = faller(tier, units);
+    for (const row of open) setCell(g.world, X, Y + row, CELL.empty);
+    expect(drop(g).lost).toBe(0);
+    expect(g.stats.tilesDug).toBe(rows);
+  });
+
+  it('costs no hull if it ends on hard rock below a gap', () => {
+    const g = faller(6, 90);
+    for (const row of [2, 3, 4]) setCell(g.world, X, Y + row, CELL.empty);
+    setCell(g.world, X, Y + 5, rockCell(3));
+    expect(drop(g)).toEqual({ rows: 4, lost: 0 });
+    expect(g.stats.tilesDug).toBe(1);
+  });
+
+  it('counts anew for the next fall', () => {
+    const g = faller(6, 30);
+    expect(drop(g).rows).toBe(3);
+    run(g, 0.1);
+    Object.assign(g.rig, { y: Y - 9.5, fallFrom: Y - 9.5, grounded: false });
+    expect(drop(g)).toEqual({ rows: 6, lost: 0 });
+  });
+
+  it('ends when a slam begins, which has rows of its own', () => {
+    const g = faller(6, 90);
+    until(g, () => isOpen(g, Y + 1));
+    expect(g.augments?.states.bottomless.left).toBe(8);
+    g.rig.slamming = true;
+    BOTTOMLESS_RULES.step?.(g, 3, NO_INPUT, DT);
+    expect(g.augments?.states.bottomless.left).toBeNull();
+  });
+
   it('breaks nothing if it was soft', () => {
     expect(drop(faller(6, 100, Y, 2))).toEqual({ rows: 0, lost: 0 });
   });
@@ -188,7 +226,7 @@ describe('a hard landing with Bottomless', () => {
   });
 
   it('takes no save with a number of rows that cannot be', () => {
-    expect(BOTTOMLESS_RULES.read({ left: 3 })).toEqual({ left: 3 });
+    for (const left of [null, 0, 3]) expect(BOTTOMLESS_RULES.read({ left })).toEqual({ left });
     for (const damaged of [null, 3, {}, { left: '3' }, { left: -1 }, { left: 1.5 }, { left: NaN }]) expect(() => BOTTOMLESS_RULES.read(damaged), JSON.stringify(damaged)).toThrow();
   });
 
@@ -219,11 +257,14 @@ describe('a hard landing with Bottomless', () => {
       if (!hasIt) g.augments = null;
       const row = CEILING + 11;
       expect(row).toBeLessThan(FLOOR);
+      // The Listener's chamber is full of loose ground.
+      for (let y = CEILING; y < row; y++) setCell(g.world, X, y, CELL.empty);
       setCell(g.world, X, row, CELL.loose);
       Object.assign(g.rig, { y: CEILING + 1, fallFrom: CEILING + 1, grounded: false });
       const { hull } = g.rig;
       const events: GameEvent[] = [];
       while (!g.rig.grounded) events.push(...run(g, 0.001));
+      expect(g.rig.y).toBeCloseTo(row - RIG.halfHeight, 5);
       expect(getCell(g.world, X, row)).toBe(CELL.loose);
       return { seen: cues(events), lost: hull - g.rig.hull };
     };
@@ -276,13 +317,22 @@ describe('what Bottomless shows and plays', () => {
     expect(height(100_000)).toBeGreaterThan(0.8);
   });
 
-  it('draws an arrow for each row that the fall would break, once it is fast enough', () => {
+  it('draws an arrow for each row that the fall would break, once it is fast enough, and counts them down', () => {
     const g = faller(6, 40);
     const resting = count(drawn(g), 'lineTo');
     const arrows = (level: ActiveLevel): number => (count(drawn(g, level), 'lineTo') - resting) / 4;
     expect(arrows(3)).toBe(0);
     until(g, () => g.rig.vy > RIG.safeLanding);
     expect([arrows(1), arrows(2), arrows(3)]).toEqual([0, 2, 4]);
+    // An open tile makes the rig fast again. The rows that are left stay the same.
+    setCell(g.world, X, Y + 2, CELL.empty);
+    until(g, () => isOpen(g, Y + 1));
+    expect(arrows(3)).toBe(3);
+    until(g, () => g.rig.vy > RIG.safeLanding);
+    expect(arrows(3)).toBe(3);
+    until(g, () => g.rig.grounded);
+    run(g, DT);
+    expect(arrows(3)).toBe(0);
   });
 
   it('says how fast it climbs when it is over its size, and again only after a while', () => {

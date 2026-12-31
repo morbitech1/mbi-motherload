@@ -11,7 +11,7 @@ import type { AugmentRules } from './rules';
 const UNITS_PER_ROW = 10;
 /** The most rows at tier 5. */
 const FEW_ROWS = 2;
-/** How fast the rig goes on through each row that breaks. The last row is then still a soft landing. */
+/** How fast the rig goes on through each row that breaks. */
 const CRASH_SPEED = 7;
 /** The ceiling of the chamber. It holds, so no landing starts a fight. */
 const LAST_ROWS = 2;
@@ -22,8 +22,8 @@ export type BottomlessCue =
   | { readonly kind: 'load'; readonly units: number; readonly isMore: boolean; readonly climb: number; readonly rows: number }
   /** The load has broken this tile. `left` is how many rows still can. */
   | { readonly kind: 'crash'; readonly x: number; readonly y: number; readonly left: number };
-/** How many rows the landing that goes on now still breaks. */
-export interface BottomlessState { left: number }
+/** How many rows the hard landing that goes on now still breaks, or null while there is none. */
+export interface BottomlessState { left: number | null }
 
 /** How many rows a hard landing breaks with this load. */
 export function crashRows(g: Game, level: ActiveLevel, units = cargoUnits(g)): number {
@@ -52,29 +52,34 @@ function gives(g: Game, x: number, row: number): boolean {
   return row > 0 && row < WORLD.soilRows - LAST_ROWS && tile.kind !== 'magma' && tile.kind !== 'gas' && isDiggable(tile, g.upgrades.drill);
 }
 
-/** One row breaks at each landing, and the rig falls on to the next one, until the load has broken as many as it can. The driver keeps what is in them. */
+/**
+ * One row breaks at each landing, and the rig falls on to the next one, until the load has broken as many as it can. The
+ * driver keeps what is in them. All of it is one hard landing, also with open tiles between the rows. So the rows count only
+ * once, and the rig stands at the end of it without damage.
+ */
 function crash(g: Game, level: ActiveLevel, speed: number): boolean {
   const { rig, flip: { pull } } = g;
   const state = stateOf(g, 'bottomless');
-  if (speed > RIG.safeLanding) state.left = crashRows(g, level);
+  const goesOn = state.left !== null;
+  const left = state.left ?? (speed > RIG.safeLanding ? crashRows(g, level) : 0);
   const row = Math.floor(rig.y + pull * (RIG.halfHeight + HAIR));
   const x = columnUnder(g, row);
-  if (state.left === 0 || !gives(g, x, row)) {
-    state.left = 0;
-    return false;
+  if (left === 0 || !gives(g, x, row)) {
+    state.left = null;
+    return goesOn;
   }
-  state.left -= 1;
+  state.left = left - 1;
   endFall(rig);
   Object.assign(rig, { x: x + 0.5, vx: 0, vy: pull * CRASH_SPEED, grounded: false });
-  g.events.push({ kind: 'augment', id: 'bottomless', cue: { kind: 'crash', x, y: row, left: state.left } });
+  g.events.push({ kind: 'augment', id: 'bottomless', cue: { kind: 'crash', x, y: row, left: left - 1 } });
   finishDig(g, x, row, true);
   return true;
 }
 
-/** The thrusters end it, and so does anything else that ends the fall. */
+/** The thrusters end it, and so does anything else that ends the fall. A slam has its own rows. */
 function follow(g: Game): void {
-  const { rig: { grounded, thrusting, action, vy }, flip: { pull } } = g;
-  if (grounded || thrusting || action.kind !== 'free' || vy * pull <= 0) stateOf(g, 'bottomless').left = 0;
+  const { rig: { grounded, thrusting, slamming, action, vy }, flip: { pull } } = g;
+  if (grounded || thrusting || slamming || action.kind !== 'free' || vy * pull <= 0) stateOf(g, 'bottomless').left = null;
 }
 
 /** Says how heavy the bay is once it is over its size, at every ten units from there on, and whenever the load can break more. */
@@ -87,10 +92,10 @@ function weigh(g: Game, level: ActiveLevel): void {
 }
 
 export const BOTTOMLESS_RULES: AugmentRules<BottomlessState> = {
-  start: () => ({ left: 0 }),
+  start: () => ({ left: null }),
   read(value) {
     const { left }: { left?: unknown } = Object(value);
-    if (typeof left !== 'number' || !Number.isInteger(left) || left < 0) throw new Error('the rows to break are not a number');
+    if (left !== null && (typeof left !== 'number' || !Number.isInteger(left) || left < 0)) throw new Error('the rows to break are not a number');
     return { left };
   },
   name: 'Bottomless',
