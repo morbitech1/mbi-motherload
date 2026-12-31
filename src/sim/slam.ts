@@ -1,10 +1,11 @@
 import { RIG, SLAM } from '../config';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
-import { canMove } from './augments/level';
-import { canSmash, slamRows } from './augments/slam';
-import { isInArena } from './arena';
+import { canMove, levelOf, stateOf } from './augments/level';
+import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
+import { CEILING, isInArena } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
-import { cellAt, digFuel, fallDamage, land, openHeat, type Landing } from './rig';
+import { fuelToTurnBack } from './home';
+import { cellAt, digFuel, fallDamage, finishDig, land, openHeat, type Landing } from './rig';
 import { damageRig, endFall, type Controls, type Game } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
 import { getCell, isSolid, setCell } from './world';
@@ -93,14 +94,17 @@ function breakTile(g: Game, x: number, row: number, tile: Tile): boolean {
   return true;
 }
 
-/** `edge` is the row under the feet of the rig. All counts below go on from there in the direction of the fall. */
+/** The first kind of rock that this drill does not cut, as an index. -1 if it cuts all of them. */
+const nextRockFor = (drill: number): number => ROCKS.findIndex(({ minDrill }) => minDrill > drill);
+
+/** The slam of tier 3. `edge` is the row under the feet of the rig. All counts below go on from there in the direction of the fall. */
 function slamGround(g: Game, edge: number, speed: number): void {
   const { rig, world, flip: { pull }, upgrades: { drill } } = g;
   const first = cellAt(edge, pull);
   const x = columnUnder(g, first);
   const tiles = fallen(g);
-  const most = slamRows(g, tiles);
-  const nextRock = ROCKS.findIndex(({ minDrill }) => minDrill > drill);
+  const most = firstRows(tiles);
+  const nextRock = nextRockFor(drill);
   const sink = (rows: number, smashed: boolean): void => {
     // Ground on top of a shelf makes a hole of one row more. The rig starts that much lower, or the drop would hurt too.
     Object.assign(rig, { x: x + 0.5, y: rig.y + pull * Math.max(0, rows - SLAM.maxRows), vx: 0, vy: pull * SLAM.sinkSpeed, grounded: false });
@@ -131,7 +135,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
   if (isTooHard) {
     if (tile.kind !== 'rock') why = 'This ground does not break';
     else if (tile.index !== nextRock) why = drillNeed(tile.rock);
-    else if (!canSmash(g, tiles)) why = `Fall ${SLAM.smashFall} tiles to smash it`;
+    else if (tiles < SLAM.smashFall) why = `Fall ${SLAM.smashFall} tiles to smash it`;
     else while (rows < cut + SHELF_ROWS && tile.kind === 'rock' && tile.index === nextRock && breakNext());
   }
   if (rows === 0) land(g, speed);
@@ -143,10 +147,86 @@ function slamGround(g: Game, edge: number, speed: number): void {
   makeNoise(g, 'slam', x + 0.5, edge);
 }
 
+/**
+ * The slam of the higher tiers, which breaks one row each time it is called. The weight stays down meanwhile, so the rig falls
+ * on through holes and caves and hits the next row. What the ground held goes into the bay. Returns whether it goes on.
+ */
+function slamOn(g: Game, edge: number, speed: number): boolean {
+  const { rig, world, flip: { pull }, upgrades: { drill } } = g;
+  const state = stateOf(g, 'slam');
+  const isFirst = state.left === 0;
+  if (isFirst) {
+    const tiles = fallen(g);
+    Object.assign(state, { ...atRest(), left: slamRows(g, tiles), smashes: canSmash(g, tiles) });
+  }
+  const row = cellAt(edge, pull);
+  const next = row + pull;
+  const x = columnUnder(g, row);
+  const tile = tileOf(getCell(world, x, row));
+  const liters = digFuel(g, row, tile);
+  const isTooHard = !isDiggable(tile, drill);
+  /** Whether it smashes this rock, which is too hard for the drill. At tier 5 that is one shelf in each slam, as at tier 3. */
+  const canBreak = (at: Tile): boolean =>
+    at.kind === 'rock' && state.smashes && (isCrusher(g) || (at.index === nextRockFor(drill) && state.smashed < SHELF_ROWS));
+  /** Why this tile holds the weight, or null. */
+  const held = (): string | null => {
+    if (!isTooHard) return null;
+    if (tile.kind !== 'rock') return 'This ground does not break';
+    if (canBreak(tile)) return null;
+    return !state.smashes && tile.index === nextRockFor(drill) ? `Fall ${SLAM.smashFall} tiles to smash it` : drillNeed(tile.rock);
+  };
+  /**
+   * Why the tank does not pay for it, or null. One press can break a hundred rows, and the driver does not see how many. So
+   * after the rows that tier 3 breaks too, it keeps the fuel for the way home, unless it goes up and makes that shorter. At
+   * tier 5 it still finishes a shelf that it has begun, because that has cost hull. At tier 6 all rock is like soil.
+   */
+  const unpaid = (): string | null => {
+    if (rig.fuel <= liters) return 'Not enough fuel to break it';
+    const isInShelf = isTooHard && !isCrusher(g) && state.smashed > 0;
+    return pull > 0 && !isInShelf && state.broken >= SLAM.maxRows && rig.fuel - liters < fuelToTurnBack(g) ? 'The rest of the fuel is for the way home' : null;
+  };
+
+  if (isFirst) makeNoise(g, 'slam', x + 0.5, edge);
+  const isHeld = held() !== null;
+  const why = held() ?? unpaid();
+  if (why) {
+    Object.assign(state, atRest());
+    if (isFirst || isHeld) land(g, speed);
+    g.events.push({ kind: 'hitWasted', why });
+    return false;
+  }
+
+  rig.fuel -= liters;
+  state.left -= 1;
+  state.broken += 1;
+  const costsHull = isTooHard && !isCrusher(g) && state.smashed === 0;
+  if (isTooHard) {
+    state.smashed += 1;
+    // It goes through the whole shelf, or the rig would stand in the middle of it.
+    if (state.left === 0 && !isCrusher(g) && canBreak(tileOf(getCell(world, x, next)))) state.left = 1;
+  }
+  const heat = tile.kind === 'magma' || tile.kind === 'gas' ? tile.kind : null;
+  const isOver = state.left === 0 || heat !== null || next >= CEILING || next < 0;
+  Object.assign(rig, { x: x + 0.5, vx: 0, vy: pull * (isOver ? SLAM.sinkSpeed : speed), grounded: false });
+  // A row that costs hull is a slam of its own. The game takes damage without one for a bad landing, and gives advice on that.
+  if (isFirst || costsHull) g.events.push({ kind: 'slam', x: x + 0.5, y: edge, pull, rows: 1, smashed: isTooHard });
+  else g.events.push({ kind: 'augment', id: 'slam', cue: { x: x + 0.5, y: row + 0.5, pull, isHard: isTooHard, broken: state.broken } });
+  if (isOver) Object.assign(state, atRest());
+  // What goes into the bay counts like a dig. What the weight only breaks is no work of the drill, as at tier 3.
+  if (treasure(tile)) finishDig(g, x, row, true);
+  else setCell(world, x, row, CELL.empty);
+  if (heat) openHeat(g, heat, x, row);
+  if (costsHull) damageRig(g, fallDamage(speed), 'fall');
+  return !isOver;
+}
+
 /** Hits the ground or a boss with the weight down. */
 export function slam(g: Game, at: Landing, speed: number): void {
+  // The ground of a chamber is part of the chamber, also for a rig that comes from above.
+  const isHeavy = levelOf(g, 'slam') > 1 && cellAt(at.row, g.flip.pull) < CEILING;
   if (at.onBoss) slamBoss(g, at.row);
   else if (isOverGlass(g)) land(g, speed);
-  else slamGround(g, at.row, speed);
+  else if (!isHeavy) slamGround(g, at.row, speed);
+  else if (slamOn(g, at.row, speed)) return; // The weight is still down.
   endFall(g.rig);
 }
