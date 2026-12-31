@@ -101,7 +101,9 @@ function priceOf(g: Game, tile: Tile): number {
 
 /** The solid cells on the cheapest way from the rig to the surface or to an outpost. */
 function wayHome(g: Game): readonly Place[] {
-  const { rig, world } = g;
+  const { boss, rig, world } = g;
+  /** During a fight, the ground above the chamber opens only for a rig that has no other way out, because it sank in from there. */
+  const extraAt = (y: number): number => (y < CEILING && boss.mode === 'fighting' ? 10_000 : 0);
   const start = Math.floor(rig.y) * WORLD.width + Math.floor(rig.x);
   const cameFrom = new Map<number, number>();
   /** The cells to look at, by what the way to them costs, with the cell before each. */
@@ -118,7 +120,7 @@ function wayHome(g: Game): readonly Place[] {
       }
       for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
         const price = priceOf(g, tileOf(getCell(world, nx, ny)));
-        if (price < Infinity) (queue[cost + price] ??= []).push([ny * WORLD.width + nx, cell]);
+        if (price < Infinity) (queue[cost + price + (price > 0 ? extraAt(ny) : 0)] ??= []).push([ny * WORLD.width + nx, cell]);
       }
     }
   }
@@ -168,6 +170,9 @@ function haunt(g: Game, level: ActiveLevel, { down }: Controls, dt: number): voi
   now.left = Math.max(0, Math.min(now.left, GHOST_SECONDS[level]) - dt);
   // A save looks at the place where a dig began, and that can be in the ground.
   Object.assign(now, action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x: rig.x, y: rig.y }, { holds: down ? 0 : pull });
+  const inside = groundIn(g);
+  // The driver can build an outpost in here, and nobody could travel to one that is buried.
+  for (const [x, y] of inside) if (isOutpostCell(g, x, y)) open(g, [x, y]);
   // A dig already has its tile, and a charge opens its own way.
   if (action.kind !== 'free') return;
   if (now.left === 0) {
@@ -175,7 +180,6 @@ function haunt(g: Game, level: ActiveLevel, { down }: Controls, dt: number): voi
     end(g, now);
     return;
   }
-  const inside = groundIn(g);
   if (inside.length === 0) return;
   // In the ground, it does not fall freely, so no slam begins there.
   endFall(rig);
@@ -204,7 +208,7 @@ function passes(g: Game, level: ActiveLevel, x: number, y: number): boolean {
 
 export const GHOST_RULES: AugmentRules<GhostState> = {
   name: 'Ghost',
-  blurb: 'After a hit, but not after a hard landing, you pass through the ground. Hold Down to sink. Magma and gas still stop you.',
+  blurb: 'After magma or gas hits you, you pass through the ground. A hard landing does not count. Hold Down to sink. Your drill still opens magma and gas, and they hit you.',
   levels: ['Through soil, for 2 seconds', 'Through rock too, for 3 seconds', 'For 5 seconds, and you collect ore on the way'],
   built: 3,
   start: () => ({ now: null }),

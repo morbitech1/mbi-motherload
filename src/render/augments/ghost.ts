@@ -22,10 +22,11 @@ export const GHOST_LOOK: AugmentLook<GhostCue> = {
   rig(ctx, g, level, time) {
     const { facing } = g.rig;
     for (let i = 0; i < level; i++) {
-      disc(ctx, (-0.27 + i * 0.09) * facing, 0.13, 0.03);
+      const x = (-0.29 + i * 0.13) * facing;
+      disc(ctx, x, 0.12, 0.055);
       ctx.fillStyle = INK;
       ctx.fill();
-      disc(ctx, (-0.27 + i * 0.09) * facing, 0.13, 0.017 + 0.005 * Math.sin(time * 3 + i));
+      disc(ctx, x, 0.12, 0.033 + 0.006 * Math.sin(time * 3 + i));
       ctx.fillStyle = PALE;
       ctx.fill();
     }

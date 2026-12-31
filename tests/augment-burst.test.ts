@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BURST_SOUND } from '../src/audio/augments/burst';
 import { BOSS_KINDS } from '../src/data/bosses';
+import { ORES } from '../src/data/ores';
 import { CEILING } from '../src/sim/arena';
 import { BURST_RULES, type BurstCue } from '../src/sim/augments/burst';
 import { baySize, damageRig, hitRig, maxFuel, maxHull, pastShield, type Game, type GameEvent } from '../src/sim/state';
@@ -91,30 +92,36 @@ describe('Burst', () => {
       return g;
     };
 
-    it.each([[3, 1], [5, 2]])('stays in the ground at tier %i', (tier, reach) => {
+    it.each([[3, 1], [5, 2]])('is taken out like all other tiles at tier %i: the ore is lost, and the rest comes home', (tier, reach) => {
       const g = buried(tier);
-      expect(hit(g)).toEqual(around(reach).filter((at) => !TREASURE.some(([place]) => place === at)));
-      expect(TREASURE.map(([, x, y]) => getCell(g.world, x, y))).toEqual(TREASURE.map(([, , , code]) => code));
-      expect([g.cargo[0] ?? 0, g.relics[0] ?? 0, g.echoes]).toEqual([0, 0, 0]);
+      expect(hit(g)).toEqual(around(reach));
+      expect([g.cargo[0] ?? 0, g.relics[0]]).toEqual([0, 1]);
+      expect(g.echoes).toBeGreaterThan(0);
+      expect(g.events.filter(({ kind }) => kind === 'lost')).toEqual([{ kind: 'lost', what: ORES[0]?.name, x: X + 0.5, y: Y - 0.5 }]);
     });
 
-    it('comes home at tier 6', () => {
+    it('is named once if much of it is lost', () => {
+      const g = buried(3);
+      setCell(g.world, X + 1, Y + 1, oreCell(1));
+      hit(g);
+      expect(g.events.filter(({ kind }) => kind === 'lost')).toEqual([expect.objectContaining({ what: '2 ores' })]);
+    });
+
+    it('comes home at tier 6, also the ore', () => {
       const g = buried(6);
       expect(hit(g)).toEqual(around(3));
       expect([g.cargo[0], g.relics[0]]).toEqual([1, 1]);
       expect(g.echoes).toBeGreaterThan(0);
+      expect(countOf(g, 'lost')).toBe(0);
     });
 
-    it('is not lost if the bay is full: the ore stays, and the rest comes', () => {
+    it('does not stay behind if the bay is full: that ore is lost, and a label says why', () => {
       const g = buried(6);
       setCell(g.world, X + 1, Y + 1, oreCell(1));
       g.cargo[2] = baySize(g) - 1;
-      const open = hit(g);
-      expect(open).toContain('-1,0');
-      expect(open).toContain('1,0');
-      expect(open).not.toContain('1,1');
-      expect([g.cargo[0], g.cargo[1] ?? 0, getCell(g.world, X + 1, Y + 1)]).toEqual([1, 0, oreCell(1)]);
-      expect(countOf(g, 'bayFull')).toBe(0);
+      expect(hit(g)).toEqual(around(3));
+      expect([g.cargo[0], g.cargo[1] ?? 0, g.relics[0]]).toEqual([1, 0, 1]);
+      expect(countOf(g, 'bayFull')).toBe(1);
     });
   });
 

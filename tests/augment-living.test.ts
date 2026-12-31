@@ -71,6 +71,14 @@ describe('Living hull', () => {
     expect(g.rig.hull).toBe(10);
   });
 
+  it('says it once for all of the ore that a blast brings', () => {
+    const g = withAugment(grower(6), 'burst', 6);
+    g.rig.hull = 100;
+    for (const x of [X - 2, X + 1, X + 3]) setCell(g.world, x, Y, oreCell(0));
+    damageRig(g, 1, 'gas');
+    expect([g.cargo[0], cuesOf(g.events)]).toEqual([3, [{ kind: 'healed', hull: 9, x: X - 2, y: Y }]]);
+  });
+
   describe('at tier 6', () => {
     it('lets a smaller rig escape when the hull is gone, with all of the ore', () => {
       const g = grower(6);
@@ -118,7 +126,15 @@ describe('Living hull', () => {
       expect(g.status).toEqual({ kind: 'wrecked', cause: 'magma' });
     });
 
-    it('does not do it in the chamber of a boss, in town, or for a driver who gives up', () => {
+    it('does it up to the last landing of the trip, also one in town', () => {
+      const g = grower(6);
+      Object.assign(g.rig, { x: X + 0.5, y: -10, fallFrom: -10, vy: 0, hull: 1, grounded: false });
+      const events = run(g, 4);
+      expect([g.status.kind, g.trip.away, g.rig.hull]).toEqual(['active', false, maxHull(g) * LEFT_OVER]);
+      expect(cuesOf(events).map(({ kind }) => kind)).toEqual(['escaped', 'grown']);
+    });
+
+    it('does not do it in the chamber of a boss, at home, or for a driver who gives up', () => {
       const inChamber = grower(6);
       putInCell(inChamber, X, CEILING + 5);
       damageRig(inChamber, 1e6, 'keeper');

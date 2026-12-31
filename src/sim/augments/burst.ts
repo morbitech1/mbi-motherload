@@ -2,8 +2,8 @@ import type { ActiveLevel } from '../../data/augments';
 import { CEILING, isInArena } from '../arena';
 import { makeNoise } from '../boss';
 import { finishDig, openHeat } from '../rig';
-import { hasRoom, type Game } from '../state';
-import { CELL, isDiggable, tileOf, type Tile } from '../tiles';
+import type { Game } from '../state';
+import { CELL, isDiggable, tileOf } from '../tiles';
 import { getCell, setCell } from '../world';
 import { NO_STATE, type AugmentRules } from './rules';
 
@@ -23,13 +23,6 @@ export interface BurstCue {
 }
 export type BurstState = null;
 
-/** Whether the blast takes this tile. What is worth something stays in the ground until the last level brings it home. */
-function breaks(g: Game, tile: Tile, level: ActiveLevel): boolean {
-  if (tile.kind === 'ore') return level === 3 && hasRoom(g);
-  if (tile.kind === 'relic' || tile.kind === 'echo') return level === 3;
-  return isDiggable(tile, g.upgrades.drill);
-}
-
 /** Takes no time and no fuel. */
 function blast(g: Game, level: ActiveLevel): void {
   const { rig, world, boss } = g;
@@ -41,14 +34,20 @@ function blast(g: Game, level: ActiveLevel): void {
   const reach = REACH[level];
   const tiles: Place[] = [];
   const fires: Place[] = [];
+  /** The names of the ore that the driver does not get. */
+  const lost: string[] = [];
   /** Magma and gas right next to the rig. */
   const near: { readonly kind: 'magma' | 'gas'; readonly at: Place }[] = [];
   for (let y = cy - reach; y <= cy + reach; y++) {
     for (let x = cx - reach; x <= cx + reach; x++) {
       const tile = tileOf(getCell(world, x, y));
-      if ((isInside && y < CEILING) || !breaks(g, tile, level)) continue;
+      if ((isInside && y < CEILING) || !isDiggable(tile, g.upgrades.drill)) continue;
       if (tile.kind !== 'magma' && tile.kind !== 'gas') {
-        finishDig(g, x, y, true);
+        // No tile stays behind. Relics and echoes survive every blast, but ore only the largest one, and then it needs room in the bay.
+        if (tile.kind === 'ore' && level < 3) {
+          setCell(world, x, y, CELL.empty);
+          lost.push(tile.ore.name);
+        } else finishDig(g, x, y, true);
         tiles.push([x, y]);
         continue;
       }
@@ -59,6 +58,8 @@ function blast(g: Game, level: ActiveLevel): void {
   }
   if (tiles.length + fires.length + near.length === 0) return;
   g.events.push({ kind: 'augment', id: 'burst', cue: { x: cx, y: cy, reach, tiles, fires } });
+  const [ore] = lost;
+  if (ore) g.events.push({ kind: 'lost', what: lost.length === 1 ? ore : `${lost.length} ores`, x: cx + 0.5, y: cy - 0.5 });
   makeNoise(g, 'blast', rig.x, cy + reach + 1);
   // These hits come last. Each one comes back to `blast`, and finds nothing left to break around the rig. So there it ends.
   for (const { kind, at: [x, y] } of near) openHeat(g, kind, x, y);
@@ -68,7 +69,7 @@ export const BURST_RULES: AugmentRules<BurstState> = {
   ...NO_STATE,
   name: 'Burst',
   blurb: 'Each hit that you take, also a hard landing, blasts the ground around you. Magma and gas right next to you still hit you.',
-  levels: ['Blasts 3 by 3 tiles, and leaves the ore', 'Blasts 5 by 5 tiles, and leaves the ore', 'Blasts 7 by 7 tiles, and you get the ore'],
+  levels: ['Blasts 3 by 3 tiles, and the ore in them is lost', 'Blasts 5 by 5 tiles, and the ore in them is lost', 'Blasts 7 by 7 tiles, and you get the ore'],
   built: 3,
   hurt: blast,
 };

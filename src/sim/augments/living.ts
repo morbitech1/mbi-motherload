@@ -5,12 +5,12 @@ import type { AugmentRules } from './rules';
 
 /** How much hull each level gets out of one unit of ore. */
 const REPAIRS = { 1: 1, 2: 3, 3: 3 } as const satisfies Readonly<Record<ActiveLevel, number>>;
-/** The smaller rig has at least this share of a full hull and of a full tank. With a tank as good as the hull, that is enough fuel to get home from the bottom. */
+/** The smaller rig has at least this share of a full hull and of a full tank. With a tank as good as the hull, that is enough fuel to get home from the bottom, unless the engine is still the first one. */
 export const LEFT_OVER = 0.4;
 
 export type LivingCue =
-  /** Ore from this cell has repaired so much hull. */
-  | { readonly kind: 'healed'; readonly hull: number; readonly x: number; readonly y: number }
+  /** Ore from this cell has repaired so much hull, together with all other ore that came at the same time. */
+  | { readonly kind: 'healed'; hull: number; readonly x: number; readonly y: number }
   /** The smaller rig gets away from here. */
   | { readonly kind: 'escaped'; readonly x: number; readonly y: number }
   /** It has its old size again. */
@@ -29,10 +29,16 @@ function heal(g: Game, level: ActiveLevel, x: number, y: number): void {
   const hull = Math.min(REPAIRS[level], maxHull(g) - rig.hull);
   if (hull <= 0) return;
   rig.hull += hull;
+  // A blast can bring many ores at once, and saying it once is enough.
+  for (const event of g.events) {
+    if (event.kind !== 'augment' || event.id !== 'living' || event.cue.kind !== 'healed') continue;
+    event.cue.hull += hull;
+    return;
+  }
   g.events.push({ kind: 'augment', id: 'living', cue: { kind: 'healed', hull, x, y } });
 }
 
-/** Once in each trip, and never in town, where a driver could wreck the rig for a cheap repair. All of the ore comes along. */
+/** Once in each trip, up to its last landing. A rig that is home already does not escape, or a driver could wreck it there for a cheap repair. All of the ore comes along. */
 function escape(g: Game, level: ActiveLevel): boolean {
   const { rig, trip } = g;
   const state = stateOf(g, 'living');

@@ -5,7 +5,9 @@ import { BOSS_KINDS } from '../src/data/bosses';
 import { CEILING } from '../src/sim/arena';
 import { GHOST_RULES, GHOST_SECONDS, type GhostCue, type Haunt } from '../src/sim/augments/ghost';
 import { stateOf } from '../src/sim/augments/level';
+import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
+import { useItem } from '../src/sim/game';
 import { LISTENER } from '../src/sim/listener';
 import { isInGround } from '../src/sim/rig';
 import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
@@ -230,6 +232,32 @@ describe('Ghost', () => {
       run(g, DT);
       expect([hauntOf(g), Math.floor(g.rig.x), isInside(g)]).toEqual([null, X - 1, false]);
     });
+
+    it('lets a Short cut end first', () => {
+      const g = hit(withAugment(ghost(3), 'cut', 3));
+      askCut(g);
+      until(g, () => g.rig.action.kind === 'charging', { left: true });
+      Object.assign(hauntOf(g) ?? {}, { left: DT / 2 });
+      run(g, 2 * DT);
+      expect([g.rig.action.kind, hauntOf(g)?.left]).toEqual(['charging', 0]);
+      until(g, () => g.rig.action.kind === 'free');
+      run(g, DT);
+      expect([hauntOf(g), g.rig.x < X - 1, isInside(g)]).toEqual([null, true, false]);
+    });
+  });
+
+  it('opens the cell of an outpost that the driver builds in the ground', () => {
+    const g = hit(inShaft(6));
+    g.items.outpost = 1;
+    run(g, 0.5, { left: true });
+    run(g, 0.3);
+    expect(isInside(g)).toBe(true);
+    useItem(g, 'outpost');
+    const [outpost] = g.outposts;
+    if (!outpost) throw new Error('it was not built');
+    expect(outpost.x).toBeLessThan(X);
+    run(g, DT);
+    expect(getCell(g.world, outpost.x, outpost.row)).toBe(CELL.empty);
   });
 
   describe('after a reload', () => {
@@ -333,6 +361,28 @@ describe('Ghost', () => {
       // It gets up to the ceiling, and no farther.
       expect(top).toBeCloseTo(CEILING + RIG.halfHeight, 1);
       expect(top).toBeGreaterThan(CEILING + RIG.halfHeight - 0.01);
+    });
+
+    it('opens no second way out of the chamber at the end', () => {
+      const g = inFight(CEILING + 6);
+      for (let y = 0; y <= CEILING + 6; y++) setCell(g.world, 30, y, CELL.empty);
+      for (let x = 15; x <= 30; x++) setCell(g.world, x, CEILING + 6, CELL.empty);
+      // This old tunnel is closer to the ceiling than the rig is to its shaft.
+      for (let x = 0; x <= 30; x++) setCell(g.world, x, CEILING - 2, CELL.empty);
+      const above = (): readonly number[] => [...g.world.cells.subarray(0, CEILING * WORLD.width)];
+      const before = above();
+      wait(hit(g), { left: true, up: true });
+      expect(cuesOf(g.events).at(-1)).toMatchObject({ kind: 'ends', hasOpenedWay: true });
+      expect([g.boss.mode, Math.floor(g.rig.y), hasWayHome(g)]).toEqual(['fighting', CEILING, true]);
+      expect(above()).toEqual(before);
+    });
+
+    it('opens the ceiling for a rig that sank in from above, because it has no other way out', () => {
+      const g = ghost(6, 15, CEILING - 3, bossAt('keeper'));
+      for (let y = 0; y < CEILING - 3; y++) setCell(g.world, 15, y, CELL.empty);
+      wait(hit(g), { down: true });
+      expect([g.boss.mode, g.rig.y > CEILING, hasWayHome(g)]).toEqual(['fighting', true, true]);
+      expect(cuesOf(g.events).at(-1)).toMatchObject({ kind: 'ends', hasOpenedWay: true });
     });
 
     it('does not hide the rig: in the ground, the Listener hits it as anywhere', () => {
