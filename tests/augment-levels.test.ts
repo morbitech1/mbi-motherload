@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CUT, FLIP, SLAM } from '../src/config';
+import { ROCKS } from '../src/data/rocks';
+import { Effects } from '../src/render/fx';
 import { drawBallast, drawRig, drawTurnClock } from '../src/render/rigArt';
 import { CEILING } from '../src/sim/arena';
 import { cutTiles, cutWait } from '../src/sim/augments/cut';
 import { flipRest, flipSeconds } from '../src/sim/augments/flip';
 import { canSmash, slamRows } from '../src/sim/augments/slam';
+import { turnLeft } from '../src/sim/flip';
 import { fuelToTurnBack } from '../src/sim/home';
+import { buildOutpost } from '../src/sim/outposts';
 import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { makeStore, plainGame, putInCell, withAugment } from './helpers';
+import { bossAt, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { begin, button, currentGame, play, playUntil, reload, tap } from './page';
 import { makeContext } from './recorder';
 
@@ -39,6 +43,17 @@ function reloaded(): Game {
   reload();
   button('continue').click();
   return currentGame();
+}
+
+/** The game after a trip through a save, which can change on the way. */
+function stored(change: (data: Record<string, unknown>) => void = () => {}): Game {
+  const store = makeStore();
+  const data: Record<string, unknown> = JSON.parse(serialize(game));
+  change(data);
+  store.setItem(SAVE_KEY, JSON.stringify(data));
+  const result = loadGame(store);
+  if (result.kind !== 'loaded') throw new Error(result.kind);
+  return result.game;
 }
 
 const sign = (move: 'cut' | 'flip'): { readonly text: string; readonly share: number; readonly classes: readonly string[] } => {
@@ -137,6 +152,38 @@ describe('Wrong way up without an end', () => {
   });
 });
 
+describe('a turn that a boss begins', () => {
+  /** The driver has a turn of this many seconds, or one without an end, and a boss turns gravity over for so long. */
+  const turned = (own: number | null, left: number): void => {
+    vi.mocked(flipSeconds).mockReturnValue(own);
+    game = withAugment(plainGame(1, bossAt('choir')), 'flip', 6);
+    Object.assign(game.rig, { x: 6, y: CEILING + 6, grounded: false, fuel: maxFuel(game), hull: 1e3 });
+    game.boss.mode = 'fighting';
+    Object.assign(game.flip, { pull: -1, by: 'boss', left });
+  };
+
+  it('has its own time, however long a turn of the driver would be', () => {
+    turned(null, 2);
+    expect(turnLeft(game)).toEqual({ seconds: 2, share: 2 / FLIP.seconds, isEnding: false });
+    expect(until(game, () => game.flip.pull > 0)).toBeCloseTo(2, 1);
+    turned(10, 2.5);
+    expect(turnLeft(game).share).toBe(0.5);
+  });
+
+  it('can be longer than one of the driver', () => {
+    turned(3, 20);
+    expect(turnLeft(game)).toMatchObject({ seconds: 20, share: 1 });
+    run(game, 1);
+    expect(game.flip.left).toBeCloseTo(19, 1);
+  });
+
+  it('is there after a reload with the wait of the driver as it was', () => {
+    turned(3, 20);
+    game.flip.wait = 6;
+    expect(stored().flip).toMatchObject({ pull: -1, by: 'boss', left: 20, wait: 6 });
+  });
+});
+
 describe('Short cut over 6 tiles', () => {
   const pose = (): Parameters<typeof drawRig>[1] | undefined => vi.mocked(drawRig).mock.lastCall?.[1];
 
@@ -164,6 +211,49 @@ describe('Short cut over 6 tiles', () => {
     tap('Escape');
     playUntil(() => next.rig.action.kind === 'free' && next.cut.wait > 0);
     expect(Math.floor(next.rig.x)).toBe(COLUMN + 6);
+  });
+
+  it('leaves a trail behind the rig, which is over it when it goes down', () => {
+    const fx = new Effects();
+    const burst = vi.spyOn(fx, 'burst');
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const trail = (dir: -1 | 0 | 1, pull: -1 | 1 = 1): readonly [x: number, y: number] => {
+      burst.mockClear();
+      Object.assign(game.rig, { x: COLUMN, y: ROW });
+      game.flip.pull = pull;
+      game.rig.action = { kind: 'charging', dir, left: 3, elapsed: 0, counts: false };
+      fx.emitRigTrail(game, 1 / 60);
+      const [x, y] = burst.mock.calls.find(([, , , colors]) => colors[0] === '#fffaf0') ?? [NaN, NaN];
+      return [Math.sign(x - COLUMN), Math.sign(y - ROW)];
+    };
+    expect([trail(-1), trail(1), trail(0), trail(0, -1)]).toEqual([[1, 0], [-1, 0], [0, -1], [0, 1]]);
+    vi.mocked(Math.random).mockRestore();
+  });
+
+  it('has the whole way in a save, to both sides', () => {
+    for (const dir of [-1, 1] as const) {
+      // From the edge of a tile, it is half a tile more.
+      const action = { kind: 'charging', dir, left: 6.4, elapsed: 6 / CUT.speed - 0.01, counts: false } as const;
+      game.rig.action = { ...action };
+      expect(stored().rig.action).toEqual(action);
+      game.rig.action = { ...action, left: 60, elapsed: 60 };
+      expect(stored().rig.action).toEqual({ ...action, left: 6.5, elapsed: 6 / CUT.speed });
+    }
+    // Only these ways are there.
+    game.rig.action = { kind: 'charging', dir: 1, left: 3, elapsed: 0, counts: true };
+    expect(stored((data) => { Object.assign(Object(Object(data['rig'])['action']), { dir: 2 }); }).rig.action).toEqual({ kind: 'free' });
+  });
+
+  it('stops in an outpost on the way, also beyond the fourth tile', () => {
+    for (const away of [1, 5, 6]) {
+      start('cut');
+      putInCell(game, COLUMN + away, ROW);
+      buildOutpost(game);
+      putInCell(game, COLUMN, ROW);
+      tap('KeyE');
+      playUntil(() => game.rig.action.kind === 'free' && game.cut.wait > 0);
+      expect(game.rig.x, `${away}`).toBeCloseTo(COLUMN + away + 0.5, 1);
+    }
   });
 
   it('can point down, on the screen and in a save, but only from tier 5 on', () => {
@@ -196,6 +286,37 @@ describe('Dead weight for 8 rows', () => {
     expect(Array.from({ length: 9 }, (_, i) => getCell(game.world, COLUMN, ROW + 1 + i) === CELL.empty)).toEqual([...Array.from({ length: 8 }, () => true), false]);
   });
 
+  it('smashes a shelf after the fall that it says, and not before', () => {
+    const smashed = (isEnough: boolean): boolean => {
+      vi.mocked(canSmash).mockReturnValue(isEnough);
+      start('slam');
+      // The drill is still the first one, so this rock is one kind too hard.
+      const shelf = ROCKS.findIndex(({ minDrill }) => minDrill > game.upgrades.drill);
+      for (let y = ROW - 5; y <= ROW; y++) setCell(game.world, COLUMN, y, CELL.empty);
+      setCell(game.world, COLUMN, ROW + 1, rockCell(shelf));
+      Object.assign(game.rig, { y: ROW - 4.5, fallFrom: ROW - 4.5, vy: 0, grounded: false });
+      playUntil(() => game.rig.vy > 5);
+      tap('ArrowDown');
+      playUntil(() => game.rig.slamming);
+      playUntil(() => !game.rig.slamming);
+      return getCell(game.world, COLUMN, ROW + 1) === CELL.empty;
+    };
+    expect([smashed(false), smashed(true)]).toEqual([false, true]);
+  });
+
+  it('shakes the ground more with each row, but never more than a slam that smashes a shelf', () => {
+    const shake = (rows: number, smashed = false): number => {
+      const fx = new Effects();
+      const add = vi.spyOn(fx, 'addShake');
+      fx.onEvent({ kind: 'slam', x: COLUMN, y: ROW, pull: 1, rows, smashed });
+      expect(add).toHaveBeenCalledTimes(1);
+      return add.mock.calls[0]?.[0] ?? NaN;
+    };
+    expect(shake(3)).toBeGreaterThan(shake(1));
+    expect(shake(3)).toBeLessThan(shake(3, true));
+    expect(shake(40)).toBe(shake(3, true));
+  });
+
   it('draws no more arrows than the lamp can light', () => {
     const lines = (rows: number): number => {
       const ctx = makeContext(100, 100);
@@ -209,15 +330,6 @@ describe('Dead weight for 8 rows', () => {
 });
 
 describe('a wait in a save', () => {
-  function stored(change: (data: Record<string, unknown>) => void): Game {
-    const store = makeStore();
-    const data: Record<string, unknown> = JSON.parse(serialize(game));
-    change(data);
-    store.setItem(SAVE_KEY, JSON.stringify(data));
-    const result = loadGame(store);
-    if (result.kind !== 'loaded') throw new Error(result.kind);
-    return result.game;
-  }
   const waits = (seconds: number): readonly [cut: number, flip: number] => {
     const { cut, flip } = stored((data) => { data['cut'] = { wait: seconds, asked: 0 }; data['flip'] = { ...game.flip, wait: seconds }; });
     return [cut.wait, flip.wait];
@@ -236,6 +348,16 @@ describe('a wait in a save', () => {
     vi.mocked(flipRest).mockReturnValue(3);
     expect(waits(CUT.wait)).toEqual([CUT.wait, CUT.wait]);
     expect(waits(1e9)).toEqual([CUT.wait, FLIP.wait]);
+  });
+
+  it('stays when the save is damaged where the rig is, so the rig starts in town', () => {
+    const { rig, cut, flip } = stored((data) => {
+      Object.assign(Object(data['rig']), { x: 'x' });
+      data['cut'] = { wait: 6, asked: 0 };
+      data['flip'] = { ...game.flip, wait: 9 };
+    });
+    expect(rig.y).toBeLessThan(0);
+    expect([cut.wait, flip.wait]).toEqual([6, 9]);
   });
 
   it('is the whole one if the save is damaged there', () => {

@@ -8,9 +8,10 @@ import { GHOST_LOOK } from '../src/render/augments/ghost';
 import { SAW_LOOK } from '../src/render/augments/saw';
 import { drawRig } from '../src/render/rigArt';
 import { newAugments, rulesOf } from '../src/sim/augments';
+import { offerOf } from '../src/sim/augments/fit';
 import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
-import { baySize, createGame, maxFuel, type Game } from '../src/sim/state';
+import { baySize, createGame, maxFuel, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { slotFor } from '../src/ui/slot';
@@ -81,8 +82,11 @@ describe('on the page for test saves', () => {
     button('buy-drill-2').click();
     expect(button('fit-saw').textContent).toBe('Choose');
     const { cash } = game;
+    const bought = vi.spyOn(Sound.prototype, 'buy');
+    undo.push(() => bought.mockRestore());
     button('fit-saw').click();
     expect([game.cash, game.augments?.fitted]).toEqual([cash, { drill: 'saw' }]);
+    expect(bought).toHaveBeenCalledTimes(1);
     expect(rows()[0]).toMatch(/Fitted$/);
     // The rows of the tiers say what it does now and what the next ones bring, so its own row does not.
     expect(rows()[0]).not.toContain('Tier 3');
@@ -104,11 +108,29 @@ describe('on the page for test saves', () => {
     expect(currentGame().augments?.fitted).toEqual({ drill: 'cut' });
   });
 
-  it('cannot switch without the money', () => {
+  it('cannot switch without the money, and needs no more than the price', () => {
+    build('cut', 1);
     const game = begin(withAugment(createGame(1), 'saw', 3));
-    game.cash = 0;
+    const offer = offerOf(game, 'cut');
+    const price = offer?.kind === 'sale' ? offer.price : NaN;
+    game.cash = price - 1;
     openWorks(game);
     expect(button('fit-cut').disabled).toBe(true);
+    tap('Escape');
+    game.cash = price;
+    openWorks(game);
+    expect(button('fit-cut').disabled).toBe(false);
+    button('fit-cut').click();
+    expect([game.cash, game.augments?.fitted]).toEqual([0, { drill: 'cut' }]);
+  });
+
+  it('the one on the part stands out, and the other one says which of its levels are not built', () => {
+    build('cut', 1);
+    openWorks(begin(withAugment(createGame(1), 'saw', 3)));
+    const fitted = [...document.querySelectorAll('#screen .augment')].map((row) => row.classList.contains('fitted'));
+    expect(fitted).toEqual([true, false]);
+    const [first, second] = rulesOf('cut').levels;
+    expect(rows()[1]).toContain(`Tier 3: ${first}Tier 5: ${second} (not built yet)`);
   });
 
   it('every part has two, and the ones to come have no button', () => {
@@ -142,6 +164,31 @@ describe('on the page for test saves', () => {
     expect(text()).toContain('Short cut.');
     expect(text()).not.toContain('Perfect pitch');
     expect(text()).not.toContain('Dead weight');
+  });
+
+  it('the Controls page explains the moves of the rig during a run, and in the title the ones that the driver has won', () => {
+    const NAMES = ['Short cut', 'Wrong way up', 'Dead weight', 'Perfect pitch'] as const;
+    const explained = (): readonly string[] => { button('controls').click(); return NAMES.filter((name) => text().includes(name)); };
+    const inRun = (id: AugmentId, bossesBeaten: number): readonly string[] => {
+      Object.assign(inGround(id, 3), { bossesBeaten });
+      tap('Escape');
+      expect(menuTitle()).toBe('Paused');
+      return explained();
+    };
+    expect(inRun('cut', 0)).toEqual(['Short cut']);
+    expect(inRun('flip', 0)).toEqual(['Wrong way up']);
+    expect(inRun('slam', 0)).toEqual(['Dead weight']);
+    expect(inRun('pitch', 0)).toEqual(['Perfect pitch']);
+    expect(inRun('saw', 5)).toEqual([]);
+
+    // The run behind the title has Short cut, and its driver has beaten the first two bosses in earlier ones.
+    const game = inGround('cut', 3);
+    Object.assign(game, { beatenBefore: 2 });
+    tap('Escape');
+    button('title').click();
+    expect(menuTitle()).toBe('Gravelheart');
+    expect(currentGame()).toBe(game);
+    expect(explained()).toEqual(['Dead weight', 'Perfect pitch']);
   });
 
   it('the first of the moves belongs to the rig, and not to what its driver has beaten: the tooth of Short cut', () => {
@@ -210,14 +257,24 @@ describe('on the page for test saves', () => {
     });
     const draws = (name: string) => (_: unknown, __: Game, level: number): void => { order.push(`${name} ${level}`); };
     Object.assign(GHOST_LOOK, { world: draws('world'), pose: draws('pose'), rig: draws('on top'), overDark: draws('over'), frame: (...args: readonly unknown[]) => { dust.push(args.slice(2)); } });
-    inGround('ghost', 5);
     vi.mocked(drawRig).mockImplementation(() => { order.push('rig'); });
-    order.splice(0);
-    dust.splice(0);
-    play(1 / 60);
-    vi.mocked(drawRig).mockReset();
-    expect(order).toEqual(['world 2', 'pose 2', 'rig', 'on top 2', 'over 2']);
+    undo.push(() => vi.mocked(drawRig).mockReset());
+    const frame = (): readonly string[] => { order.splice(0); dust.splice(0); play(1 / 60); return [...order]; };
+
+    const game = inGround('ghost', 5);
+    expect(frame()).toEqual(['world 2', 'pose 2', 'rig', 'on top 2', 'over 2']);
     expect(dust).toEqual([[2, expect.closeTo(1 / 60, 3)]]);
+    // A wreck leaves nothing of the rig, and nothing that an augment has put around it.
+    wreck(game, 'scuttle');
+    play(1 / 60);
+    expect(frame()).toEqual([]);
+
+    // The other one on the part, and a part that is not good enough yet.
+    for (const [id, tier] of [['burst', 5], ['ghost', 2]] as const) {
+      inGround(id, tier);
+      expect(frame(), id).toEqual(['rig']);
+      expect(dust, id).toEqual([]);
+    }
   });
 
   it('what an augment says reaches its drawing and its sound', () => {
@@ -252,6 +309,10 @@ describe('on the page for test saves', () => {
     begin(withAugment(game, 'saw', 6));
     game.rig.fuel = maxFuel(game);
     down('ArrowDown');
+    playUntil(() => game.rig.action.kind === 'digging');
+    play(1 / 60);
+    // The drill points where it digs, and the blades go by that.
+    expect(vi.mocked(drawRig).mock.lastCall?.[1].dig).toBe('down');
     play(3);
     up('ArrowDown');
     expect(game.stats.tilesDug).toBeGreaterThanOrEqual(10);

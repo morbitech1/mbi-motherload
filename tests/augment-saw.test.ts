@@ -39,6 +39,13 @@ describe('the Saw', () => {
     expect(dig(sawyer(6), { down: true })).toEqual(['-2,1', '-1,1', '0,1', '1,1', '2,1']);
   });
 
+  it('goes on behind a hole', () => {
+    const g = sawyer(6);
+    setCell(g.world, X + 1, Y + 1, CELL.empty);
+    setCell(g.world, X - 2, Y + 1, CELL.empty);
+    expect(dig(g, { down: true })).toEqual(['-1,1', '0,1', '2,1']);
+  });
+
   it('cuts the second tile in front of the rig, so the shaft stays straight', () => {
     const g = sawyer(3, -1);
     expect(dig(g, { down: true })).toEqual(['-1,1', '0,1']);
@@ -142,6 +149,11 @@ describe('the Saw', () => {
     seen.length = 0;
     while (g.stats.tilesDug === 3) seen.push(...cues(0.01));
     expect(seen).toEqual([{ kind: 'dug', x: X + 0.5, y: Y + 2.5 }]);
+    // One tile is enough.
+    setCell(g.world, X + 1, Y + 3, CELL.empty);
+    seen.length = 0;
+    while (g.stats.tilesDug === 4) seen.push(...cues(0.01));
+    expect(seen).toContainEqual({ kind: 'augment', id: 'saw', cue: { tiles: [[X - 1, Y + 3]] } });
   });
 
   it('has all of its levels', () => {

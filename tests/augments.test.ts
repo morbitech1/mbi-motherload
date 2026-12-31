@@ -4,11 +4,12 @@ import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, type AugmentId } from '../s
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { MOVE_IDS, MOVES } from '../src/data/moves';
 import { PART_IDS, PARTS } from '../src/data/parts';
+import { radioOf } from '../src/data/radio';
 import { pitchTarget } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { newAugments, rulesOf } from '../src/sim/augments';
 import { fitAugment, offerOf } from '../src/sim/augments/fit';
-import { canMove, levelOf } from '../src/sim/augments/level';
+import { canMove, levelOf, stateOf } from '../src/sim/augments/level';
 import type { AugmentHooks } from '../src/sim/augments/rules';
 import { askCut } from '../src/sim/cut';
 import { askFlip } from '../src/sim/flip';
@@ -16,11 +17,13 @@ import { resumeRadio, startRadio, useItem } from '../src/sim/game';
 import { loadProfile, newRun } from '../src/sim/profile';
 import { climbSpeed } from '../src/sim/rig';
 import { loadGame, saveGame, SAVE_KEY, serialize } from '../src/sim/save';
-import { baySize, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, win, wreck, type Charge, type Controls, type Game } from '../src/sim/state';
+import { baySize, cargoWeight, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, partValue, win, wreck, type Charge, type Controls, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 
+/** As many bosses as it takes for every move in a run without augments. */
+const MOVES_AT_MOST = 5;
 const HOOKS = ['step', 'dug', 'mined', 'landed', 'hurt', 'wrecked', 'passes', 'load'] as const satisfies readonly (keyof AugmentHooks)[];
 let undo: (() => void)[] = [];
 afterEach(() => { for (const back of undo.splice(0)) back(); });
@@ -159,10 +162,17 @@ describe('the moves of the bosses', () => {
     run(slammer, 0.3);
     expect(run(slammer, 2, { down: true }).some(({ kind }) => kind === 'slam')).toBe(true);
 
+    // Without the augment, the keys do nothing and say nothing, not even why.
     for (const g of [digger('saw'), digger('living'), digger('rocket')]) {
-      askCut(g);
-      askFlip(g);
-      expect(run(g, 0.5).some(({ kind }) => kind === 'cut' || kind === 'turned')).toBe(false);
+      g.bossesBeaten = MOVES_AT_MOST;
+      for (const wait of [0, 9]) {
+        Object.assign(g.cut, { wait });
+        Object.assign(g.flip, { wait });
+        askCut(g);
+        askFlip(g);
+        expect([g.cut.asked, g.flip.asked]).toEqual([0, 0]);
+        expect(run(g, 0.5).map(({ kind }) => kind).filter((kind) => /^(cut|flip|turn)/.test(kind))).toEqual([]);
+      }
     }
   });
 
@@ -191,6 +201,10 @@ describe('the moves of the bosses', () => {
     expect(start(true)).toContain('The Works');
     // A new map tells its own story.
     expect(start(true, 'choir')).toBe(start(false, 'choir'));
+    // All the other messages stay as they are.
+    const [plain, own] = [false, true].map((hasAugments) => radioOf(newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, 'keeper', 0, hasAugments))) as [ReturnType<typeof radioOf>, ReturnType<typeof radioOf>];
+    expect(own.map(({ id }) => id)).toEqual(plain.map(({ id }) => id));
+    expect(own.filter((message, i) => message.text !== plain[i]?.text).map(({ id }) => id)).toEqual(['start']);
   });
 
   it('have no message on the radio in a run with augments', () => {
@@ -277,6 +291,20 @@ describe('an augment can do something', () => {
     expect(g.rig.hull).toBeLessThan(60);
     until(g, () => g.rig.grounded);
     expect(speeds).toHaveLength(1);
+  });
+
+  it('about no landing on the glass of the Understudy, which hurts nobody', () => {
+    const asked = (map: BossKind): number => {
+      let times = 0;
+      hook('ghost', { landed: () => { times += 1; return true; } });
+      const g = withAugment(plainGame(1, bossAt(map)), 'ghost', 3);
+      Object.assign(g.rig, { x: 20, y: CEILING + 3, vx: 0, vy: 0, grounded: false, fuel: maxFuel(g), hull: 100 });
+      until(g, () => g.rig.grounded);
+      expect(g.boss.mode).toBe('fighting');
+      return times;
+    };
+    expect(asked('understudy')).toBe(0);
+    expect(asked('choir')).toBe(1);
   });
 
   it('when the rig is about to be lost, from a hit or without fuel, but never when the driver blows it up', () => {
@@ -381,6 +409,17 @@ describe('an augment can do something', () => {
     expect(climbSpeed(g)).toBeLessThan(usual);
   });
 
+  it('about the weight of the ore as a share of what the engine carries', () => {
+    const g = digger('living');
+    g.cargo[0] = 3;
+    const seen: number[] = [];
+    hook('living', { load: (_, __, ratio) => { seen.push(ratio); return ratio; } });
+    const share = cargoWeight(g) / partValue(g, 'engine');
+    expect(share).toBeGreaterThan(0);
+    expect(share).toBeLessThan(1);
+    expect([loadRatio(g), seen]).toEqual([share, [share]]);
+  });
+
   it('never so heavy that the rig cannot fly', () => {
     hook('bottomless', { load: () => 50 });
     for (const engine of [0, 5]) {
@@ -392,6 +431,15 @@ describe('an augment can do something', () => {
       run(g, 4, { up: true });
       expect(from - g.rig.y).toBeGreaterThan(3);
     }
+  });
+
+  it('with what it remembers, which only a run with augments has', () => {
+    const g = digger('living');
+    expect(g.augments).not.toBeNull();
+    const own = { hull: 3 };
+    Object.assign(g.augments?.states ?? {}, { living: own });
+    expect(stateOf(g, 'living')).toBe(own);
+    expect(() => stateOf(plainGame(), 'living')).toThrow('no living');
   });
 
   it('about the room in the bay, which never ends with Bottomless', () => {
