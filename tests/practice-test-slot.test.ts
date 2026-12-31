@@ -12,7 +12,7 @@ const { button, chosenMap, menuTitle } = await import('./page');
 
 it('practices with what is in the slot for test saves, and leads back to it', () => {
   expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
-  expect(button('rig').textContent).toBe('PartsAll of tier 5');
+  expect(button('rig').textContent).toBe('Your rigAll of tier 5');
   button('leave').click();
   expect(openPage).toHaveBeenCalledExactlyOnceWith(true);
 });

@@ -12,7 +12,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { nextDig, steerControls, type Dig } from '../src/ui/steer';
 import { pick } from '../src/util';
 import { choirOf, plainGame } from './helpers';
-import { begin, button, currentGame, down, menuTitle, newGame, play, playUntil, reload, rigOnScreen, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, newGame, oldControls, play, playUntil, reload, rigOnScreen, tap, up } from './page';
 
 const COLUMN = 20;
 const GROUND = 60;
@@ -374,14 +374,12 @@ describe('the words about Dead weight', () => {
     ['keys', [], 'Press down'],
     ['the joypad', ['touch'], 'Push down'],
     ['a finger', ['touch', 'joypad-away'], 'Hold below the rig'],
-  ])('stand on the Controls page for %s, once the Keeper has fallen', (_, classes, how) => {
+  ])('stand on the Controls page of a run from before the augments for %s, once the Keeper has fallen', (_, classes, how) => {
     for (const count of [0, 1, 2]) {
       beaten(count);
-      reload('kill');
       document.body.classList.remove('touch', 'joypad-away');
       document.body.classList.add(...classes);
-      button('controls').click();
-      const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === 'In the air')?.nextElementSibling?.textContent;
+      const line = oldControls().get('In the air');
       expect(line?.startsWith(`${how} for Dead weight.`), `${count} beaten`).toBe(count > 0 ? true : undefined);
       if (line) expect(line).toMatch(/3 tiles.*break the ground.*12.*smash rock.*about 8 hull.*lost$/);
       document.body.classList.remove('touch', 'joypad-away');
@@ -393,7 +391,7 @@ describe('the words about Dead weight', () => {
       beaten(count);
       const perks = open('perks');
       expect(perks.includes('Won from bosses')).toBe(count > 0);
-      expect(/Dead weight.*3 tiles.*12.*smash rock.*about 8 hull.*lost.*From the Keeper/s.test(perks)).toBe(count > 0);
+      expect(/Dead weight.*From the Keeper/s.test(perks)).toBe(count > 0);
       // Nobody can buy it.
       const list = [...document.querySelectorAll('#screen h3')].find((title) => title.textContent === 'Won from bosses')?.nextElementSibling;
       expect(list?.querySelectorAll('button').length).toBe(count > 0 ? 0 : undefined);

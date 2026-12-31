@@ -8,7 +8,7 @@ import { fitAugment, hasFreeChoice, isWorthChoosing, offerOf } from '../src/sim/
 import { levelOf } from '../src/sim/augments/level';
 import { augmentPrice, bringable, buyAugment, buyPerk, cashIn, isAugmentOpen, loadProfile, newRun, openAugments, PROFILE_KEY, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
-import type { Game } from '../src/sim/state';
+import { createGame, type Game } from '../src/sim/state';
 import { bossAt, makeStore, plainGame, type TestStore } from './helpers';
 
 const START: readonly AugmentId[] = ['saw', 'living', 'rocket', 'pipeline', 'burst', 'magnet', 'lens'];
@@ -58,13 +58,13 @@ describe('an augment is open', () => {
 
   it('as soon as a run ends with the win', () => {
     const store = makeStore();
-    const g = newRun(5, loadProfile(store), 'keeper', 0, true);
+    const g = newRun(5, loadProfile(store), 'keeper', 0);
     expect(isAugmentOpen(loadProfile(store), 'slam')).toBe(false);
     g.boss.mode = 'fallen';
     g.status = { kind: 'won' };
     expect(cashIn(store, g)).toBe(true);
     expect(isAugmentOpen(loadProfile(store), 'slam')).toBe(true);
-    expect(newRun(6, loadProfile(store), 'keeper', 0, true).augments?.open).toContain('slam');
+    expect(newRun(6, loadProfile(store), 'keeper', 0).augments?.open).toContain('slam');
   });
 
   it('for the wins of a driver from before there were augments, however an older version has counted them', () => {
@@ -121,7 +121,7 @@ describe('echoes', () => {
     const poor = veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: FOR_ECHOES });
     for (const id of AUGMENT_IDS) {
       const levels = [rich, poor].map((store) => {
-        const g = newRun(1, loadProfile(store), 'keeper', 0, true, id);
+        const g = newRun(1, loadProfile(store), 'keeper', 0, id);
         return PARTS[PART_OF[id]].tiers.map((_, tier) => { g.upgrades[PART_OF[id]] = tier; return levelOf(g, id); });
       });
       expect(levels[0], id).toEqual(levels[1]);
@@ -152,9 +152,9 @@ describe('the profile', () => {
     expect(loadProfile(storeWith({ lastBrought: 7 })).lastBrought).toBeNull();
   });
 
-  it('says nothing about augments for a driver who has none', () => {
+  it('says nothing about augments after a run from before them', () => {
     const store = storeWith({ echoes: 40, runsEnded: 2, bosses: beaten('keeper') });
-    const g = newRun(5, loadProfile(store), 'choir', 0);
+    const g = createGame(5, undefined, bossAt('choir'));
     expect(g.augments).toBeNull();
     g.boss.mode = 'fallen';
     g.status = { kind: 'won' };
@@ -179,7 +179,7 @@ describe('an augment that comes along', () => {
   it('is as strong as at tier 3 from the first minute, and gets stronger with its part', () => {
     const profile = loadProfile(veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: FOR_ECHOES }));
     for (const id of AUGMENT_IDS) {
-      const g = reloaded(newRun(1, profile, 'keeper', 0, true, id));
+      const g = reloaded(newRun(1, profile, 'keeper', 0, id));
       expect(g.augments, id).toMatchObject({ brought: id, fitted: { [PART_OF[id]]: id } });
       expect(PART_IDS.map((part) => g.upgrades[part])).toEqual(PART_IDS.map(() => 0));
       expect(AUGMENT_IDS.map((other) => levelOf(g, other))).toEqual(AUGMENT_IDS.map((other) => (other === id ? 1 : 0)));
@@ -189,7 +189,7 @@ describe('an augment that comes along', () => {
   });
 
   it('works next to what the map lends for the same part', () => {
-    const g = newRun(1, loadProfile(veteran({ bosses: beaten('keeper', 'choir', 'listener') })), 'vise', 0, true, 'saw');
+    const g = newRun(1, loadProfile(veteran({ bosses: beaten('keeper', 'choir', 'listener') })), 'vise', 0, 'saw');
     expect([levelOf(g, 'saw'), levelOf(g, 'cut')]).toEqual([1, 1]);
   });
 
@@ -197,9 +197,8 @@ describe('an augment that comes along', () => {
     build('rocket', 0);
     for (const [store, id] of [[veteran(), 'cut'], [veteran(), 'freezer'], [veteran(), 'rocket'], [makeStore(), 'saw']] as const) {
       const profile = loadProfile(store);
-      expect(newRun(1, profile, 'keeper', 0, true, id).augments, id).toEqual(newAugments(openAugments(profile)));
+      expect(newRun(1, profile, 'keeper', 0, id).augments, id).toEqual(newAugments(openAugments(profile)));
     }
-    expect(newRun(1, loadProfile(veteran()), 'keeper', 0, false, 'saw').augments).toBeNull();
   });
 });
 

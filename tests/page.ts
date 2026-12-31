@@ -163,12 +163,29 @@ export function button(key: string): HTMLButtonElement {
   return found;
 }
 
-/** Begins a new game on the map that is already selected, as Enter does. */
+/** Takes the augment that is selected, as Enter does, if the page asks for one. It does from the second run on. */
+export function bringOne(): void {
+  if (menuTitle() !== 'Bring one augment') return;
+  const card = document.querySelector('#screen .bring-card.primary');
+  if (!(card instanceof HTMLButtonElement)) throw new Error('no augment is selected');
+  card.click();
+}
+
+/** What the Controls page says for each key in a run from before the augments, whose driver has the wins that the browser has stored. */
+export function oldControls(): ReadonlyMap<string, string> {
+  begin(createGame(1));
+  tap('Escape');
+  button('controls').click();
+  return new Map([...document.querySelectorAll('.keys dt')].map((key) => [key.textContent ?? '', key.nextElementSibling?.textContent ?? '']));
+}
+
+/** Begins a new game on the map that is already selected, as Enter does, and with the augment that is selected. */
 export function newGame(key = 'new'): void {
   button(key).click();
   const map = document.querySelector('#screen .map-card.primary');
   if (!(map instanceof HTMLButtonElement)) throw new Error(`no map is selected in ${menuTitle() ?? 'any menu'}`);
   map.click();
+  bringOne();
 }
 
 /** Clicks a button with the mouse. Unlike `button(key).click()`, this counts as a real click. */

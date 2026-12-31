@@ -563,9 +563,9 @@ describe('a save', () => {
     const g = plainGame();
     expect(serialize(g)).not.toContain('augment');
     expect(reloaded(g).augments).toBeNull();
-    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0).augments).toBeNull();
+    // Every new run has them.
     const profile = loadProfile(makeStore());
-    expect(newRun(1, profile, 'keeper', 0, true).augments).toEqual(newAugments(openAugments(profile)));
+    expect(newRun(1, profile, 'keeper', 0).augments).toEqual(newAugments(openAugments(profile)));
   });
 
   it('that is damaged there loses no more than what is damaged', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOSS_KINDS, bossKind, bossName, bossPay, bossStrength, isKnownBoss, isReturn, KINDS_BEFORE_MAPS, strengthOf, winsToday, type BossKind } from '../src/data/bosses';
-import { hasMove, MOVE_IDS, movesFrom } from '../src/data/moves';
+import { hasMove, MOVE_IDS } from '../src/data/moves';
 import { radioFor } from '../src/data/radio';
 import { bossStory } from '../src/data/stories';
 import { beatenInTurn, cashIn, loadProfile, newRun, isMapOpen, nextMap, openStrengths, saveProfile } from '../src/sim/profile';
@@ -327,9 +327,7 @@ describe('the wins of a driver', () => {
     expect(loadProfile(storeWith({ bosses: { keeper: { wins: 2, strengths: 40 }, choir: { wins: 3 } } })).bosses).toMatchObject({ keeper: { wins: 2, strengths: 4 }, choir: { wins: 3, strengths: 1 } });
   });
 
-  it('bring each move once, from the boss that it comes from', () => {
-    expect([0, 1, 2, 3, 4, 5].map((number) => movesFrom(number).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], ['Short cut'], ['Wrong way up'], [], []]);
-    expect([0, 1, 2, 3].map((number) => movesFrom(number, 2).map(({ name }) => name))).toEqual([['Dead weight'], ['Perfect pitch'], [], []]);
+  it('bring one move after the other in a run from before the augments', () => {
     expect([0, 1, 2, 3, 4].map((wins) => MOVE_IDS.map((id) => hasMove(wins, id)))).toEqual([[false, false, false, false], [true, false, false, false], [true, true, false, false], [true, true, true, false], [true, true, true, true]]);
   });
 });

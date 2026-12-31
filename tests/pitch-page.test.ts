@@ -11,7 +11,7 @@ import { placeRig } from '../src/sim/rig';
 import { loadGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { listenerOf, plainGame } from './helpers';
-import { begin, button, currentGame, play, playUntil, reload, tap } from './page';
+import { begin, button, currentGame, oldControls, play, playUntil, reload, tap } from './page';
 import { makeContext } from './recorder';
 
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -24,15 +24,10 @@ beforeEach(() => { localStorage.clear(); });
 describe('the words about Perfect pitch', () => {
   // The first four are from the time of two bosses, when there was only one count.
   it.each([[{ bossesBeaten: 0 }, false], [{ bossesBeaten: 1 }, false], [{ bossesBeaten: 2 }, true], [{ bossesBeaten: 7 }, true], [{ bossWins: { 3: 3 } }, true]])(
-    'stand on the Controls page and with the permanent upgrades for %j: %s', (profile, isThere) => {
+    'stand on the Controls page of a run from before the augments for %j: %s', (profile, isThere) => {
       setProfile(profile);
-      reload('kill');
-      button('controls').click();
-      const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === 'No key')?.nextElementSibling?.textContent ?? '';
+      const line = oldControls().get('No key') ?? '';
       expect(/Perfect pitch.*3 seconds, at most every 20.*15 tiles.*nothing good nearby.*red.*next hit/s.test(line)).toBe(isThere);
-      reload('kill');
-      button('perks').click();
-      expect(/Perfect pitch.*nothing about gas or magma.*From the Choir/s.test(text('#screen'))).toBe(isThere);
     });
 
   /** Goes on with the run on the page, and says what comes over the radio in this time. */

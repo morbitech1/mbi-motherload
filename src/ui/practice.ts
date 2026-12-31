@@ -52,7 +52,6 @@ export interface Practice extends PracticeChoice {
   readonly leave: () => void;
 }
 
-
 /** For the address, which offers every boss at every strength. */
 export const everyBoss = (met: readonly Met[]): readonly Met[] =>
   BOSS_KINDS.map((kind) => ({ kind, strengths: ROUNDS, rig: lastRig(met, kind) }));

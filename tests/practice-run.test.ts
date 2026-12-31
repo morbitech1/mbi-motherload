@@ -106,7 +106,7 @@ describe('a boss that the driver has met', () => {
   it('is offered right after the loss, with the rig of that fight, and leaves to the same menu', () => {
     expect(has('practice')).toBe(false);
     meet();
-    expect(metBosses(localStorage)).toMatchObject([{ kind: 'keeper', strengths: 1, parts: TIERS }]);
+    expect(metBosses(localStorage)).toMatchObject([{ kind: 'keeper', strengths: 1, rig: { parts: TIERS, fitted: {} } }]);
     lose();
     expect(menuTitle()).toBe('Rig lost');
     const lost = text();
@@ -114,7 +114,7 @@ describe('a boss that the driver has met', () => {
     expect(button('practice').textContent).toBe('Practice against the KeeperIt costs nothing, and nothing in it counts.');
     expect(getComputedStyle(button('practice')).color).not.toBe(getComputedStyle(button('title')).color);
     button('practice').click();
-    expect(text()).toContain('The tiers of your parts: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. Your permanent upgrades count too.');
+    expect(text()).toContain('The tiers of your parts: drill 4, hull 3, engine 4, fuel tank 5, shield 2, cargo bay 1, lamp 3. You also get jerrycans, weld foam, and charges, and your permanent upgrades count.');
     button('start').click();
     play(0.2);
     const g = currentGame();
@@ -152,7 +152,7 @@ describe('where practice is', () => {
     button('practice').click();
     expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
     // There is only one thing to choose, so it is chosen already.
-    expect([openMaps(), openStrengths(), chosenStrength(), starts(), has('rig')]).toEqual([['keeper'], ['1'], '1', true, false]);
+    expect([openMaps(), openStrengths(), chosenStrength(), starts(), has('rig')]).toEqual([['keeper'], ['1'], '1', true, true]);
     expect(text()).toContain('Every part of your rig has tier 5.');
     // The other maps are there, but not who waits in them.
     expect(document.querySelectorAll('.map.locked')).toHaveLength(BOSS_KINDS.length - 1);
@@ -312,10 +312,10 @@ describe('where practice is', () => {
     // It stays if the next map has it too.
     button('map-keeper').click();
     expect([chosenStrength(), starts()]).toEqual(['2', true]);
-    // The driver has met the Listener only once, so nothing else is open there, and no parts are known from it.
+    // The driver has met the Listener only once, so nothing else is open there, and no rig is known from it.
     button('map-listener').click();
-    expect([openStrengths(), chosenStrength(), starts(), button('rig').disabled]).toEqual([['1'], '1', true, true]);
-    expect(button('rig').textContent).toBe('PartsAll of tier 5');
+    expect([openStrengths(), chosenStrength(), starts()]).toEqual([['1'], '1', true]);
+    expect(button('rig').textContent).toBe('Your rigAll of tier 5');
     button('start').click();
     expect(currentGame().bossNumber).toBe(2);
   });
@@ -452,9 +452,6 @@ describe('where practice is', () => {
         for (const strength of openStrengths()) {
           button(`strength-${strength}`).click();
           check();
-          if (button('rig').disabled) continue;
-          button('rig').click();
-          check();
         }
       }
       leavePractice();
@@ -500,7 +497,7 @@ describe('where practice is', () => {
     expect(items()).toBe('');
     for (const isChoir of [false, true]) {
       button(isChoir ? 'map-choir' : 'map-keeper').click();
-      expect(items()).toContain(isChoir ? 'You get jerrycans, weld foam, charges, and tuning forks.' : 'You get jerrycans, weld foam, and charges.');
+      expect(items()).toContain(isChoir ? 'You also get jerrycans, weld foam, charges, and tuning forks, and' : 'You also get jerrycans, weld foam, and charges, and');
     }
   });
 
@@ -522,7 +519,7 @@ describe('where practice is', () => {
     expect(currentGame().bossNumber).toBe(BOSS_KINDS.length);
   });
 
-  it('is there after a win, with the new move, and leads back to the summary', () => {
+  it('is there after a win, and leads back to the summary', () => {
     meet();
     win();
     play(6.5);
@@ -533,7 +530,6 @@ describe('where practice is', () => {
     expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'keeper']);
     button('start').click();
     play(0.1);
-    expect(currentGame().bossesBeaten).toBe(1);
     lose();
     button('leave').click();
     expect(text()).toBe(won);
@@ -548,23 +544,27 @@ describe('the rig of practice', () => {
     const profile = loadProfile(localStorage);
     saveProfile(localStorage, { ...profile, perks: { ...profile.perks, fuel: 1, kit: 1 } });
     button('practice').click();
-    expect(button('rig').textContent).toBe('PartsAs in your last fight');
+    expect(button('rig').textContent).toBe('Your rigAs in your last fight');
     button('start').click();
     expect(currentGame().upgrades).toEqual(TIERS);
     expect(currentGame().perks).toMatchObject({ fuel: 1, armor: 0 });
     lose();
     button('rig').click();
-    expect(button('rig').textContent).toBe('PartsAll of tier 5');
-    expect(text()).toContain('Every part of your rig has tier 5. Your permanent upgrades count too.');
+    button('all-5').click();
+    button('done').click();
+    expect(button('rig').textContent).toBe('Your rigAll of tier 5');
+    expect(text()).toContain('Every part of your rig has tier 5. You also get jerrycans, weld foam, and charges, and your permanent upgrades count.');
     button('start').click();
     expect(new Set(Object.values(currentGame().upgrades))).toEqual(new Set([4]));
     expect(currentGame().perks).toMatchObject({ fuel: 1, armor: 0 });
     expect(currentGame().items.outpost).toBe(0);
     // Another try is with the same rig.
     lose();
-    expect(button('rig').textContent).toBe('PartsAll of tier 5');
+    expect(button('rig').textContent).toBe('Your rigAll of tier 5');
     expect(button('start').textContent).toBe('Try again');
     button('rig').click();
+    button('as-last').click();
+    button('done').click();
     // It is another fight now.
     expect(button('start').textContent).toBe('Start');
     button('start').click();
@@ -578,12 +578,12 @@ describe('the rig of practice', () => {
     const g = meet();
     g.upgrades.drill = 5;
     play(0.5);
-    expect(metBosses(localStorage)[0]?.parts?.drill).toBe(TIERS.drill);
+    expect(metBosses(localStorage)[0]?.rig?.parts.drill).toBe(TIERS.drill);
     g.rig.y = CEILING - 3;
     play(0.1);
     g.rig.y = CEILING + 3;
     play(0.1);
-    expect(metBosses(localStorage)[0]?.parts?.drill).toBe(5);
+    expect(metBosses(localStorage)[0]?.rig?.parts.drill).toBe(5);
   });
 
   it('comes from a fight that was only left, and practice itself is no meeting', () => {
@@ -593,6 +593,9 @@ describe('the rig of practice', () => {
     const before = stored();
     button('practice').click();
     button('rig').click();
+    button('all-5').click();
+    button('augment-saw').click();
+    button('done').click();
     button('start').click();
     Object.assign(currentGame().rig, { y: CEILING + 3, mercy: 1e9 });
     playUntil(() => currentGame().boss.mode === 'fighting', 15);

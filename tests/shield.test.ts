@@ -220,7 +220,7 @@ describe('a save with the shield', () => {
     g.upgrades.cooling = 6;
     expect(noteMeeting(store, g)).toBe(true);
     const [met] = metBosses(store);
-    expect(met?.parts?.cooling).toBe(6);
-    expect(practiceGame(1, 0, met!.parts!, loadProfile(store).perks).upgrades.cooling).toBe(6);
+    expect(met?.rig?.parts.cooling).toBe(6);
+    expect(practiceGame(1, 0, met!.rig!, loadProfile(store).perks).upgrades.cooling).toBe(6);
   });
 });

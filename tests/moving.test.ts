@@ -443,6 +443,7 @@ describe('the menu that opens a save', () => {
   interface Side {
     readonly echoes?: number;
     readonly perks?: Partial<Record<(typeof PERK_IDS)[number], number>>;
+    readonly augments?: readonly string[];
     readonly achievements?: readonly string[];
     readonly bosses?: number;
     readonly keeper?: BossRecord;
@@ -451,8 +452,8 @@ describe('the menu that opens a save', () => {
     readonly isBossDown?: boolean;
   }
 
-  function fill(store: SaveStore, { echoes = 0, perks = {}, achievements = [], bosses = 0, keeper, ended = [], run, isBossDown = false }: Side): SaveStore {
-    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, bossesBeaten: bosses, bosses: { keeper }, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
+  function fill(store: SaveStore, { echoes = 0, perks = {}, augments = [], achievements = [], bosses = 0, keeper, ended = [], run, isBossDown = false }: Side): SaveStore {
+    store.setItem('gravelheart.profile', JSON.stringify({ echoes, perks, boughtAugments: augments, bossesBeaten: bosses, bosses: { keeper }, endedSeeds: ended, achievements: Object.fromEntries(achievements.map((id) => [id, { at: 1, run: null }])) }));
     store.removeItem('gravelheart.save');
     if (!run) return store;
     const g = Object.assign(createGame(run.seed), run);
@@ -481,6 +482,9 @@ describe('the menu that opens a save', () => {
     ['as many wins, but over a weaker boss', { keeper: { wins: 3, strengths: 2 } }, { keeper: { wins: 3, strengths: 1 } }, `You lose 1 boss win. ${TO_KEEP}`],
     ['echoes that bought upgrades there', { echoes: 100, perks: { dig: 1 } }, { echoes: 100 - 16 - 5, perks: { dig: 2, jobs: 1 } }, null],
     ['more echoes gone than the upgrades there cost', { echoes: 100, perks: { dig: 1 } }, { echoes: 70, perks: { dig: 2, jobs: 1 } }, `You lose 9 echoes to spend. ${TO_KEEP}`],
+    ['echoes that opened an augment there', { echoes: 100 }, { echoes: 40, augments: ['freezer'] }, null],
+    ['an augment less that echoes opened', { augments: ['freezer', 'bottomless'] }, { augments: ['bottomless'] }, `You lose 1 open augment. ${TO_KEEP}`],
+    ['another augment open, and the echoes for it', { echoes: 100, augments: ['freezer'] }, { echoes: 40, augments: ['bottomless'] }, `You lose 1 open augment. ${TO_KEEP}`],
     ['the same run, further on', { run: { seed: 1, echoes: 5, playTime: 500 } }, { run: { seed: 1, echoes: 9, playTime: 900 } }, FURTHER],
     ['the same run, further on with fewer echoes', { run: { seed: 1, echoes: 12, playTime: 500 } }, { run: { seed: 1, echoes: 4, playTime: 900 } }, `You lose 8 echoes of your run. ${FURTHER}`],
     ['the same run, further on after its boss has fallen', { run: { seed: 1, echoes: 5, playTime: 500 }, isBossDown: true }, { run: { seed: 1, echoes: 5, playTime: 900 }, isBossDown: true }, FURTHER],

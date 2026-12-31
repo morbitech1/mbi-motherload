@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
+import { LENT_ON } from '../src/data/augments';
+import { BOSS_KINDS } from '../src/data/bosses';
 import { ECHO } from '../src/data/echoes';
 import { ITEMS } from '../src/data/items';
 import { ORES, RELICS } from '../src/data/ores';
@@ -12,7 +14,7 @@ import { FuelWatch, fuelToTurnBack } from '../src/sim/home';
 import type { Job } from '../src/sim/jobs';
 import { hurtKeeper, KEEPER, keeperHealth } from '../src/sim/keeper';
 import { buildOutpost } from '../src/sim/outposts';
-import { practiceGame } from '../src/sim/practice';
+import { practiceGame, TIER_FIVE } from '../src/sim/practice';
 import { digFuel, fallDamage, placeRig } from '../src/sim/rig';
 import { loadGame, serialize } from '../src/sim/save';
 import { slam } from '../src/sim/slam';
@@ -488,16 +490,17 @@ describe('a slam on rock', () => {
 });
 
 describe('Dead weight', () => {
-  it('comes with every run after the Keeper has fallen, and with practice against the bosses after it', () => {
+  it('comes with a run from before the augments after the Keeper has fallen, and with practice where the map lends it or the rig has it', () => {
     for (const bossNumber of [0, 1, 2, 3, 7]) {
       const g = above(12, bossNumber);
       fall(g);
       expect(depth(g), `boss ${bossNumber}`).toBe(bossNumber === 0 ? 0 : 3);
-      const p = practiceGame(1, bossNumber);
-      Object.assign(p.rig, { hull: maxHull(p) });
+    }
+    for (const kind of BOSS_KINDS) for (const isOnRig of [false, true]) {
+      const p = practiceGame(1, bossAt(kind), { ...TIER_FIVE, fitted: isOnRig ? { hull: 'slam' } : {} });
       for (let y = WORLD.soilRows - 24; y < WORLD.soilRows; y++) setCell(p.world, 30, y, CELL.empty);
       placeRig(p, 30.5, WORLD.soilRows - 23);
-      expect(kinds(run(p, 1, { down: true })).includes('slamReady'), `practice ${bossNumber}`).toBe(bossNumber > 0);
+      expect(kinds(run(p, 1, { down: true })).includes('slamReady'), `practice against the ${kind}, ${isOnRig}`).toBe(isOnRig || LENT_ON[kind].includes('slam'));
     }
   });
 
