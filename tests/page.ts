@@ -173,8 +173,10 @@ export function bringOne(): void {
 
 /** What the Controls page says for each key in a run from before the augments, whose driver has the wins that the browser has stored. */
 export function oldControls(): ReadonlyMap<string, string> {
+  const isTouch = document.body.classList.contains('touch');
   begin(createGame(1));
   tap('Escape');
+  document.body.classList.toggle('touch', isTouch); // A press of a key switches from the joypad to the keys.
   button('controls').click();
   return new Map([...document.querySelectorAll('.keys dt')].map((key) => [key.textContent ?? '', key.nextElementSibling?.textContent ?? '']));
 }

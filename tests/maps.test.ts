@@ -48,7 +48,7 @@ describe('the choice of a map', () => {
   it('shows the locked maps too, says how to open each one, and keeps the names of their bosses to itself', () => {
     button('new').click();
     expect(cards().map(words)).toEqual([
-      ['Old Claim', MAPS.keeper.line, 'The Keeper waits here. Not beaten yet.', 'A win pays 500 echoes.'],
+      ['Old Claim', MAPS.keeper.line, 'The Keeper waits here. Not beaten yet.', 'A win opens Dead weight.', 'A win pays 500 echoes.'],
       ['Bell Frost', 'Locked', 'Beat the Keeper in the Old Claim.'],
       ['Hush Moor', 'Locked', 'Beat the boss of Bell Frost.'],
       ['The Narrows', 'Locked', 'Beat the boss of Hush Moor.'],
@@ -66,7 +66,7 @@ describe('the choice of a map', () => {
     expect(selected()).toBe('map-choir');
     expect(cards().map(words)).toEqual([
       ['Old Claim', MAPS.keeper.line, 'The Keeper waits here. Beaten once.', 'A win pays 500 echoes.'],
-      ['Bell Frost', MAPS.choir.line, 'The Choir waits here. Not beaten yet.', 'A win pays 750 echoes.'],
+      ['Bell Frost', MAPS.choir.line, 'The Choir waits here. Not beaten yet.', 'Lends you Dead weight.', 'A win opens Perfect pitch.', 'A win pays 750 echoes.'],
       ['Hush Moor', 'Locked', 'Beat the Choir in Bell Frost.'],
       ['The Narrows', 'Locked', 'Beat the boss of Hush Moor.'],
       ['Mirror Flats', 'Locked', 'Beat the boss of the Narrows.'],
@@ -93,7 +93,7 @@ describe('the choice of a map', () => {
     openTitle({ bossesBeaten: 2, bossWins: { 3: 7, 4: 4 } });
     button('new').click();
     expect(cards().map((card) => words(card)[2])).toEqual(['The Keeper waits here. Beaten 3 times.', 'The Choir waits here. Beaten twice.', 'The Listener waits here. Beaten twice.', 'The Vise waits here. Beaten once.', 'The Understudy waits here. Not beaten yet.']);
-    expect(cards().slice(2).map((card) => words(card)[3])).toEqual(['A win pays 1,000 echoes.', 'A win pays 1,250 echoes.', 'A win pays 1,500 echoes.']);
+    expect(cards().slice(2).map((card) => words(card).at(-1))).toEqual(['A win pays 1,000 echoes.', 'A win pays 1,250 echoes.', 'A win pays 1,500 echoes.']);
   });
 
   it.each(BOSS_KINDS)('starts the run on the map that you press, and selects it the next time, with the %s', (kind) => {

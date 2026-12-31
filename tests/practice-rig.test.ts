@@ -6,6 +6,7 @@ import { CEILING } from '../src/sim/arena';
 import { rulesOf } from '../src/sim/augments';
 import { levelOf } from '../src/sim/augments/level';
 import { noteMeeting } from '../src/sim/met';
+import { PROFILE_KEY } from '../src/sim/profile';
 import { loadGame } from '../src/sim/save';
 import { createGame, wreck, type Game } from '../src/sim/state';
 import { bossAt, putInCell, withAugment } from './helpers';
@@ -147,7 +148,9 @@ describe('the page of the rig for practice', () => {
 
   it('has no last fight to go back to on a map where the game remembers none', () => {
     fought();
-    localStorage.setItem('gravelheart.profile', JSON.stringify({ ...JSON.parse(localStorage.getItem('gravelheart.profile') ?? '{}'), bossesBeaten: 1 }));
+    // A profile from before the game remembered rigs has only the strength.
+    const profile: { met: object } = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '');
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...profile, met: { ...profile.met, choir: { strength: 0 } } }));
     openPractice();
     press('map-choir');
     toRig();
