@@ -187,7 +187,7 @@ describe('the warning of gas', () => {
     }
   });
 
-  it('is not there in a fight, in a chamber, or in town', () => {
+  it('is not there in a fight, in the chamber or over it, or in town', () => {
     const at = (y: number): Game => {
       const g = listener(6);
       g.rig.y = y;
@@ -197,10 +197,11 @@ describe('the warning of gas', () => {
     expect(near(at(2.5))).not.toEqual([]);
     expect(near(at(-0.4))).toEqual([]);
     expect(near(at(CEILING - 2))).not.toEqual([]);
-    expect(near(at(CEILING + 2))).toEqual([]);
-    const fighting = at(CEILING - 2);
-    fighting.boss.mode = 'fighting';
-    expect(near(fighting)).toEqual([]);
+    for (const y of [CEILING - 2, CEILING + 2]) {
+      const fighting = at(y);
+      fighting.boss.mode = 'fighting';
+      expect(near(fighting)).toEqual([]);
+    }
   });
 
   it('shows which gas is right beside a rig that stands', () => {

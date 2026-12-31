@@ -223,13 +223,15 @@ describe('the Magnet', () => {
     expect(cargoUnits(g)).toBe(0);
   });
 
-  it('reaches only 2 tiles in the chamber of a boss', () => {
-    const g = driver(6, plainGame(1, bossAt('listener')));
-    const row = CEILING + 4;
-    for (let x = X - 8; x <= X + 8; x++) for (const y of [row, row + 1]) setCell(g.world, x, y, oreCell(MILK));
-    putInCell(g, X, row);
-    const seen = pulls(run(g, 3)).map(({ x }) => Math.abs(x - X));
-    expect(Math.max(...seen)).toBe(2);
+  it('reaches as far in the chamber of a boss as anywhere else', () => {
+    for (const [tier, level] of TIERS) {
+      const g = driver(tier, plainGame(1, bossAt('listener')));
+      const row = CEILING + 4;
+      for (let x = X - 10; x <= X + 10; x++) setCell(g.world, x, row, oreCell(MILK));
+      putInCell(g, X, row);
+      const seen = pulls(run(g, 4)).map(({ x }) => Math.abs(x - X));
+      expect(Math.max(...seen), `tier ${tier}`).toBe(REACH[level]);
+    }
   });
 
   it('has all of its levels, and the Works names the reach of each', () => {

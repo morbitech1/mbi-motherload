@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { OUTPOST } from '../src/data/outposts';
-import { CEILING } from '../src/sim/arena';
+import { CEILING, FLOOR } from '../src/sim/arena';
 import { stateOf } from '../src/sim/augments/level';
 import { closestEnd, lowestEnd, PIPELINE, PIPELINE_RULES, reachOf, type PipelineCue } from '../src/sim/augments/pipeline';
 import { loadGame, saveGame } from '../src/sim/save';
@@ -85,16 +85,18 @@ describe('where the Pipeline reaches', () => {
     expect(fills(plumber(2), X, ROW)).toBe(false);
   });
 
-  it('is only as far as at tier 3 in the chamber of a boss', () => {
-    for (const tier of [3, 5, 6]) {
-      const g = plumber(tier, [[X, CEILING - 5]], bossAt('listener'));
-      expect(fills(g, X, CEILING + 3), `tier ${tier}`).toBe(true);
+  it('is as far in the chamber of a boss as anywhere else', () => {
+    for (const [tier, tiles] of [[3, 10], [5, 25], [6, 25]] as const) {
+      const g = plumber(tier, [[X, CEILING - tiles + 5]], bossAt('listener'));
+      expect(fills(g, X, CEILING + 4), `tier ${tier}`).toBe(true);
       expect(fills(g, X, CEILING + 7), `tier ${tier}`).toBe(false);
     }
   });
 
-  it('never gets into a chamber from the lowest row where an outpost can stand', () => {
-    for (const tier of [3, 5, 6]) expect(fills(plumber(tier, [[X, OUTPOST.maxRow]], bossAt('listener')), X, CEILING), `tier ${tier}`).toBe(false);
+  it('gets into a chamber only from tier 5 on, from the lowest row where an outpost can stand', () => {
+    for (const [tier, isIn] of [[3, false], [5, true], [6, true]] as const) {
+      for (const row of [CEILING, FLOOR - 1]) expect(fills(plumber(tier, [[X, OUTPOST.maxRow]], bossAt('listener')), X, row), `tier ${tier}, row ${row}`).toBe(isIn);
+    }
   });
 
   it('comes from the end that is closest', () => {

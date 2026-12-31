@@ -100,16 +100,20 @@ describe('how strong an augment is', () => {
     expect(AUGMENT_IDS.filter((id) => levelOf(g, id) > 0)).toEqual([]);
   });
 
-  it('is that of tier 3 in the chamber of a boss, and the full one right above it', () => {
-    const g = withAugment(plainGame(), 'saw', 6);
-    g.rig.y = CEILING - 1;
-    expect(levelOf(g, 'saw')).toBe(3);
-    g.rig.y = CEILING + 1;
-    expect(levelOf(g, 'saw')).toBe(1);
-    // For every tier, up to the seventh that only the shield has.
-    const levels = (y: number): readonly number[] => [0, 1, 2, 3, 4, 5, 6].map((tier) => { g.rig.y = y; g.upgrades.drill = tier; return levelOf(g, 'saw'); });
-    expect(levels(CEILING - 1)).toEqual([0, 0, 1, 1, 2, 3, 3]);
-    expect(levels(CEILING + 1)).toEqual([0, 0, 1, 1, 1, 1, 1]);
+  it('is the same in the chamber of a boss as above it, before and in the fight', () => {
+    for (const kind of BOSS_KINDS) {
+      const g = plainGame(1, bossAt(kind));
+      for (const id of AUGMENT_IDS) {
+        for (const [tier, level] of [[3, 1], [5, 2], [6, 3]] as const) {
+          withAugment(g, id, tier);
+          for (const [mode, y] of [['asleep', CEILING - 1], ['fighting', CEILING - 1], ['fighting', CEILING + 1]] as const) {
+            g.boss.mode = mode;
+            g.rig.y = y;
+            expect(levelOf(g, id), `${id}, ${kind}, tier ${tier}, row ${y}`).toBe(level);
+          }
+        }
+      }
+    }
   });
 
   it('is that of tier 3 from the first minute for the one that came along, for as long as it is on its part', () => {
