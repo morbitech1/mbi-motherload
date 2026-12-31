@@ -291,6 +291,24 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .map.opened { margin: 8px 0 14px; }
 .map.opened .map-picture { flex: 0 0 40%; }
 #screen .map.opened button.map-card { flex-direction: row; }
+/* The augment that comes along to a new run. A card has its picture on the left, and as many as fit lie side by side. */
+.menu.bring { width: min(1120px, 100%); }
+.bring-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
+#screen .bring-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; text-align: left; line-height: 1.3; border: 2px solid var(--line); border-radius: 6px; background: var(--panel-raised); }
+#screen .bring-card.primary { color: inherit; background: var(--panel-raised); border-color: var(--teal); box-shadow: 0 0 0 2px var(--teal); }
+#screen .bring-card.closed { background: #17111f; color: var(--dim); }
+.bring-card .icon { width: 46px; height: 46px; }
+.bring-card.closed .icon { filter: grayscale(1); opacity: 0.5; }
+.bring-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; flex: 1; min-width: 0; font-size: 15px; }
+.bring-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 10px; }
+.bring-text strong { font-size: 18px; font-weight: 600; }
+.bring-card.closed strong { color: var(--cream); }
+.bring-now { color: var(--teal); }
+.bring-how, .bring-lent { color: var(--amber); }
+.map-lent { color: var(--teal); }
+/* The part of the rig that waits for an augment. */
+#screen .tab { position: relative; }
+.free-choice { position: absolute; top: -7px; right: -5px; width: 20px; height: 20px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); background: var(--amber); border-radius: 50%; }
 @media (min-width: 1240px) {
   .menu.maps { width: min(1440px, 100%); }
   .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
