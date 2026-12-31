@@ -1,4 +1,5 @@
 import { FLIP, LOW_FRACTION } from './config';
+import { openedByWin, type AugmentId } from './data/augments';
 import { BOSS_KINDS, BOSS_NAMES, bossKind, bossName, bossPay, bossTitle, fallenBefore, isReturn, numberOf, strengthOf, type BossKind } from './data/bosses';
 import { BUILDINGS, type Building } from './data/buildings';
 import { layerAt, MAPS } from './data/maps';
@@ -11,6 +12,7 @@ import { Input, type Command } from './input';
 import { Sound } from './audio/audio';
 import { checkAchievements, watchGame, type Watch } from './sim/achievements';
 import { isInArena } from './sim/arena';
+import { rulesOf } from './sim/augments';
 import { canMove } from './sim/augments/level';
 import { canDrillBoss, isOverGlass } from './sim/boss';
 import { askCut } from './sim/cut';
@@ -22,12 +24,14 @@ import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
 import { practiceGame } from './sim/practice';
 import { rideHome } from './sim/rig';
-import { cashIn, dropEndedSave, finishOf, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin } from './sim/profile';
+import { bringable, cashIn, dropEndedSave, finishOf, hasEnded, isMapOpen, loadProfile, newRun, nextMap, PROFILE_KEY, saveProfile, withWin, type Profile } from './sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave } from './sim/save';
 import { bossEchoes, createGame, forgetPresses, keptEchoes, maxFuel, NO_INPUT, wreck, type Game, type GameEvent, type WreckCause } from './sim/state';
 import { lastStored, leaveRun, noteOf } from './sim/transfer';
 import { forgetWin, loadWin, type Win } from './sim/win';
 import { AchievementBanner, achievementsButton, achievementsView, noticesView, type Notice } from './ui/achievements';
+import { partName } from './ui/augments';
+import { bringView, firstToBring } from './ui/bring';
 import { byId, h, isField } from './ui/dom';
 import { showFeedback, type EndedRun } from './ui/feedback';
 import { Hud, RadioPanel, Toast, TOAST_SECONDS } from './ui/hud';
@@ -95,6 +99,8 @@ if (!(canvas instanceof HTMLCanvasElement)) throw new Error('#game must be a can
 
 /** Whether this page runs on the slot for test saves. */
 const isTest = isTestPage(window.location.search);
+/** Whether new runs have augments. Players get them once all of them are there. Until then, only the page for test saves does. */
+const hasAugments = isTest;
 const realStore = slotFor(isTest);
 /** The boss that the address asks to practice against, or null. */
 const asked = practiceBoss(window.location.search);
@@ -261,8 +267,14 @@ function autosave(): void {
   toldRefused = !stored;
 }
 
+/** What the driver wants for a new run. */
+interface RunChoice extends MapChoice {
+  /** The augment that comes along, or null in a first run and in a run without augments. */
+  readonly brought: AugmentId | null;
+}
+
 /** A new game erases the save. If the boss of that run has fallen, its echoes count first. */
-function startNew(choice: MapChoice): void {
+function startNew(choice: RunChoice): void {
   sound.start();
   const saved = loadGame(store);
   if (saved.kind === 'loaded' && bossEchoes(saved.game) > 0) {
@@ -271,10 +283,9 @@ function startNew(choice: MapChoice): void {
     if (!cashIn(store, saved.game)) { showNotStored(saved.game, () => startNew(choice), showTitle); return; }
   }
   const profile = loadProfile(store);
-  const { map, strength } = choice;
-  saveProfile(store, { ...profile, lastMap: map, lastStrengths: { ...profile.lastStrengths, [map]: strength } });
-  // Players get the augments once all of them are there. Until then, only the page for test saves has them.
-  begin(newRun(newSeed(), profile, map, strength, isTest));
+  const { map, strength, brought } = choice;
+  saveProfile(store, { ...profile, lastMap: map, lastStrengths: { ...profile.lastStrengths, [map]: strength }, lastBrought: brought ?? profile.lastBrought });
+  begin(newRun(newSeed(), profile, map, strength, hasAugments, brought));
   replaces = true;
   startRadio(game);
   autosave();
@@ -415,11 +426,15 @@ function showEndedElsewhere(): void {
   }));
 }
 
-/** Every new game begins here. Nothing happens to a run that waits before the player has chosen. */
-function chooseMap(then: (choice: MapChoice) => void = confirmNew, wanted?: MapChoice): void {
-  // The boss of the run that waits can have fallen in an older version, and counts once that run ends.
+/** What the driver has for a new game. The boss of the run that waits can have fallen in an older version, and counts once that run ends. */
+function profileForNew(): Profile {
   const saved = loadGame(store);
-  const profile = saved.kind === 'loaded' ? withWin(loadProfile(store), saved.game) : loadProfile(store);
+  return saved.kind === 'loaded' ? withWin(loadProfile(store), saved.game) : loadProfile(store);
+}
+
+/** Every new game begins here. Nothing happens to a run that waits before the player has chosen. */
+function chooseMap(then: (choice: RunChoice) => void = confirmNew, wanted?: RunChoice): void {
+  const profile = profileForNew();
   phase = 'title';
   hud.show(false);
   let selected = wanted?.map ?? nextMap(profile);
@@ -428,23 +443,33 @@ function chooseMap(then: (choice: MapChoice) => void = confirmNew, wanted?: MapC
     selected = choice.map;
     choices = choices.map((old) => (old.map === choice.map ? choice : old));
   };
-  if (wanted) choose(wanted);
-  openMenu(() => mapsView(profile, choices, selected, then, (choice) => { choose(choice); menu.refresh(); }, showTitle));
+  if (wanted) choose({ map: wanted.map, strength: wanted.strength });
+  const go = (choice: MapChoice): void => chooseAugment(profile, { ...choice, brought: wanted?.map === choice.map ? wanted.brought : null }, then);
+  openMenu(() => mapsView(profile, choices, selected, go, (choice) => { choose(choice); menu.refresh(); }, showTitle, hasAugments));
 }
 
-function confirmNew(choice: MapChoice): void {
+/** Comes after the map, because each map lends some. A driver who can bring none goes on at once. */
+function chooseAugment(profile: Profile, choice: RunChoice, then: (choice: RunChoice) => void): void {
+  if (!canBring(profile)) { then({ ...choice, brought: null }); return; }
+  const selected = choice.brought ?? firstToBring(profile, choice.map);
+  openMenu(() => bringView(profile, choice.map, selected, (brought) => then({ ...choice, brought }), () => chooseMap(then, choice)));
+}
+
+const canBring = (profile: Profile): boolean => hasAugments && bringable(profile).length > 0;
+
+function confirmNew(choice: RunChoice): void {
   if (!hasSave(store)) { startNew(choice); return; }
   const saved = loadGame(store);
   const echoes = saved.kind === 'loaded' ? saved.game.echoes : 0;
   const hasBoss = saved.kind === 'loaded' && bossEchoes(saved.game) > 0;
   openMenu(() => ({
-    title: 'Replace your save?', onClose: () => chooseMap(confirmNew, choice),
+    title: 'Replace your save?', onClose: () => (choice.brought ? chooseAugment(profileForNew(), choice, confirmNew) : chooseMap(confirmNew, choice)),
     body: [
       h('p', {}, 'A run waits for you. There is one save slot, so a new game erases that run for good.'),
       hasBoss ? h('p', {}, `That run has beaten the ${bossName(saved.game.bossNumber, saved.game.bossKinds)}, so you keep its echoes, ${formatInt(keptEchoes(saved.game))} in all.`)
         : echoes > 0 ? h('p', { class: 'bad' }, `You also lose its ${formatEchoes(echoes)}. To keep ${echoes === 1 ? 'it' : 'them'}, continue that run and scuttle the rig from the pause menu.`) : null,
       h('button', { class: 'wide primary', key: 'keep', onClick: showTitle }, 'Keep my save'),
-      h('button', { class: 'wide', key: 'replace', onClick: () => startNew(choice) }, `Start over in ${MAPS[choice.map].place}`),
+      h('button', { class: 'wide', key: 'replace', onClick: () => startNew(choice) }, `Start over in ${MAPS[choice.map].place}${choice.brought ? ` with ${rulesOf(choice.brought).name}` : ''}`),
       h('button', { class: 'wide', key: 'maps', onClick: () => chooseMap(confirmNew, choice) }, 'Back to the maps'),
     ],
   }));
@@ -764,6 +789,13 @@ function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
   }));
 }
 
+/** The augments that this win opened. A boss that had fallen before opens none. */
+function augmentsFrom({ bossNumber, bossKinds, beatenBefore }: Win): readonly HTMLElement[] {
+  if (isReturn(bossNumber, bossKinds, beatenBefore)) return [];
+  return openedByWin(bossKind(bossNumber, bossKinds)).map((id) => h('p', {}, h('strong', {}, `You opened ${rulesOf(id).name}. `),
+    `${rulesOf(id).blurb} Bring it along to a new run, or choose it in the Works once your ${partName(id)} has tier 3.`));
+}
+
 /** What this win opened: the next map, and the next strength of this boss. */
 function whatOpened(win: Win): (Node | null)[] {
   const profile = loadProfile(store);
@@ -771,7 +803,7 @@ function whatOpened(win: Win): (Node | null)[] {
   const map = isReturn(win.bossNumber, win.bossKinds, win.beatenBefore) ? undefined : BOSS_KINDS[BOSS_KINDS.indexOf(kind) + 1];
   return [
     map ? h('h3', {}, `You opened ${MAPS[map].place}`) : null,
-    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap())) : null,
+    map ? h('div', { class: 'map opened' }, openCard(profile, { map, strength: 0 }, false, () => chooseMap(), hasAugments)) : null,
     win.opened ? h('p', {}, `You can now choose the ${BOSS_NAMES[kind]} at strength ${win.opened}. A win over it pays ${formatEchoes(bossPay(kind, win.opened - 1))}.`) : null,
   ];
 }
@@ -792,7 +824,7 @@ function showWin(ended: Win, seen?: readonly Notice[]): void {
     body: [
       h('p', {}, 'This run is over, and you won it. The cash, the equipment, and the cargo stay behind. Your echoes come with you.'),
       runStats(win, 'Echoes found', win.bossPay),
-      ...movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does)),
+      ...(hasAugments ? augmentsFrom(win) : movesFrom(win.bossNumber, win.bossKinds, win.beatenBefore).map(({ name, does }) => h('p', {}, h('strong', {}, `You got ${name} for every run. `), does))),
       bringsFinish(win.bossNumber, win.bossKinds, win.beatenBefore) ? h('p', {}, h('strong', {}, `You got the ${STONE_FINISH.name.toLowerCase()}. `), STONE_FINISH.does) : null,
       ...whatOpened(win),
       h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades'),
@@ -821,7 +853,7 @@ function confirmScuttle(): void {
 function showPerks(): void {
   phase = 'title';
   hud.show(false);
-  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: () => chooseMap(), close: showTitle }));
+  openMenu(() => perksView({ store, sound, refresh: () => menu.refresh(), start: () => chooseMap(), close: showTitle, hasAugments }));
 }
 
 function showStory(win: Win, page = 0): void {

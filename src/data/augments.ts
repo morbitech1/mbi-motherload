@@ -18,6 +18,36 @@ export const LENT_ON: Readonly<Record<BossKind, readonly AugmentId[]>> = {
   keeper: [], choir: ['slam'], listener: ['pitch'], vise: ['cut'], understudy: ['flip', 'slam'],
 };
 
+/** What makes an augment one that the driver can choose. It stays open in every later run. */
+export type Opening =
+  | { readonly by: 'start' }
+  /** On the page of the permanent upgrades. Echoes only open it, and never make it stronger. */
+  | { readonly by: 'echoes'; readonly price: number }
+  /** A win over this boss. */
+  | { readonly by: 'boss'; readonly boss: BossKind };
+
+/**
+ * An hour with a first rig brings about 80 to 130 echoes, so one good run opens one of the two and leaves some for the cheap
+ * first levels of the permanent upgrades. That is before the first win, which pays 500.
+ */
+const ECHOES = 60;
+
+export const OPENED_BY: Readonly<Record<AugmentId, Opening>> = {
+  saw: { by: 'start' }, cut: { by: 'boss', boss: 'listener' },
+  living: { by: 'start' }, slam: { by: 'boss', boss: 'keeper' },
+  rocket: { by: 'start' }, flip: { by: 'boss', boss: 'vise' },
+  pipeline: { by: 'start' }, freezer: { by: 'echoes', price: ECHOES },
+  burst: { by: 'start' }, ghost: { by: 'boss', boss: 'understudy' },
+  magnet: { by: 'start' }, bottomless: { by: 'echoes', price: ECHOES },
+  lens: { by: 'start' }, pitch: { by: 'boss', boss: 'choir' },
+};
+
+/** The augments that a win over this boss opens. */
+export const openedByWin = (kind: BossKind): readonly AugmentId[] => AUGMENT_IDS.filter((id) => {
+  const opening = OPENED_BY[id];
+  return opening.by === 'boss' && opening.boss === kind;
+});
+
 /** How strong an augment is. At 0 the rig does not have it. */
 export type AugmentLevel = 0 | 1 | 2 | 3;
 export type ActiveLevel = Exclude<AugmentLevel, 0>;
@@ -31,5 +61,5 @@ export function levelAtTier(tier: number): AugmentLevel {
   return tier >= third ? 3 : tier >= second ? 2 : tier >= first ? 1 : 0;
 }
 
-/** The price of a change, as a share of what the tier of the part has cost. The first choice for a part is free. */
+/** The price of a change, as a share of what the tier of the part has cost. The first choice for a part is free, also if the driver has brought one for it. */
 export const SWITCH_SHARE = 0.05;
