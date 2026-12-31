@@ -4,7 +4,7 @@ import { ORES } from '../data/ores';
 import { canMove } from '../sim/augments/level';
 import { dangerAt } from '../sim/boss';
 import { columnsOf, isJobReady } from '../sim/jobs';
-import { PITCH, type Find } from '../sim/pitch';
+import { gasAround, PITCH, type Find, type Gas } from '../sim/pitch';
 import { lightOf, sightAt } from '../sim/sight';
 import { hasWon, type Game } from '../sim/state';
 import { tileOf } from '../sim/tiles';
@@ -17,8 +17,10 @@ const JOB_COLOR = '#4fd1b5';
 const OUTPOST_COLOR = '#f2b14a';
 const INK = '#1d1626';
 const DANGER_COLOR = '#ef4a4a';
-const RELIC = { color: '#ffd45e', label: 'Relic' } as const;
-const ECHO = { color: '#c9b2ff', label: 'Echo' } as const;
+export const RELIC = { color: '#ffd45e', label: 'Relic' } as const;
+export const ECHO = { color: '#c9b2ff', label: 'Echo' } as const;
+/** Of the bubbles in the ground, but bright. */
+const GAS_COLOR = '#d8ff8a';
 /** What Perfect pitch points at has this key. */
 const PITCH_KEY = 'pitch';
 /** Half the size of its arrow, which is bigger than the others. */
@@ -51,6 +53,47 @@ function drawSplinter(ctx: Ctx, color: string, size: number): void {
   ctx.fill();
 }
 
+/** A word with its middle at the origin, where one unit is the size of an arrow's own tile. */
+function drawWord(ctx: Ctx, text: string): void {
+  ctx.scale(0.01, 0.01);
+  ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(20,14,28,0.85)';
+  ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = '#f4ecdc';
+  ctx.fillText(text, 0, 0);
+}
+
+/**
+ * A ring with bubbles on a pocket of gas. An arrow would be in the way here, because gas is close to the rig and there is
+ * often more than one. The one that the drill gets to next is bright, beats, and has its name on the side away from the rig.
+ */
+function drawGas(ctx: Ctx, { x, y, isNext }: Gas, { playTime, flip: { pull } }: Game, scale: number): void {
+  const beat = isNext ? 0.5 + 0.5 * Math.sin(playTime * 14) : 0;
+  ctx.save();
+  ctx.translate(x + 0.5, y + 0.5);
+  ctx.globalAlpha = isNext ? 1 : 0.6;
+  for (const [width, color] of [[0.15, INK], [0.07, GAS_COLOR]] as const) {
+    disc(ctx, 0, 0, 0.36 + beat * 0.07);
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ctx.fillStyle = GAS_COLOR;
+  for (const [dx, dy, size] of [[-0.11, 0.08, 0.08], [0.12, 0.02, 0.06], [-0.01, -0.14, 0.05]] as const) {
+    disc(ctx, dx, dy, size);
+    ctx.fill();
+  }
+  if (isNext) {
+    ctx.translate(0, pull * (0.5 + 0.14 * scale));
+    ctx.scale(scale, scale);
+    drawWord(ctx, 'Gas');
+  }
+  ctx.restore();
+}
+
 function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale: number): void {
   ctx.save();
   ctx.translate(g.rig.x + arrow.x * scale, g.rig.y + arrow.y * scale);
@@ -72,15 +115,7 @@ function drawPointer(ctx: Ctx, g: Game, { target, arrow, label }: Pointer, scale
   const text = labelOf(target);
   if (!text) { ctx.restore(); return; }
   ctx.translate(label.x, label.y);
-  ctx.scale(0.01, 0.01);
-  ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = 'rgba(20,14,28,0.85)';
-  ctx.strokeText(text, 0, 0);
-  ctx.fillStyle = '#f4ecdc';
-  ctx.fillText(text, 0, 0);
+  drawWord(ctx, text);
   ctx.restore();
 }
 
@@ -165,7 +200,7 @@ const strengthOf = ({ boss, pitch: { left } }: Game): number =>
   (boss.mode === 'fighting' ? 1 : clamp(Math.min(left, PITCH.shows - left) / FADE, 0.05, 1));
 
 /**
- * Arrows around the rig that point at job sites and the way home. `scale` is 1 at the usual size, `readCovers` finds
+ * Arrows around the rig that point at job sites and the way home, and marks on gas. `scale` is 1 at the usual size, `readCovers` finds
  * what lies over the ground, and `places` holds where the arrows were in the last frame, `dt` seconds ago.
  */
 export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () => readonly Area[] = () => [], places: Places = new Map(), dt = Infinity): void {
@@ -178,4 +213,6 @@ export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () =>
     drawPointer(ctx, g, pointer, scale);
     ctx.restore();
   }
+  // Over the arrows, because one to something below the rig would hide the gas on the way there.
+  for (const gas of gasAround(g)) drawGas(ctx, gas, g, scale);
 }

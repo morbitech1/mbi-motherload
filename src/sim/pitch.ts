@@ -1,10 +1,10 @@
 import { WORLD } from '../config';
 import { ORES } from '../data/ores';
 import { pick } from '../util';
-import { canMove } from './augments/level';
+import { canMove, levelOf, stateOf } from './augments/level';
 import { lightOf, sightAt } from './sight';
 import type { Game } from './state';
-import { tileOf, type Tile } from './tiles';
+import { CELL, tileOf, type Tile } from './tiles';
 import { getCell, oreShareAt, oreValueAt, type World } from './world';
 
 /** Perfect pitch: a splinter of the last bell on the dashboard, which turns to things worth digging for. */
@@ -23,6 +23,12 @@ export const PITCH = {
   /** Something in sight is worth its own way up to this many tiles for each usual ore in it. An echo counts for a few there. */
   worthTiles: 3,
   echoInSight: 3,
+  /** Once it is always on, it leaves a find for one that costs at most this share of it. With more, it would swing back and forth. */
+  leaves: 0.5,
+  /** It marks gas this many tiles away, which is as far as magma glows. */
+  gasReach: 5,
+  /** A sound and a brighter mark come when gas is among so many tiles that the drill gets to next. */
+  gasAhead: 3,
 } as const;
 
 /** How far the square around an ore goes to each side. */
@@ -49,12 +55,15 @@ export interface Pitch {
 /** The first find comes soon after the first tile. */
 export const newPitch = (): Pitch => ({ wait: 4, left: 0, find: null });
 
+/** Whether an ore is worth at least as much as usual for its depth. */
+export const isWorthwhile = (index: number, row: number): boolean => pick(ORES, index).value >= oreValueAt(row);
+
 /** What is worth a hint in this cell, or null. Ore that is worth less than usual for its depth never is. */
 function kindOf(tile: Tile, row: number): FindKind | null {
   switch (tile.kind) {
     case 'relic':
     case 'echo': return tile.kind;
-    case 'ore': return pick(ORES, tile.index).value >= oreValueAt(row) ? 'ore' : null;
+    case 'ore': return isWorthwhile(tile.index, row) ? 'ore' : null;
     default: return null;
   }
 }
@@ -88,20 +97,20 @@ function worthInSight(tile: Tile, usual: number): number {
   }
 }
 
-const isSame = (a: Find, b: Find | null): boolean => a.x === b?.x && a.y === b.y;
+type Cell = Pick<Find, 'x' | 'y'>;
+const isSame = (a: Cell, b: Cell | null): boolean => a.x === b?.x && a.y === b.y;
 
-/**
- * The nearest relic, or else the echo or the rich place that is worth the most for the way there. What the driver has
- * seen already does not count. A driver who leaves good things in sight for it would lose more than they find, so then
- * it only shows a relic.
- */
-export function nextFind(g: Game): Find | null {
-  const { world, rig: { x, y }, pitch } = g;
+/** Something hidden, and the way there for what it is worth. For a relic, it is only the way. */
+interface Offer { readonly find: Find; readonly cost: number }
+
+/** All relics that are hidden around the rig, and then the echoes and the rich places, each with the best one first. `isBusy` is whether something good is in sight nearby. */
+function hiddenAround(g: Game): { readonly relics: readonly Offer[]; readonly others: readonly Offer[]; readonly isBusy: boolean } {
+  const { world, rig: { x, y } } = g;
   const light = lightOf(g);
   const usual = oreValueAt(Math.max(1, Math.floor(y)));
   const isUnseen = (column: number, row: number): boolean => sightAt(g, column, row, light) === 'unseen';
-  const relics: { readonly find: Find; readonly cost: number }[] = [];
-  const others: typeof relics = [];
+  const relics: Offer[] = [];
+  const others: Offer[] = [];
   let isBusy = false;
   for (let row = Math.max(0, Math.floor(y - PITCH.reach - 0.5)); row <= Math.min(WORLD.soilRows - 1, y + PITCH.reach + 0.5); row++) {
     for (let column = Math.max(0, Math.floor(x - PITCH.reach - 0.5)); column <= Math.min(WORLD.width - 1, x + PITCH.reach + 0.5); column++) {
@@ -124,18 +133,111 @@ export function nextFind(g: Game): Find | null {
       }
     }
   }
-  const byCost = (a: { readonly cost: number }, b: { readonly cost: number }): number => a.cost - b.cost;
-  const finds = [...relics.sort(byCost), ...(isBusy ? [] : others.sort(byCost))].map(({ find }) => find);
-  return finds.find((find) => !isSame(find, pitch.find)) ?? finds[0] ?? null;
+  const byCost = (a: Offer, b: Offer): number => a.cost - b.cost;
+  return { relics: relics.sort(byCost), others: others.sort(byCost), isBusy };
+}
+
+/**
+ * The nearest relic, or else the echo or the rich place that is worth the most for the way there. What the driver has
+ * seen already does not count. A driver who leaves good things in sight for it would lose more than they find, so then
+ * it only shows a relic.
+ */
+export function nextFind(g: Game): Find | null {
+  const { relics, others, isBusy } = hiddenAround(g);
+  const finds = [...relics, ...(isBusy ? [] : others)].map(({ find }) => find);
+  return finds.find((find) => !isSame(find, g.pitch.find)) ?? finds[0] ?? null;
+}
+
+/**
+ * What it points to while it is always on. It stays on a find for as long as that counts, but not if a relic comes in
+ * reach or something much better does. It also points while good things are in sight, and the driver compares them.
+ */
+export function steadyFind(g: Game): Find | null {
+  const { relics, others } = hiddenAround(g);
+  const offers = relics.length > 0 ? relics : others;
+  const [best] = offers;
+  if (!best) return null;
+  const now = offers.find(({ find }) => isSame(find, g.pitch.find));
+  return now && best.cost > now.cost * PITCH.leaves ? now.find : best.find;
 }
 
 /** Whether what it points to is still there, and still in the dark. */
 const isHidden = (g: Game, { what, x, y }: Find): boolean => kindOf(tileOf(getCell(g.world, x, y)), y) === what && sightAt(g, x, y) === 'unseen';
 
+/** Whether it does what the higher levels add: from 2 on, it is always on and marks gas, and at 3, finds glow. In a fight, it is as at tier 3, also in the shaft over the chamber. */
+const isAtLeast = (g: Game, level: 2 | 3): boolean => g.boss.mode !== 'fighting' && g.status.kind === 'active' && g.rig.y > 0 && levelOf(g, 'pitch') >= level;
+
+/** Whether ore, relics, echoes, and caves glow through the ground. */
+export const showsGlow = (g: Game): boolean => isAtLeast(g, 3);
+
+const isGas = (g: Game, x: number, y: number): boolean => getCell(g.world, x, y) === CELL.gas;
+
+/** The gas that the drill opens next: on the way that it digs now, or right beside a rig that stands. */
+function gasNext(g: Game): Cell | null {
+  const { rig: { action, grounded, x, y }, flip: { pull } } = g;
+  if (action.kind === 'digging') {
+    const [dx, dy] = action.dir === 'left' ? [-1, 0] : action.dir === 'right' ? [1, 0] : [0, pull];
+    for (let i = 0; i <= PITCH.gasAhead; i++) if (isGas(g, action.tx + dx * i, action.ty + dy * i)) return { x: action.tx + dx * i, y: action.ty + dy * i };
+    return null;
+  }
+  if (!grounded) return null;
+  const [column, row] = [Math.floor(x), Math.floor(y)];
+  const beside = [[0, pull], [-1, 0], [1, 0]].map(([dx = 0, dy = 0]) => ({ x: column + dx, y: row + dy }));
+  return beside.find((cell) => isGas(g, cell.x, cell.y)) ?? null;
+}
+
+/** A pocket of gas near the rig. `isNext` is whether the drill opens it soon. */
+export interface Gas extends Cell { readonly isNext: boolean }
+
+/** The gas that it warns of. It shows in the light of the lamp too, because the bubbles there are easy to miss. */
+export function gasAround(g: Game): readonly Gas[] {
+  if (!isAtLeast(g, 2)) return [];
+  const { x, y } = g.rig;
+  const next = gasNext(g);
+  const found: Gas[] = [];
+  for (let row = Math.floor(y - PITCH.gasReach); row <= y + PITCH.gasReach; row++) {
+    for (let column = Math.floor(x - PITCH.gasReach); column <= x + PITCH.gasReach; column++) {
+      if (isGas(g, column, row) && Math.hypot(column + 0.5 - x, row + 0.5 - y) <= PITCH.gasReach) found.push({ x: column, y: row, isNext: isSame({ x: column, y: row }, next) });
+    }
+  }
+  return found;
+}
+
+/** Says once for each pocket that the drill is on its way into it. */
+function warnOfGas(g: Game): void {
+  const state = stateOf(g, 'pitch');
+  if (g.rig.action.kind !== 'digging') return;
+  const next = gasNext(g);
+  if (!next || isSame(next, state.gas)) return;
+  state.gas = next;
+  g.events.push({ kind: 'augment', id: 'pitch', cue: 'gas' });
+}
+
+/** The pointer is always there, for as long as there is something to point to. */
+function stepSteady(g: Game, dt: number): void {
+  const { pitch } = g;
+  const state = stateOf(g, 'pitch');
+  state.quiet = Math.max(0, state.quiet - dt);
+  // At tier 3, a wait is longer than here.
+  pitch.wait = Math.min(pitch.wait, PITCH.retry) - dt;
+  if (pitch.left > 0) pitch.left = pitch.find && isHidden(g, pitch.find) ? Math.max(PITCH.shows / 2, pitch.left - dt) : 0;
+  const isGone = pitch.left === 0 && pitch.find !== null;
+  if (pitch.wait > 0 && !isGone) return;
+  pitch.wait = PITCH.retry;
+  const find = steadyFind(g);
+  if (find && pitch.left > 0 && isSame(find, pitch.find)) return;
+  Object.assign(pitch, { find, left: find ? PITCH.shows : 0 });
+  // Deep down, a drill meets something new every few seconds, so only a relic always has its sound.
+  if (!find || (find.what !== 'relic' && state.quiet > 0)) return;
+  state.quiet = PITCH.every;
+  g.events.push({ kind: 'pitch' });
+}
+
 /** Its time only runs below ground. In a fight it has something else to do, see `dangerAt`. */
 export function stepPitch(g: Game, dt: number): void {
   const { pitch, rig } = g;
   if (!canMove(g, 'pitch') || g.boss.mode === 'fighting' || rig.y <= 0) { pitch.left = 0; return; }
+  if (isAtLeast(g, 2)) { warnOfGas(g); stepSteady(g, dt); return; }
   pitch.wait -= dt;
   if (pitch.left > 0) {
     pitch.left = Math.max(0, pitch.left - dt);

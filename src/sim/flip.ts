@@ -1,4 +1,5 @@
-import { FLIP, TOWN_RESERVE } from '../config';
+import { BURN, FLIP, TOWN_RESERVE } from '../config';
+import { perkValue } from '../data/perks';
 import { flipRest, flipSeconds } from './augments/flip';
 import { canMove } from './augments/level';
 import { CEILING } from './arena';
@@ -20,9 +21,15 @@ export const flipWait = (g: Game): number => (g.boss.kind === 'understudy' && g.
 /** What a turn of the driver begins with. One without an end stays near the top of this, so that `left` is always a number that a save can hold. */
 export const wholeTurn = (g: Game): number => flipSeconds(g) ?? FLIP.longest;
 
+const isEndless = (g: Game): boolean => isOwnTurn(g) && flipSeconds(g) === null;
+
+/** Seconds until the fuel ends a turn, if the rig also flies and drives. Nothing burns more, so there is never less time than this. */
+const fuelSeconds = ({ rig, perks }: Game): number =>
+  Math.max(0, rig.fuel - TOWN_RESERVE.liters) / ((BURN.idle + BURN.thrust * FLIP.fuel + BURN.thrust + BURN.drive) * (1 - perkValue(perks, 'fuel')));
+
 /** What is left of the turn, for everything that shows it or reckons with it. */
 export interface TurnLeft {
-  /** Null if only the driver or the fuel ends it. */
+  /** Null while only the driver would end it. */
   readonly seconds: number | null;
   /** The same as a share of the whole turn. */
   readonly share: number;
@@ -32,7 +39,7 @@ export interface TurnLeft {
 
 export function turnLeft(g: Game): TurnLeft {
   const { left } = g.flip;
-  if (isOwnTurn(g) && flipSeconds(g) === null) return { seconds: null, share: 1, isEnding: false };
+  if (isEndless(g)) return left > FLIP.warn ? { seconds: null, share: 1, isEnding: false } : { seconds: left, share: left / FLIP.warn, isEnding: true };
   return { seconds: left, share: Math.min(1, left / (isOwnTurn(g) ? wholeTurn(g) : FLIP.seconds)), isEnding: left <= FLIP.warn };
 }
 
@@ -51,7 +58,9 @@ function problem(g: Game): string | null {
  */
 export function askFlip(g: Game): void {
   if (!canMove(g, 'flip') || g.status.kind !== 'active') return;
-  if (isOwnTurn(g) && wholeTurn(g) - g.flip.left < FLIP.sure) return;
+  const since = wholeTurn(g) - g.flip.left;
+  // A turn from above a chamber can have more time left than a whole one has in there. It has not begun just now.
+  if (isOwnTurn(g) && since >= 0 && since < FLIP.sure) return;
   const why = problem(g);
   if (why) g.events.push({ kind: 'flipStopped', why });
   else if (!waitForDig(g, 'flip')) g.flip.asked = FLIP.remember;
@@ -104,6 +113,15 @@ function endsNow(g: Game): boolean {
   return status.kind === 'active' && rig.fuel <= TOWN_RESERVE.liters;
 }
 
+/**
+ * What is left of a turn without an end. It still counts far enough that the next press is no double press. The last second
+ * before the fuel ends it is like that of any other turn, with all of its signs, and more fuel brings the time back.
+ */
+function endlessLeft(g: Game, left: number): number {
+  const byFuel = fuelSeconds(g);
+  return byFuel <= FLIP.warn ? byFuel : Math.max(FLIP.longest - 2 * FLIP.sure, left);
+}
+
 /** Lets the time run, and turns gravity over when the driver, a boss, or the time wants that. */
 export function stepFlip(g: Game, dt: number): void {
   const { flip, rig } = g;
@@ -115,11 +133,9 @@ export function stepFlip(g: Game, dt: number): void {
   const isAsked = flip.asked > 0;
   flip.asked = Math.max(0, flip.asked - dt);
   if (flip.pull < 0) {
-    // With an augment, it can have begun where the driver had more time than here, right above a chamber.
-    const before = g.augments && isOwnTurn(g) ? Math.min(flip.left, wholeTurn(g)) : flip.left;
-    // Without an end, it still has to count far enough that the next press is no double press.
-    const least = isOwnTurn(g) && flipSeconds(g) === null ? FLIP.longest - 2 * FLIP.sure : 0;
-    flip.left = endsNow(g) ? 0 : Math.max(least, before - dt);
+    // With an augment, it can have begun where the driver had more time than here. The next press is no double press.
+    const before = g.augments && isOwnTurn(g) && flip.left > wholeTurn(g) ? wholeTurn(g) - FLIP.sure : flip.left;
+    flip.left = endsNow(g) ? 0 : isEndless(g) ? endlessLeft(g, before - dt) : Math.max(0, before - dt);
     if (before > FLIP.warn && flip.left <= FLIP.warn) g.events.push({ kind: 'turnEnds' });
   }
   if (rig.action.kind !== 'free') return;
