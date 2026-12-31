@@ -1,13 +1,91 @@
+import type { ActiveLevel } from '../../data/augments';
+import { GEAR } from '../../data/gear';
+import { ORES } from '../../data/ores';
+import { pick } from '../../util';
+import { heldForDelivery, noteMined, noteThrown } from '../jobs';
+import { hasRoom, type Controls, type Game } from '../state';
+import { CELL, oreCell, tileOf } from '../tiles';
+import { startTrip } from '../trip';
+import { getCell, setCell } from '../world';
+import { onMined } from './index';
 import { NO_STATE, type AugmentRules } from './rules';
 
-/** What happens that the player can see or hear. */
-export type MagnetCue = never;
+/** From how many tiles away each level pulls ore. */
+export const REACH = { 1: 2, 2: 4, 3: 8 } as const satisfies Readonly<Record<ActiveLevel, number>>;
+/** Seconds between two pulls. One at a time, so the driver sees and hears each of them. */
+const EVERY = { 1: 0.3, 2: 0.18, 3: 0.1 } as const satisfies Readonly<Record<ActiveLevel, number>>;
+
+/** Ore that came out of this cell, and the ore that went back into it from a full bay. Both are positions in ORES. */
+export interface MagnetCue { readonly x: number; readonly y: number; readonly ore: number; readonly out: number | null }
 export type MagnetState = null;
+
+const valueOf = (ore: number): number => pick(ORES, ore).value;
+
+/** Units of an ore that stay in the bay, because a delivery needs them or because they finish the job for the bay. */
+function kept(g: Game, ore: number): number {
+  const { step, count, ready } = g.gear.bay;
+  const goal = GEAR.bay[step]?.goal;
+  const forBay = goal?.kind === 'kinds' && !ready && count >= goal.count ? goal.units : 0;
+  return Math.max(heldForDelivery(g, ore), forBay);
+}
+
+/** The cheapest ore in the bay that no job needs, or null. */
+function cheapest(g: Game): number | null {
+  const spare = [...g.cargo.keys()].filter((ore) => (g.cargo[ore] ?? 0) > kept(g, ore));
+  return spare.sort((a, b) => valueOf(a) - valueOf(b))[0] ?? null;
+}
+
+/** The best ore in reach that is worth more than `floor`. If two are worth the same, it is the closer one. */
+function bestInReach({ rig, world }: Game, reach: number, floor: number): Omit<MagnetCue, 'out'> | null {
+  const [middleX, middleY] = [Math.floor(rig.x), Math.floor(rig.y)];
+  let best: Omit<MagnetCue, 'out'> | null = null;
+  let [value, away] = [floor, -Infinity];
+  for (let y = middleY - reach; y <= middleY + reach; y++) {
+    for (let x = middleX - reach; x <= middleX + reach; x++) {
+      const tile = tileOf(getCell(world, x, y));
+      const far = Math.hypot(x - middleX, y - middleY);
+      if (tile.kind !== 'ore' || far > reach + 0.5) continue;
+      if (tile.ore.value < value || (tile.ore.value === value && far >= away)) continue;
+      best = { x, y, ore: tile.index };
+      [value, away] = [tile.ore.value, far];
+    }
+  }
+  return best;
+}
+
+/**
+ * Pulls one unit through the ground. The drill has not dug there, so soil closes the gap, no tile counts as dug, and the rig
+ * never loses the ground under it. A full bay gives its cheapest unit for a better one, and that unit goes where the better one was.
+ */
+function pull(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
+  // In town it would fill the bay again while the driver sells.
+  if (g.rig.y < 0) return;
+  const beat = (time: number): number => Math.floor(time / EVERY[level]);
+  if (beat(g.playTime) === beat(g.playTime - dt)) return;
+  const isFull = !hasRoom(g);
+  const out = isFull ? cheapest(g) : null;
+  if (isFull && out === null) return;
+  const find = bestInReach(g, REACH[level], out === null ? 0 : valueOf(out));
+  if (!find) return;
+  const { x, y, ore } = find;
+  if (out !== null) {
+    g.cargo[out] = (g.cargo[out] ?? 0) - 1;
+    noteThrown(g, out);
+  }
+  setCell(g.world, x, y, out === null ? CELL.soil : oreCell(out));
+  startTrip(g);
+  g.cargo[ore] = (g.cargo[ore] ?? 0) + 1;
+  g.trip.mined[ore] = (g.trip.mined[ore] ?? 0) + 1;
+  noteMined(g, ore, x, y);
+  g.events.push({ kind: 'ore', index: ore, x: x + 0.5, y: y + 0.5 }, { kind: 'augment', id: 'magnet', cue: { x, y, ore, out } });
+  onMined(g, x, y);
+}
 
 export const MAGNET_RULES: AugmentRules<MagnetState> = {
   ...NO_STATE,
   name: 'Magnet',
-  blurb: 'Pulls ore out of the ground around you.',
-  levels: ['From 2 tiles away', 'From 4 tiles away', 'From 8 tiles away'],
-  built: 0,
+  blurb: 'Pulls ore through the ground, the best first. When the bay is full, it swaps your cheapest ore for better ore.',
+  levels: ['Pulls ore from 2 tiles away', 'Pulls ore from 4 tiles away', 'Pulls ore from 8 tiles away'],
+  built: 3,
+  step: pull,
 };
