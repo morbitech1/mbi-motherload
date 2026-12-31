@@ -13,11 +13,16 @@ const WAVE = { seconds: 0.12, tiles: 6 } as const;
 type Place = readonly [x: number, y: number];
 /** The tiles that have just frozen. */
 export interface FreezerCue { readonly tiles: readonly Place[] }
-/** The cells whose ore was hot once, by the same index as the world's cells. Some of them can be empty by now. */
-export interface FreezerState { ice: readonly number[] }
+/** The cells whose ore was magma or gas once, by the same index as the world's cells. Some of them can be empty by now. */
+export interface FreezerState { magma: readonly number[]; gas: readonly number[] }
+
+const isOre = (g: Game, cell: number): boolean => tileOf(g.world.cells[cell] ?? CELL.empty).kind === 'ore';
 
 /** The crystals that are still in the ground. */
-export const iceIn = (g: Game): readonly number[] => stateOf(g, 'freezer').ice.filter((cell) => tileOf(g.world.cells[cell] ?? CELL.empty).kind === 'ore');
+export function iceIn(g: Game): readonly number[] {
+  const { magma, gas } = stateOf(g, 'freezer');
+  return [...magma, ...gas].filter((cell) => isOre(g, cell));
+}
 
 /**
  * What heat becomes at this row, as a position in ORES: the best ore that is worth no more than the usual one there. So it is
@@ -58,28 +63,42 @@ function chill(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
   const close = heatWithin(g, level, 1, 1, () => true);
   const tiles = close.length > 0 || level < 3 ? close : nextWave(g, level, dt);
   if (tiles.length === 0) return;
+  const state = stateOf(g, 'freezer');
+  const isOld = (cell: number): boolean => isOre(g, cell);
+  const [magma, gas] = [state.magma.filter(isOld), state.gas.filter(isOld)];
   for (const [x, y] of tiles) {
-    // The shield has jobs that ask for magma. With a freezer the drill never gets to any, so this counts too.
-    if (getCell(g.world, x, y) === CELL.magma) g.trip.heat += 1;
+    (getCell(g.world, x, y) === CELL.magma ? magma : gas).push(y * g.world.width + x);
     setCell(g.world, x, y, oreCell(crystalAt(y)));
   }
-  stateOf(g, 'freezer').ice = [...iceIn(g).filter((cell) => !tiles.some(([x, y]) => y * g.world.width + x === cell)), ...tiles.map(([x, y]) => y * g.world.width + x)];
+  state.magma = magma;
+  state.gas = gas;
   g.events.push({ kind: 'augment', id: 'freezer', cue: { tiles } });
+}
+
+/** The shield has jobs that ask for magma. With a freezer the drill never gets to any, so its crystal counts when it comes into the bay. */
+function countMagma(g: Game, _: ActiveLevel, tx: number, ty: number): void {
+  if (stateOf(g, 'freezer').magma.includes(ty * g.world.width + tx)) g.trip.heat += 1;
+}
+
+function readCells(value: unknown): readonly number[] {
+  if (!Array.isArray(value)) throw new Error('not the crystals');
+  const cells: readonly unknown[] = value;
+  return cells.map((cell) => {
+    if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0) throw new Error('not a crystal');
+    return cell;
+  });
 }
 
 export const FREEZER_RULES: AugmentRules<FreezerState> = {
   name: 'Freezer',
-  blurb: 'Turns heat into crystal that you can dig out and sell, before it burns you.',
+  blurb: 'Turns heat into crystal that you can dig out and sell.',
   levels: ['Freezes magma next to you', 'Freezes gas too', 'Freezes everything hot in the light of your lamp'],
   built: 3,
-  start: () => ({ ice: [] }),
+  start: () => ({ magma: [], gas: [] }),
   read(value) {
-    if (typeof value !== 'object' || value === null || !('ice' in value) || !Array.isArray(value.ice)) throw new Error('not the crystals');
-    const ice: readonly unknown[] = value.ice;
-    return { ice: ice.map((cell) => {
-      if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0) throw new Error('not a crystal');
-      return cell;
-    }) };
+    if (typeof value !== 'object' || value === null || !('magma' in value && 'gas' in value)) throw new Error('not the crystals');
+    return { magma: readCells(value.magma), gas: readCells(value.gas) };
   },
   step: chill,
+  mined: countMagma,
 };

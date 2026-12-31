@@ -101,14 +101,25 @@ describe('the Freezer', () => {
     expect(cues.map(({ cue }) => cue.tiles.map(([x]) => x - X))).toEqual([[3, 4, 5, 6, 7, 8], [9, 10, 11]]);
   });
 
-  it('counts frozen magma for the jobs that ask for magma, and gas for none', () => {
-    const g = cold(5, []);
-    // The trip begins with the first step down here.
+  it('freezes what the driver sees at the end of an open shaft, however weak the lamp is', () => {
+    const g = cold(6, [[0, 6], [1, 4], [4, 4]]);
+    for (let y = 1; y < 6; y++) setCell(g.world, X, Y + y, CELL.empty);
+    run(g, 0.2);
+    expect([at(g, 0, 6), at(g, 1, 4), at(g, 4, 4)]).toEqual([ICE, ICE, CELL.magma]);
+  });
+
+  it('counts magma for the jobs that ask for it once its crystal is in the bay, and gas for none', () => {
+    const g = cold(5, [[1, 0], [2, 0, CELL.gas], [3, 0], [-1, 0]]);
+    setCell(g.world, X + 4, Y, ICE);
     run(g, DT / 2);
-    for (const [dx, code] of [[1, CELL.magma], [-1, CELL.magma], [0, CELL.gas]] as const) setCell(g.world, X + dx, Y + 1, code);
-    run(g, DT / 2);
-    expect([-1, 0, 1].map((dx) => at(g, dx, 1))).toEqual([ICE, ICE, ICE]);
-    expect(g.trip.heat).toBe(2);
+    expect([at(g, 1, 0), at(g, -1, 0), g.trip.heat]).toEqual([ICE, ICE, 0]);
+    const counts: number[] = [];
+    for (let i = 1; i <= 4; i++) {
+      until(g, () => g.stats.tilesDug === i, { right: true });
+      counts.push(g.trip.heat);
+    }
+    expect(counts).toEqual([1, 1, 2, 2]);
+    expect(g.cargo[crystalAt(Y)]).toBe(4);
   });
 
   it('says once which tiles have frozen, and nothing where nothing is hot', () => {
@@ -139,8 +150,8 @@ describe('the Freezer', () => {
   });
 
   it('comes back from a save with its crystals, and refuses anything else', () => {
-    expect(FREEZER_RULES.read({ ice: [5, 900] })).toEqual({ ice: [5, 900] });
-    for (const wrong of [null, 7, {}, { ice: 1 }, { ice: ['5'] }, { ice: [1.5] }, { ice: [-1] }]) expect(() => FREEZER_RULES.read(wrong)).toThrow('crystal');
+    expect(FREEZER_RULES.read({ magma: [5, 900], gas: [7] })).toEqual({ magma: [5, 900], gas: [7] });
+    for (const wrong of [null, 7, {}, { magma: [] }, { magma: 1, gas: [] }, { magma: [], gas: ['5'] }, { magma: [1.5], gas: [] }, { magma: [-1], gas: [] }]) expect(() => FREEZER_RULES.read(wrong)).toThrow('crystal');
   });
 
   it('has all of its levels', () => {

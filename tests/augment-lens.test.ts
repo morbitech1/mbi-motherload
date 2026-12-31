@@ -66,9 +66,28 @@ describe('the Burning lens', () => {
     for (let column = X - 3; column < X + 12; column++) expect(getCell(g.world, column, Y + 1)).toBe(CELL.soil);
   });
 
-  it('opens no fall that hurts, however long the driver holds Down', () => {
+  it('opens no fall that hurts in solid ground, however long the driver holds Down', () => {
     for (const tier of [3, 5, 6]) {
       const g = burner(tier);
+      run(g, 5, { down: true });
+      expect(g.rig.y).toBeGreaterThan(Y + 10);
+      expect(g.rig.hull).toBe(maxHull(g));
+    }
+  });
+
+  it('leaves the last tile over a cave to the drill, so the fall into it is no longer than without the lens', () => {
+    const over = (tier: number, depth: number): Game => {
+      const g = burner(tier);
+      for (let y = Y + depth; y < Y + depth + 3; y++) for (let x = X - 3; x <= X + 3; x++) setCell(g.world, x, y, CELL.empty);
+      return g;
+    };
+    expect(heated(over(5, 4), { down: true })).toEqual(['0,1', '0,2']);
+    expect(heated(over(5, 3), { down: true })).toEqual(['0,1']);
+    expect(heated(over(5, 2), { down: true })).toEqual(['0,1']);
+    // Beside the rig too, where the driver could slip into it.
+    expect(heated(over(6, 3), { down: true }).filter((place) => place.endsWith(',2'))).toEqual([]);
+    for (const tier of [3, 5, 6]) {
+      const g = over(tier, 4);
       run(g, 5, { down: true });
       expect(g.rig.y).toBeGreaterThan(Y + 10);
       expect(g.rig.hull).toBe(maxHull(g));
@@ -137,9 +156,34 @@ describe('the Burning lens', () => {
     };
     expect(heated(turned(5), { down: true })).toEqual(['0,-1', '0,-2', '0,-3']);
     expect(heated(turned(5), { right: true })).toEqual(['1,0', '2,0', '3,0']);
-    const g = turned(6);
-    expect(heated(g).filter((place) => place.includes(',-'))).toEqual([]);
-    expect(heated(g)).toContain('0,2');
+    // The ground over its head is where it falls back to.
+    expect(heated(turned(6))).toEqual(['-1,0', '-2,0', '1,0', '2,0']);
+  });
+
+  it('leaves the floor and the ceiling of a room alone, however often the rig turns over', () => {
+    const g = withAugment(burner(6), 'flip', 3);
+    for (let i = 0; i < 5; i++) {
+      run(g, 0.5);
+      g.flip.wait = 0;
+      g.rig.fuel = maxFuel(g);
+      askFlip(g);
+      until(g, () => g.flip.pull < 0 && g.rig.grounded);
+      until(g, () => g.flip.pull > 0 && g.rig.grounded);
+    }
+    expect(getCell(g.world, X, Y + 1)).toBe(CELL.soil);
+    expect(getCell(g.world, X, Y - 3)).toBe(CELL.soil);
+    expect(g.rig.hull).toBe(maxHull(g));
+  });
+
+  it('melts what is over the head of the rig while it stands or flies up, and not while it falls', () => {
+    const inAir = (input: Partial<Controls>): string[] => {
+      const g = burner(6);
+      for (let y = Y - 3; y < Y; y++) setCell(g.world, X, y, CELL.empty);
+      Object.assign(g.rig, { y: Y - 2.5, grounded: false });
+      return heated(g, input);
+    };
+    expect(inAir({ up: true })).toContain('0,-4');
+    expect(inAir({})).toEqual(['-1,-3', '-2,-3', '1,-3', '2,-3']);
   });
 
   it('lets a tile cool when the driver looks away', () => {
@@ -206,6 +250,26 @@ describe('the Burning lens', () => {
     expect(stateOf(g, 'lens').hot.map(({ x, y }) => [x, y])).toEqual([[X + 1, row]]);
   });
 
+  it('never opens the ceiling behind the glass of the Understudy', () => {
+    const under = (boss: 'keeper' | 'understudy'): Game => {
+      const g = withAugment(withAugment(plainGame(1, bossAt(boss)), 'lens', 6), 'flip', 3);
+      g.rig.fuel = maxFuel(g);
+      Object.assign(g.rig, { x: X - 6.5, y: CEILING + 1, vx: 0, vy: 0, grounded: false });
+      g.boss.mode = 'fighting';
+      askFlip(g);
+      until(g, () => g.flip.pull < 0 && g.rig.grounded, {}, 4);
+      run(g, DT / 2, { down: true });
+      return g;
+    };
+    // In the chamber of any other boss, the drill opens the ceiling too.
+    expect(stateOf(under('keeper'), 'lens').hot).toHaveLength(1);
+    const g = under('understudy');
+    run(g, 1, { down: true });
+    expect(g.rig.grounded).toBe(true);
+    expect(stateOf(g, 'lens').hot).toEqual([]);
+    for (let x = X - 10; x < X; x++) expect(getCell(g.world, x, CEILING - 1)).not.toBe(CELL.empty);
+  });
+
   it('comes back from a save with its hot tiles, and refuses anything else', () => {
     const hot = [{ x: 3, y: 60, heat: 0.5 }];
     expect(LENS_RULES.read({ hot })).toEqual({ hot });
@@ -248,7 +312,6 @@ describe('the look and the sound of the Burning lens', () => {
     const all = [[X + 1, Y], [X + 2, Y], [X + 3, Y]];
     expect(places(drawn((ctx) => LENS_LOOK.world?.(ctx, g, 2, 1)))).toEqual(all);
     const over = (): readonly Call[] => drawn((ctx) => LENS_LOOK.overDark?.(ctx, g, 2, 1));
-    g.rig.action = { kind: 'free' };
     expect(places(over())).toEqual(all);
     until(g, () => g.rig.action.kind === 'digging', { right: true });
     const { action } = g.rig;

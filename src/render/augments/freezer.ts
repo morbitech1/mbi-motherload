@@ -2,7 +2,7 @@ import { WORLD } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
 import { iceIn, type FreezerCue } from '../../sim/augments/freezer';
 import type { Game } from '../../sim/state';
-import { disc, type Ctx } from '../canvas';
+import type { Ctx } from '../canvas';
 import type { AugmentLook } from './look';
 
 const INK = '#1d1626';
