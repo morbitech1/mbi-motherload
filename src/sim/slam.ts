@@ -177,11 +177,13 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
   };
   /**
    * Why the tank does not pay for it, or null. One press can break a hundred rows, and the driver does not see how many. So
-   * after the rows that tier 3 breaks too, it keeps the fuel for the way home, unless it goes up and makes that shorter.
+   * after the rows that tier 3 breaks too, it keeps the fuel for the way home, unless it goes up and makes that shorter. The
+   * second row of a shelf that it has begun is an exception, or the rig would stand in the middle of the shelf.
    */
   const unpaid = (): string | null => {
     if (rig.fuel <= liters) return 'Not enough fuel to break it';
-    return pull > 0 && state.broken >= SLAM.maxRows && rig.fuel - liters < fuelToTurnBack(g) ? 'The rest of the fuel is for the way home' : null;
+    const isInShelf = isTooHard && !isCrusher(g) && state.smashed > 0;
+    return pull > 0 && !isInShelf && state.broken >= SLAM.maxRows && rig.fuel - liters < fuelToTurnBack(g) ? 'The rest of the fuel is for the way home' : null;
   };
 
   if (isFirst) makeNoise(g, 'slam', x + 0.5, edge);

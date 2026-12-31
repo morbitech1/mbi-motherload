@@ -297,9 +297,9 @@ describe('the fuel of Dead weight', () => {
 
   it('is kept for the way home after the 3 rows that tier 3 also breaks', () => {
     /** Hits the ground with this much more than the way home takes from there. The weight would also break the rock in the next two rows, so it hurts nobody. */
-    const start = (tier: number, spare: number): { readonly g: Game; readonly events: readonly GameEvent[] } => {
+    const start = (tier: number, spare: number, shelf = 3): { readonly g: Game; readonly events: readonly GameEvent[] } => {
       const g = above(40, tier, { drill: 4 });
-      layer(g, rockCell(3), 3, 4);
+      layer(g, rockCell(3), shelf, shelf + 1);
       const { y } = g.rig;
       g.rig.y = GROUND - RIG.halfHeight;
       const liters = fuelToTurnBack(g) + spare;
@@ -310,6 +310,9 @@ describe('the fuel of Dead weight', () => {
       const low = start(tier, -3);
       expect([depth(low.g), reasons(low.events), lostHull(low.g)]).toEqual([3, [WHY.home], 0]);
     }
+    // It never stops in the middle of a shelf that it has begun.
+    const shelf = start(5, -3, 2);
+    expect([depth(shelf.g), reasons(shelf.events)]).toEqual([4, [WHY.home]]);
     const some = start(6, 5);
     expect(depth(some.g)).toBeGreaterThan(3);
     expect(depth(some.g)).toBeLessThan(40);

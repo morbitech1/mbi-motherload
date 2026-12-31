@@ -54,13 +54,14 @@ function stopCut(g: Game, action: Charging): void {
 
 /** The driver presses the key. The charge begins with the next step, after a dig, or after a wait that is about to end. */
 export function askCut(g: Game): void {
-  const { cut, rig } = g;
+  const { cut, rig, flip: { pull } } = g;
   if (!canCut(g)) return;
   if (rig.action.kind === 'charging') { stopCut(g, rig.action); return; }
   if (cut.wait > CUT.remember) stopped(g, `Ready in ${Math.ceil(cut.wait)} s`);
+  // This is also the press that comes back at the end of a dig, so it keeps the way that the driver meant.
   else if (!waitForDig(g, 'cut')) cut.asked = CUT.remember;
   // The driver has mostly let go of Down when the dig ends, but still means it.
-  else if (canCutDown(g)) stateOf(g, 'cut').down = rig.action.kind === 'digging' && (rig.action.dir === 'down' || rig.action.dir === 'up');
+  else if (canCutDown(g)) stateOf(g, 'cut').down = rig.action.kind === 'digging' && (rig.action.dir === 'down' || rig.action.dir === 'up') ? pull : 0;
 }
 
 /** With 0, the charge goes straight to where the feet are. */
@@ -86,21 +87,25 @@ function begin(g: Game, dir: Charging['dir']): void {
 
 /** Lets the wait run out, and begins the charge that the driver has asked for. */
 export function readyCut(g: Game, { left, right, down }: Controls, dt: number): void {
-  const { cut, rig } = g;
+  const { cut, rig, flip: { pull } } = g;
   if (cut.wait > 0) {
     cut.wait = Math.max(0, cut.wait - dt);
     if (cut.wait === 0 && canCut(g)) g.events.push({ kind: 'cutReady' });
   }
+  const state = canCutDown(g) ? stateOf(g, 'cut') : null;
   if (cut.asked <= 0) {
-    if (canCutDown(g) && rig.action.kind !== 'digging') stateOf(g, 'cut').down = false;
+    if (state && rig.action.kind !== 'digging') state.down = 0;
     return;
   }
   cut.asked = Math.max(0, cut.asked - dt);
+  // While the press waits, Down can start a dig, and the press goes on into it.
+  if (state && down) state.down = pull;
   if (cut.wait > 0 || rig.action.kind !== 'free' || !canCut(g)) return;
   cut.asked = 0;
-  // A side comes first, so a driver who has pressed during a dig can still turn to it.
+  // A side comes first, so a driver who has pressed during a dig can still turn to it. If gravity has turned since the press,
+  // the driver did not mean what is down now.
   if (left !== right) begin(g, left ? -1 : 1);
-  else begin(g, canCutDown(g) && (down || stateOf(g, 'cut').down) ? 0 : rig.facing);
+  else begin(g, state?.down === pull ? 0 : rig.facing);
 }
 
 /** From now on this charge costs the wait. Each step makes it full again, so nothing that ends a charge early makes the next one come sooner. Only ore does. */

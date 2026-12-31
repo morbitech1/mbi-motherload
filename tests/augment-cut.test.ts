@@ -141,6 +141,31 @@ describe('Short cut straight down', () => {
     expect(pressInDig(3, { down: true }).rig.x).toBe(X + 4.5);
   });
 
+  it('comes from a quick press of both keys in the last half second of the wait, too', () => {
+    for (const tier of [5, 6]) for (const wait of [0.1, 0.3, 0.49]) {
+      const g = ready(tier);
+      openUp(g, X, Y + 9, X + 1, Y + 10);
+      g.cut.wait = wait;
+      askCut(g);
+      run(g, 2 * DT, { down: true });
+      until(g, () => isCharging(g));
+      expect(g.rig.action, `${wait} s`).toMatchObject({ dir: 0 });
+      finish(g);
+      expect([g.rig.x, opened(g, 1, 0)]).toEqual([X + 0.5, 0]);
+    }
+  });
+
+  it('does not come from a press before a turn of gravity, because down is the other way then', () => {
+    const g = withAugment(ready(5), 'flip', 3);
+    askFlip(g);
+    until(g, () => g.flip.pull < 0 && g.rig.grounded);
+    until(g, () => g.rig.action.kind === 'digging', { down: true });
+    askCut(g);
+    g.flip.left = DT;
+    until(g, () => isCharging(g));
+    expect([g.flip.pull, g.rig.action]).toMatchObject([1, { dir: 1 }]);
+  });
+
   it('does not come from a press that something has called off', () => {
     const g = ready(5);
     until(g, () => g.rig.action.kind === 'digging', { down: true });
@@ -250,11 +275,16 @@ describe('Short cut at tier 6', () => {
 
   it('is never shorter than at tier 5, so it flies through a cave in its first 6 tiles', () => {
     for (const [last, end] of [[8, 6], [4, 12]] as const) {
-      const g = ready(6);
-      openUp(g, X + 2, Y - 1, X + last, Y);
-      openUp(g, X + 12, Y - 1, X + 13, Y);
-      charge(g, { right: true });
-      expect(g.rig.x).toBe(X + end + 0.5);
+      const right = ready(6);
+      openUp(right, X + 2, Y - 1, X + last, Y);
+      openUp(right, X + 12, Y - 1, X + 13, Y);
+      charge(right, { right: true });
+      expect(right.rig.x).toBe(X + end + 0.5);
+      const down = ready(6);
+      openUp(down, X - 1, Y + 2, X, Y + last);
+      openUp(down, X - 1, Y + 12, X, Y + 13);
+      charge(down, { down: true });
+      expect(Math.floor(down.rig.y)).toBe(Y + end);
     }
   });
 
@@ -442,11 +472,11 @@ describe('Short cut and a save', () => {
 
   it('start anew if what it remembers is damaged', () => {
     const g = ready(6);
-    const good = { ore: true, down: true };
+    const good = { ore: true, down: -1 };
     const withState = (state: unknown): Game => reload(g, (data) => { Object.assign(Object(Object(data['augments'])['states']), { cut: state }); });
     expect(stateOf(withState(good), 'cut')).toEqual(good);
-    for (const bad of [null, 7, {}, { ...good, ore: 'yes' }]) expect(stateOf(withState(bad), 'cut')).toEqual({ ore: false, down: false });
-    expect(stateOf(withState({ ...good, down: 1 }), 'cut')).toEqual({ ore: true, down: false });
+    for (const bad of [null, 7, {}, { ...good, ore: 'yes' }]) expect(stateOf(withState(bad), 'cut')).toEqual({ ore: false, down: 0 });
+    for (const bad of [undefined, true, 2]) expect(stateOf(withState({ ...good, down: bad }), 'cut')).toEqual({ ore: true, down: 0 });
   });
 });
 

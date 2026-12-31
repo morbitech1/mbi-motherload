@@ -10,8 +10,8 @@ export type CutCue =
 export interface CutState {
   /** Whether this charge, or the last one, came through ore. */
   ore: boolean;
-  /** Whether the driver has asked for a charge while the rig dug down, and it still has to begin. */
-  down: boolean;
+  /** The way that was down when the driver asked for a charge down that still has to begin. 0 if there is none. */
+  down: Pull | 0;
 }
 
 /** Tiles of a charge from the second level on. The highest level also goes only this far through open air. */
@@ -40,9 +40,9 @@ export const CUT_RULES: AugmentRules<CutState> = {
   blurb: 'Shoot sideways through the ground with E, or the round button.',
   levels: ['4 tiles, every 8 seconds', '6 tiles, also straight down while you hold Down', 'Goes on until it hits a cave or you press again, and ore makes it ready at once'],
   built: 3,
-  start: () => ({ ore: false, down: false }),
+  start: () => ({ ore: false, down: 0 }),
   read(value) {
     if (typeof value !== 'object' || value === null || !('ore' in value) || typeof value.ore !== 'boolean') throw new Error('no state of Short cut');
-    return { ore: value.ore, down: 'down' in value && value.down === true };
+    return { ore: value.ore, down: 'down' in value && (value.down === 1 || value.down === -1) ? value.down : 0 };
   },
 };
