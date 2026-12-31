@@ -34,6 +34,14 @@ function heated(g: Game, input: Partial<Controls> = {}): string[] {
   return stateOf(g, 'lens').hot.map(({ x, y }) => `${x - X},${y - Y}`).sort();
 }
 
+/** A rig that stands on the ceiling, because gravity has turned over. */
+function turned(tier: number): Game {
+  const g = withAugment(burner(2), 'flip', 3);
+  askFlip(g);
+  until(g, () => g.flip.pull < 0 && g.rig.grounded);
+  return withAugment(g, 'lens', tier);
+}
+
 const AROUND = ['-1,-1', '-1,-2', '-1,0', '-2,-1', '-2,0', '0,-1', '0,-2', '1,-1', '1,-2', '1,0', '2,-1', '2,0'];
 
 describe('the Burning lens', () => {
@@ -84,6 +92,12 @@ describe('the Burning lens', () => {
     expect(heated(over(5, 4), { down: true })).toEqual(['0,1', '0,2']);
     expect(heated(over(5, 3), { down: true })).toEqual(['0,1']);
     expect(heated(over(5, 2), { down: true })).toEqual(['0,1']);
+    // Upside down, the caves over the rig count.
+    const up = turned(5);
+    for (let y = Y - 6; y < Y - 3; y++) setCell(up.world, X, y, CELL.empty);
+    expect(heated(up, { down: true })).toEqual(['0,-1', '0,-2']);
+    // To the side, it melts what is over a cave.
+    expect(heated(over(5, 1), { right: true })).toEqual(['1,0', '2,0', '3,0']);
     // Beside the rig too, where the driver could slip into it.
     expect(heated(over(6, 3), { down: true }).filter((place) => place.endsWith(',2'))).toEqual([]);
     for (const tier of [3, 5, 6]) {
@@ -148,12 +162,6 @@ describe('the Burning lens', () => {
   });
 
   it('turns over with the rig, where the floor is the ceiling', () => {
-    const turned = (tier: number): Game => {
-      const g = withAugment(burner(2), 'flip', 3);
-      askFlip(g);
-      until(g, () => g.flip.pull < 0 && g.rig.grounded);
-      return withAugment(g, 'lens', tier);
-    };
     expect(heated(turned(5), { down: true })).toEqual(['0,-1', '0,-2', '0,-3']);
     expect(heated(turned(5), { right: true })).toEqual(['1,0', '2,0', '3,0']);
     // The ground over its head is where it falls back to.
@@ -204,6 +212,33 @@ describe('the Burning lens', () => {
     for (const x of [X - 1, X + 1]) expect(getCell(g.world, x, Y + 1)).toBe(CELL.empty);
   });
 
+  it('lets the Saw cut beside what melts in front of the rig, so a better lamp takes nothing from it', () => {
+    const cut = (tier: number, input: Partial<Controls>): Game => {
+      const g = withAugment(burner(tier), 'saw', tier);
+      until(g, () => g.rig.x > X + 9 || g.rig.y > Y + 9, input);
+      return g;
+    };
+    for (const [tier, more] of [[3, 1], [5, 2], [6, 4]] as const) {
+      const g = cut(tier, { right: true });
+      for (let x = X + 1; x <= X + 8; x++) {
+        for (let y = Y - more; y <= Y; y++) expect(getCell(g.world, x, y), `tier ${tier}, ${x - X},${y - Y}`).toBe(CELL.empty);
+        expect(getCell(g.world, x, Y + 1)).toBe(CELL.soil);
+      }
+    }
+    for (const [tier, beside] of [[5, [-1, 1]], [6, [-2, -1, 1, 2]]] as const) {
+      const g = cut(tier, { down: true });
+      for (let y = Y + 1; y <= Y + 8; y++) for (const dx of beside) expect(getCell(g.world, X + dx, y), `tier ${tier}, ${dx},${y - Y}`).toBe(CELL.empty);
+    }
+  });
+
+  it('makes one cut of the Saw out of up to three', () => {
+    const g = withAugment(burner(5), 'saw', 5);
+    const isCut = ({ kind, id }: { readonly kind: string; readonly id?: unknown }): boolean => kind === 'augment' && id === 'saw';
+    let cuts: GameEvent[] = [];
+    while (cuts.length === 0) cuts = run(g, DT / 2, { down: true }).filter(isCut);
+    expect(cuts).toEqual([{ kind: 'augment', id: 'saw', cue: { tiles: [[X - 1, Y + 2], [X + 1, Y + 2], [X - 1, Y + 3], [X + 1, Y + 3]] } }]);
+  });
+
   it('counts what it melts as dug, and says once which tiles that were', () => {
     const g = burner(6);
     const events = run(g, 1);
@@ -250,7 +285,7 @@ describe('the Burning lens', () => {
     expect(stateOf(g, 'lens').hot.map(({ x, y }) => [x, y])).toEqual([[X + 1, row]]);
   });
 
-  it('never opens the ceiling behind the glass of the Understudy', () => {
+  it('leaves the ceiling of a boss chamber to the drill, from below and from above', () => {
     const under = (boss: 'keeper' | 'understudy'): Game => {
       const g = withAugment(withAugment(plainGame(1, bossAt(boss)), 'lens', 6), 'flip', 3);
       g.rig.fuel = maxFuel(g);
@@ -261,13 +296,22 @@ describe('the Burning lens', () => {
       run(g, DT / 2, { down: true });
       return g;
     };
-    // In the chamber of any other boss, the drill opens the ceiling too.
-    expect(stateOf(under('keeper'), 'lens').hot).toHaveLength(1);
-    const g = under('understudy');
-    run(g, 1, { down: true });
-    expect(g.rig.grounded).toBe(true);
-    expect(stateOf(g, 'lens').hot).toEqual([]);
-    for (let x = X - 10; x < X; x++) expect(getCell(g.world, x, CEILING - 1)).not.toBe(CELL.empty);
+    for (const boss of ['keeper', 'understudy'] as const) {
+      const g = under(boss);
+      expect(stateOf(g, 'lens').hot).toEqual([]);
+      expect(getCell(g.world, X - 7, CEILING - 1)).toBe(CELL.soil);
+    }
+    // The way in is as wide as the drill.
+    const above = burner(6, X, CEILING - 3);
+    until(above, () => above.rig.y > CEILING, { down: true });
+    const open = (g: Game): number[] => Array.from({ length: g.world.width }, (_, x) => x).filter((x) => getCell(g.world, x, CEILING - 1) === CELL.empty);
+    expect(open(above)).toEqual([X]);
+    // A rig that hovers in it makes it no wider.
+    for (let i = 0; i < 120; i++) {
+      Object.assign(above.rig, { x: X + 0.5, y: CEILING - 0.5, vy: 0, grounded: false });
+      run(above, DT / 2, { right: true });
+    }
+    expect(open(above)).toEqual([X]);
   });
 
   it('comes back from a save with its hot tiles, and refuses anything else', () => {

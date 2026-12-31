@@ -7,7 +7,7 @@ import { FREEZER_LOOK } from '../src/render/augments/freezer';
 import { Effects } from '../src/render/fx';
 import { CEILING } from '../src/sim/arena';
 import { crystalAt, FREEZER_RULES, iceIn } from '../src/sim/augments/freezer';
-import { maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, oreValueAt, setCell } from '../src/sim/world';
 import { bossAt, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
@@ -108,7 +108,7 @@ describe('the Freezer', () => {
     expect([at(g, 0, 6), at(g, 1, 4), at(g, 4, 4)]).toEqual([ICE, ICE, CELL.magma]);
   });
 
-  it('counts magma for the jobs that ask for it once its crystal is in the bay, and gas for none', () => {
+  it('counts magma for the jobs that ask for it once the driver digs out its crystal, and gas for none', () => {
     const g = cold(5, [[1, 0], [2, 0, CELL.gas], [3, 0], [-1, 0]]);
     setCell(g.world, X + 4, Y, ICE);
     run(g, DT / 2);
@@ -120,6 +120,11 @@ describe('the Freezer', () => {
     }
     expect(counts).toEqual([1, 1, 2, 2]);
     expect(g.cargo[crystalAt(Y)]).toBe(4);
+    // With a full bay the crystal is lost, but the driver has dug it out.
+    g.cargo[0] = baySize(g);
+    setCell(g.world, X + 5, Y, CELL.magma);
+    until(g, () => g.stats.tilesDug === 5, { right: true });
+    expect([g.cargo[crystalAt(Y)], g.trip.heat]).toEqual([4, 3]);
   });
 
   it('says once which tiles have frozen, and nothing where nothing is hot', () => {

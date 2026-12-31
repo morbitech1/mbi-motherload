@@ -75,9 +75,13 @@ function chill(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
   g.events.push({ kind: 'augment', id: 'freezer', cue: { tiles } });
 }
 
-/** The shield has jobs that ask for magma. With a freezer the drill never gets to any, so its crystal counts when it comes into the bay. */
-function countMagma(g: Game, _: ActiveLevel, tx: number, ty: number): void {
-  if (stateOf(g, 'freezer').magma.includes(ty * g.world.width + tx)) g.trip.heat += 1;
+/** The shield has jobs that ask for magma. With a freezer the drill never gets to any, so its crystal counts when the driver digs it out. */
+function countMagma(g: Game, tx: number, ty: number): void {
+  const state = stateOf(g, 'freezer');
+  const others = state.magma.filter((cell) => cell !== ty * g.world.width + tx);
+  if (others.length === state.magma.length) return;
+  state.magma = others;
+  g.trip.heat += 1;
 }
 
 function readCells(value: unknown): readonly number[] {
@@ -100,5 +104,7 @@ export const FREEZER_RULES: AugmentRules<FreezerState> = {
     return { magma: readCells(value.magma), gas: readCells(value.gas) };
   },
   step: chill,
-  mined: countMagma,
+  mined: (g, _, tx, ty) => { countMagma(g, tx, ty); },
+  // With a full bay, nothing comes into it, and the job still counts.
+  dug: (g, _, { tx, ty }) => { countMagma(g, tx, ty); },
 };

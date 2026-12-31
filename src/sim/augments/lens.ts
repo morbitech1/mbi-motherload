@@ -1,12 +1,14 @@
 import { RIG, TOWN_RESERVE } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
-import { isOverGlass } from '../boss';
+import { CEILING } from '../arena';
 import { finishDig } from '../rig';
-import type { Controls, Game } from '../state';
+import type { Controls, Game, GameEvent } from '../state';
 import { CELL } from '../tiles';
 import { getCell } from '../world';
-import { stateOf } from './level';
+import type { AugmentEvent } from './index';
+import { levelOf, stateOf } from './level';
 import type { AugmentRules, Dig } from './rules';
+import { SAW_RULES } from './saw';
 
 /** Seconds until soil melts. The drill needs no longer than that for its own tile. */
 export const MELT_SECONDS = { 1: 0.25, 2: 0.2, 3: 0.12 } as const satisfies Readonly<Record<ActiveLevel, number>>;
@@ -34,15 +36,20 @@ export function aimOf({ rig: { action, grounded }, flip: { pull } }: Pick<Game, 
   return left === right ? null : [left ? -1 : 1, 0];
 }
 
+/** The column of the rig, and the rows that its body spans. In the air, those can be two. */
+function bodyOf({ rig: { x, y }, flip: { pull } }: Pick<Game, 'rig' | 'flip'>): { readonly column: number; readonly top: number; readonly bottom: number; readonly feet: number } {
+  const [top, bottom] = [Math.floor(y - RIG.halfHeight + SKIN), Math.floor(y + RIG.halfHeight - SKIN)];
+  return { column: Math.floor(x), top, bottom, feet: pull > 0 ? bottom : top };
+}
+
 /**
  * The tiles in the light of the lens. Without a key for down, none of them is under the feet of the rig, so it always stands on
  * something. And while the rig is upside down, none is in the ground that it falls back to.
  */
 function inLens(g: Game, level: ActiveLevel, input: Controls): readonly Place[] {
-  const { rig: { x, y, action, grounded }, flip: { pull } } = g;
-  const [column, row] = [Math.floor(x), Math.floor(y)];
-  const [top, bottom] = [Math.floor(y - RIG.halfHeight + SKIN), Math.floor(y + RIG.halfHeight - SKIN)];
-  const feet = pull > 0 ? bottom : top;
+  const { rig: { y, action, grounded }, flip: { pull } } = g;
+  const { column, top, bottom, feet } = bodyOf(g);
+  const row = Math.floor(y);
   const aim = aimOf(g, input);
   // The last tile over a cave stays for the drill, or the fall into the cave would be longer by all that has melted above it.
   const isRoof = (tx: number, ty: number): boolean => getCell(g.world, tx, ty + pull) === CELL.empty;
@@ -79,6 +86,31 @@ function inLens(g: Game, level: ActiveLevel, input: Controls): readonly Place[] 
   return tiles;
 }
 
+const isCut = (event: GameEvent): event is AugmentEvent<'saw'> => event.kind === 'augment' && event.id === 'saw';
+
+/**
+ * The Saw cuts beside what melts in front of the rig, as it does beside the drill. The lens leaves the drill little to do, so
+ * without this a driver with a Saw would lose it with a better lamp.
+ */
+function saw(g: Game, input: Controls, melted: readonly Place[]): void {
+  const level = levelOf(g, 'saw');
+  const aim = aimOf(g, input);
+  if (level === 0 || !aim) return;
+  const [dx, dy] = aim;
+  const { column, feet } = bodyOf(g);
+  const dir = dx < 0 ? 'left' : dx > 0 ? 'right' : dy > 0 ? 'down' : 'up';
+  const before = g.events.length;
+  for (const [tx, ty] of melted) {
+    const isInFront = dx !== 0 ? ty === feet && (tx - column) * dx > 0 : tx === column && (ty - feet) * dy > 0;
+    if (isInFront) SAW_RULES.dug?.(g, level, { dir, tx, ty });
+  }
+  // Up to three cuts at the same moment are one for the driver, or their sounds would add up.
+  const news = g.events.splice(before);
+  const cuts = news.filter(isCut).flatMap(({ cue }) => cue.tiles);
+  g.events.push(...news.filter((event) => !isCut(event)));
+  if (cuts.length > 0) g.events.push({ kind: 'augment', id: 'saw', cue: { tiles: cuts } });
+}
+
 /**
  * Heats the soil in the light of the lens, and takes out what has melted. That needs no fuel. Everything else stays, also the
  * loose ground around the Listener, which hunts by the noise of the drill.
@@ -88,8 +120,10 @@ function burn(g: Game, level: ActiveLevel, input: Controls, dt: number): void {
   const { action, fuel, y: height } = g.rig;
   // Near town, the drill does not start a dig that would strand the rig, so the lens does not open a way down either.
   const isAlmostDry = height <= TOWN_RESERVE.rows && fuel <= TOWN_RESERVE.liters;
-  // Short cut opens the ground by itself, and its last level stops at every cave. And nothing breaks the glass of the Understudy.
-  const soil = isAlmostDry || action.kind === 'charging' || isOverGlass(g) ? [] : inLens(g, level, input).filter(([x, y]) => getCell(g.world, x, y) === CELL.soil);
+  // Short cut opens the ground by itself, and its last level stops at every cave.
+  const lit = isAlmostDry || action.kind === 'charging' ? [] : inLens(g, level, input);
+  // The ceiling of a chamber is for the drill alone. A driver with many holes in it could hide from the boss, or from behind its glass.
+  const soil = lit.filter(([x, y]) => getCell(g.world, x, y) === CELL.soil && y !== CEILING - 1);
   const hot = soil.map(([x, y]) => ({ x, y, heat: Math.min(1, (lens.hot.find((tile) => tile.x === x && tile.y === y)?.heat ?? 0) + dt / MELT_SECONDS[level]) }));
   const isDrilled = ({ x, y }: HotTile): boolean => action.kind === 'digging' && action.tx === x && action.ty === y;
   // The rig is already half in the tile that it digs. So the drill still ends that dig, only sooner.
@@ -98,7 +132,9 @@ function burn(g: Game, level: ActiveLevel, input: Controls, dt: number): void {
   lens.hot = hot.filter((tile) => !isGone(tile));
   const tiles = hot.filter(isGone).map(({ x, y }) => [x, y] as const);
   for (const [x, y] of tiles) finishDig(g, x, y, true);
-  if (tiles.length > 0) g.events.push({ kind: 'augment', id: 'lens', cue: { tiles } });
+  if (tiles.length === 0) return;
+  g.events.push({ kind: 'augment', id: 'lens', cue: { tiles } });
+  saw(g, input, tiles);
 }
 
 /** The drill is through a tile. If that was hot, the lens has helped. */
