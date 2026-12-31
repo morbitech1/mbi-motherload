@@ -21,7 +21,7 @@ const LAMP_FADE = 0.7;
  * How bright the glow is in the light, where the picture of the thing is under it, and in the dark. The lamp of this level
  * lights most of the screen, so a glow in the dark alone would hardly ever show.
  */
-const IN_LIGHT = 0.5;
+const IN_LIGHT = 0.7;
 const IN_DARK = 1;
 /** For ore that is worth less than usual for its depth. The good ore stands out then. */
 const CHEAP = 0.3;

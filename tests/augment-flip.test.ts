@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { FLIP, TOWN_RESERVE } from '../src/config';
-import { FLIP_LOOK } from '../src/render/augments/flip';
-import { Effects } from '../src/render/fx';
+import { describe, expect, it } from 'vitest';
+import { FLIP, WORLD } from '../src/config';
+import { drawPointers } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
-import { FLIP_RULES, flipRest, flipSeconds } from '../src/sim/augments/flip';
+import { FLIP_RULES, flipRest, flipSeconds, isTelling } from '../src/sim/augments/flip';
 import { askFlip, turnLeft } from '../src/sim/flip';
 import { loadGame, saveGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, rockCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { makeContext, recordDrawing } from './recorder';
+
+recordDrawing();
 
 const [X, Y] = [20, 60];
 
@@ -31,7 +33,6 @@ function press(g: Game): Game {
 }
 
 const isUp = (g: Game): boolean => g.flip.pull < 0;
-const toldOf = (events: readonly GameEvent[]): number => events.filter((event) => event.kind === 'augment' && event.id === 'flip').length;
 const isWarning = ({ kind }: GameEvent): boolean => kind === 'turnEnds';
 
 function stored(g: Game): Game {
@@ -82,7 +83,7 @@ describe('the levels of Wrong way up', () => {
 describe('Wrong way up with a boss', () => {
   const numbers = (g: Game): readonly (number | null)[] => [flipSeconds(g), flipRest(g)];
 
-  it.each([5, 6])('is at tier %i as strong as at tier 3 in the chamber, and in the shaft over it for as long as the fight lasts', (tier) => {
+  it.each([5, 6])('is at tier %i as strong as at tier 3 in the chamber, and in the shaft over it from its waking on', (tier) => {
     const g = pilot(tier);
     const full = numbers(g);
     expect(full).not.toEqual([5, 20]);
@@ -92,8 +93,9 @@ describe('Wrong way up with a boss', () => {
     expect(numbers(g)).toEqual(full);
     g.boss.mode = 'fighting';
     expect(numbers(g)).toEqual([5, 20]);
+    // After a win no key works, so a turn still needs its end.
     g.boss.mode = 'fallen';
-    expect(numbers(g)).toEqual(full);
+    expect(numbers(g)).toEqual([5, 20]);
   });
 
   /** A turn that has begun above the chamber and comes into it. */
@@ -117,6 +119,14 @@ describe('Wrong way up with a boss', () => {
     run(later, 2 * DT);
     expect(isUp(press(later))).toBe(false);
   });
+
+  it('ends there with the first press also if its time is about that of a whole turn in there', () => {
+    const g = press(pilot(5));
+    until(g, () => g.flip.left < 4.9);
+    Object.assign(g.rig, { y: CEILING + 5, vy: 0, grounded: false });
+    run(g, 2 * DT);
+    expect(isUp(press(g))).toBe(false);
+  });
 });
 
 describe('the way back from a turn without an end', () => {
@@ -139,7 +149,7 @@ describe('the way back from a turn without an end', () => {
 
   it.each<[string, Partial<Controls>]>([['rests', {}], ['drills', { down: true }], ['flies', { up: true, right: true }]])('comes by itself before the tank is empty while the rig %s, with the signs of any other turn for at least a second', (_, input) => {
     const g = press(pilot(6));
-    g.rig.fuel = TOWN_RESERVE.liters + 2;
+    g.rig.fuel = 8;
     until(g, () => g.events.splice(0).some(isWarning), input);
     expect(turnLeft(g)).toMatchObject({ seconds: expect.closeTo(FLIP.warn, 1), share: expect.closeTo(1, 1), isEnding: true });
     expect(until(g, () => !isUp(g), input)).toBeGreaterThan(FLIP.warn - 0.05);
@@ -148,9 +158,33 @@ describe('the way back from a turn without an end', () => {
     expect(g.rig.fuel).toBeGreaterThan(0);
   });
 
+  it.each([5, 6])('comes at tier %i before a rig that drills has no fuel left, whatever is in the tank and however hard the ground is', (tier) => {
+    for (const ground of [CELL.soil, rockCell(1)]) {
+      for (let fuel = 5; fuel < 10; fuel += 0.3) {
+        const g = pilot(tier);
+        g.upgrades.drill = 3;
+        putInCell(g, X, 300);
+        for (let y = 290; y < 300; y++) setCell(g.world, X, y, ground);
+        g.rig.fuel = fuel;
+        press(g);
+        expect(isUp(g), `${fuel} L`).toBe(true);
+        until(g, () => !isUp(g) || g.status.kind !== 'active', { down: true });
+        expect(g.status.kind, `${fuel} L in ground ${ground}`).toBe('active');
+      }
+    }
+  });
+
+  it('does not begin with too little fuel for that', () => {
+    const g = pilot(6);
+    g.rig.fuel = 0.8;
+    askFlip(g);
+    expect(run(g, 0.1)).toContainEqual({ kind: 'flipStopped', why: 'Not enough fuel to turn over' });
+    expect(isUp(g)).toBe(false);
+  });
+
   it('is off again if more fuel comes in that last second', () => {
     const g = press(pilot(6));
-    g.rig.fuel = TOWN_RESERVE.liters + 2;
+    g.rig.fuel = 8;
     until(g, () => g.events.splice(0).some(isWarning));
     g.rig.fuel += 20;
     run(g, 5);
@@ -169,37 +203,63 @@ describe('the way back from a turn without an end', () => {
 });
 
 describe('the words about the way back', () => {
-  /** A turn of 6 seconds, and the time until the next one. */
-  const turn = (g: Game): number => {
+  /** A turn of 6 seconds that the driver ends. Says whether the words were there. */
+  const turn = (g: Game): boolean => {
     press(g);
-    const told = toldOf(run(g, 6));
+    run(g, 6);
+    const told = isTelling(g);
     press(g);
     g.flip.wait = 0;
     return told;
   };
 
-  it('come after 5 seconds of a turn without an end, and in only two turns of a run', () => {
+  it('come after 5 seconds of a turn without an end, for a while, and in only two turns of a run', () => {
     const g = press(pilot(6));
-    expect(toldOf(run(g, 4.9))).toBe(0);
-    expect(toldOf(run(g, 0.2))).toBe(1);
-    expect(toldOf(run(g, 20))).toBe(0);
+    run(g, 4.9);
+    expect(isTelling(g)).toBe(false);
+    run(g, 0.2);
+    expect(isTelling(g)).toBe(true);
+    run(g, 2);
+    expect(isTelling(g)).toBe(true);
+    run(g, 1);
+    expect(isTelling(g)).toBe(false);
     press(g);
     g.flip.wait = 0;
-    expect([turn(g), turn(g)]).toEqual([1, 0]);
+    expect([turn(g), turn(g)]).toEqual([true, false]);
   });
 
   it('never come in a turn that ends by itself', () => {
-    expect(turn(pilot(3))).toBe(0);
-    expect(turn(pilot(5))).toBe(0);
+    expect([turn(pilot(3)), turn(pilot(5))]).toEqual([false, false]);
   });
 
-  it('stand over the rig', () => {
-    const fx = new Effects();
-    const label = vi.spyOn(fx, 'label');
+  it('stay with the rig while it falls up, and on the map', () => {
+    /** Where the words are, from the middle of the rig. */
+    const words = (g: Game): readonly number[] | null => {
+      const ctx = makeContext(400, 300);
+      drawPointers(ctx, g, 1);
+      if (!ctx.calls.some(({ name, args: [text] }) => name === 'fillText' && text === 'Press again to fall back')) return null;
+      const [x, y] = ctx.calls.findLast(({ name }) => name === 'translate')?.args ?? [];
+      return [Number(x) - g.rig.x, Number(y) - g.rig.y];
+    };
     const g = pilot(6);
-    FLIP_LOOK.cue?.(fx, g, 'goesOn');
-    expect(label.mock.calls).toEqual([[g.rig.x, expect.any(Number), 'Press again to fall back', expect.any(String), expect.any(Number)]]);
-    expect(label.mock.calls[0]?.[1]).toBeLessThan(g.rig.y);
+    putInCell(g, X, 200);
+    for (let y = 1; y < 200; y++) setCell(g.world, X, y, CELL.empty);
+    press(g);
+    run(g, 5.1);
+    const from = g.rig.y;
+    expect(words(g)).toEqual([0, expect.any(Number)]);
+    const [, down] = words(g) ?? [];
+    expect(down).toBeGreaterThan(0.5);
+    run(g, 1);
+    expect(g.rig.y).toBeLessThan(from - 5);
+    expect(words(g)).toEqual([0, expect.closeTo(down ?? NaN, 5)]);
+    g.rig.x = 0.5;
+    expect(words(g)?.[0]).toBeGreaterThan(1);
+    g.rig.x = WORLD.width - 0.5;
+    expect(words(g)?.[0]).toBeLessThan(-1);
+    g.rig.x = X + 0.5;
+    run(g, 2);
+    expect(words(g)).toBeNull();
   });
 });
 

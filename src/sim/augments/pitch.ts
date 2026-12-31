@@ -23,7 +23,7 @@ function read(value: unknown): PitchState {
 export const PITCH_RULES: AugmentRules<PitchState> = {
   name: 'Perfect pitch',
   blurb: 'A pointer turns to what is hidden in the ground.',
-  levels: ['Every 20 seconds', 'All the time, and it marks gas within 5 tiles', 'Ore, relics, echoes, and caves glow through the ground'],
+  levels: ['Every 20 seconds', 'Always on, and it marks gas within 5 tiles', 'Ore, relics, echoes, and caves glow through the ground, far beyond your lamp'],
   built: 3,
   start: () => ({ quiet: 0, gas: null }),
   read,

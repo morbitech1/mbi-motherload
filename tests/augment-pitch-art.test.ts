@@ -65,8 +65,8 @@ describe('the glow of Perfect pitch', () => {
   it('is brighter in the dark, where nothing else shows what is there', () => {
     // Each cell beats at its own time, from 0.7 to 1 of its light.
     const [lit, dark] = [glowOf(relicCell(0), X + 3, ROW)?.alpha ?? NaN, glowOf(relicCell(0), X, DARK)?.alpha ?? NaN];
-    expect(lit).toBeGreaterThan(0.3);
-    expect(lit).toBeLessThanOrEqual(0.5);
+    expect(lit).toBeGreaterThan(0.4);
+    expect(lit).toBeLessThanOrEqual(0.7);
     expect(dark).toBeGreaterThanOrEqual(0.7);
     expect(dark).toBeLessThanOrEqual(1);
   });
@@ -114,6 +114,7 @@ describe('the glow of Perfect pitch', () => {
     };
     expect([3, 4, 5, 6].map((tier) => at(tier))).toEqual([0, 0, 0, 1]);
     expect(at(6, (g) => { g.boss.mode = 'fighting'; })).toBe(0);
+    expect(at(6, (g) => { g.boss.mode = 'fallen'; })).toBe(0);
     expect(at(6, (g) => { g.rig.y = CEILING + 0.5; })).toBe(0);
     expect(at(6, (g) => { g.augments = null; g.bossesBeaten = 9; })).toBe(0);
   });
@@ -140,10 +141,14 @@ describe('the marks on gas', () => {
     expect(pointed(withGas(4)).calls).toEqual([]);
   });
 
-  it('are drawn over the arrow, which would hide them on the way down', () => {
+  it('are under the word of the arrow, but the next one is over the arrow, which would hide it', () => {
     const g = withGas(5);
     setCell(g.world, X, ROW + 12, relicCell(0));
     Object.assign(g.pitch, { find: { what: 'relic', x: X, y: ROW + 12 }, left: 1.5 });
-    expect(words(pointed(g))).toEqual(['Relic', 'Gas']);
+    const { calls } = pointed(g);
+    const at = (name: string, ...args: readonly unknown[]): number => calls.findIndex((call) => call.name === name && args.every((arg, i) => call.args[i] === arg));
+    const order = [at('translate', X - 2.5, ROW + 0.5), at('fillText', 'Relic'), at('translate', X + 0.5, ROW + 1.5), at('fillText', 'Gas')];
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });

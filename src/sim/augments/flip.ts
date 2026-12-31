@@ -5,12 +5,12 @@ import type { Game } from '../state';
 import { levelOf, stateOf } from './level';
 import type { AugmentRules } from './rules';
 
-/** What happens that the player can see or hear: a turn without an end goes on, and the driver may wait for its end. */
-export type FlipCue = 'goesOn';
+/** What happens that the player can see or hear. */
+export type FlipCue = never;
 export interface FlipState {
   /** For how many seconds a turn without an end has gone on. */
   on: number;
-  /** How often this run has told the driver how to end one. */
+  /** In how many turns of this run the words about the way back have shown. */
   told: number;
 }
 
@@ -18,31 +18,38 @@ export interface FlipState {
 const SECONDS = [FLIP.seconds, FLIP.seconds, 10, null] as const;
 /** At the last level, only the fuel sets a limit. The short wait keeps a second press right after the first one from beginning anew. */
 const REST = [FLIP.wait, FLIP.wait, 10, 2] as const;
-/** A driver knows after this many times. */
+/** The words about the way back show for so many seconds, and in so many turns. A driver knows then. */
+const SHOWS = 2.6;
 const TELLS = 2;
 
-/** The shaft over a chamber is as good as the chamber while the boss is awake. Or a rig could go up there for a longer turn and a shorter wait. */
-const levelHere = (g: Game): AugmentLevel => {
+/**
+ * How strong it is here. The shaft over a chamber is as good as the chamber while the boss is awake. Or a rig could go up
+ * there for a longer turn and a shorter wait. After a win no key works, so a turn needs its end then too.
+ */
+export const flipLevel = (g: Game): AugmentLevel => {
   const level = levelOf(g, 'flip');
-  return level > 1 && g.boss.mode === 'fighting' ? 1 : level;
+  return level > 1 && g.boss.mode !== 'asleep' ? 1 : level;
 };
 
 // Everything that has to know these numbers asks here: the rules, the saves, and the screen.
 
 /** How many seconds the driver falls up. Null is for as long as there is fuel. */
-export const flipSeconds = (g: Game): number | null => SECONDS[levelHere(g)];
+export const flipSeconds = (g: Game): number | null => SECONDS[flipLevel(g)];
 /** Seconds from the end of that to the next time. */
-export const flipRest = (g: Game): number => REST[levelHere(g)];
+export const flipRest = (g: Game): number => REST[flipLevel(g)];
 
-/** Says how to end a turn without an end, once it has gone on for longer than a turn of the first level. */
-function remind(g: Game, dt: number): void {
+/** Whether the screen says how to end a turn without an end. That is once it has gone on for longer than a turn of the first level. */
+export function isTelling(g: Game): boolean {
+  if (!g.augments) return false;
+  const { on, told } = stateOf(g, 'flip');
+  return told < TELLS && on >= FLIP.seconds && on < FLIP.seconds + SHOWS;
+}
+
+function countTurn(g: Game, dt: number): void {
   const state = stateOf(g, 'flip');
-  if (!isOwnTurn(g) || flipSeconds(g) !== null) { state.on = 0; return; }
-  const before = state.on;
-  state.on += dt;
-  if (before >= FLIP.seconds || state.on < FLIP.seconds || state.told >= TELLS) return;
-  state.told += 1;
-  g.events.push({ kind: 'augment', id: 'flip', cue: 'goesOn' });
+  const wasTelling = isTelling(g);
+  state.on = isOwnTurn(g) && flipSeconds(g) === null ? state.on + dt : 0;
+  if (wasTelling && !isTelling(g)) state.told += 1;
 }
 
 function read(value: unknown): FlipState {
@@ -59,5 +66,5 @@ export const FLIP_RULES: AugmentRules<FlipState> = {
   built: 3,
   start: () => ({ on: 0, told: 0 }),
   read,
-  step: (g, _, __, dt) => remind(g, dt),
+  step: (g, _, __, dt) => countTurn(g, dt),
 };

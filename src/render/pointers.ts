@@ -1,6 +1,7 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
 import { ORES } from '../data/ores';
+import { isTelling } from '../sim/augments/flip';
 import { canMove } from '../sim/augments/level';
 import { dangerAt } from '../sim/boss';
 import { columnsOf, isJobReady } from '../sim/jobs';
@@ -32,6 +33,10 @@ const UPRIGHT_WITHIN = 1.9;
 const FADE = 0.25;
 /** Anything closer than this needs no arrow, if the rig's light shows it. */
 const NEAR = 5;
+/** What ends a turn without an end. */
+const WAY_BACK = 'Press again to fall back';
+/** Half the width of a letter in a word. */
+const HALF_LETTER = 0.07;
 /** How many tiles closer another marker has to be to get the arrow of a survey. Without this, it would switch back and forth between two. */
 const CLOSER = 2;
 
@@ -54,7 +59,7 @@ function drawSplinter(ctx: Ctx, color: string, size: number): void {
 }
 
 /** A word with its middle at the origin, where one unit is the size of an arrow's own tile. */
-function drawWord(ctx: Ctx, text: string): void {
+function drawWord(ctx: Ctx, text: string, color = '#f4ecdc'): void {
   ctx.scale(0.01, 0.01);
   ctx.font = '600 24px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
@@ -62,8 +67,18 @@ function drawWord(ctx: Ctx, text: string): void {
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(20,14,28,0.85)';
   ctx.strokeText(text, 0, 0);
-  ctx.fillStyle = '#f4ecdc';
+  ctx.fillStyle = color;
   ctx.fillText(text, 0, 0);
+}
+
+/** Under the clock around the rig, on the side where no ceiling is. A rig that falls up is fast, so the words have to go with it. */
+function drawWayBack(ctx: Ctx, { rig }: Game, scale: number): void {
+  const half = WAY_BACK.length * HALF_LETTER * scale;
+  ctx.save();
+  ctx.translate(clamp(rig.x, half, WORLD.width - half), rig.y + 0.95 + 0.14 * scale);
+  ctx.scale(scale, scale);
+  drawWord(ctx, WAY_BACK, '#ffd27a');
+  ctx.restore();
 }
 
 /**
@@ -200,19 +215,22 @@ const strengthOf = ({ boss, pitch: { left } }: Game): number =>
   (boss.mode === 'fighting' ? 1 : clamp(Math.min(left, PITCH.shows - left) / FADE, 0.05, 1));
 
 /**
- * Arrows around the rig that point at job sites and the way home, and marks on gas. `scale` is 1 at the usual size, `readCovers` finds
+ * Arrows around the rig that point at job sites and the way home, marks on gas, and words at the rig. `scale` is 1 at the usual size, `readCovers` finds
  * what lies over the ground, and `places` holds where the arrows were in the last frame, `dt` seconds ago.
  */
 export function drawPointers(ctx: Ctx, g: Game, scale: number, readCovers: () => readonly Area[] = () => [], places: Places = new Map(), dt = Infinity): void {
   // The splinter comes last, so the others keep their places.
   const targets = [...pointerTargets(g, places), ...pitchTarget(g, places.get(PITCH_KEY)?.target)];
   const covers = targets.length > 0 ? readCovers() : [];
+  const gas = gasAround(g);
+  // The next gas goes over the arrows, because one to something below the rig would hide it. The others would hide the word of an arrow.
+  for (const each of gas) if (!each.isNext) drawGas(ctx, each, g, scale);
   for (const pointer of layPointers(targets, scale, covers, places, dt)) {
     ctx.save();
     if (pointer.target.key === PITCH_KEY) ctx.globalAlpha = strengthOf(g);
     drawPointer(ctx, g, pointer, scale);
     ctx.restore();
   }
-  // Over the arrows, because one to something below the rig would hide the gas on the way there.
-  for (const gas of gasAround(g)) drawGas(ctx, gas, g, scale);
+  for (const each of gas) if (each.isNext) drawGas(ctx, each, g, scale);
+  if (isTelling(g)) drawWayBack(ctx, g, scale);
 }
