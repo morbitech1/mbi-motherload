@@ -1524,6 +1524,32 @@ describe('the mouse', () => {
     expect(game.rig.thrusting).toBe(false);
   });
 
+  it.each([0.1, 0.15, 0.2])('lets go for a frame between two clicks that are %s s apart, so the rig can count them', (gap) => {
+    const thrust = (seconds: number): boolean[] => Array.from({ length: Math.round(seconds * 60) }, () => { pass(1 / 60); return game.rig.thrusting; });
+    shortTap(0, -4, 0.05, MOUSE);
+    // The first click goes on after the button is up, and has not ended yet.
+    expect(new Set(thrust(gap - 0.05))).toEqual(new Set([true]));
+    press(0, -4, MOUSE);
+    expect(thrust(0.05)).toEqual([false, true, true]);
+    lift(0, -4, MOUSE);
+  });
+
+  it('lets go for long enough on a screen so fast that only every second frame moves the rig', () => {
+    // The second round begins half a step later than the first one, so the click comes right before such a frame and right after it.
+    for (let round = 0; round < 2; round++) {
+      onTop();
+      shortTap(0, -4, 0.05, MOUSE);
+      pass(0.05);
+      playHalfStep();
+      expect(game.rig.thrusting).toBe(true);
+      press(0, -4, MOUSE);
+      const thrust = Array.from({ length: 8 }, () => { playHalfStep(); return game.rig.thrusting; });
+      expect(thrust).toContain(false);
+      expect(thrust.at(-1)).toBe(true);
+      lift(0, -4, MOUSE);
+    }
+  });
+
   it('digs down like a finger does', () => {
     press(0, 3, MOUSE);
     pass(0.2);
