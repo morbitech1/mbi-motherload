@@ -34,6 +34,18 @@ export interface RigMotion {
   readonly isSlamming: boolean;
 }
 
+/** What the press does in a frame. */
+interface Steered {
+  readonly controls: Controls;
+  /** Whether it asks for something, or still rests. */
+  readonly isOn: boolean;
+  /**
+   * Whether it began while the one before was still on. A tap goes on after the finger has lifted, and the next one can
+   * come before that ends. The rig must see that the driver let go between them.
+   */
+  readonly isNext: boolean;
+}
+
 /** Closer to the rig than this many tiles, a press does nothing. A rig on its way stops when it is a bit closer. */
 const NEAR = 0.5;
 const ARRIVED = 0.3;
@@ -329,12 +341,12 @@ export class Steer {
   joypadLeft(): void { this.reach = { after: this.press, left: STILL_REACHES }; }
 
   /** What the press asks for in the next `dt` seconds. */
-  update(rig: RigOnScreen, motion: RigMotion, dt: number): Controls {
-    // A tap goes on after the finger has lifted, and the next one can come before that ends. The rig must see that it did.
-    const isNext = motion.pull < 0 && this.wasOn && this.press?.dig.kind === 'new';
-    const controls = isNext ? NO_INPUT : this.steer(rig, motion, dt);
-    this.wasOn = controls.byScreen === true;
-    return controls;
+  update(rig: RigOnScreen, motion: RigMotion, dt: number): Steered {
+    const isNext = this.wasOn && this.press?.dig.kind === 'new';
+    const controls = this.steer(rig, motion, dt);
+    // A finger that brakes a hard fall can still turn into a pinch. Until then, it asks for Up and nothing else.
+    this.wasOn = controls.byScreen === true || controls.up;
+    return { controls, isOn: this.wasOn, isNext };
   }
 
   private steer(rig: RigOnScreen, { isDigging, isStanding, isOnBoss, canSlam, fallSpeed, pull, isOverGlass, isSlamming }: RigMotion, dt: number): Controls {
