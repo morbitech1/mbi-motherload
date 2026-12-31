@@ -3,8 +3,9 @@ import { AUGMENT_IDS } from '../data/augments';
 import { MOVE_IDS, type MoveId } from '../data/moves';
 import { rulesOf } from '../sim/augments';
 import { FAR } from '../sim/augments/cut';
-import { flipRest, flipSeconds } from '../sim/augments/flip';
+import { flipSeconds } from '../sim/augments/flip';
 import { canMove, levelOf } from '../sim/augments/level';
+import { flipWait } from '../sim/flip';
 import type { Game } from '../sim/state';
 import { h } from './dom';
 import type { MenuView } from './menu';
@@ -39,7 +40,7 @@ function cutText(g: Game): string {
 function flipText(g: Game, how: string): string {
   const seconds = flipSeconds(g);
   const [time, stop] = seconds === null ? ['for as long as you have fuel', 'turn back'] : [`for ${seconds} seconds`, 'stop early'];
-  return `Below ground, you fall up ${time}, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to ${stop}. After that, it needs ${flipRest(g)} seconds`;
+  return `Below ground, you fall up ${time}, and so does everything loose. ${how}. It burns twice the fuel of flying. Press again to ${stop}. After that, it needs ${flipWait(g)} seconds`;
 }
 
 function pitchText(g: Game): string {

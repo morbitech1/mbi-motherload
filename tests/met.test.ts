@@ -79,7 +79,8 @@ describe('the bosses that a driver has met', () => {
     const [keeper, choir, ...others] = metBosses(store);
     expect(others).toEqual([]);
     expect(keeper).toEqual({ kind: 'keeper', strengths: 2, rig: bare(rigFor(0, 2).upgrades) });
-    expect(choir).toEqual({ kind: 'choir', strengths: 1, rig: bare(rigFor(0, 3).upgrades) });
+    // That run had won once, so it had a move.
+    expect(choir).toEqual({ kind: 'choir', strengths: 1, rig: { ...bare(rigFor(0, 3).upgrades), fitted: { hull: 'slam' } } });
     expect(loadProfile(store)).toEqual(before);
     // Practice takes the permanent upgrades of today, so those of the fight are nowhere.
     expect(JSON.parse(store.getItem(KEY) ?? '').met.keeper).toEqual({ strength: 1, upgrades: rigFor(0, 2).upgrades, augments: { fitted: {}, brought: null } });

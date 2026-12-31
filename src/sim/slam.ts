@@ -2,7 +2,7 @@ import { RIG, SLAM } from '../config';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { canMove, levelOf, stateOf } from './augments/level';
 import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
-import { CEILING, FLOOR, isInArena } from './arena';
+import { CEILING, FLOOR, isInArena, tooHigh } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { fuelToTurnBack } from './home';
 import { cellAt, digFuel, fallDamage, finishDig, land, openHeat, type Landing } from './rig';
@@ -117,7 +117,9 @@ function slamGround(g: Game, edge: number, speed: number): void {
   /** Why the weight broke less than the arrows showed. */
   let why = '';
   const breakNext = (): boolean => {
-    if (!breakTile(g, x, first + pull * rows, tile)) { why = 'Not enough fuel to break it'; return false; }
+    const row = first + pull * rows;
+    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile) ? null : 'Not enough fuel to break it');
+    if (end) { why = end; return false; }
     rows += 1;
     tile = tileOf(getCell(world, x, first + pull * rows));
     return true;
@@ -188,7 +190,7 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
 
   if (isFirst) makeNoise(g, 'slam', x + 0.5, edge);
   const isHeld = held() !== null;
-  const why = held() ?? unpaid();
+  const why = held() ?? tooHigh(g, row) ?? unpaid();
   if (why) {
     Object.assign(state, atRest());
     if (isFirst || isHeld) land(g, speed);

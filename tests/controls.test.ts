@@ -7,8 +7,9 @@ import { rulesOf } from '../src/sim/augments';
 import { cutTiles } from '../src/sim/augments/cut';
 import { flipRest, flipSeconds } from '../src/sim/augments/flip';
 import { createGame, type Game } from '../src/sim/state';
+import { UNDERSTUDY } from '../src/sim/understudy';
 import { controlsView } from '../src/ui/controls';
-import { withAugment } from './helpers';
+import { bossAt, withAugment } from './helpers';
 
 /** The tiers that make an augment better, as the player counts them. */
 const TIERS = LEVEL_TIERS.map((tier) => tier + 1);
@@ -48,6 +49,16 @@ describe('the Controls page', () => {
     expect(first).toMatch(new RegExp(`you fall up for ${numbers[0]?.[0]} seconds,.*Press again to stop early\\. After that, it needs ${numbers[0]?.[1]} seconds$`));
     expect(second).toMatch(new RegExp(`you fall up for ${numbers[1]?.[0]} seconds,.*Press again to stop early\\. After that, it needs ${numbers[1]?.[1]} seconds$`));
     expect(third).toMatch(new RegExp(`you fall up for as long as you have fuel,.*Press again to turn back\\. After that, it needs ${numbers[2]?.[1]} seconds$`));
+  });
+
+  it('says that the wait after Wrong way up is shorter in the fight with the Understudy', () => {
+    const waits = (isFighting: boolean): readonly (string | undefined)[] => TIERS.map((tier) => {
+      const g = withAugment(createGame(1, undefined, bossAt('understudy')), 'flip', tier);
+      if (isFighting) g.boss.mode = 'fighting';
+      return read(g).get('Q')?.match(/After that, it needs (\d+) seconds$/)?.[1];
+    });
+    expect(waits(false)).toEqual(['20', '10', '2']);
+    expect(waits(true)).toEqual([String(UNDERSTUDY.flipWait), String(UNDERSTUDY.flipWait), '2']);
   });
 
   it('says what Perfect pitch shows at each level', () => {

@@ -1,7 +1,7 @@
 import { CUT, RIG, WORLD } from '../config';
 import { drillNeed } from '../data/rocks';
 import { approach, clamp } from '../util';
-import { isInArena } from './arena';
+import { isInArena, tooHigh } from './arena';
 import { canCutDown, cutTiles, cutWait, FAR } from './augments/cut';
 import { canMove, stateOf } from './augments/level';
 import { bossPlatforms, chargeBoss, isOverGlass, makeNoise } from './boss';
@@ -23,8 +23,10 @@ const cutFuel = (g: Game, row: number, tile: Tile): number => digFuel(g, row, ti
 
 const stopped = (g: Game, why: string): void => { g.events.push({ kind: 'cutStopped', why }); };
 
-/** What keeps a charge out of this cell, in words for the driver, or null. */
-function wallAt(g: Game, x: number, row: number): string | null {
+/** What keeps a charge in this direction out of this cell, in words for the driver, or null. */
+function wallAt(g: Game, dir: Charging['dir'], x: number, row: number): string | null {
+  const end = dir === 0 ? tooHigh(g, row) : null;
+  if (end) return end;
   if (x < 0 || x >= WORLD.width) return 'The claim ends here';
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return null;
@@ -71,7 +73,7 @@ function begin(g: Game, dir: Charging['dir']): void {
   const [dx, dy] = dir === 0 ? [0, pull] : [dir, 0];
   if (dir !== 0) rig.facing = dir;
   // Without this, a press beside hard rock would stop a fall for free.
-  const wall = wallAt(g, column + dx, row + dy);
+  const wall = wallAt(g, dir, column + dx, row + dy);
   if (wall) { stopped(g, wall); return; }
   // An outpost is a place to stop at, because the driver can travel from there.
   const most = Math.min(cutTiles(g), FAR);
@@ -134,7 +136,7 @@ const isForHome = (g: Game, { dir, elapsed }: Charging, liters: number): boolean
 /** Cuts the tile in front of the rig as the drill would, but at once. Returns whether the rig can go on. */
 function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
   const { rig } = g;
-  const wall = wallAt(g, x, row);
+  const wall = wallAt(g, action.dir, x, row);
   if (wall) { stopped(g, wall); return false; }
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return true;

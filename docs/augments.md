@@ -44,6 +44,7 @@ A lent augment is as strong as at tier 3, and takes no room on its part. The loa
 **Rules that hold for all.**
 
 - An augment has its full strength everywhere, also in the chamber of a boss. Late ones may be absurdly strong, and a boss may be easy after a long grind. Balance bosses around the lower tiers.
+- In a fight, a slam or a charge on the way up ends before the boss would heal. `tooHigh` in `src/sim/arena.ts` says where.
 - Ask `levelOf` how strong an augment is, and never read the tier of the part instead. A loan and a brought one count too.
 - Only Dead weight hurts a boss. Short cut breaks the cracked tooth of the Vise, but takes no health from any boss.
 - Only Short cut and Wrong way up have a button. The others work on their own or with the keys for driving.

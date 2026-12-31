@@ -166,7 +166,7 @@ function haunt(g: Game, level: ActiveLevel, { down }: Controls, dt: number): voi
   if (!now) return;
   const { rig, flip: { pull } } = g;
   const { action } = rig;
-  // It can have begun where the driver had more time than here, right above a chamber.
+  // A damaged save can say that more is left than this level gives.
   now.left = Math.max(0, Math.min(now.left, GHOST_SECONDS[level]) - dt);
   // A save looks at the place where a dig began, and that can be in the ground.
   Object.assign(now, action.kind === 'digging' ? { x: action.fromX, y: action.fromY } : { x: rig.x, y: rig.y }, { holds: down ? 0 : pull });

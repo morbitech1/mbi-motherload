@@ -348,6 +348,33 @@ describe('Dead weight and the chamber of a boss', () => {
     }
   });
 
+  it('takes nobody up more than 50 m above it in a fight, because the boss would heal', () => {
+    /** Four slams up the same shaft, and how many rows above the chamber they open. */
+    const slamUp = (tier: number, mode: 'fighting' | 'fallen'): { readonly rows: number; readonly whys: readonly string[]; readonly boss: readonly unknown[] } => {
+      const g = withAugment(withAugment(plainGame(1, bossAt('keeper')), 'slam', tier), 'flip', 6);
+      Object.assign(g.rig, { fuel: 1e9, hull: 1e3, mercy: 1e9 });
+      g.tremorIn = 1e9;
+      const k = keeperOf(g);
+      Object.assign(k, { mode, attack: { kind: 'idle', left: 1e6 }, shards: [], waves: [], rocks: [], hp: 100 });
+      const whys: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        placeRig(g, 3.5, CEILING + 13.5);
+        Object.assign(g.flip, { pull: -1, left: 1e3, by: 'driver' });
+        run(g, DT); // The driver lets go of Down between two slams.
+        whys.push(...reasons(fall(g)));
+      }
+      let rows = 0;
+      while (getCell(g.world, 3, CEILING - 1 - rows) === CELL.empty) rows += 1;
+      return { rows, whys, boss: [k.mode, k.hp] };
+    };
+    for (const tier of [3, 5, 6]) {
+      const { rows, whys, boss } = slamUp(tier, 'fighting');
+      expect([rows, boss], `tier ${tier}`).toEqual([10, ['fighting', 100]]);
+      expect([...new Set(whys)], `tier ${tier}`).toEqual(['The boss heals if you go higher']);
+      expect(slamUp(tier, 'fallen').rows, `tier ${tier}`).toBeGreaterThan(10);
+    }
+  });
+
   it('does the same to the boss at each tier', () => {
     const damage = (tier: number): number => {
       const g = withAugment(plainGame(1, bossAt('keeper', 1)), 'slam', tier);
