@@ -34,6 +34,10 @@ function heated(g: Game, input: Partial<Controls> = {}): string[] {
   return stateOf(g, 'lens').hot.map(({ x, y }) => `${x - X},${y - Y}`).sort();
 }
 
+/** The tiles that the Saw has cut. */
+const cutsIn = (events: readonly GameEvent[]): readonly (readonly [number, number])[] =>
+  events.flatMap((event) => (event.kind === 'augment' && event.id === 'saw' ? event.cue.tiles : []));
+
 /** A rig that stands on the ceiling, because gravity has turned over. */
 function turned(tier: number): Game {
   const g = withAugment(burner(2), 'flip', 3);
@@ -205,8 +209,7 @@ describe('the Burning lens', () => {
 
   it('leaves the end of each dig to the drill, so other augments go on', () => {
     const g = withAugment(burner(5), 'saw', 5);
-    const events: GameEvent[] = [];
-    while (g.stats.tilesDug < 3) events.push(...run(g, DT / 2, { down: true }));
+    const events = run(g, 1, { down: true });
     expect(events).toContainEqual({ kind: 'dug', x: X + 0.5, y: Y + 1.5 });
     expect(events).toContainEqual({ kind: 'augment', id: 'lens', cue: { tiles: [[X, Y + 1]] } });
     for (const x of [X - 1, X + 1]) expect(getCell(g.world, x, Y + 1)).toBe(CELL.empty);
@@ -227,16 +230,60 @@ describe('the Burning lens', () => {
     }
     for (const [tier, beside] of [[5, [-1, 1]], [6, [-2, -1, 1, 2]]] as const) {
       const g = cut(tier, { down: true });
-      for (let y = Y + 1; y <= Y + 8; y++) for (const dx of beside) expect(getCell(g.world, X + dx, y), `tier ${tier}, ${dx},${y - Y}`).toBe(CELL.empty);
+      const edge = Math.max(...beside) + 1;
+      for (let y = Y + 1; y <= Y + 8; y++) {
+        for (const dx of beside) expect(getCell(g.world, X + dx, y), `tier ${tier}, ${dx},${y - Y}`).toBe(CELL.empty);
+        for (const dx of [-edge, edge]) expect(getCell(g.world, X + dx, y), `tier ${tier}, ${dx},${y - Y}`).toBe(CELL.soil);
+      }
     }
+  });
+
+  it('keeps the Saw away from the last tile over a cave beside the rig', () => {
+    const g = withAugment(burner(5), 'saw', 5);
+    for (let y = Y + 4; y < Y + 7; y++) setCell(g.world, X + 1, y, CELL.empty);
+    const events: GameEvent[] = [];
+    while (cutsIn(events).length === 0) events.push(...run(g, DT / 2, { down: true }));
+    expect(cutsIn(events)).toEqual([[X - 1, Y + 2], [X + 1, Y + 2]]);
+    expect(getCell(g.world, X, Y + 3)).toBe(CELL.empty);
+    expect(getCell(g.world, X + 1, Y + 3)).toBe(CELL.soil);
+  });
+
+  it('lets the Saw cut to the side only from the ground, so a tunnel gets no higher with each turn', () => {
+    const cut = (inAir: boolean): readonly (readonly [number, number])[] => {
+      const g = withAugment(burner(5), 'saw', 5);
+      for (let y = Y - 4; y < Y; y++) setCell(g.world, X, y, CELL.empty);
+      if (inAir) Object.assign(g.rig, { y: Y - 2.5, grounded: false });
+      const events: GameEvent[] = [];
+      while (!events.some((event) => event.kind === 'augment' && event.id === 'lens')) events.push(...run(g, DT / 2, { right: true, up: inAir }));
+      expect(g.rig.grounded).toBe(!inAir);
+      return cutsIn(events);
+    };
+    expect(cut(true)).toEqual([]);
+    expect(cut(false)).not.toEqual([]);
+  });
+
+  it('lets the Saw open no more of the ceiling of a chamber than it does without the lens', () => {
+    const open = (hasLens: boolean): number => {
+      const g = withAugment(withAugment(plainGame(), 'saw', 5), 'flip', 5);
+      if (hasLens) withAugment(g, 'lens', 5);
+      putInCell(g, X, CEILING - 3);
+      g.rig.fuel = maxFuel(g);
+      askFlip(g);
+      until(g, () => g.flip.pull < 0 && g.rig.grounded);
+      until(g, () => g.rig.x > X + 8, { right: true });
+      expect(g.flip.pull).toBe(-1);
+      return Array.from({ length: g.world.width }, (_, x) => x).filter((x) => getCell(g.world, x, CEILING - 1) === CELL.empty).length;
+    };
+    expect(open(false)).toBeGreaterThan(5);
+    expect(open(true)).toBeLessThanOrEqual(open(false));
   });
 
   it('makes one cut of the Saw out of up to three', () => {
     const g = withAugment(burner(5), 'saw', 5);
-    const isCut = ({ kind, id }: { readonly kind: string; readonly id?: unknown }): boolean => kind === 'augment' && id === 'saw';
-    let cuts: GameEvent[] = [];
-    while (cuts.length === 0) cuts = run(g, DT / 2, { down: true }).filter(isCut);
-    expect(cuts).toEqual([{ kind: 'augment', id: 'saw', cue: { tiles: [[X - 1, Y + 2], [X + 1, Y + 2], [X - 1, Y + 3], [X + 1, Y + 3]] } }]);
+    let events: GameEvent[] = [];
+    while (cutsIn(events).length === 0) events = run(g, DT / 2, { down: true });
+    expect(events.filter((event) => event.kind === 'augment' && event.id === 'saw')).toHaveLength(1);
+    expect(cutsIn(events)).toEqual([[X - 1, Y + 2], [X + 1, Y + 2], [X - 1, Y + 3], [X + 1, Y + 3]]);
   });
 
   it('counts what it melts as dug, and says once which tiles that were', () => {

@@ -2,7 +2,7 @@ import type { ActiveLevel } from '../../data/augments';
 import { ORES } from '../../data/ores';
 import { isInShaft, lampDistance, lightOf } from '../sight';
 import type { Controls, Game } from '../state';
-import { CELL, oreCell, tileOf } from '../tiles';
+import { CELL, oreCell } from '../tiles';
 import { getCell, oreValueAt, setCell } from '../world';
 import { stateOf } from './level';
 import type { AugmentRules } from './rules';
@@ -16,12 +16,13 @@ export interface FreezerCue { readonly tiles: readonly Place[] }
 /** The cells whose ore was magma or gas once, by the same index as the world's cells. Some of them can be empty by now. */
 export interface FreezerState { magma: readonly number[]; gas: readonly number[] }
 
-const isOre = (g: Game, cell: number): boolean => tileOf(g.world.cells[cell] ?? CELL.empty).kind === 'ore';
+/** Whether the crystal is still in this cell. A Magnet can take it, and put another ore there. */
+const isCrystal = (g: Game, cell: number): boolean => g.world.cells[cell] === oreCell(crystalAt(Math.floor(cell / g.world.width)));
 
 /** The crystals that are still in the ground. */
 export function iceIn(g: Game): readonly number[] {
   const { magma, gas } = stateOf(g, 'freezer');
-  return [...magma, ...gas].filter((cell) => isOre(g, cell));
+  return [...magma, ...gas].filter((cell) => isCrystal(g, cell));
 }
 
 /**
@@ -64,7 +65,7 @@ function chill(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
   const tiles = close.length > 0 || level < 3 ? close : nextWave(g, level, dt);
   if (tiles.length === 0) return;
   const state = stateOf(g, 'freezer');
-  const isOld = (cell: number): boolean => isOre(g, cell);
+  const isOld = (cell: number): boolean => isCrystal(g, cell);
   const [magma, gas] = [state.magma.filter(isOld), state.gas.filter(isOld)];
   for (const [x, y] of tiles) {
     (getCell(g.world, x, y) === CELL.magma ? magma : gas).push(y * g.world.width + x);

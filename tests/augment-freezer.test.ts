@@ -143,6 +143,17 @@ describe('the Freezer', () => {
     expect(iceIn(g)).toEqual([cells[0]]);
   });
 
+  it('forgets a crystal once a Magnet has put another ore in its place', () => {
+    const g = withAugment(cold(5, [], 5), 'magnet', 5);
+    g.cargo[0] = baySize(g);
+    setCell(g.world, X + 1, Y, CELL.gas);
+    run(g, DT / 2);
+    expect(iceIn(g)).toHaveLength(1);
+    until(g, () => g.cargo[crystalAt(Y)] === 1);
+    expect(at(g, 1, 0)).toBe(oreCell(0));
+    expect(iceIn(g)).toEqual([]);
+  });
+
   it('freezes only magma next to the rig in the chamber of a boss', () => {
     const g = withAugment(plainGame(1, bossAt('listener')), 'freezer', 6);
     const row = CEILING + 4;
