@@ -89,6 +89,7 @@ describe('what the Pipeline does', () => {
     for (const tier of [3, 5, 6]) {
       const g = plumber(tier);
       putInCell(g, X, ROW);
+      run(g, 1); // The radio pays for the first time at this depth.
       g.rig.fuel = 1;
       const { cash } = g;
       run(g, 1);

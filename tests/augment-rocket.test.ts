@@ -61,6 +61,32 @@ describe('how far the Rocket goes', () => {
     }
   });
 
+  it('climbs 150 m more at tier 3 when Up goes down twice again on the way', () => {
+    const g = launch(pilot(3, { top: 10 }));
+    run(g, 0.5);
+    const row = g.rig.y;
+    expect(row).toBeGreaterThan(Y - ROCKET.rows + 5);
+    expect(twice(g)).toEqual([{ kind: 'launch' }]);
+    flyOn(g);
+    expect(g.rig.y).toBeLessThan(row - ROCKET.rows + 1);
+    expect(g.rig.y).toBeGreaterThan(row - ROCKET.rows - 10);
+  });
+
+  it('does not go on by itself, with one press, or with nothing open above', () => {
+    for (const again of [(g: Game) => run(g, 0.2, { up: true }), (g: Game) => run(g, 0.2)]) {
+      const g = launch(pilot(3, { top: 10 }));
+      run(g, 0.5);
+      again(g);
+      flyOn(g);
+      expect(g.rig.y).toBeCloseTo(Y + 0.5 - ROCKET.rows, 1);
+    }
+    const g = launch(pilot(3, { top: 70 }));
+    run(g, 0.2);
+    expect(twice(g)).toEqual([]);
+    flyOn(g);
+    expect(g.rig.y).toBeCloseTo(70.5, 1);
+  });
+
   it('does nothing below tier 3', () => {
     const g = pilot(2, { top: 10 });
     expect(twice(g)).toEqual([]);
@@ -242,7 +268,7 @@ describe('what ends a flight', () => {
     const g = launch(pilot(3, { top: 10 }));
     run(g, 0.4);
     expect(g.rig.vy).toBeLessThan(-RIG.safeLanding);
-    damageRig(g, 1, 'hit');
+    damageRig(g, 1, 'fall');
     expect(flightOf(g)).toBeNull();
     expect(g.rig.vy).toBe(-RIG.safeLanding);
     expect(cues(g.events)).toEqual([{ kind: 'over', isHome: false }]);
@@ -336,7 +362,11 @@ describe('a save of the Rocket', () => {
   };
 
   it('goes on in the middle of a flight', () => {
-    const g = launch(pilot(6));
+    // A save brings back the ground under the buildings, so the flight that it is compared with comes from one too.
+    const g = reload(pilot(6));
+    g.tremorIn = 1e9;
+    run(g, 0.35);
+    launch(g);
     run(g, 0.5);
     const copy = reload(g);
     copy.tremorIn = 1e9;

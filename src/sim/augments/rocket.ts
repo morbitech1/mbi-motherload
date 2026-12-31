@@ -189,16 +189,31 @@ function launch(g: Game, level: ActiveLevel, s: RocketState): void {
 }
 
 /**
- * Whether the driver has just asked for a launch: the rig stood on the ground, and Up went down twice. In the air, short
- * presses of Up only hover. A key to the side means that the driver hops over something. A thumb that pushes up often
- * points a bit to the side, so by touch that does not count.
+ * At tier 3, another two presses on the way lead 150 m on from there, so a deep shaft takes a few of them. At the other
+ * tiers, the rocket already goes as far as it can.
+ */
+function goOn(g: Game, level: ActiveLevel, flight: Flight): void {
+  if (level !== 1) return;
+  const { rig } = g;
+  const way = wayFrom(g, level);
+  const [next, old] = [way.at(-1), flight.way.at(-1)];
+  if (!next || !old || next[1] > old[1] - 1) return;
+  flight.way = way;
+  tell(g, { kind: 'launch' });
+  makeNoise(g, 'slam', rig.x, rig.y + HH);
+}
+
+/**
+ * Whether the driver has just asked for a launch: the rig stood on the ground or the rocket is on, and Up went down twice.
+ * In the air without the rocket, short presses of Up only hover. A key to the side means that the driver hops over
+ * something. A thumb that pushes up often points a bit to the side, so by touch that does not count.
  */
 function isAsked({ rig }: Game, s: RocketState, { left, right, up, byScreen = false }: Controls, dt: number): boolean {
   const isNew = up && !s.isUp;
   s.isUp = up;
   s.again = Math.max(0, s.again - dt);
   const isSecond = isNew && s.again > 0;
-  if (isNew) s.again = !isSecond && s.rest >= ROCKET.rest ? ROCKET.twice : 0;
+  if (isNew) s.again = !isSecond && (s.flight !== null || s.rest >= ROCKET.rest) ? ROCKET.twice : 0;
   const stands = rig.action.kind === 'digging' || (rig.action.kind === 'free' && rig.grounded);
   s.rest = stands && !up ? Math.min(ROCKET.rest, s.rest + dt) : 0;
   return isSecond && (byScreen || left === right);
@@ -305,7 +320,11 @@ function step(g: Game, level: ActiveLevel, input: Controls, dt: number): void {
   const isStopped = input.down && !s.isDown;
   s.isDown = input.down;
   const isNew = isAsked(g, s, input, dt) && canLaunch(g);
-  if (s.flight) { fly(g, level, s, s.flight, input, isStopped, dt); return; }
+  if (s.flight) {
+    if (isNew) goOn(g, level, s.flight);
+    fly(g, level, s, s.flight, input, isStopped, dt);
+    return;
+  }
   if (isNew) s.asked = true;
   if (!s.asked || g.rig.action.kind === 'digging') return;
   s.asked = false;
@@ -343,7 +362,7 @@ function readFlight(v: unknown): Flight | null {
 export const ROCKET_RULES: AugmentRules<RocketState> = {
   name: 'Rocket',
   blurb: 'Stand still and press Up twice to shoot up. Down stops it. It burns as much fuel as a normal flight.',
-  levels: ['150 m up an open shaft', 'All the way to town, around every bend', 'Straight to town, through solid ground'],
+  levels: ['150 m up an open shaft. Press Up twice on the way for 150 m more', 'All the way to town, around every bend', 'Straight to town, through solid ground'],
   built: 3,
   start: () => ({ isUp: false, isDown: false, rest: 0, again: 0, asked: false, flight: null }),
   read(value) {
