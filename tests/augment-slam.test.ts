@@ -334,18 +334,17 @@ describe('Dead weight and the chamber of a boss', () => {
     }
   });
 
-  it('is there as at tier 3: the ground breaks 3 rows at once, and what it held is lost', () => {
-    for (const tier of [3, 5, 6]) {
+  it('breaks the ground in there as anywhere else, and stops softly on the floor', () => {
+    for (const [tier, rows, ore] of [[3, 2, 0], [5, 4, 1], [6, 5, 1]] as const) {
       const g = above(0, tier);
       // A block in the chamber, with ore in it.
       for (let y = FLOOR - 5; y < FLOOR; y++) setCell(g.world, 3, y, y === FLOOR - 4 ? oreCell(1) : CELL.soil);
       placeRig(g, 3.5, CEILING + 0.5);
       g.rig.mercy = 1e9;
-      expect([slamRows(g, 100), canSmash(g, 11), canSmash(g, 12)]).toEqual([3, false, true]);
       const events = fall(g);
-      expect(events.filter(({ kind }) => kind === 'slam')).toMatchObject([{ rows: 2 }]);
-      expect([cues(events), g.cargo[1]]).toEqual([[], 0]);
-      expect(events.map(({ kind }) => kind)).toContain('lost');
+      const open = [5, 4, 3, 2, 1].filter((up) => getCell(g.world, 3, FLOOR - up) === CELL.empty);
+      expect([open.length, g.cargo[1], lostHull(g)], `tier ${tier}`).toEqual([rows, ore, 0]);
+      expect(events.some(({ kind }) => kind === 'lost')).toBe(ore === 0);
     }
   });
 

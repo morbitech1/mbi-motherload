@@ -33,7 +33,7 @@ const HEAVY = { tilesPerRow: 2, maxRows: 8 } as const;
 
 // The rules and the arrows under the rig ask here. A run without augments has level 0 and the numbers of level 1.
 
-/** Rows that a slam breaks at tier 3, and at any tier in the chamber of a boss. */
+/** Rows that a slam breaks at tier 3. */
 export const firstRows = (tiles: number): number => clamp(Math.floor(tiles / SLAM.tilesPerRow), 1, SLAM.maxRows);
 
 /** What is under way, or null. */
