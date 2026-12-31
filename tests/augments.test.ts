@@ -1,0 +1,375 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { FLIP, RIG } from '../src/config';
+import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, SWITCH_SHARE, type AugmentId } from '../src/data/augments';
+import { BOSS_KINDS } from '../src/data/bosses';
+import { MOVE_IDS, MOVES } from '../src/data/moves';
+import { PART_IDS, PARTS } from '../src/data/parts';
+import { CEILING } from '../src/sim/arena';
+import { newAugments, rulesOf } from '../src/sim/augments';
+import { fitAugment, offerOf } from '../src/sim/augments/fit';
+import { canMove, levelOf } from '../src/sim/augments/level';
+import type { AugmentHooks } from '../src/sim/augments/rules';
+import { askCut } from '../src/sim/cut';
+import { askFlip } from '../src/sim/flip';
+import { resumeRadio, startRadio, useItem } from '../src/sim/game';
+import { loadProfile, newRun } from '../src/sim/profile';
+import { climbSpeed } from '../src/sim/rig';
+import { loadGame, saveGame, SAVE_KEY, serialize } from '../src/sim/save';
+import { baySize, damageRig, hasRoom, loadRatio, maxFuel, NO_INPUT, wreck, type Game } from '../src/sim/state';
+import { CELL, oreCell } from '../src/sim/tiles';
+import { getCell, setCell } from '../src/sim/world';
+import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+
+const HOOKS = ['step', 'dug', 'mined', 'landed', 'hurt', 'wrecked', 'passes', 'load'] as const satisfies readonly (keyof AugmentHooks)[];
+let undo: (() => void)[] = [];
+afterEach(() => { for (const back of undo.splice(0)) back(); });
+
+/** Lets an augment do something at some moments, in place of its own rules, until the test ends. */
+function hook(id: AugmentId, hooks: AugmentHooks): void {
+  const rules = rulesOf(id);
+  const own = Object.fromEntries(HOOKS.map((name) => [name, rules[name]]));
+  undo.push(() => Object.assign(rules, own));
+  Object.assign(rules, Object.fromEntries(HOOKS.map((name) => [name, undefined])), hooks);
+}
+
+/** A run with an augment on a rig that stands in the ground, far from the surface. */
+function digger(id: AugmentId, tier = 3): Game {
+  const g = withAugment(plainGame(), id, tier);
+  putInCell(g, 10, 60);
+  g.rig.fuel = maxFuel(g);
+  return g;
+}
+
+function reloaded(g: Game, change: (data: Record<string, unknown>) => void = () => {}): Game {
+  const store = makeStore();
+  const data: Record<string, unknown> = JSON.parse(serialize(g));
+  change(data);
+  store.setItem(SAVE_KEY, JSON.stringify(data));
+  const result = loadGame(store);
+  if (result.kind !== 'loaded') throw new Error(JSON.stringify(result));
+  return result.game;
+}
+
+describe('the list of augments', () => {
+  it('has two for each part of the rig', () => {
+    for (const part of PART_IDS) expect(AUGMENT_IDS.filter((id) => PART_OF[id] === part), part).toHaveLength(2);
+  });
+
+  it('says of each one what it does at each of its three levels', () => {
+    const all = AUGMENT_IDS.map((id) => rulesOf(id));
+    expect(new Set(all.map(({ name }) => name)).size).toBe(AUGMENT_IDS.length);
+    for (const { name, blurb, levels } of all) {
+      expect(blurb, name).toMatch(/^[A-Z].*\.$/);
+      for (const does of levels) expect(does, name).toMatch(/^[A-Z0-9].*[^.]$/);
+    }
+  });
+
+  it('has every move that a boss brings, under the same name', () => {
+    for (const id of MOVE_IDS) expect(rulesOf(id).name).toBe(MOVES[id].name);
+  });
+});
+
+describe('how strong an augment is', () => {
+  it('goes by the tier of its part: from tier 3, from tier 5, and from tier 6', () => {
+    expect(PARTS.cooling.tiers.map((_, tier) => levelAtTier(tier))).toEqual([0, 0, 1, 1, 2, 3, 3]);
+    expect([1, 2, 3, 4, 5, 6].map((tier) => levelOf(withAugment(plainGame(), 'magnet', tier), 'magnet'))).toEqual([0, 0, 1, 1, 2, 3]);
+  });
+
+  it('is nothing for one that is not on the rig, and for all of them in a run without augments', () => {
+    const g = withAugment(plainGame(), 'saw', 6);
+    expect(AUGMENT_IDS.filter((id) => levelOf(g, id) > 0)).toEqual(['saw']);
+    g.augments = null;
+    expect(AUGMENT_IDS.filter((id) => levelOf(g, id) > 0)).toEqual([]);
+  });
+
+  it('is that of tier 3 in the chamber of a boss, and the full one right above it', () => {
+    const g = withAugment(plainGame(), 'saw', 6);
+    g.rig.y = CEILING - 1;
+    expect(levelOf(g, 'saw')).toBe(3);
+    g.rig.y = CEILING + 1;
+    expect(levelOf(g, 'saw')).toBe(1);
+    g.upgrades.drill = 0;
+    expect(levelOf(g, 'saw')).toBe(0);
+  });
+
+  it('is that of tier 3 from the first minute for the one that came along, for as long as it is on its part', () => {
+    const g = plainGame();
+    g.augments = newAugments(AUGMENT_IDS, 'saw');
+    expect(g.augments.fitted).toEqual({ drill: 'saw' });
+    expect([0, 1, 2, 4, 5].map((tier) => { g.upgrades.drill = tier; return levelOf(g, 'saw'); })).toEqual([1, 1, 1, 2, 3]);
+    g.augments.fitted.drill = 'cut';
+    expect(levelOf(g, 'saw')).toBe(0);
+  });
+
+  it('is that of tier 3 for the ones that the map lends, next to the one on the same part', () => {
+    for (const kind of BOSS_KINDS) {
+      const g = plainGame(1, bossAt(kind));
+      g.augments = newAugments();
+      expect(AUGMENT_IDS.filter((id) => levelOf(g, id) === 1), kind).toEqual(AUGMENT_IDS.filter((id) => LENT_ON[kind].includes(id)));
+    }
+    const g = withAugment(plainGame(1, bossAt('vise')), 'saw', 5);
+    expect([levelOf(g, 'saw'), levelOf(g, 'cut')]).toEqual([2, 1]);
+    // Whoever chooses it gets all of it.
+    expect(levelOf(withAugment(g, 'cut', 5), 'cut')).toBe(2);
+  });
+});
+
+describe('the moves of the bosses', () => {
+  it('come from the bosses that have fallen in a run without augments, and only from the rig in a run with them', () => {
+    const g = plainGame();
+    g.bossesBeaten = 4;
+    expect(MOVE_IDS.filter((id) => canMove(g, id))).toEqual([...MOVE_IDS]);
+    g.bossesBeaten = 1;
+    expect(MOVE_IDS.filter((id) => canMove(g, id))).toEqual(['slam']);
+    g.bossesBeaten = 4;
+    withAugment(g, 'flip', 3);
+    expect(MOVE_IDS.filter((id) => canMove(g, id))).toEqual(['flip']);
+  });
+
+  it('work as an augment for a driver who has beaten nobody', () => {
+    const cutter = digger('cut');
+    askCut(cutter);
+    run(cutter, 1.5);
+    expect(cutter.rig.x).toBeGreaterThan(13);
+
+    const flipper = digger('flip');
+    askFlip(flipper);
+    run(flipper, 0.5);
+    expect(flipper.flip).toMatchObject({ pull: -1, by: 'driver' });
+    expect(flipper.flip.left).toBeLessThan(FLIP.seconds);
+
+    const slammer = digger('slam');
+    for (let y = 50; y <= 60; y++) setCell(slammer.world, 10, y, CELL.empty);
+    Object.assign(slammer.rig, { y: 50.5, fallFrom: 50.5, grounded: false });
+    run(slammer, 0.3);
+    expect(run(slammer, 2, { down: true }).some(({ kind }) => kind === 'slam')).toBe(true);
+
+    for (const g of [digger('saw'), digger('living'), digger('rocket')]) {
+      askCut(g);
+      askFlip(g);
+      expect(run(g, 0.5).some(({ kind }) => kind === 'cut' || kind === 'turned')).toBe(false);
+    }
+  });
+
+  it('have no message on the radio in a run with augments', () => {
+    const talk = (hasAugments: boolean): readonly string[] => {
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0, hasAugments);
+      startRadio(g);
+      g.radioLog.splice(0);
+      g.events.splice(0);
+      resumeRadio(g);
+      return g.events.flatMap((event) => (event.kind === 'radio' && event.message.trigger.kind === 'move' ? [event.message.id] : []));
+    };
+    expect(talk(false)).toHaveLength(MOVE_IDS.length);
+    expect(talk(true)).toEqual([]);
+  });
+});
+
+describe('an augment can do something', () => {
+  it('in every step, with what the driver holds, also in the middle of a dig', () => {
+    const seen: [number, boolean, string][] = [];
+    hook('ghost', { step: (g, level, input) => { seen.push([level, input.down, g.rig.action.kind]); } });
+    const g = digger('ghost');
+    run(g, DT * 10.5, { down: true });
+    expect(seen).toHaveLength(11);
+    expect(seen[0]).toEqual([1, true, 'free']);
+    expect(seen.at(-1)).toEqual([1, true, 'digging']);
+  });
+
+  it('once for each tile that the drill takes out, after all that comes of it', () => {
+    const seen: unknown[] = [];
+    hook('ghost', { dug: (g, level, { dir, tx, ty }) => { seen.push([level, dir, tx, ty, getCell(g.world, tx, ty), g.cargo[0]]); } });
+    const g = digger('ghost', 5);
+    setCell(g.world, 10, 61, oreCell(0));
+    until(g, () => g.stats.tilesDug === 1, { down: true });
+    expect(seen).toEqual([[2, 'down', 10, 61, CELL.empty, 1]]);
+  });
+
+  it('for each unit of ore that goes into the bay, and not for one that does not fit', () => {
+    const seen: unknown[] = [];
+    hook('living', { mined: (_, level, x, y) => { seen.push([level, x, y]); } });
+    const g = digger('living', 6);
+    setCell(g.world, 10, 61, oreCell(0));
+    setCell(g.world, 10, 62, oreCell(0));
+    g.cargo[0] = baySize(g) - 1;
+    until(g, () => g.stats.tilesDug === 2, { down: true });
+    expect(seen).toEqual([[3, 10, 61]]);
+  });
+
+  it('after a hit that the rig survives, and not after the last one', () => {
+    const seen: unknown[] = [];
+    hook('burst', { hurt: (_, level, { amount, cause }) => { seen.push([level, amount, cause]); } });
+    const g = digger('burst');
+    damageRig(g, 5, 'gas');
+    expect(seen).toEqual([[1, 5, 'gas']]);
+    damageRig(g, 1_000, 'gas');
+    expect(seen).toHaveLength(1);
+    expect(g.status.kind).toBe('wrecked');
+  });
+
+  it('in place of the damage of a hard landing', () => {
+    const drop = (takesOver: boolean): number => {
+      hook('ghost', { landed: (_, level, speed) => { expect([level, speed > RIG.safeLanding]).toEqual([1, true]); return takesOver; } });
+      const g = digger('ghost');
+      for (let y = 45; y < 60; y++) setCell(g.world, 10, y, CELL.empty);
+      g.rig.hull = 100;
+      Object.assign(g.rig, { y: 45.5, grounded: false });
+      until(g, () => g.rig.grounded);
+      return g.rig.hull;
+    };
+    expect(drop(true)).toBe(100);
+    expect(drop(false)).toBeLessThan(100);
+  });
+
+  it('when the rig is about to be lost, from a hit or without fuel, but never when the driver blows it up', () => {
+    const seen: unknown[] = [];
+    hook('living', { wrecked: (g, level, cause) => { seen.push([level, cause]); Object.assign(g.rig, { hull: 7, fuel: 3 }); return true; } });
+    const g = digger('living');
+    damageRig(g, 1_000, 'magma');
+    expect([g.status.kind, g.rig.hull]).toEqual(['active', 7]);
+    g.rig.fuel = 0.0001;
+    run(g, DT / 2);
+    expect([g.status.kind, g.rig.fuel]).toEqual(['active', 3]);
+    expect(seen).toEqual([[1, 'magma'], [1, 'fuel']]);
+    expect(g.events.some(({ kind }) => kind === 'wrecked')).toBe(false);
+    wreck(g, 'scuttle');
+    expect(g.status).toEqual({ kind: 'wrecked', cause: 'scuttle' });
+  });
+
+  it('about the ground that stops the rig, and charges fall on it all the same', () => {
+    hook('ghost', { passes: (g, _, x, y) => x === 10 && y > 60 && y < 64 && getCell(g.world, x, y) === CELL.soil });
+    const g = digger('ghost');
+    g.items.cap = 1;
+    useItem(g, 'cap');
+    until(g, () => g.rig.grounded && g.rig.y > 61, {}, 1);
+    expect(g.rig.y).toBeCloseTo(64 - RIG.halfHeight, 5);
+    expect([61, 62, 63].map((y) => getCell(g.world, 10, y))).toEqual([CELL.soil, CELL.soil, CELL.soil]);
+    expect(g.charges[0]?.y).toBeCloseTo(61 - RIG.halfHeight, 5);
+    // A reload finds it there, and not on its way back to town.
+    expect(reloaded(g).rig.y).toBeCloseTo(g.rig.y, 5);
+    g.augments = null;
+    expect(reloaded(g).rig.y).toBeLessThan(0);
+  });
+
+  it('about how heavy the load feels, which otherwise stops at what the engine carries', () => {
+    const g = digger('living');
+    g.cargo[0] = 10_000;
+    expect(loadRatio(g)).toBe(1);
+    const usual = climbSpeed(g);
+    hook('living', { load: (_, level, ratio) => (ratio > 1 ? 1 + level * 0.2 : ratio) });
+    expect(loadRatio(g)).toBeCloseTo(1.2);
+    expect(climbSpeed(g)).toBeLessThan(usual);
+  });
+
+  it('about the room in the bay, which never ends with Bottomless', () => {
+    const g = digger('bottomless');
+    g.cargo[0] = baySize(g);
+    setCell(g.world, 10, 61, oreCell(0));
+    expect(hasRoom(g)).toBe(true);
+    until(g, () => g.stats.tilesDug === 1, { down: true });
+    expect(g.cargo[0]).toBe(baySize(g) + 1);
+    g.augments = null;
+    expect(hasRoom(g)).toBe(false);
+  });
+
+  it('only while the rig has it', () => {
+    const seen: string[] = [];
+    hook('ghost', { step: () => { seen.push('step'); } });
+    for (const g of [digger('ghost', 2), digger('burst'), Object.assign(digger('ghost'), { augments: null })]) run(g, 0.1, NO_INPUT);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe('the choice in the Works', () => {
+  it('is free the first time, and from tier 3 on', () => {
+    const g = plainGame();
+    g.augments = newAugments();
+    expect(offerOf(g, 'saw')).toEqual({ kind: 'early' });
+    expect(fitAugment(g, 'saw')).toBe(false);
+    g.upgrades.drill = 2;
+    g.cash = 0;
+    expect(offerOf(g, 'saw')).toEqual({ kind: 'sale', price: 0 });
+    expect(fitAugment(g, 'saw')).toBe(true);
+    expect(g.augments.fitted).toEqual({ drill: 'saw' });
+    expect(offerOf(g, 'saw')).toEqual({ kind: 'fitted' });
+  });
+
+  it('costs a share of the tier after that, for a driver who has it', () => {
+    const g = withAugment(plainGame(), 'saw', 5);
+    const price = Math.round(PARTS.drill.tiers[4]!.price * SWITCH_SHARE);
+    expect(price).toBeGreaterThan(0);
+    expect(offerOf(g, 'cut')).toEqual({ kind: 'sale', price });
+    g.cash = price - 1;
+    expect(fitAugment(g, 'cut')).toBe(false);
+    expect(g.augments?.fitted.drill).toBe('saw');
+    g.cash = price + 5;
+    expect(fitAugment(g, 'cut')).toBe(true);
+    expect([g.cash, g.augments?.fitted.drill]).toEqual([5, 'cut']);
+  });
+
+  it('has only what the game has and the driver has opened', () => {
+    const g = withAugment(plainGame(), 'saw', 6);
+    g.cash = 1e9;
+    g.upgrades.bay = 5;
+    for (const id of AUGMENT_IDS.filter((each) => rulesOf(each).built === 0)) {
+      expect(offerOf(g, id)).toEqual({ kind: 'unbuilt' });
+      expect(fitAugment(g, id)).toBe(false);
+    }
+    g.augments = newAugments(['saw']);
+    expect(offerOf(g, 'cut')).toEqual({ kind: 'closed' });
+    expect(fitAugment(g, 'cut')).toBe(false);
+  });
+
+  it('is not there in a run without augments', () => {
+    const g = plainGame();
+    g.upgrades.drill = 5;
+    expect(offerOf(g, 'saw')).toBeNull();
+    expect(fitAugment(g, 'saw')).toBe(false);
+  });
+});
+
+describe('a save', () => {
+  it('keeps the augments of a run', () => {
+    const g = withAugment(withAugment(plainGame(), 'saw', 5), 'flip', 3);
+    g.augments = { ...g.augments!, brought: 'saw', open: ['saw', 'flip', 'ghost'] };
+    expect(reloaded(g).augments).toEqual(g.augments);
+    expect(levelOf(reloaded(g), 'saw')).toBe(2);
+  });
+
+  it('says nothing about them in a run without any, and such a run stays as it is', () => {
+    const g = plainGame();
+    expect(serialize(g)).not.toContain('augment');
+    expect(reloaded(g).augments).toBeNull();
+    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0).augments).toBeNull();
+    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0, true).augments).toEqual(newAugments());
+  });
+
+  it('that is damaged there loses no more than what is damaged', () => {
+    const g = withAugment(withAugment(plainGame(), 'saw', 5), 'flip', 3);
+    g.cash = 321;
+    const holding = (augments: unknown): Game => reloaded(g, (data) => { data['augments'] = augments; });
+    for (const nonsense of [7, 'saw', [], null]) expect([holding(nonsense).cash, holding(nonsense).augments]).toEqual([321, null]);
+    expect(holding({}).augments).toEqual(newAugments([]));
+    // One that this version does not know, and one on the wrong part.
+    expect(holding({ fitted: { drill: 'laser', hull: 'saw', engine: 'flip' }, brought: 'laser', open: ['laser', 'flip'], states: 3 }).augments)
+      .toEqual({ ...newAugments(['flip']), fitted: { engine: 'flip' } });
+  });
+
+  it('starts one augment anew if what it remembers is damaged, and leaves the others alone', () => {
+    const rules = rulesOf('living');
+    const own = { start: rules.start, read: rules.read };
+    undo.push(() => Object.assign(rules, own));
+    Object.assign(rules, { start: () => 'new', read: (value: unknown) => { if (value !== 'used') throw new Error('damaged'); return value; } });
+    const g = withAugment(plainGame(), 'saw', 3);
+    const living = (stored: unknown): unknown => reloaded(g, (data) => { data['augments'] = { open: [], fitted: { drill: 'saw' }, states: { living: stored } }; }).augments;
+    expect(living('used')).toMatchObject({ fitted: { drill: 'saw' }, states: { living: 'used' } });
+    expect(living('broken')).toMatchObject({ fitted: { drill: 'saw' }, states: { living: 'new' } });
+    expect(living(undefined)).toMatchObject({ states: { living: 'new' } });
+  });
+
+  it('is written for a run with augments as for any other', () => {
+    const store = makeStore();
+    expect(saveGame(store, withAugment(plainGame(), 'saw', 3))).toBe(true);
+    expect(loadGame(store).kind).toBe('loaded');
+  });
+});

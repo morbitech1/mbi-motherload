@@ -1,7 +1,7 @@
 import { RIG, SLAM } from '../config';
-import { hasMove } from '../data/moves';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { clamp } from '../util';
+import { canMove } from './augments/level';
 import { isInArena } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { cellAt, digFuel, fallDamage, land, openHeat, type Landing } from './rig';
@@ -65,7 +65,7 @@ export function armSlam(g: Game): void {
   const { rig, flip: { pull } } = g;
   if (rig.grounded) endFall(rig);
   else if (rig.vy * pull <= 0) rig.fallFrom = rig.y;
-  if (rig.slamming || rig.press !== 'new' || rig.blink > 0 || fallen(g) < SLAM.minFall || g.status.kind !== 'active' || !hasMove(g.bossesBeaten, 'slam')) return;
+  if (rig.slamming || rig.press !== 'new' || rig.blink > 0 || fallen(g) < SLAM.minFall || g.status.kind !== 'active' || !canMove(g, 'slam')) return;
   rig.slamming = true;
   g.events.push({ kind: 'slamReady' });
 }

@@ -1,4 +1,5 @@
 import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, SLAM, WORLD } from '../config';
+import { AUGMENT_IDS, PART_OF, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
@@ -9,6 +10,8 @@ import { PART_IDS, PARTS, type PartId } from '../data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
 import { radioOf } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
+import { readStates } from './augments';
+import type { Augments } from './augments/level';
 import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
@@ -87,6 +90,7 @@ export function serialize(g: Game): string {
     feats: g.feats,
     playTime: g.playTime,
     ...storeBoss(g),
+    augments: g.augments ?? undefined,
     pitch: g.pitch,
     cut: g.cut,
     flip: g.flip,
@@ -625,6 +629,22 @@ const parseFlip = (data: Record<string, unknown>): Flip =>
     };
   }) ?? { ...newFlip(), wait: FLIP.wait });
 
+/** A run without augments keeps its moves. An augment that only a newer version has is left out, and no run is lost over the rest. */
+function parseAugments(value: unknown): Augments | null {
+  if (!isRecord(value)) return null;
+  const known = (v: unknown): AugmentId | null => AUGMENT_IDS.find((id) => id === v) ?? null;
+  const { open, fitted, states } = value;
+  const onParts: Partial<Record<PartId, AugmentId>> = {};
+  for (const part of PART_IDS) {
+    const id = isRecord(fitted) ? known(fitted[part]) : null;
+    if (id && PART_OF[id] === part) onParts[part] = id;
+  }
+  return {
+    fitted: onParts, brought: known(value['brought']), open: AUGMENT_IDS.filter((id) => Array.isArray(open) && open.includes(id)),
+    states: readStates(isRecord(states) ? states : {}),
+  };
+}
+
 /** No run is lost over these. A fight without them, as in an older save, may have seen a charge. */
 function parseFeats(value: unknown): Feats {
   const feats = isRecord(value) ? value : {};
@@ -699,6 +719,8 @@ function parse(text: string): { game: Game; oldRules: boolean } {
   g.cash = num(data, 'cash');
   const upgrades = record(data, 'upgrades');
   for (const id of PART_IDS) g.upgrades[id] = id === 'lamp' && upgrades[id] === undefined ? OLD_LAMP : Math.floor(num(upgrades, id, 0, PARTS[id].tiers.length - 1));
+  // The trip needs them, because an augment can take the rig into the ground.
+  g.augments = parseAugments(data['augments']);
   const items = record(data, 'items');
   // Saves from before outposts have no kits and no list of them, and saves from before the Choir have no forks.
   for (const id of ITEM_IDS) g.items[id] = (id === 'outpost' || id === 'fork') && items[id] === undefined ? 0 : Math.floor(num(items, id));

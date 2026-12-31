@@ -3,6 +3,7 @@ import { BOSS_KINDS, bossPay, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUND
 import { STONE_FINISH } from '../data/finish';
 import { ORES, RELICS } from '../data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../data/perks';
+import { newAugments } from './augments';
 import { count, eraseSave, isRecord, loadGame, type SaveStore } from './save';
 import { createGame, hasWon, keptEchoes, type Game } from './state';
 import { pick } from '../util';
@@ -271,9 +272,12 @@ export function withWin(profile: Profile, g: Game): Profile {
   return { ...profile, bosses, bossesBeaten: countBeaten(bosses) };
 }
 
-/** A new run on this map, with the boss as strong as the driver wants it. */
-export const newRun = (seed: number, { perks, bossesBeaten }: Profile, map: BossKind, strength: number): Game =>
-  createGame(seed, perks, numberOf(map, strength), BOSS_KINDS.length, { beatenBefore: bossesBeaten, bossPay: bossPay(map, strength) });
+/** A new run on this map, with the boss as strong as the driver wants it. With augments, all of them are open for now. */
+export function newRun(seed: number, { perks, bossesBeaten }: Profile, map: BossKind, strength: number, hasAugments = false): Game {
+  const g = createGame(seed, perks, numberOf(map, strength), BOSS_KINDS.length, { beatenBefore: bossesBeaten, bossPay: bossPay(map, strength) });
+  if (hasAugments) g.augments = newAugments();
+  return g;
+}
 
 /**
  * Ends a run for good and keeps its echoes, with the ones for its boss if it fell. The profile is written first and names the run, so the

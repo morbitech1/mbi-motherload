@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
 import { GALLERY } from '../data/jobs';
 import { ORES } from '../data/ores';
-import { hasMove } from '../data/moves';
+import { canMove } from '../sim/augments/level';
 import { dangerAt } from '../sim/boss';
 import { columnsOf, isJobReady } from '../sim/jobs';
 import { PITCH, type Find } from '../sim/pitch';
@@ -147,7 +147,7 @@ function looksOf(g: Game, { what, x, y }: Find): { readonly color: string; reado
 /** What the splinter turns to: the next hit in a fight, and otherwise what it has found. `last` is what it was in the last frame. */
 export function pitchTarget(g: Game, last?: Target): Target[] {
   const { rig, pitch } = g;
-  if (!hasMove(g.bossesBeaten, 'pitch') || g.status.kind !== 'active' || g.boss.mode === 'fallen') return [];
+  if (!canMove(g, 'pitch') || g.status.kind !== 'active' || g.boss.mode === 'fallen') return [];
   if (g.boss.mode === 'fighting') {
     const danger = dangerAt(g, last?.danger);
     if (!danger) return [];

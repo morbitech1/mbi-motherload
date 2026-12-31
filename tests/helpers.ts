@@ -1,6 +1,8 @@
 import { RIG, WORLD } from '../src/config';
+import { PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import type { PartId } from '../src/data/parts';
+import { newAugments } from '../src/sim/augments';
 import type { Choir } from '../src/sim/choir';
 import { step } from '../src/sim/game';
 import type { Job } from '../src/sim/jobs';
@@ -134,3 +136,11 @@ export function understudyOf({ boss }: Game): Understudy {
 }
 
 export const hurtKeeper = (g: Game, amount: number): void => hurt(g, keeperOf(g), amount);
+
+/** Puts an augment on its part, which gets this tier, counted from 1 as on the screen. The run has augments from then on. */
+export function withAugment(g: Game, id: AugmentId, tier: number): Game {
+  g.augments ??= newAugments();
+  g.augments.fitted[PART_OF[id]] = id;
+  g.upgrades[PART_OF[id]] = tier - 1;
+  return g;
+}

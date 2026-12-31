@@ -1,7 +1,7 @@
 import { WORLD } from '../config';
-import { hasMove } from '../data/moves';
 import { ORES } from '../data/ores';
 import { pick } from '../util';
+import { canMove } from './augments/level';
 import { lightOf, sightAt } from './sight';
 import type { Game } from './state';
 import { tileOf, type Tile } from './tiles';
@@ -133,7 +133,7 @@ const isHidden = (g: Game, { what, x, y }: Find): boolean => kindOf(tileOf(getCe
 /** Its time only runs below ground. In a fight it has something else to do, see `dangerAt`. */
 export function stepPitch(g: Game, dt: number): void {
   const { pitch, rig } = g;
-  if (!hasMove(g.bossesBeaten, 'pitch') || g.boss.mode === 'fighting' || rig.y <= 0) { pitch.left = 0; return; }
+  if (!canMove(g, 'pitch') || g.boss.mode === 'fighting' || rig.y <= 0) { pitch.left = 0; return; }
   pitch.wait -= dt;
   if (pitch.left > 0) {
     pitch.left = Math.max(0, pitch.left - dt);

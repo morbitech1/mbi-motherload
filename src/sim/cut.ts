@@ -1,7 +1,7 @@
 import { CUT, RIG, WORLD } from '../config';
-import { hasMove } from '../data/moves';
 import { drillNeed } from '../data/rocks';
 import { approach, clamp } from '../util';
+import { canMove } from './augments/level';
 import { chargeBoss, makeNoise } from './boss';
 import { isOutpostCell } from './outposts';
 import { digFuel, finishDig } from './rig';
@@ -14,7 +14,7 @@ const { halfWidth: HW, halfHeight: HH } = RIG;
 const SKIN = 0.001;
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
-export const canCut = (g: Game): boolean => hasMove(g.bossesBeaten, 'cut') && g.status.kind === 'active' && g.rig.y > 0;
+export const canCut = (g: Game): boolean => canMove(g, 'cut') && g.status.kind === 'active' && g.rig.y > 0;
 
 const cutFuel = (g: Game, row: number, tile: Tile): number => digFuel(g, row, tile) * CUT.fuel;
 

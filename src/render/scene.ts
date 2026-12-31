@@ -1,7 +1,7 @@
 import { CUT, FLIP, RIG, WORLD } from '../config';
 import type { BossKind } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
-import { hasMove } from '../data/moves';
+import { canMove } from '../sim/augments/level';
 import { CEILING, FLOOR } from '../sim/arena';
 import { bossHealth, drillsBoss, isOverGlass } from '../sim/boss';
 import { pullOn } from '../sim/flip';
@@ -13,6 +13,7 @@ import { getCell } from '../sim/world';
 import { roomEdges } from '../ui/room';
 import { coveredByControls, panelsOnScreen } from '../ui/touch';
 import { approach, clamp, hash2, lerp, smoothstep } from '../util';
+import { drawInWorld, drawOnRig, drawOverDark } from './augments';
 import type { Ctx } from './canvas';
 import { disc } from './canvas';
 import { Fog } from './fog';
@@ -303,6 +304,7 @@ export class Scene {
     if (chamberVisible) this.drawInSight(g, () => drawBoss(ctx, g, time));
     if (!hideRig) drawJobSites(ctx, g, time);
     drawOutposts(ctx, g, time);
+    if (!hideRig) drawInWorld(ctx, g, time);
     this.drawCharges(g, time);
     // The Understudy goes over the darkness, and the rig over the Understudy.
     const isLast = chamberVisible && g.boss.kind === 'understudy' && g.boss.mode === 'fighting';
@@ -322,6 +324,7 @@ export class Scene {
     if (chamberVisible && g.boss.kind === 'understudy') drawUnderstudyFight(ctx, g, g.boss, time);
     if (!hideRig && isLast) this.drawRigAt(g, time, dt);
     if (!hideRig && g.flip.pull < 0) drawTurnClock(ctx, g.rig, g.flip.left / FLIP.seconds, g.flip.left <= FLIP.warn, time);
+    if (!hideRig) drawOverDark(ctx, g, time);
     if (!hideRig) drawPointers(ctx, g, text, () => this.coversOfArrows(g), this.arrowPlaces, dt);
     fx.drawLabels(ctx, text, left / tile, (left + canvas.width) / tile);
 
@@ -405,10 +408,11 @@ export class Scene {
       hullTier: g.upgrades.hull,
       engineTier: g.upgrades.engine,
       tilt: this.tilt,
-      tooth: hasMove(g.bossesBeaten, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
+      tooth: canMove(g, 'cut') ? 1 - g.cut.wait / CUT.wait : null,
       charging,
       finish: this.finish,
     });
+    drawOnRig(ctx, g, time);
     ctx.restore();
   }
 

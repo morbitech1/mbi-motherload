@@ -1,11 +1,11 @@
 import { FLIP, TOWN_RESERVE } from '../config';
-import { hasMove } from '../data/moves';
+import { canMove } from './augments/level';
 import { CEILING } from './arena';
 import { endFall, waitForDig, type Charge, type Game, type Pull, type TurnedBy } from './state';
 import { UNDERSTUDY } from './understudy';
 
 /** Whether the driver has the move and is where it works. That is not yet whether it is ready. */
-export const canFlip = (g: Game): boolean => hasMove(g.bossesBeaten, 'flip') && g.status.kind === 'active' && g.rig.y > 0;
+export const canFlip = (g: Game): boolean => canMove(g, 'flip') && g.status.kind === 'active' && g.rig.y > 0;
 
 /** Whether the rig falls up because the driver wanted that. */
 export const isOwnTurn = ({ flip }: Pick<Game, 'flip'>): boolean => flip.pull < 0 && flip.by === 'driver';
@@ -30,7 +30,7 @@ function problem(g: Game): string | null {
  * to end. A driver who sees nothing happen presses again, and that must not end the turn that has just begun.
  */
 export function askFlip(g: Game): void {
-  if (!hasMove(g.bossesBeaten, 'flip') || g.status.kind !== 'active') return;
+  if (!canMove(g, 'flip') || g.status.kind !== 'active') return;
   if (isOwnTurn(g) && FLIP.seconds - g.flip.left < FLIP.sure) return;
   const why = problem(g);
   if (why) g.events.push({ kind: 'flipStopped', why });

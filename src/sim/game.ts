@@ -33,9 +33,9 @@ function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
   }
 }
 
-/** Messages about moves that the driver has and has not heard of in this run. */
+/** Messages about moves that the driver has and has not heard of in this run. In a run with augments, the Works says what they do. */
 const newMoves = (g: Game): readonly RadioMessage[] =>
-  radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
+  g.augments ? [] : radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
 
 /** The word about the shield, for a run whose boss hits harder than before and whose driver does not know. */
 const shieldNews = (g: Game): RadioMessage | null => (isThin(g) && g.boss.mode !== 'fallen' && !g.radioLog.includes(SHIELD_NEWS.id) ? SHIELD_NEWS : null);
@@ -97,7 +97,7 @@ function explode(g: Game, charge: Charge): void {
 /** Lets a charge fall the way the rig does, and says whether it lies on something. */
 function dropCharge(g: Game, charge: Charge, dt: number): boolean {
   // The rig can set one while it digs, and then the charge stays in the ground until the hole is open.
-  if (isInGround(g, charge.x, charge.y)) return true;
+  if (isInGround(g, charge.x, charge.y, false)) return true;
   const pull = pullOn(g, charge);
   const feet = charge.y + pull * RIG.halfHeight;
   charge.vy = Math.min(RIG.terminalFall, charge.vy * pull + RIG.gravity * dt) * pull;

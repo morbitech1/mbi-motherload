@@ -10,6 +10,7 @@ import { cellAt } from '../sim/rig';
 import type { Game, GameEvent, Pull } from '../sim/state';
 import type { Knock } from '../sim/understudy';
 import { clamp, formatEchoes, formatInt, nearness, pick } from '../util';
+import { emitAugments, showCue } from './augments';
 import { disc, type Ctx } from './canvas';
 
 interface Particle {
@@ -254,6 +255,7 @@ export class Effects {
       case 'caught':
       case 'bitten':
       case 'pitch':
+      case 'augment':
       case 'cutStopped':
       case 'cutReady':
       case 'turned':
@@ -285,6 +287,8 @@ export class Effects {
     if (event.kind === 'dug') {
       const { light, pebble, dark } = layerAt(g.boss.kind, event.y);
       this.burst(event.x, event.y + 0.2, 9, [light, pebble, dark], 3);
+    } else if (event.kind === 'augment') {
+      showCue(this, g, event);
     } else if (event.kind === 'slam') {
       for (let i = 0; i < event.rows; i++) {
         const row = cellAt(event.y, event.pull) + event.pull * i;
@@ -324,6 +328,7 @@ export class Effects {
   }
 
   emitRigTrail(g: Game, dt: number): void {
+    emitAugments(this, g, dt);
     const { rig, flip: { pull } } = g;
     if (rig.thrusting && Math.random() < dt * 28) {
       const side = Math.random() < 0.5 ? -0.24 : 0.22;

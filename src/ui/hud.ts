@@ -7,7 +7,7 @@ import { layerAt, MAPS } from '../data/maps';
 import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { bossHealth, isOverGlass, wouldWasteCharge } from '../sim/boss';
-import { baySize, bossEchoes, cargoUnits, depthMeters, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
+import { baySize, bossEchoes, cargoUnits, depthMeters, hasRoom, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
 import { clamp, formatCash, formatEchoes, formatInt } from '../util';
 import { byId, h, onPress } from './dom';
 import { controlIcon, itemIcon } from './icons';
@@ -142,7 +142,7 @@ export class Hud {
     const units = cargoUnits(g);
     this.fuel.set(fuel, `${rig.fuel.toFixed(1)} L`, fuel < LOW_FRACTION);
     this.hull.set(hull, formatInt(Math.ceil(rig.hull)), hull < LOW_FRACTION);
-    this.bay.set(units / baySize(g), `${units} / ${baySize(g)}`, units >= baySize(g));
+    this.bay.set(units / baySize(g), `${units} / ${baySize(g)}`, !hasRoom(g));
     this.bay.root.classList.toggle('heavy', loadRatio(g) > 0.85);
 
     // The number counts up or down to the real balance.

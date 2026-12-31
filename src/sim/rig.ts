@@ -7,12 +7,13 @@ import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
 import { noteDrilled, noteMined } from './jobs';
 import { CEILING, type Mouth, type Platform } from './arena';
+import { canPass, onDug, onLanding, onMined, onStep } from './augments';
 import { bossMouth, bossPlatforms, hasGlass, isOverGlass } from './boss';
 import { askCut, readyCut, stepCut } from './cut';
 import { askFlip, isOwnTurn, stepFlip, turnBack } from './flip';
 import { armSlam, slam, steadied, watchPress } from './slam';
 import {
-  baySize, cargoUnits, damageRig, damageTaken, endFall, forgetPresses, KEY_MOVES, loadRatio, partValue, pastShield, waitForDig, wreck,
+  damageRig, damageTaken, endFall, forgetPresses, hasRoom, KEY_MOVES, loadRatio, partValue, pastShield, waitForDig, wreck,
   type Controls, type DigDirection, type Game, type Pull,
 } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
@@ -26,21 +27,24 @@ const TOUCH = 0.04;
 export const digSeconds = (row: number, drill: number): number =>
   Math.max(DIG.minSeconds, (DIG.baseSeconds * (1 + Math.max(0, row) / DIG.rowsPerHardness)) / drill);
 
-function columnHit(g: Game, x: number, y: number): boolean {
+/** Whether this cell stops the rig, or something else that falls. */
+const stops = (g: Game, x: number, y: number, isRig: boolean): boolean => isSolid(g.world, x, y) && !(isRig && canPass(g, x, y));
+
+function columnHit(g: Game, x: number, y: number, isRig: boolean): boolean {
   const top = Math.floor(y - HH + SKIN);
   const bottom = Math.floor(y + HH - SKIN);
-  for (let cy = top; cy <= bottom; cy++) if (isSolid(g.world, x, cy)) return true;
+  for (let cy = top; cy <= bottom; cy++) if (stops(g, x, cy, isRig)) return true;
   return false;
 }
 
-/** Whether a rig at this place would overlap ground, which play never lets happen. */
-export const isInGround = (g: Game, x: number, y: number): boolean =>
-  columnHit(g, Math.floor(x - HW + SKIN), y) || columnHit(g, Math.floor(x + HW - SKIN), y);
+/** Whether a rig at this place would overlap ground that stops it, which play never lets happen. Something else that is as large has no augments. */
+export const isInGround = (g: Game, x: number, y: number, isRig = true): boolean =>
+  columnHit(g, Math.floor(x - HW + SKIN), y, isRig) || columnHit(g, Math.floor(x + HW - SKIN), y, isRig);
 
-function rowHit(g: Game, x: number, y: number): boolean {
+function rowHit(g: Game, x: number, y: number, isRig: boolean): boolean {
   const left = Math.floor(x - HW + SKIN);
   const right = Math.floor(x + HW - SKIN);
-  for (let cx = left; cx <= right; cx++) if (isSolid(g.world, cx, y)) return true;
+  for (let cx = left; cx <= right; cx++) if (stops(g, cx, y, isRig)) return true;
   return false;
 }
 
@@ -49,10 +53,10 @@ function moveX(g: Game, dx: number): void {
   rig.x += dx;
   if (dx > 0) {
     const cell = Math.floor(rig.x + HW);
-    if (columnHit(g, cell, rig.y)) { rig.x = cell - HW; rig.vx = 0; }
+    if (columnHit(g, cell, rig.y, true)) { rig.x = cell - HW; rig.vx = 0; }
   } else if (dx < 0) {
     const cell = Math.floor(rig.x - HW);
-    if (columnHit(g, cell, rig.y)) { rig.x = cell + 1 + HW; rig.vx = 0; }
+    if (columnHit(g, cell, rig.y, true)) { rig.x = cell + 1 + HW; rig.vx = 0; }
   }
 }
 
@@ -60,22 +64,22 @@ function moveX(g: Game, dx: number): void {
 export interface Landing { readonly row: number; readonly onBoss: boolean }
 
 /** What stops a fall, for something as wide as the rig: a boss, or the ground. Null while it is in the air. */
-export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[], pull: Pull): Landing | null {
+export function landing(g: Game, x: number, feetBefore: number, feet: number, platforms: readonly Platform[], pull: Pull, isRig = false): Landing | null {
   const back = platforms.find(({ left, right, top }) => x > left && x < right && feetBefore * pull <= top * pull + 0.3 && feet * pull >= top * pull);
   if (back) return { row: back.top, onBoss: true };
   // Glass also closes the shaft over the chamber, for whatever falls up.
   if (pull < 0 && hasGlass(g) && feetBefore >= CEILING - 0.3 && feet <= CEILING) return { row: CEILING, onBoss: false };
   const cell = Math.floor(feet);
-  return rowHit(g, x, cell) ? { row: pull > 0 ? cell : cell + 1, onBoss: false } : null;
+  return rowHit(g, x, cell, isRig) ? { row: pull > 0 ? cell : cell + 1, onBoss: false } : null;
 }
 
 /** The cell that begins at this edge, for something that falls onto it. */
 export const cellAt = (row: number, pull: Pull): number => (pull > 0 ? row : row - 1);
 
 /** Where the middle of something as large as the rig stops if it flies against the ground over its head. Null if nothing is there. */
-export function bump(g: Game, x: number, y: number, pull: Pull): number | null {
+export function bump(g: Game, x: number, y: number, pull: Pull, isRig = false): number | null {
   const cell = Math.floor(y - pull * HH);
-  return rowHit(g, x, cell) ? (pull > 0 ? cell + 1 + HH : cell - HH) : null;
+  return rowHit(g, x, cell, isRig) ? (pull > 0 ? cell + 1 + HH : cell - HH) : null;
 }
 
 /** What a landing at this speed costs, before the permanent upgrades. */
@@ -83,7 +87,7 @@ export const fallDamage = (speed: number): number => Math.max(0, speed - RIG.saf
 
 export function land(g: Game, speed: number, onHead = false): void {
   if (speed > 2) g.events.push({ kind: 'landed', speed, pull: g.flip.pull, onHead });
-  if (!isOverGlass(g)) damageRig(g, fallDamage(speed), 'fall');
+  if (!isOverGlass(g) && (onHead || !onLanding(g, speed))) damageRig(g, fallDamage(speed), 'fall');
 }
 
 function moveY(g: Game, dy: number): void {
@@ -94,7 +98,7 @@ function moveY(g: Game, dy: number): void {
   rig.onBoss = false;
   const speed = Math.abs(rig.vy);
   if (dy * pull >= 0) {
-    const end = landing(g, rig.x, feetBefore, rig.y + pull * HH, bossPlatforms(g.boss, rig.slamming, pull), pull);
+    const end = landing(g, rig.x, feetBefore, rig.y + pull * HH, bossPlatforms(g.boss, rig.slamming, pull), pull, true);
     if (!end) return;
     rig.y = end.row - pull * HH;
     rig.vy = 0;
@@ -103,7 +107,7 @@ function moveY(g: Game, dy: number): void {
     if (rig.slamming) slam(g, end, speed);
     else if (!end.onBoss) land(g, speed);
   } else {
-    const y = bump(g, rig.x, rig.y, pull);
+    const y = bump(g, rig.x, rig.y, pull, true);
     if (y !== null) {
       Object.assign(rig, { y, vy: 0 });
       // Only a fall is that fast. Without this, turning over just before the ground would save the rig.
@@ -230,8 +234,8 @@ export function openHeat(g: Game, kind: 'magma' | 'gas', tx: number, ty: number)
   damageRig(g, kind === 'magma' ? magmaDamage(g) : heatDamage(g, 30 + ty * 0.16), kind);
 }
 
-/** Takes a tile out of the ground, with all that comes of it. */
-export function finishDig(g: Game, tx: number, ty: number): void {
+/** Takes a tile out of the ground, with all that comes of it. `isQuiet` leaves the dust and the sound to the augment that asks for it. */
+export function finishDig(g: Game, tx: number, ty: number, isQuiet = false): void {
   const tile = tileOf(getCell(g.world, tx, ty));
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
@@ -239,16 +243,17 @@ export function finishDig(g: Game, tx: number, ty: number): void {
   g.trip.tiles += 1;
   noteDrilled(g, tx, ty);
   const at = { x: tx + 0.5, y: ty + 0.5 };
-  g.events.push({ kind: 'dug', ...at });
+  if (!isQuiet) g.events.push({ kind: 'dug', ...at });
   switch (tile.kind) {
     case 'ore':
-      if (cargoUnits(g) >= baySize(g)) {
+      if (!hasRoom(g)) {
         g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
         g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
         noteMined(g, tile.index, tx, ty);
         g.events.push({ kind: 'ore', index: tile.index, ...at });
+        onMined(g, tx, ty);
       }
       return;
     case 'relic':
@@ -297,6 +302,7 @@ function stepDig(g: Game, dt: number): void {
     const { next = [] } = action;
     rig.action = { kind: 'free' };
     finishDig(g, action.tx, action.ty);
+    if (g.status.kind === 'active') onDug(g, action);
     // As if the driver pressed the keys now. If a move does not work here, it says why.
     if (next.includes('flip')) askFlip(g);
     if (next.includes('cut')) askCut(g);
@@ -364,6 +370,7 @@ export function stepRig(g: Game, asked: Controls, dt: number): void {
   const { rig } = g;
   const input = steadied(g, asked);
   watchPress(g, input, dt);
+  if (g.status.kind === 'active') onStep(g, input, dt);
   stepFlip(g, dt);
   readyCut(g, input, dt);
   if (rig.action.kind !== 'free') Object.assign(rig, { thrusting: false, driving: false });

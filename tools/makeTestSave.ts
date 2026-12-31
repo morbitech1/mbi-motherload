@@ -1,12 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { MAX_ITEM_STACK, RIG, WORLD } from '../src/config';
+import { AUGMENT_IDS, PART_OF } from '../src/data/augments';
 import { BOSS_KINDS, bossKind, bossTitle, fallenBefore, numberOf, ROUNDS, strengthOf } from '../src/data/bosses';
 import { ITEM_IDS } from '../src/data/items';
 import { MAPS } from '../src/data/maps';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { radioOf } from '../src/data/radio';
+import { newAugments } from '../src/sim/augments';
 import { fuelHome } from '../src/sim/home';
 import { refreshBoard } from '../src/sim/jobs';
 import { beatenInTurn, loadProfile, newRun, saveProfile } from '../src/sim/profile';
@@ -41,6 +43,7 @@ The run
   --health <points>     What is left of the hull. Default: all of it
   --cash <number>       Default: 20
   --echoes <number>     Found in this run. Default: 0
+  --augments <list>     Starts a run with augments in place of the moves of the bosses, and puts these on, for example saw,magnet. At most one for each part: ${AUGMENT_IDS.join(', ')}
   --items <list>        For example jerrycan=2,cap=5. Up to ${MAX_ITEM_STACK} each: ${ITEM_IDS.join(', ')}
 What the driver has from earlier runs
   --beaten <number>     Wins, one boss after the other and then again from the first. Default: just enough to choose this map and strength
@@ -105,7 +108,7 @@ function parse(args: readonly string[]) {
     return parseArgs({
       args: [...args],
       options: {
-        seed: text, map: text, strength: text, boss: text, row: text, column: text, tier: text, fuel: text, health: text, cash: text, echoes: text, items: text,
+        seed: text, map: text, strength: text, boss: text, row: text, column: text, tier: text, fuel: text, health: text, cash: text, echoes: text, items: text, augments: text,
         beaten: text, kept: text, perks: text, note: text, out: text, url: text, help: { type: 'boolean' },
         drill: text, hull: text, engine: text, tank: text, cooling: text, bay: text, lamp: text,
       },
@@ -151,6 +154,16 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   const g = newRun(number('seed', 0, 2 ** 31 - 1) ?? 1, { ...profile, bossesBeaten }, kind, strengthOf(boss));
   const tier = number('tier', 1, TIERS) ?? 1;
   for (const id of PART_IDS) g.upgrades[id] = (number(id, 1, PARTS[id].tiers.length) ?? tier) - 1;
+  if (o.augments !== undefined) {
+    g.augments = newAugments();
+    for (const name of o.augments.split(',').map((text) => text.trim()).filter((text) => text !== '')) {
+      const id = AUGMENT_IDS.find((known) => known === name);
+      if (!id) throw new WrongOption(`--augments does not know "${name}". It takes ${AUGMENT_IDS.join(', ')}`);
+      const old = g.augments.fitted[PART_OF[id]];
+      if (old) throw new WrongOption(`--augments has ${old} and ${id}, and both go on the same part`);
+      g.augments.fitted[PART_OF[id]] = id;
+    }
+  }
   Object.assign(g.items, amounts('items', o.items, ITEM_IDS, () => MAX_ITEM_STACK));
   g.cash = number('cash', 0, 1e9) ?? g.cash;
   g.echoes = number('echoes', 0, 1e6) ?? 0;
