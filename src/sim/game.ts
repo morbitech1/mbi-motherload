@@ -8,6 +8,7 @@ import { perkValue } from '../data/perks';
 import { radioOf, SHIELD_NEWS, type RadioMessage, type RadioTrigger } from '../data/radio';
 import type { Rock } from '../data/rocks';
 import { CEILING, isInArena } from './arena';
+import { levelOf } from './augments/level';
 import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
@@ -25,17 +26,18 @@ import { getCell, openWaysHome, setCell } from './world';
 // ---- Radio -----------------------------------------------------------------
 
 function sendRadio(g: Game, matches: (t: RadioTrigger) => boolean): void {
-  for (const message of radioOf(g)) {
-    if (!matches(message.trigger) || g.radioLog.includes(message.id)) continue;
-    g.radioLog.push(message.id);
-    g.cash += message.bonus ?? 0;
-    g.events.push({ kind: 'radio', message });
-  }
+  for (const message of radioOf(g)) if (matches(message.trigger) && !g.radioLog.includes(message.id)) send(g, message);
 }
 
-/** Messages about moves that the driver has and has not heard of in this run. In a run with augments, the Works says what they do. */
+function send(g: Game, message: RadioMessage): void {
+  g.radioLog.push(message.id);
+  g.cash += message.bonus ?? 0;
+  g.events.push({ kind: 'radio', message });
+}
+
+/** Messages about moves that the driver has and has not heard of in this run. A run with augments has no such messages. */
 const newMoves = (g: Game): readonly RadioMessage[] =>
-  g.augments ? [] : radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
+  radioOf(g).filter(({ id, trigger }) => trigger.kind === 'move' && hasMove(g.bossesBeaten, trigger.move) && !g.radioLog.includes(id));
 
 /** The word about the shield, for a run whose boss hits harder than before and whose driver does not know. */
 const shieldNews = (g: Game): RadioMessage | null => (isThin(g) && g.boss.mode !== 'fallen' && !g.radioLog.includes(SHIELD_NEWS.id) ? SHIELD_NEWS : null);
@@ -45,9 +47,27 @@ const isInFight = (g: Game): boolean => g.boss.mode === 'fighting' && isInArena(
 /** The same in the middle of a fight. There the panel of the radio could cover a sign, so the pause menu says it, and nothing moves meanwhile. */
 export const newsInFight = (g: Game): RadioMessage | null => (isInFight(g) ? shieldNews(g) : null);
 
+/** Seconds between two messages about augments. Each stays on the screen for about 10, and a rich driver can choose 7 at once. */
+const NEWS_SECONDS = 12;
+
+/**
+ * Says something about an augment, the first time that the rig has it at this level. It waits until the rig is below ground, because the
+ * driver reads the first message of the run in town.
+ */
+function tellAboutAugments(g: Game, dt: number): void {
+  if (g.playTime % NEWS_SECONDS >= dt || !g.augments || rigRow(g) <= 0 || isInFight(g)) return;
+  const news = radioOf(g).find(({ id, trigger: t }) => {
+    if (t.kind !== 'augment' || g.radioLog.includes(id)) return false;
+    const level = levelOf(g, t.id);
+    return level >= t.from && level <= t.to;
+  });
+  if (news) send(g, news);
+}
+
 /** The first message of a run. It has a word about the moves of the driver, so the long message about them only goes into the log. */
 export function startRadio(g: Game): void {
   sendRadio(g, (t) => t.kind === 'start');
+  if (g.augments?.brought) sendRadio(g, (t) => t.kind === 'brought');
   g.radioLog.push(...newMoves(g).map(({ id }) => id));
   heardRadio(g, SHIELD_NEWS); // This run never had anything else.
 }
@@ -200,7 +220,7 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   stepTremor(g, dt);
-  if (g.status.kind === 'active') { stepGear(g); stepPitch(g, dt); }
+  if (g.status.kind === 'active') { stepGear(g); stepPitch(g, dt); tellAboutAugments(g, dt); }
   sendRadio(g, (t) => (t.kind === 'jobsDone' && isLineDone(g, t.job)) || (t.kind === 'gearDone' && isGearDone(g, t.part)));
   const row = rigRow(g);
   noteDepth(g, row);
