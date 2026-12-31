@@ -462,13 +462,15 @@ describe('the words about Dead weight', () => {
     expect(menuTitle()).toBe('Rig lost');
   });
 
-  it('come with the first message of a new run, and then not again', () => {
+  it('do not come over the radio in a new run, which has augments', () => {
     for (const count of [1, 2, 3]) {
       beaten(count);
       reload('kill');
-      // A second message would come once the first one is gone.
-      expect(heard('new', 14), `${count} beaten`).toEqual([expect.stringMatching(/^(Morning|New claim), driller.*[Pp]ress down while you fall in a deep shaft/)]);
-      expect(currentGame().radioLog).toEqual(count > 1 ? ['start', 'ballast', 'splinter', 'shield'] : ['start', 'ballast', 'shield']);
+      // They would come once the first message is gone.
+      const said = heard('new', READ);
+      expect(said[0], `${count} beaten`).toMatch(/^(Morning|New claim), driller/);
+      for (const words of said) expect(words, `${count} beaten`).not.toMatch(TOLD);
+      expect(currentGame().radioLog).not.toContain('ballast');
       reload();
       expect(heard('continue', 2)).toEqual([]);
     }

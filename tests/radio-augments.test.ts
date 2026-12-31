@@ -31,7 +31,7 @@ function inGround(g: Game = plainGame()): Game {
 
 /** A run with augments on a map, for a driver who has beaten the bosses before it, or this one too. */
 const onMap = (kind: BossKind, isAgain: boolean): Game =>
-  newRun(1, { ...loadProfile(makeStore()), bossesBeaten: BOSS_KINDS.indexOf(kind) + Number(isAgain) }, kind, 0, true);
+  newRun(1, { ...loadProfile(makeStore()), bossesBeaten: BOSS_KINDS.indexOf(kind) + Number(isAgain) }, kind, 0);
 const MAPS = BOSS_KINDS.flatMap((kind) => [false, true].map((isAgain) => [kind, isAgain] as const));
 const sayOn = (kind: BossKind, isAgain: boolean, id: string): string => radioOf(onMap(kind, isAgain)).find((message) => message.id === id)?.text ?? '';
 
@@ -121,7 +121,7 @@ describe('the radio in a run with augments', () => {
 
   it('tells about the augment that came along, right after the first message', () => {
     const start = (brought: AugmentId | null): readonly string[] => {
-      const g = newRun(1, { ...loadProfile(makeStore()), runsEnded: 1 }, 'keeper', 0, true, brought);
+      const g = newRun(1, { ...loadProfile(makeStore()), runsEnded: 1 }, 'keeper', 0, brought);
       startRadio(g);
       return heard(g.events);
     };

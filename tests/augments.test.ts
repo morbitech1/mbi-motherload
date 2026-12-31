@@ -193,7 +193,8 @@ describe('the moves of the bosses', () => {
 
   it('are not what the first message of a run with augments talks about, on a map that the driver has won before', () => {
     const start = (hasAugments: boolean, map: BossKind = 'keeper'): string => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       return g.events.flatMap((event) => (event.kind === 'radio' ? [event.message.text] : [])).join();
     };
@@ -206,7 +207,8 @@ describe('the moves of the bosses', () => {
 
   it('have no message of their own on the radio in a run with augments', () => {
     const talk = (hasAugments: boolean): readonly string[] => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       g.radioLog.splice(0);
       g.events.splice(0);

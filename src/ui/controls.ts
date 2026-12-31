@@ -92,7 +92,7 @@ export function controlsView(g: Game | null, onClose: () => void): MenuView {
             ...row('Or hold the game', 'The rig goes toward your finger. To dig down, press right below it and hold'),
           ]),
           ...cut('Round button', 'It is above the place of the joypad'),
-          ...flip('Second round button', joypadIsAway() ? 'To drill into the ceiling, press right above the rig and hold' : 'Push the joypad up to drill into the ceiling'),
+          ...flip(can('cut') ? 'Second round button' : 'Round button', joypadIsAway() ? 'To drill into the ceiling, press right above the rig and hold' : 'Push the joypad up to drill into the ceiling'),
           ...row('Icons', 'Open the cargo bay, pause, or use an item'),
           ...row('Pause menu', 'Choose how you steer and on which side, zoom, or turn the sound on or off'),
           ...row('Two fingers', 'Pinch or spread them on the game to zoom'),
