@@ -11,7 +11,7 @@ import { radioOf } from '../data/radio';
 import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { rulesOf } from '../sim/augments';
-import { fitAugment, hasFreeChoice, offerOf, type Offer } from '../sim/augments/fit';
+import { fitAugment, hasFreeChoice, isWorthChoosing, offerOf, type Offer } from '../sim/augments/fit';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
@@ -323,10 +323,14 @@ function offerEnd(k: ShopHooks, id: AugmentId, offer: Offer): HTMLElement {
 /** What else there is to say about an augment in this run, or null. */
 function augmentNote(g: Game, id: AugmentId, offer: Offer): HTMLElement | null {
   if (offer.kind === 'closed') return h('small', {}, howToOpen(id, (map) => BOSS_KINDS.indexOf(map) <= g.beatenBefore));
-  if (offer.kind !== 'fitted') return LENT_ON[g.boss.kind].includes(id) ? h('small', { class: 'good' }, `You have it on loan in ${MAPS[g.boss.kind].place}. Choose it here to make it stronger.`) : null;
+  if (offer.kind !== 'fitted') {
+    if (!LENT_ON[g.boss.kind].includes(id)) return null;
+    const more = isWorthChoosing(g, id) ? 'Choose it here to make it stronger.' : `That is as strong as at tier ${LEVEL_TIERS[0] + 1}, so a choice pays off from tier ${LEVEL_TIERS[1] + 1} on.`;
+    return h('small', { class: 'good' }, `You have it on loan in ${MAPS[g.boss.kind].place}. ${more}`);
+  }
   if (g.augments?.brought !== id) return null;
   if (g.upgrades[PART_OF[id]] < LEVEL_TIERS[0]) return h('small', { class: 'good' }, `You brought it along. It is as strong as at tier ${LEVEL_TIERS[0] + 1} already.`);
-  const hasOther = AUGMENT_IDS.some((other) => PART_OF[other] === PART_OF[id] && offerOf(g, other)?.kind === 'sale');
+  const hasOther = AUGMENT_IDS.some((other) => PART_OF[other] === PART_OF[id] && isWorthChoosing(g, other));
   return h('small', { class: 'good' }, `You brought it along.${hasOther ? ' If you want the other one, that is free the first time.' : ''}`);
 }
 

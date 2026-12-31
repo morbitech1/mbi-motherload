@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AUGMENT_IDS, levelAtTier, OPENED_BY, openedByWin, PART_OF, type AugmentId } from '../src/data/augments';
+import { AUGMENT_IDS, LENT_ON, levelAtTier, OPENED_BY, openedByWin, PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { PERK_IDS, PERKS } from '../src/data/perks';
 import { newAugments, rulesOf } from '../src/sim/augments';
-import { fitAugment, hasFreeChoice, offerOf } from '../src/sim/augments/fit';
+import { fitAugment, hasFreeChoice, isWorthChoosing, offerOf } from '../src/sim/augments/fit';
 import { levelOf } from '../src/sim/augments/level';
 import { augmentPrice, bringable, buyAugment, buyPerk, cashIn, isAugmentOpen, loadProfile, newRun, openAugments, PROFILE_KEY, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
@@ -254,5 +254,27 @@ describe('the choice for a part', () => {
     expect(hasFreeChoice(g, 'engine')).toBe(false);
     expect(hasFreeChoice(g, 'bay')).toBe(true);
     expect(hasFreeChoice(Object.assign(plainGame(1, bossAt('vise')), { augments: null, upgrades: { ...g.upgrades } }), 'bay')).toBe(false);
+  });
+
+  it('brings nothing at tiers 3 and 4 for one that the map lends, because the loan is as strong', () => {
+    for (const kind of BOSS_KINDS) {
+      const g = plainGame(1, bossAt(kind));
+      for (const id of AUGMENT_IDS) {
+        for (let tier = 0; tier < 6; tier++) {
+          g.augments = newAugments();
+          g.upgrades[PART_OF[id]] = tier;
+          const [without, isWorthIt] = [levelOf(g, id), isWorthChoosing(g, id)];
+          fitAugment(g, id);
+          expect(isWorthIt, `${id} at tier ${tier + 1} against the ${kind}`).toBe(levelOf(g, id) > without);
+        }
+      }
+      // Where a loan is all that a part could get, no mark calls the driver to it.
+      g.augments = newAugments();
+      for (const id of LENT_ON[kind]) {
+        for (const other of AUGMENT_IDS) if (PART_OF[other] === PART_OF[id] && other !== id) build(other, 0);
+        expect([2, 3, 4, 5].map((tier) => { g.upgrades[PART_OF[id]] = tier; return hasFreeChoice(g, PART_OF[id]); }), id).toEqual([false, false, true, true]);
+      }
+      for (const id of AUGMENT_IDS) build(id, 3);
+    }
   });
 });

@@ -9,6 +9,7 @@ import { cashIn, loadProfile, PROFILE_KEY } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { slotFor } from '../src/ui/slot';
+import { oldWin } from './helpers';
 
 window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
@@ -102,6 +103,9 @@ describe('a new game', () => {
     reload('kill');
     toBring();
     expect(selected()).toBe('bring-magnet');
+    // It is the first one, so the menu opens at its top and shows what the map lends.
+    const own = AUGMENT_IDS.filter((id) => OPENED_BY[id].by === 'start' && id !== 'magnet');
+    expect(all('button.bring-card').map((card) => card.dataset['key'])).toEqual(['magnet', ...own].map((id) => `bring-${id}`));
   });
 
   it('goes back to the same map and strength, and takes the strength along', () => {
@@ -151,6 +155,16 @@ describe('a new game', () => {
     expect(stored.kind === 'loaded' && stored.game.augments?.brought).toBe('rocket');
   });
 
+  it('has what the boss of the run that waits opens, if that boss has fallen', () => {
+    openTitle(null, oldWin(createGame(7)));
+    toBring();
+    button('bring-slam').click();
+    expect(menuTitle()).toBe('Replace your save?');
+    button('replace').click();
+    expect(currentGame().augments).toMatchObject({ brought: 'slam', fitted: { hull: 'slam' }, open: expect.arrayContaining(['slam']) });
+    expect(loadProfile(slot)).toMatchObject({ bossesBeaten: 1, lastBrought: 'slam' });
+  });
+
   it('asks nothing if none is there that could come along', () => {
     onlyBuilt('cut');
     openTitle({ runsEnded: 1 });
@@ -176,7 +190,7 @@ describe('the menu to bring one', () => {
   });
 
   it('says how to open each closed one, and keeps the names of bosses to itself that the driver has not met', () => {
-    onlyBuilt(...AUGMENT_IDS.filter((id) => id !== 'lens'));
+    onlyBuilt(...AUGMENT_IDS.filter((id) => !['lens', 'bottomless', 'ghost'].includes(id)));
     openTitle({ runsEnded: 1, ...beaten('keeper') });
     toBring();
     const closed = Object.fromEntries(all('.bring-card.closed').map((card) => [AUGMENT_IDS.find((id) => card.textContent?.startsWith(nameOf(id))), card.querySelector('.bring-how')?.textContent]));
@@ -184,8 +198,8 @@ describe('the menu to bring one', () => {
       cut: 'Beat the boss of Hush Moor to open it.',
       flip: 'Beat the boss of the Narrows to open it.',
       freezer: '60 echoes open it for every new run, in Permanent upgrades.',
-      ghost: 'Beat the boss of Mirror Flats to open it.',
-      bottomless: '60 echoes open it for every new run, in Permanent upgrades.',
+      ghost: 'Beat the boss of Mirror Flats to open it. It is not built yet.',
+      bottomless: '60 echoes open it for every new run, in Permanent upgrades. It is not built yet.',
       lens: 'Not built yet.',
       pitch: 'Beat the Choir in Bell Frost to open it.',
     });
@@ -348,6 +362,21 @@ describe('the Works', () => {
     expect(row('saw')).not.toContain('You brought it along');
     expect(button('fit-saw').textContent).toMatch(/^\$\d/);
     expect(button('fit-saw').disabled).toBe(true);
+  });
+
+  it('sends no driver to a choice that is no stronger than what the map lends', () => {
+    const game = withSaw(beaten('keeper', 'choir', 'listener'), 'vise');
+    openWorks('drill');
+    for (const tier of [1, 3, 4]) {
+      game.upgrades.drill = tier - 1;
+      button('tab-drill').click();
+      expect(row('cut'), `tier ${tier}`).toContain('You have it on loan in the Narrows. That is as strong as at tier 3, so a choice pays off from tier 5 on.');
+      expect(row('saw'), `tier ${tier}`).not.toContain('If you want the other one');
+    }
+    game.upgrades.drill = 4;
+    button('tab-drill').click();
+    expect(row('cut')).toContain('You have it on loan in the Narrows. Choose it here to make it stronger.');
+    expect(row('saw')).toContain('If you want the other one, that is free the first time.');
   });
 
   it('promises no other one that is closed, and says how to open it', () => {

@@ -308,7 +308,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .map-lent { color: var(--teal); }
 /* The part of the rig that waits for an augment. */
 #screen .tab { position: relative; }
-.free-choice { position: absolute; top: -7px; right: -5px; width: 20px; height: 20px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--ink); background: var(--amber); border-radius: 50%; }
+.free-choice { position: absolute; top: -10px; right: -6px; width: 16px; height: 16px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--ink); background: var(--amber); border-radius: 50%; }
 @media (min-width: 1240px) {
   .menu.maps { width: min(1440px, 100%); }
   .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }

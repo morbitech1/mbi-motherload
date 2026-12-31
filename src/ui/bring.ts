@@ -25,7 +25,11 @@ const about = (id: AugmentId, ...lines: readonly (HTMLElement | null)[]): readon
 /** After the choice of a map. A press on an augment takes it along. */
 export function bringView(profile: Profile, map: BossKind, selected: AugmentId | null, onBring: (id: AugmentId) => void, onClose: () => void): MenuView {
   const { place } = MAPS[map];
-  const ready = bringable(profile);
+  const first = firstToBring(profile, map);
+  // The one that the menu starts on is at the top, so what the map lends is in view above it.
+  const ready = [...bringable(profile)].sort((a, b) => Number(b === first) - Number(a === first));
+  const how = (id: AugmentId): string => (isAugmentOpen(profile, id) ? 'Not built yet.'
+    : `${howToOpen(id, (of) => isMapOpen(profile, of))}${rulesOf(id).built === 0 ? ' It is not built yet.' : ''}`);
   const waiting = AUGMENT_IDS.filter((id) => !ready.includes(id));
   const lent = lentNames(map);
   return {
@@ -40,8 +44,7 @@ export function bringView(profile: Profile, map: BossKind, selected: AugmentId |
           LENT_ON[map].includes(id) ? h('span', { class: 'bring-lent' }, `You have it on loan in ${place} anyway.`) : null)))),
       waiting.length === 0 ? null : h('h3', {}, 'Still closed'),
       waiting.length === 0 ? null : h('div', { class: 'bring-list' }, ...waiting.map((id) =>
-        h('div', { class: 'bring-card closed' }, ...about(id,
-          h('span', { class: 'bring-how' }, isAugmentOpen(profile, id) ? 'Not built yet.' : howToOpen(id, (of) => isMapOpen(profile, of))))))),
+        h('div', { class: 'bring-card closed' }, ...about(id, h('span', { class: 'bring-how' }, how(id)))))),
     ],
   };
 }

@@ -1,4 +1,4 @@
-import { AUGMENT_IDS, levelAtTier, PART_OF, SWITCH_SHARE, type AugmentId } from '../../data/augments';
+import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, SWITCH_SHARE, type AugmentId } from '../../data/augments';
 import { PARTS, type PartId } from '../../data/parts';
 import { pick } from '../../util';
 import type { Game } from '../state';
@@ -44,6 +44,10 @@ export function fitAugment(g: Game, id: AugmentId): boolean {
   return true;
 }
 
-/** Whether a part is good enough for an augment and has none, although the driver could choose one for free. */
+/** Whether a choice makes this one stronger than the rig has it without. The map can lend it, and that is as strong as at tier 3. */
+export const isWorthChoosing = (g: Game, id: AugmentId): boolean =>
+  offerOf(g, id)?.kind === 'sale' && levelAtTier(g.upgrades[PART_OF[id]]) > (LENT_ON[g.boss.kind].includes(id) ? 1 : 0);
+
+/** Whether a part has no augment, although a free choice would bring the driver something. */
 export const hasFreeChoice = (g: Game, part: PartId): boolean =>
-  g.augments !== null && g.augments.fitted[part] === undefined && AUGMENT_IDS.some((id) => PART_OF[id] === part && offerOf(g, id)?.kind === 'sale');
+  g.augments !== null && g.augments.fitted[part] === undefined && AUGMENT_IDS.some((id) => PART_OF[id] === part && isWorthChoosing(g, id));
