@@ -52,7 +52,7 @@ function escape(g: Game, level: ActiveLevel): boolean {
 export const LIVING_RULES: AugmentRules<LivingState> = {
   name: 'Living hull',
   blurb: 'Ore that you dig up repairs the hull.',
-  levels: ['Each ore repairs 1 hull', 'Each ore repairs 3 hull', 'Once in each trip, a smaller rig escapes the wreck, but not in the chamber of a boss'],
+  levels: ['Each ore repairs 1 hull', 'Each ore repairs 3 hull', 'Once in each trip, a smaller rig escapes the wreck'],
   built: 3,
   start: () => ({ escaped: false }),
   read(value) {
