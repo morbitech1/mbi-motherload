@@ -1,13 +1,84 @@
-import { NO_STATE, type AugmentRules } from './rules';
+import type { ActiveLevel } from '../../data/augments';
+import { maxFuel, type Game } from '../state';
+import { stateOf } from './level';
+import type { AugmentRules } from './rules';
 
-/** What happens that the player can see or hear. */
-export type PipelineCue = never;
-export type PipelineState = null;
+export const PIPELINE = {
+  /** How far the line reaches from its end, in tiles. At tier 6 it also reaches everything above the deepest outpost. */
+  tiles: { 1: 10, 2: 25, 3: 25 },
+  /** The share of the tank that it fills in a second. */
+  fill: 0.25,
+  /** The line lets go this much further away than where it takes hold, or a rig at the edge would hear it again and again. */
+  slack: 0.5,
+  /** The player hears that the tank is full again if it had less than this share. */
+  low: 0.9,
+} as const;
+
+export type PipelineCue =
+  /** The line has the rig now. */
+  | { readonly kind: 'linked' }
+  /** The rig has left it. */
+  | { readonly kind: 'left' }
+  /** The tank is full again. */
+  | { readonly kind: 'full' };
+
+export interface PipelineState {
+  isLinked: boolean;
+  /** Whether the tank was low since it was full the last time. */
+  wasLow: boolean;
+}
+
+/** Where a line begins: at an outpost, or in town, which is as wide as the map. */
+export interface LineEnd { readonly x: number; readonly y: number; readonly isTown: boolean }
+
+/** Town, and the middle of each outpost. */
+export const lineEnds = (g: Game): readonly LineEnd[] =>
+  [{ x: g.rig.x, y: 0, isTown: true }, ...g.outposts.map((o) => ({ x: o.x + 0.5, y: o.row + 0.5, isTown: false }))];
+
+/** The row of the lowest outpost, or of the town if there is none. */
+export const lowestEnd = (g: Game): LineEnd => lineEnds(g).reduce((lowest, end) => (end.y > lowest.y ? end : lowest));
+
+const tilesTo = ({ rig }: Game, { x, y, isTown }: LineEnd): number => (isTown ? Math.max(0, rig.y) : Math.hypot(rig.x - x, rig.y - y));
+
+/** The end that is closest to the rig. */
+export const closestEnd = (g: Game): LineEnd => lineEnds(g).reduce((best, end) => (tilesTo(g, end) < tilesTo(g, best) ? end : best));
+
+/** How many tiles the rig is outside of what the line reaches. Inside, it is 0. */
+function tilesOutside(g: Game, level: ActiveLevel): number {
+  const outside = Math.max(0, tilesTo(g, closestEnd(g)) - PIPELINE.tiles[level]);
+  // The rig can stand on the floor of the outpost, a bit lower than the middle of it.
+  return level === 3 ? Math.min(outside, Math.max(0, g.rig.y - lowestEnd(g).y - 0.5)) : outside;
+}
+
+export const isInReach = (g: Game, level: ActiveLevel): boolean => tilesOutside(g, level) === 0;
+
+function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {
+  const { rig } = g;
+  const s = stateOf(g, 'pipeline');
+  const outside = tilesOutside(g, level);
+  const isLinked = outside <= (s.isLinked ? PIPELINE.slack : 0);
+  if (isLinked !== s.isLinked) {
+    s.isLinked = isLinked;
+    g.events.push({ kind: 'augment', id: 'pipeline', cue: { kind: isLinked ? 'linked' : 'left' } });
+  }
+  const full = maxFuel(g);
+  if (rig.fuel < full * PIPELINE.low) s.wasLow = true;
+  if (outside > 0) return;
+  rig.fuel = Math.min(full, rig.fuel + full * PIPELINE.fill * dt);
+  if (rig.fuel < full || !s.wasLow) return;
+  s.wasLow = false;
+  g.events.push({ kind: 'augment', id: 'pipeline', cue: { kind: 'full' } });
+}
 
 export const PIPELINE_RULES: AugmentRules<PipelineState> = {
-  ...NO_STATE,
   name: 'Pipeline',
-  blurb: 'Your outposts fill the tank from a distance.',
-  levels: ['Within 10 tiles of an outpost', 'Within 25 tiles of an outpost', 'Anywhere above your deepest outpost'],
-  built: 0,
+  blurb: 'A line from town and from each outpost fills your tank through solid ground. The fuel is free.',
+  levels: ['Within 10 tiles of an outpost or of town', 'Within 25 tiles of an outpost or of town', 'Anywhere above your deepest outpost'],
+  built: 3,
+  start: () => ({ isLinked: false, wasLow: false }),
+  read(value) {
+    if (typeof value !== 'object' || value === null || !('isLinked' in value) || !('wasLow' in value)) throw new Error('the line has no state');
+    return { isLinked: value.isLinked === true, wasLow: value.wasLow === true };
+  },
+  step,
 };
