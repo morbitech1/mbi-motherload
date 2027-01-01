@@ -46,8 +46,8 @@ describe('the shield', () => {
 
   it('works together with the permanent upgrade against damage', () => {
     const armor = PERKS.armor.levels.length;
-    expect(taken(30, 0, 'keeper', armor)).toBeCloseTo((30 / 0.34) * 0.6, 6);
-    expect(taken(30, 6, 'keeper', armor)).toBeCloseTo((30 / 3.4) * 0.6, 6);
+    expect(taken(30, 0, 'keeper', armor)).toBeCloseTo((30 / 0.34) * 0.45, 6);
+    expect(taken(30, 6, 'keeper', armor)).toBeCloseTo((30 / 3.4) * 0.45, 6);
   });
 
   it('lets no hit end a run with a whole hull of tier 4, however hard the boss hits', () => {

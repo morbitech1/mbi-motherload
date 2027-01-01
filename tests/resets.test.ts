@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BURN, WORLD } from '../src/config';
+import { FOR_ECHOES } from '../src/data/augments';
+import { BOSS_KINDS, bossPay, ROUNDS } from '../src/data/bosses';
 import { betterEchoes, ECHO, echoesAt } from '../src/data/echoes';
 import { OUTPOST } from '../src/data/outposts';
 import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
@@ -209,12 +211,31 @@ describe('permanent upgrades', () => {
     expect(loadProfile(store).echoes).toBe(3);
   });
 
-  it('start cheap, and take several long runs to complete', () => {
+  it('start cheap, so the first run that ends already helps', () => {
     const firsts = PERK_IDS.filter((id) => id !== 'kit').map((id) => PERKS[id].levels[0]?.price);
-    expect(firsts).toEqual([5, 6, 4, 4, 6]);
-    expect(PERKS.kit.levels.map((level) => level.price)).toEqual([25]);
-    // The best scripted run brings about 1,500.
-    expect(PERK_IDS.flatMap((id) => PERKS[id].levels).reduce((sum, level) => sum + level.price, 0)).toBe(5_008);
+    expect(firsts).toEqual([12, 12, 8, 8, 12]);
+    expect(PERKS.kit.levels.map((level) => level.price)).toEqual([40, 300, 900]);
+  });
+
+  it('are full, next to all augments, only after more than 80% of the wins in the game', () => {
+    const price = PERK_IDS.flatMap((id) => PERKS[id].levels).reduce((sum, level) => sum + level.price, 0) + FOR_ECHOES.reduce((sum, own) => sum + own.price, 0);
+    // A driver who beats every boss at one strength before the next, and finds so many more echoes in each of these runs.
+    const pays = Array.from({ length: ROUNDS }, (_, strength) => BOSS_KINDS.map((kind) => bossPay(kind, strength))).flat();
+    const winsFor = (found: number): number => { let sum = 0; return pays.findIndex((pay) => { sum += pay + found; return sum >= price; }) + 1; };
+    expect(pays).toHaveLength(20);
+    expect(winsFor(700)).toBe(17);
+    expect(winsFor(850)).toBeGreaterThanOrEqual(16);
+    // Who fights as soon as every part has tier 5 finds about 110, and still has something to buy after the last one.
+    expect(winsFor(110)).toBe(0);
+  });
+
+  it('keep what the first five levels did when there were no more of them', () => {
+    const values = Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.slice(0, 5).map(({ value }) => value)]));
+    expect(values).toMatchObject({
+      jobs: [0.2, 0.4, 0.6, 0.8, 1], dig: [0.1, 0.2, 0.3, 0.4, 0.5], fuel: [0.07, 0.14, 0.21, 0.28, 0.35],
+      armor: [0.08, 0.16, 0.24, 0.32, 0.4], price: [0.08, 0.16, 0.24, 0.32, 0.4],
+    });
+    for (const id of PERK_IDS) expect(PERKS[id].levels, id).toHaveLength(id === 'kit' ? 3 : 8);
   });
 
   it('get dearer and better with every level', () => {
@@ -230,7 +251,7 @@ describe('permanent upgrades', () => {
   it('survive a damaged profile as far as possible', () => {
     const store = makeStore();
     store.data.set('gravelheart.profile', '{"echoes":-4,"perks":{"fuel":99,"dig":"x"},"runsEnded":2,"endedSeeds":"x"}');
-    expect(loadProfile(store)).toMatchObject({ echoes: 0, perks: { ...NO_PERKS, fuel: 5 }, runsEnded: 2, endedSeeds: [] });
+    expect(loadProfile(store)).toMatchObject({ echoes: 0, perks: { ...NO_PERKS, fuel: 8 }, runsEnded: 2, endedSeeds: [] });
     store.data.set('gravelheart.profile', '{broken');
     expect(loadProfile(store).echoes).toBe(0);
   });
@@ -248,6 +269,20 @@ describe('permanent upgrades', () => {
     putInCell(g, 10, 200);
     expect(useItem(g, 'outpost')).toBe(true);
     expect(itemPrice(g, 'outpost')).toBeNull();
+  });
+
+  it('add a slingshot and a recall line to the kit, and no fuel', () => {
+    const held = (level: number): object => Object.fromEntries(Object.entries(withPerk('kit', level).items).filter(([, count]) => count > 0));
+    expect([0, 1, 2, 3].map(held)).toEqual([{}, { outpost: 1 }, { outpost: 1, slingshot: 1 }, { outpost: 1, slingshot: 1, recall: 1 }]);
+    expect(PERKS.kit.levels.map(({ value }) => PERKS.kit.describe(value))).toEqual([
+      'Start with an outpost kit', 'Start with an outpost kit and a slingshot', 'Start with an outpost kit, a slingshot, and a recall line',
+    ]);
+    // More levels do not make more kits, so the next one in the store costs as much as the first.
+    expect(itemPrice(withPerk('kit', 3), 'outpost')).toBeNull();
+    const g = withPerk('kit', 3);
+    putInCell(g, 10, 40);
+    expect(useItem(g, 'outpost')).toBe(true);
+    expect(itemPrice(g, 'outpost')).toBe(OUTPOST.prices[0]);
   });
 
   it('raise what every kind of job pays', () => {

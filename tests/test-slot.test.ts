@@ -98,7 +98,7 @@ describe('a test save on its own page', () => {
     await open(code);
     button('perks').click();
     button('perk-jobs').click();
-    expect(loadProfile(slot)).toMatchObject({ echoes: 45, perks: { jobs: 1 } });
+    expect(loadProfile(slot)).toMatchObject({ echoes: 38, perks: { jobs: 1 } });
     button('close').click();
     button('continue').click();
     const g = currentGame();
@@ -106,7 +106,7 @@ describe('a test save on its own page', () => {
     play(1);
     hurtKeeper(g, keeperOf(g), 1e6);
     play(1);
-    expect(loadProfile(slot)).toMatchObject({ echoes: 45 + 6 + 500, bossesBeaten: 1, endedSeeds: [42] });
+    expect(loadProfile(slot)).toMatchObject({ echoes: 38 + 6 + 500, bossesBeaten: 1, endedSeeds: [42] });
     play(8);
     expect(menuTitle()).toBe('Under the crystal');
     await open(code);

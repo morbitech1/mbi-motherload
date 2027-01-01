@@ -296,7 +296,7 @@ A lot more.
     expect(it.place.endsWith(` ${WITHOUT}`)).toBe(true);
     const save = await saveIn(it);
     expect(save.run).toBeNull();
-    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 35, runsEnded: 3, perks: { armor: 1 } });
+    expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 31, runsEnded: 3, perks: { armor: 1 } });
     if (isPractice) button('leave').click();
   });
 

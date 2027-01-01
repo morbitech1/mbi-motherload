@@ -63,7 +63,7 @@ const FIRST = [
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Put it into the shield. Whatever is down there hits hard, and behind a thin one that is a real fight.' },
   { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. The first one hurts it the most. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
-  { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for upgrades that last.' },
+  { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for augments and for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
   { id: 'doneSurvey', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'survey' }, text: 'Every marker is read. The map of this moon is finished, apart from the part that moves.' },
@@ -101,7 +101,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   d320: bellwether('1,600 meters. Bonus sent. Quill has stopped typing and is listening to your microphone. I have never seen them sit this still.'),
   d400: quill('I can count them now. Three notes. The Keeper was alone, and I slept through most of it. Here is an advance from head office. Put it into the shield first. Behind a thin one, a falling bell takes a third of your hull, or more.'),
   d470: quill('They hang too high for your drill. Wait under one and it drops on you. Step aside, land on it, and drill. Tuning forks bring one down too. A white one is about to sing. Fall on its crown with my ballast and it comes down under you. Break all three and this run ends. It pays more echoes, so spend your cash first.'),
-  echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. One of the buyers wrote to say thank you. We framed it.'),
   doneSurvey: bellwether('Every marker is read. Quill is coloring in the map. They have run out of gray.'),
@@ -135,7 +135,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   d320: bellwether('1,600 meters. Bonus sent. The hum is gone from your microphone. Now it is more of a chewing.'),
   d400: quill('It moves when you dig, and it stops when you stop. So it hears you. Here is an advance from head office. Put it into the drill and the shield.'),
   d470: quill('It is blind, and your lamp shows only 3 tiles. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open, unless it came for a charge. Drill it then. A charge does a fifth more in there. If you are quiet for too long, it goes for your engine. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
-  echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
   doneSurvey: bellwether('Every marker is read. The map office has asked for a bigger wall.'),
@@ -178,7 +178,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   d320: bellwether('1,600 meters. Bonus sent. The surveyors have quit. They left us the tape.'),
   d400: quill('I hear stone on stone, and then a long pause. Here is an advance from head office. Put it into the shield first, and then the engine. Behind a thin one, a bite takes nearly half of your hull, or more.'),
   d470: quill('The left and the right wall down there are jaws, and they close on you. One tooth is missing. White light falls through there, and it is the only safe place. In most bites, one tooth is cracked and shines orange, and arrows in its light run to it. Use Short cut to break it when that jaw is close, and hold toward the hinge behind it to drill. Break both jaws and this run ends. It pays more echoes, so spend your cash first.'),
-  echo: unknown('...it bit that one off. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  echo: unknown('...it bit that one off. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it is chewing. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers have moved closer, to save us the trouble.'),
   doneSurvey: bellwether('Every marker is read. The map office got its bigger wall. It is full.'),
@@ -214,7 +214,7 @@ const UNDERSTUDY: Readonly<Record<MessageId, Line>> = {
   d320: bellwether('1,600 meters. Bonus sent. The stone that the surveyors dropped has come back up. It is the same stone. It has their names on it.'),
   d400: quill('The stone built my rig because I stayed too long. This time it did not wait. It is building yours. Here is an advance from head office. Put it into the shield first, or every hit costs you a lot more.'),
   d470: quill('It hangs from the ceiling, right above you. Nothing hurts it until it lies on its back. Turn over with Q or the second round button, and slam into its claws in the air. Or let it land on a charge that you left. Then drill until it rattles. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
-  echo: unknown('...that one is ours. And yours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy upgrades that last.'),
+  echo: unknown('...that one is ours. And yours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it is trying out your drill. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
   doneDelivery: bellwether('No more deliveries. The buyers in the other town pay in salt.'),
   doneSurvey: bellwether('Every marker is read. The map office has drawn it twice, once the wrong way up. Both are right.'),
@@ -242,7 +242,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   d195: bellwether('Magma below. Steer around it, or bring a good shield and a thick hull. Bonus sent.'),
   d320: bellwether('1,600 meters. Bonus sent. The record was yours already.'),
   d400: quill('That hum again. My coffee makes rings before I even hear it. Here is the advance from head office. Put it into the shield, unless you want a real fight.'),
-  echo: unknown('...another one. Keep it. When this run is over, echoes buy upgrades that last.'),
+  echo: unknown('...another one. Keep it. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
   doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
   doneSurvey: bellwether('Every marker is read. The map goes in the drawer with the others.'),
@@ -410,7 +410,7 @@ const FIRST_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {
   },
 };
 
-const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}The Works has an augment for every part of your rig, from tier 3 on.`);
+const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}From tier 3 of a part on, the Works puts an augment on it. Echoes and bosses open more of them.`);
 
 /** The same for every meeting after that. */
 const LATER_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {

@@ -1,4 +1,4 @@
-import { AUGMENT_IDS, OPENED_BY, openedByWin, type AugmentId } from '../data/augments';
+import { FOR_ECHOES, openedByWin, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, BOSS_NAMES } from '../data/bosses';
 import { STONE_FINISH } from '../data/finish';
 import { PERK_IDS, PERKS, type PerkId } from '../data/perks';
@@ -43,8 +43,8 @@ function augmentRow(id: AugmentId, more: string, end: HTMLElement): HTMLElement 
 function augmentsForSale(k: PerkHooks, profile: Profile): readonly HTMLElement[] {
   return [
     h('h3', {}, 'Augments'),
-    h('p', { class: 'dim' }, 'An augment changes how a part of your rig works. You bring one along to each new run, and choose others in the Works. Echoes open these two for good.'),
-    h('div', { class: 'tiers' }, ...AUGMENT_IDS.filter((id) => OPENED_BY[id].by === 'echoes').map((id) => {
+    h('p', { class: 'dim' }, 'An augment changes how a part of your rig works. You bring one along to each new run, and choose others in the Works. Echoes open these for good. Bosses open others.'),
+    h('div', { class: 'tiers' }, ...FOR_ECHOES.map(({ id }) => {
       const price = augmentPrice(profile, id);
       return augmentRow(id, `For the ${partName(id)}. Tier 3: ${rulesOf(id).levels[0]}`,
         price === null ? h('span', { class: 'good' }, 'Open')
