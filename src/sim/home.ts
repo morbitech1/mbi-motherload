@@ -110,7 +110,7 @@ interface WayHome {
 /**
  * The open way to the surface or to an outpost. One behind solid ground does not count. A Rocket that goes through ground does
  * not follow an open way to town. It launches from the ground, so for a rig in the air, the launch counts from down there. If the
- * open way from here takes less than that, the driver has to fly up by hand. During a launch, this is what is left after a stop.
+ * open way from here takes less than that, this is for the way up by hand. During a launch, it is what is left after a stop.
  */
 function wayHome(g: Game): WayHome {
   const { rig, world } = g;
@@ -136,8 +136,10 @@ function wayHome(g: Game): WayHome {
   if (!below || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
   // A driver who waits for the ground launches there. Through ground, that always takes more than flying up from here. Below tier 6,
   // a launch follows the open way. A long drop makes that longer, but the Rocket loses nothing in bends, so it can also take less.
-  const fromBelow = through ? Infinity : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], true) * saved;
-  return { liters: byHand * saved, news: byHand * saved < fromBelow && rig.fuel < fromBelow * LAUNCH_SLACK ? 'flyUp' : 'turnBack' };
+  const fromBelow = (through ? byRocket : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], true)) * saved;
+  const hasToFlyUp = byHand * saved < fromBelow && rig.fuel < fromBelow * LAUNCH_SLACK;
+  // If the fuel is enough for both, only the launch through ground still is when the rig has landed.
+  return { liters: byHand * saved, news: hasToFlyUp ? 'flyUp' : through ? 'launch' : 'turnBack' };
 }
 
 /** Liters that a good flight home takes. This searches the map, so do not call it in every step. */
@@ -193,7 +195,7 @@ export class FuelWatch {
     this.at = { x, y };
     // Who heard not to stop hears nothing else until the launch is over. The start of one burns a bit more than its share, and that would
     // bring the opposite word a moment later.
-    if (this.told === 'flyOn' && launchToTown(g)) { this.homeward = true; return null; }
+    if (this.told === 'flyOn' && launchToTown(g)) return null;
     const isLaunch = back === 'launch';
     const moved = Math.hypot(x - at.x, y - at.y) > MOVES;
     if (before > 0 && isLaunch) {
