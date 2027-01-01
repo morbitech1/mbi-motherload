@@ -18,14 +18,14 @@ export interface Perk {
 
 const percent = (v: number): string => `${Math.round(v * 100)}%`;
 
-/** What a driver has from the start, one thing more with each level of this upgrade. None of it is fuel, which would take a new rig down to the echoes. */
+/** What a driver has from the start, one thing more with each level of this upgrade. None of it is fuel, which would take every new rig down to the echoes. */
 const KIT: readonly { readonly item: ItemId; readonly text: string }[] = [
   { item: 'outpost', text: 'an outpost kit' }, { item: 'slingshot', text: 'a slingshot' }, { item: 'recall', text: 'a recall line' },
 ];
 
 /** The prices of eight levels. */
 const COMMON = [12, 35, 100, 280, 650, 1_100, 1_550, 1_900] as const;
-/** For the two that only help a driver to stay alive. */
+/** For the two that earn nothing by themselves. */
 const LOWER = [8, 25, 75, 220, 500, 850, 1_250, 1_550] as const;
 const levels = (prices: readonly number[], values: readonly number[]): readonly PerkLevel[] =>
   prices.map((price, i) => ({ price, value: pick(values, i) }));
@@ -38,7 +38,7 @@ const levels = (prices: readonly number[], values: readonly number[]): readonly 
 export const PERKS: Readonly<Record<PerkId, Perk>> = {
   jobs: { name: 'Good references', describe: (v) => `Jobs pay ${percent(v)} more`, levels: levels(COMMON, [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6]) },
   dig: { name: 'Practiced hands', describe: (v) => `Dig ${percent(v)} faster`, levels: levels(COMMON, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) },
-  fuel: { name: 'Light touch', describe: (v) => `Burn ${percent(v)} less fuel`, levels: levels(LOWER, [0.07, 0.14, 0.21, 0.28, 0.35, 0.38, 0.42, 0.45]) },
+  fuel: { name: 'Light touch', describe: (v) => `Burn ${percent(v)} less fuel`, levels: levels(LOWER, [0.07, 0.14, 0.21, 0.28, 0.35, 0.4, 0.45, 0.5]) },
   armor: { name: 'Steady nerves', describe: (v) => `Take ${percent(v)} less damage`, levels: levels(LOWER, [0.08, 0.16, 0.24, 0.32, 0.4, 0.45, 0.5, 0.55]) },
   price: { name: 'Good name', describe: (v) => `Sell ore for ${percent(v)} more`, levels: levels(COMMON, [0.08, 0.16, 0.24, 0.32, 0.4, 0.5, 0.6, 0.7]) },
   kit: {

@@ -384,7 +384,7 @@ describe('permanent upgrades', () => {
     const row = (name: string): string => [...document.querySelectorAll('.tier')].find((r) => r.textContent?.includes(name))?.textContent ?? '';
     expect(row('Good references')).toBe('Good referencesNow: Jobs pay 40% more. Next: Jobs pay 60% more.2 of 8100 echoes');
     expect(row('Practiced hands')).toBe('Practiced handsNext: Dig 10% faster.0 of 812 echoes');
-    expect(row('Light touch')).toBe('Light touchNow: Burn 45% less fuel.8 of 8Complete');
+    expect(row('Light touch')).toBe('Light touchNow: Burn 50% less fuel.8 of 8Complete');
   });
 
   it('stay on the title when every echo is spent', () => {

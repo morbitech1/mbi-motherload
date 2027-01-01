@@ -1503,6 +1503,7 @@ describe('an old save', () => {
   it.each([
     ['echoes', { echoes: 3, perks: {} }, ['echo', 'runEnded', 'lost']],
     ['an upgrade that took the last echo', { echoes: 0, perks: { fuel: 2 } }, ['echo', 'runEnded', 'lost']],
+    ['an augment that took the last echo', { echoes: 0, perks: {}, boughtAugments: ['living'] }, ['echo', 'runEnded', 'lost']],
     ['neither', { echoes: 0, perks: {} }, ['lost']],
   ])('comes with a profile whose ended runs prove a little more, with %s', (_, kept, earlier) => {
     const store = makeStore();

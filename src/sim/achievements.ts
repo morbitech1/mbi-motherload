@@ -105,8 +105,8 @@ export function watchGame(store: SaveStore, g: Game, page: string): { readonly w
     relicsFound: new Set(profile.relicsFound),
     runsEnded: profile.runsEnded,
     hasWon: profile.bossesBeaten > 0,
-    // Every echo in the profile is either still there or spent on an upgrade.
-    keptEchoes: profile.echoes > 0 || PERK_IDS.some((id) => profile.perks[id] > 0),
+    // Every echo in the profile is still there, or spent on an upgrade or an augment.
+    keptEchoes: profile.echoes > 0 || PERK_IDS.some((id) => profile.perks[id] > 0) || profile.boughtAugments.length > 0,
     page, over: false,
   };
   return { watch, earlier: unlock(store, g, watch, NO_NEWS, false) };

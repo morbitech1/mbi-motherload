@@ -410,7 +410,7 @@ const FIRST_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {
   },
 };
 
-const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}From tier 3 of a part on, the Works puts an augment on it. Echoes and bosses open more of them.`);
+const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}The Works puts an augment on a part from tier 3 on. Echoes and bosses open more of them.`);
 
 /** The same for every meeting after that. */
 const LATER_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {

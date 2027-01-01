@@ -303,7 +303,7 @@ describe('the slot for test saves', () => {
     const store: SaveStore = testStore(device);
     for (const key of ['zoom', 'joypad', 'steering']) expect(store.getItem(`gravelheart.${key}`)).toBe(key);
     for (const key of ['save', 'profile', 'page', 'win', 'left']) expect(store.getItem(`gravelheart.${key}`)).toBeNull();
-    saveProfile(store, { ...loadProfile(store), echoes: 5 });
+    saveProfile(store, { ...loadProfile(store), echoes: 12 });
     expect(buyPerk(store, 'jobs')).toBe(true);
     store.setItem('gravelheart.joypad', 'right');
     expect(store.getItem('gravelheart.joypad')).toBe('right');

@@ -72,14 +72,18 @@ describe('echoes', () => {
     expect(g.echoes).toBe(0);
   });
 
-  it('lie too deep for a new rig that never turns back, even with every upgrade', () => {
-    const levels = Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.length]));
-    const g = createGame(1, { ...NO_PERKS, ...levels });
-    g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
-    run(g, 200, { down: true });
-    expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
-    expect(g.deepestRow).toBeGreaterThan(60);
-    expect(g.deepestRow).toBeLessThan(ECHO.firstRow);
+  it('begin about where a new rig with every upgrade runs dry, so wrecking new rigs earns next to nothing', () => {
+    const dive = (levels: Readonly<Record<string, number>>): number => {
+      const g = createGame(1, { ...NO_PERKS, ...levels });
+      g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
+      run(g, 200, { down: true });
+      expect(g.status).toEqual({ kind: 'wrecked', cause: 'fuel' });
+      return g.deepestRow;
+    };
+    expect(dive({})).toBeLessThan(ECHO.firstRow / 2);
+    const all = dive(Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.length])));
+    expect(all).toBeGreaterThan(60);
+    expect(all).toBeLessThan(ECHO.firstRow + 6);
   });
 
   it('are spread over the whole map below that in every world, and a tremor never adds any', () => {
@@ -229,13 +233,12 @@ describe('permanent upgrades', () => {
     expect(winsFor(110)).toBe(0);
   });
 
-  it('keep what the first five levels did when there were no more of them', () => {
-    const values = Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.slice(0, 5).map(({ value }) => value)]));
-    expect(values).toMatchObject({
-      jobs: [0.2, 0.4, 0.6, 0.8, 1], dig: [0.1, 0.2, 0.3, 0.4, 0.5], fuel: [0.07, 0.14, 0.21, 0.28, 0.35],
-      armor: [0.08, 0.16, 0.24, 0.32, 0.4], price: [0.08, 0.16, 0.24, 0.32, 0.4],
+  it('keep what the first five levels did when there were no more of them, and go on from there', () => {
+    expect(Object.fromEntries(PERK_IDS.map((id) => [id, PERKS[id].levels.map(({ value }) => value)]))).toEqual({
+      jobs: [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6], dig: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+      fuel: [0.07, 0.14, 0.21, 0.28, 0.35, 0.4, 0.45, 0.5], armor: [0.08, 0.16, 0.24, 0.32, 0.4, 0.45, 0.5, 0.55],
+      price: [0.08, 0.16, 0.24, 0.32, 0.4, 0.5, 0.6, 0.7], kit: [1, 2, 3],
     });
-    for (const id of PERK_IDS) expect(PERKS[id].levels, id).toHaveLength(id === 'kit' ? 3 : 8);
   });
 
   it('get dearer and better with every level', () => {
@@ -256,8 +259,8 @@ describe('permanent upgrades', () => {
     expect(loadProfile(store).echoes).toBe(0);
   });
 
-  it('give a new run an outpost kit on top of those in the store', () => {
-    const g = withPerk('kit', 1);
+  it.each([1, 3])('give a new run one outpost kit on top of those in the store at level %i, and the store asks as much for each as without it', (level) => {
+    const g = withPerk('kit', level);
     expect(g.items.outpost).toBe(1);
     g.cash = 1e9;
     OUTPOST.prices.forEach((price, i) => {
@@ -277,12 +280,6 @@ describe('permanent upgrades', () => {
     expect(PERKS.kit.levels.map(({ value }) => PERKS.kit.describe(value))).toEqual([
       'Start with an outpost kit', 'Start with an outpost kit and a slingshot', 'Start with an outpost kit, a slingshot, and a recall line',
     ]);
-    // More levels do not make more kits, so the next one in the store costs as much as the first.
-    expect(itemPrice(withPerk('kit', 3), 'outpost')).toBeNull();
-    const g = withPerk('kit', 3);
-    putInCell(g, 10, 40);
-    expect(useItem(g, 'outpost')).toBe(true);
-    expect(itemPrice(g, 'outpost')).toBe(OUTPOST.prices[0]);
   });
 
   it('raise what every kind of job pays', () => {

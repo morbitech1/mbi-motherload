@@ -83,7 +83,7 @@ export function perksView(k: PerkHooks): MenuView {
     title: 'Permanent upgrades', className: 'large', onClose: k.close,
     body: [
       h('p', { class: 'balance' }, 'You have ', h('strong', {}, formatEchoes(profile.echoes))),
-      h('p', { class: 'dim' }, 'These count in every run you start from now on. You get echoes by digging and by beating a boss, and you keep them when a run ends.'),
+      h('p', { class: 'dim' }, 'These count in every run you start from now on. You get echoes by digging and by beating a boss, and you keep them when a run ends. They also open augments, further down.'),
       h('div', { class: 'tiers' }, ...PERK_IDS.map((id) => perkRow(k, profile, id))),
       ...augmentsForSale(k, profile),
       ...wonList(k, profile),

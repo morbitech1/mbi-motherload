@@ -29,7 +29,7 @@ export type Opening =
 /**
  * The six for echoes cost 5,000 in all. That is what one win over each boss at the first strength pays, so a driver who has
  * beaten all five has all 14 augments, unless the echoes went into permanent upgrades. Each win about pays for the next one.
- * A first run brings about 85 to 130 echoes by the time that all parts have tier 5, so the first one opens before the first win.
+ * A first run brings about 85 to 180 echoes by the time that all parts have tier 5, so the first one opens about then, before the first win.
  */
 export const OPENED_BY: Readonly<Record<AugmentId, Opening>> = {
   saw: { by: 'start' }, cut: { by: 'boss', boss: 'listener' },
