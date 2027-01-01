@@ -448,6 +448,20 @@ describe('what the Rocket costs', () => {
     expect(used(25) - short).toBeLessThan((short / 90) * 25 * 1.2);
   });
 
+  it('takes a way that leads down to its end, also with Up held, and that is no push', () => {
+    for (const keys of [{}, { up: true }]) {
+      const g = pilot(5, { top: 40 });
+      for (let x = X; x <= X + 8; x++) setCell(g.world, x, x <= X + 4 ? 40 : 65, CELL.empty);
+      openRows(g, 40, 66, X + 4);
+      openRows(g, 0, 66, X + 8);
+      launch(g);
+      until(g, () => g.rig.y > 60 && g.rig.x > X + 5, keys);
+      expect(flightOf(g)?.off).toBe(0);
+      flyOn(g, keys);
+      expect(g.rig.y).toBeLessThan(0);
+    }
+  });
+
   it('is less with the permanent upgrade for fuel', () => {
     const used = (level: number): number => {
       const g = pilot(5, { top: 0 });

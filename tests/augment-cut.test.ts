@@ -390,8 +390,8 @@ describe('Short cut at tier 6', () => {
     };
     expect(tiles(() => {})).toBe(6);
     expect(tiles((g) => { withAugment(g, 'rocket', 6); })).toBeGreaterThan(8);
-    // The line of this outpost does not reach the rig, but the way home.
-    expect(tiles((g) => { withAugment(g, 'pipeline', 3).outposts.push({ x: X - 9, row: Y + 30 }); })).toBeGreaterThan(8);
+    // The line begins far above the rig, on its way home.
+    expect(tiles((g) => { withAugment(g, 'pipeline', 6).outposts.push({ x: X - 9, row: Y - 50 }); })).toBeGreaterThan(8);
   });
 
   it('goes on when it goes up, because that makes the way home shorter', () => {

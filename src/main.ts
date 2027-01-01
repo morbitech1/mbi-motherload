@@ -90,7 +90,7 @@ const WRECK_TEXT: Readonly<Record<WreckCause, string>> = {
 const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   turnBack: 'Turn back now. The way home needs this fuel.',
   launch: 'Turn back now with the Rocket. The way home needs this fuel.',
-  outpost: 'Turn back to your outpost now. The Rocket needs more fuel to reach town.',
+  outpost: 'Turn back to your outpost now. The Rocket may need more fuel to reach town.',
   low: 'Fuel is low. An empty tank below ground ends the run.',
 };
 

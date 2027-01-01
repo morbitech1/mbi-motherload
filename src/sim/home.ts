@@ -3,7 +3,7 @@ import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
 import { pullsPerSecond } from './augments/magnet';
 import { lineOf, type Line } from './augments/pipeline';
-import { fliesToTown, ROCKET, wayThroughGround, type Spot } from './augments/rocket';
+import { fliesToTown, isOnFlightToTown, ROCKET, wayThroughGround, type Spot } from './augments/rocket';
 import { isOwnTurn, turnLeft } from './flip';
 import { isOutpostCell } from './outposts';
 import { climbSpeed, driveSpeed, soilSeconds } from './rig';
@@ -25,10 +25,7 @@ function rowsUp({ rig }: Game, line: Line | null): number {
 /** The heaviest ore that this row can have. */
 const heaviestAt = (row: number): number => ORES.findLastIndex(({ rows: [first, , last] }) => row >= first && row <= last);
 
-/**
- * Liters that the Rocket burns on its way to town through ground. The ore on that way and what the Magnet pulls in make it
- * heavier. It flies past the line of an outpost too fast to fill up, so only a line that goes on up to town ends the count.
- */
+/** Liters that the Rocket burns on its way to town through ground. The ore on that way and what the Magnet pulls in make it heavier. */
 function fuelThroughGround(g: Game, way: readonly Spot[], line: Line | null): number {
   const cargo = [...g.cargo];
   const loaded: Game = { ...g, cargo };
@@ -49,7 +46,7 @@ function fuelThroughGround(g: Game, way: readonly Spot[], line: Line | null): nu
       if (y === toY) x += Math.sign(toX - x);
       else y -= 1;
       if (y < 0) return liters;
-      if (line?.isToTown && fillsIn(line, x, y)) return liters + line.tiles * row;
+      if (line && fillsIn(line, x, y)) return liters + line.tiles * row;
       const tile = tileOf(getCell(g.world, x, y));
       if (tile.kind === 'ore') take(tile.index);
       for (pulls += pullsPerRow; pulls >= 1; pulls -= 1) take(heaviestAt(y));
@@ -62,17 +59,23 @@ interface WayHome {
   readonly liters: number;
   /** What to say when the fuel is only just enough for it. */
   readonly news: FuelNews;
+  /** The Rocket flies to town now, and the fuel is enough for the rest of that. */
+  readonly isFlown: boolean;
 }
+
+/** A launch burns at most this many times its count, give or take a tenth of a liter. */
+const LAUNCH_SLACK = 1.1;
 
 /**
  * The open way to the surface or to an outpost. One behind solid ground does not count. A Rocket that goes through ground
- * does not follow an open way to town. Where the Pipeline fills the tank, the way is over, but as many rows as the line
- * reaches still count. So the warning hardly ever comes later than for the whole way to the end of the line.
+ * does not follow an open way to town. Where a line begins that fills the tank from there up to town, the way is over, but as
+ * many rows as it reaches still count. The line of an outpost that the rig only passes may not fill enough, so it ends nothing.
  */
 function wayHome(g: Game): WayHome {
   const { x, y } = g.rig;
-  const line = lineOf(g);
-  if (y <= 0 || line?.fills(x, y)) return { liters: 0, news: 'turnBack' };
+  const ownLine = lineOf(g);
+  if (y <= 0 || ownLine?.fills(x, y)) return { liters: 0, news: 'turnBack', isFlown: false };
+  const line = ownLine?.isToTown ? ownLine : null;
   const row = litersPerRow(g);
   const prices = {
     row, across: litersAcross(g), bend: TURN_BACK.bend,
@@ -88,8 +91,10 @@ function wayHome(g: Game): WayHome {
   const byHand = open ?? rowsUp(g, line) * row;
   const way = wayThroughGround(g);
   const byRocket = way ? fuelThroughGround(g, way, line) : Infinity;
-  if (way && (end.isTown || byRocket < byHand)) return { liters: byRocket * saved, news: 'launch' };
-  return { liters: byHand * saved, news: !end.isTown && fliesToTown(g) ? 'outpost' : 'turnBack' };
+  const toTown = (): number => (way ? byRocket : openWayCost(g.world, Math.floor(x), Math.floor(y), () => false, prices) ?? Infinity);
+  const isFlown = isOnFlightToTown(g) && g.rig.fuel >= toTown() * saved * LAUNCH_SLACK;
+  if (way && (end.isTown || byRocket < byHand)) return { liters: byRocket * saved, news: 'launch', isFlown };
+  return { liters: byHand * saved, news: !end.isTown && fliesToTown(g) ? 'outpost' : 'turnBack', isFlown };
 }
 
 /** Liters that a good flight home takes. This searches the map, so do not call it in every step. */
@@ -106,7 +111,7 @@ export function fuelToTurnBack(g: Game, way = fuelHome(g)): number {
 
 /**
  * `launch` says to turn back too, and that the fuel is only sure to be enough with the Rocket. `outpost` says that it is
- * enough for an outpost, and not for a launch past it to town.
+ * enough for an outpost, and maybe not for a launch past it to town.
  */
 export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'low';
 
@@ -125,7 +130,7 @@ export class FuelWatch {
   look(g: Game): FuelNews | null {
     const { way: before, at } = this;
     const { x, y } = g.rig;
-    const { liters, news: back } = wayHome(g);
+    const { liters, news: back, isFlown } = wayHome(g);
     this.way = liters;
     this.at = { x, y };
     const isLaunch = back === 'launch';
@@ -134,6 +139,8 @@ export class FuelWatch {
       // Through ground, the way is as long from the next column, give or take some ore. So only a rig that goes up is on its way home.
       if (moved) this.homeward = y < at.y - MOVES;
     } else if (this.way !== before) this.homeward = before === 0 ? g.rig.thrusting : this.way < before;
+    // A launch to town flies away from the outpost that it has passed.
+    if (isFlown) this.homeward = true;
     if (this.way > 0 && g.rig.fuel < fuelToTurnBack(g, this.way)) {
       // On the way home, the player already does what this asks for. Once told, only going on brings it back.
       const goesOn = isLaunch ? moved : this.way !== before;

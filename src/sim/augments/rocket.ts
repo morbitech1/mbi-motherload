@@ -192,6 +192,9 @@ export function wayThroughGround(g: Game): readonly Spot[] | null {
 /** Whether a launch leads to town and past every outpost on the way. At tier 3, it ends after some rows. */
 export const fliesToTown = (g: Game): boolean => levelOf(g, 'rocket') >= 2;
 
+/** Whether such a launch is on now. */
+export const isOnFlightToTown = (g: Game): boolean => fliesToTown(g) && stateOf(g, 'rocket').flight !== null;
+
 const tell = (g: Game, cue: RocketCue): void => { g.events.push({ kind: 'augment', id: 'rocket', cue }); };
 
 /** Whether the rig is where a launch can begin. In town and upside down, two presses of Up are only that. */

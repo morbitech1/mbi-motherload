@@ -345,8 +345,8 @@ describe('the fuel of Dead weight', () => {
     };
     expect(rows(() => {})).toBe(3);
     expect(rows((g) => { withAugment(g, 'rocket', 6); })).toBeGreaterThan(5);
-    // The line of this outpost does not reach the rig, but the way home.
-    expect(rows((g) => { withAugment(g, 'pipeline', 3).outposts.push({ x: COLUMN - 9, row: GROUND + 25 }); })).toBeGreaterThan(5);
+    // The line begins far above the rig, on its way home.
+    expect(rows((g) => { withAugment(g, 'pipeline', 6).outposts.push({ x: COLUMN - 9, row: GROUND - 70 }); })).toBeGreaterThan(5);
   });
 });
 
