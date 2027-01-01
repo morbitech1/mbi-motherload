@@ -1,6 +1,7 @@
 import { BURN, FLIP, LOW_FRACTION, RIG, TURN_BACK } from '../config';
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
+import { isInArena } from './arena';
 import { pullsPerSecond } from './augments/magnet';
 import { lineOf } from './augments/pipeline';
 import { fliesToTown, launchSpeed, launchToTown, wayThroughGround, type Spot } from './augments/rocket';
@@ -47,6 +48,13 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
     cargo[ore] = (cargo[ore] ?? 0) + 1;
     speeds = speedsOf(loaded);
   };
+  /** The Magnet swaps the cheapest ore in a full bay for a better one. Better ore is also heavier. */
+  const pullIn = (ore: number): void => {
+    const cheapest = hasRoom(loaded) ? -1 : cargo.findIndex((units) => units > 0);
+    if (cheapest >= ore) return;
+    if (cheapest >= 0) cargo[cheapest] = (cargo[cheapest] ?? 0) - 1;
+    take(ore);
+  };
   /** Burns the fuel for one cell, and returns how many seconds that takes. */
   const go = (down: number): number => {
     const isUpright = down !== 0;
@@ -74,7 +82,7 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
       if (line?.isToTown && line.fills(x + 0.5, y + 0.5)) return liters + line.tiles * litersPerRow(loaded);
       const tile = tileOf(getCell(g.world, x, y));
       if (tile.kind === 'ore') take(tile.index);
-      for (; pulled >= 1; pulled -= 1) take(heaviestAt(y));
+      for (; pulled >= 1; pulled -= 1) pullIn(heaviestAt(y));
     }
   }
   return liters;
@@ -83,9 +91,10 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
 /** A rig that drops no more rows than this is about to stand again. */
 const HOP = 4;
 
-/** The same rig on the ground under it, or null if it stands there already, or nearly. */
+/** The same rig on the ground under it, or null if it stands already, or nearly. In the chamber of a boss, the ground is never far. */
 function landed(g: Game): Game | null {
   const { rig, world } = g;
+  if (rig.grounded || isInArena(g)) return null;
   const x = Math.floor(rig.x);
   let y = Math.floor(rig.y);
   while (!isSolid(world, x, y + 1)) y += 1;
@@ -108,7 +117,8 @@ function wayHome(g: Game): WayHome {
   if (y <= 0 || lineOf(g)?.fills(x, y)) return { liters: 0, news: 'turnBack' };
   const saved = 1 - perkValue(g.perks, 'fuel');
   const open = openWay(world, Math.floor(x), Math.floor(y), (cx, cy) => isOutpostCell(g, cx, cy));
-  const isToTown = (open?.at(-1)?.[1] ?? -1) < 0;
+  // In an outpost, the way is empty.
+  const isToTown = open === null || (open.at(-1)?.[1] ?? 0) < 0;
   const byHand = fuelAlong(g, open ?? [[x, -1]], false);
   const below = landed(g);
   const from = below ?? g;
@@ -144,7 +154,10 @@ export function fuelToTurnBack(g: Game, way = fuelHome(g)): number {
  */
 export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'flyUp' | 'flyOn' | 'low';
 
-/** A launch burns at most this many times its count, give or take a tenth of a liter. */
+/**
+ * A launch burns at most this many times its count, give or take a tenth of a liter. With the Magnet and many bends, it can be
+ * up to 1.18 times, because the Rocket is slower there and the Magnet has more time.
+ */
 const LAUNCH_SLACK = 1.1;
 
 /** Whether a launch to town is on, and the fuel is enough for the rest of it. */

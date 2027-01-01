@@ -142,6 +142,30 @@ describe('the fuel for the way home', () => {
     expect(fuel - g.rig.fuel).toBeLessThan(need * 1.1);
   });
 
+  it('counts that a Magnet swaps the cheap ore in a full bay for heavier ore', () => {
+    const g = createGame(5);
+    for (const id of ['engine', 'tank', 'bay', 'drill'] as const) g.upgrades[id] = 4;
+    g.tremorIn = 1e9;
+    open(g, 20, 0, 20, 350);
+    setCell(g.world, 20, 351, CELL.soil);
+    putInCell(g, 20, 350);
+    g.cargo[0] = baySize(g);
+    withAugment(g, 'magnet', 5);
+    g.rig.fuel = maxFuel(g);
+    const [need, { fuel }] = [fuelHome(g), g.rig];
+    until(g, () => g.rig.y <= 0, { up: true }, 200);
+    expect(fuel - g.rig.fuel).toBeLessThan(need * 1.1);
+    expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.8);
+  });
+
+  it.each([5, 6])('is nothing in an outpost, also with a Rocket of tier %i that flies past it', (tier) => {
+    const g = withAugment(inShaft(), 'rocket', tier);
+    g.outposts.push({ x: 10, row: 59 });
+    expect(fuelHome(g)).toBe(0);
+    g.rig.fuel = maxFuel(g) * 0.3;
+    expect(new FuelWatch().look(g)).toBeNull();
+  });
+
   it('counts straight up when nothing open leads anywhere', () => {
     const g = inShaft();
     const toSurface = fuelHome(g);
@@ -307,6 +331,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     if (hasRocket) withAugment(g, 'rocket', tier);
     open(g, 10, 0, 10, 299);
     putInCell(g, 10, row);
+    g.rig.grounded = false;
     return g;
   }
   const news = (g: Game): ReturnType<FuelWatch['look']> => { g.rig.fuel = fuelToTurnBack(g) * 0.95; return new FuelWatch().look(g); };
@@ -324,6 +349,34 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(fuelHome(g)).toBeGreaterThan(onGround);
     expect(fuelHome(g)).toBeLessThan(onGround * 1.15);
     expect(news(g)).toBe('launch');
+  });
+
+  it('is for a launch from where it stands when it stands at the edge of a hole', () => {
+    const g = inTheAir(6, 100);
+    setCell(g.world, 11, 100, CELL.empty);
+    setCell(g.world, 11, 101, CELL.soil);
+    g.rig.x = 10.8;
+    run(g, 0.3);
+    expect(g.rig.grounded).toBe(true);
+    expect(fuelHome(g)).toBeLessThan(fuelHome(inTheAir(6, 299)) / 2);
+    expect(news(g)).toBe('launch');
+  });
+
+  it('is for a launch from where it is while it falls up', () => {
+    const g = inTheAir(6, 200);
+    g.flip.pull = -1;
+    const standing = inTheAir(6, 200);
+    standing.rig.grounded = true;
+    expect(fuelHome(g)).toBeCloseTo(fuelHome(standing), 5);
+    expect(fuelHome(g)).toBeLessThan(fuelHome(inTheAir(6, 200)));
+  });
+
+  it('is for the open way in the chamber of a boss, where the ground is never far', () => {
+    const g = inTheAir(6, 100);
+    open(g, 10, 300, 10, CEILING + 8);
+    putInCell(g, 10, CEILING + 1);
+    g.rig.grounded = false;
+    expect(news(g)).toBe('turnBack');
   });
 
   it('is for a launch when the rig is about to stand again', () => {
@@ -351,7 +404,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
 
 describe('what the player hears with augments', () => {
   /** What the player hears during a launch from a closed gallery in row 100, with this many times the fuel that it takes. In this row, it stops. */
-  function duringLaunch(share: number, stopAt = -1): { readonly before: ReadonlySet<string>; readonly after: ReadonlySet<string> } {
+  function duringLaunch(share: number, stopAt = -1): { readonly before: readonly string[]; readonly after: readonly string[] } {
     const g = withAugment(plainGame(), 'rocket', 6);
     g.tremorIn = 1e9;
     putInCell(g, 10, 100);
@@ -361,9 +414,9 @@ describe('what the player hears with augments', () => {
     const watch = new FuelWatch();
     watch.look(g);
     launch(g);
-    const [before, after] = [new Set<string>(), new Set<string>()];
+    const [before, after]: [string[], string[]] = [[], []];
     let steps = 0;
-    const hear = (to: Set<string>): void => { if (steps++ % 10 === 0) to.add(watch.look(g) ?? ''); };
+    const hear = (to: string[]): void => { if (steps++ % 10 === 0) to.push(watch.look(g) ?? ''); };
     until(g, () => { hear(before); return stateOf(g, 'rocket').flight === null || g.rig.y < stopAt; });
     if (stopAt > 0) {
       run(g, 0.05, { down: true });
@@ -372,8 +425,8 @@ describe('what the player hears with augments', () => {
     return { before, after };
   }
 
-  it('is a word against a stop of the launch, if the fuel is not enough for another one', () => {
-    expect(duringLaunch(1.3).before).toContain('flyOn');
+  it('is a word against a stop of the launch, once, if the fuel is not enough for another one', () => {
+    expect(duringLaunch(1.3).before.filter((one) => one === 'flyOn')).toHaveLength(1);
     expect(duringLaunch(4).before).not.toContain('flyOn');
   });
 
@@ -436,6 +489,32 @@ describe('what the player hears with augments', () => {
     expect(news).toEqual(['outpost', 'turnBack']);
     expect(firstAt).toBeGreaterThan(36);
     expect(status).toBe('wrecked');
+  });
+
+  it('counts nearly nothing for the part of a launch that leads down', () => {
+    /** Up past an outpost, down again next to that, and then up to town. */
+    const start = (): Game => {
+      const g = withAugment(plainGame(), 'rocket', 5);
+      for (const [left, top, right, bottom] of [[10, 30, 10, 59], [10, 30, 14, 30], [14, 30, 14, 200], [14, 200, 18, 200], [18, 0, 18, 200]] as const) open(g, left, top, right, bottom);
+      g.tremorIn = 1e9;
+      putInCell(g, 10, 59);
+      run(g, 0.4);
+      g.rig.fuel = maxFuel(g);
+      return g;
+    };
+    const first = start();
+    launch(first);
+    until(first, () => stateOf(first, 'rocket').flight === null);
+    expect(first.rig.y).toBeLessThan(0);
+    const g = start();
+    g.outposts.push({ x: 10, row: 50 });
+    g.rig.fuel = (maxFuel(first) - first.rig.fuel) * 1.15;
+    const watch = new FuelWatch();
+    watch.look(g);
+    launch(g);
+    let steps = 0;
+    until(g, () => { if (steps++ % 10 === 0) expect(watch.look(g)).not.toBe('outpost'); return stateOf(g, 'rocket').flight === null; });
+    expect(g.rig.y).toBeLessThan(0);
   });
 
   it('counts the permanent upgrade that saves fuel also for the rest of a launch', () => {
