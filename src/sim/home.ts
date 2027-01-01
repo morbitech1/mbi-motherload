@@ -130,7 +130,8 @@ function wayHome(g: Game): WayHome {
     // A line to town also fills the tank of a Rocket that flies past the outpost where it begins.
     return { liters: byHand * saved, news: !through && lineOf(g)?.isToTown ? 'turnBack' : 'outpost' };
   }
-  return { liters: byHand * saved, news: below && !launchToTown(g) ? 'flyUp' : 'turnBack' };
+  // Below tier 6, a launch follows the same open way, so what the driver has to do is the same in the air and on the ground.
+  return { liters: byHand * saved, news: through && below && !launchToTown(g) ? 'flyUp' : 'turnBack' };
 }
 
 /** Liters that a good flight home takes. This searches the map, so do not call it in every step. */
@@ -150,7 +151,7 @@ export function fuelToTurnBack(g: Game, way = fuelHome(g)): number {
  * - `launch`: turn back, and only the Rocket is sure to make it.
  * - `outpost`: it is enough for an outpost, and maybe not for a launch past it to town.
  * - `flyUp`: it is enough from here, and maybe not for a launch from the ground below.
- * - `flyOn`: it is enough for the launch that is on, and maybe not after a stop.
+ * - `flyOn`: a launch to town is on, and after a stop it may not be enough.
  */
 export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'flyUp' | 'flyOn' | 'low';
 
@@ -160,10 +161,10 @@ export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'flyUp' | 'flyOn' | '
  */
 const LAUNCH_SLACK = 1.1;
 
-/** Whether a launch to town is on, and the fuel is enough for the rest of it. */
-function makesIt(g: Game): boolean {
+/** Liters that the rest of a launch to town takes, or Infinity if none is on. */
+function launchHome(g: Game): number {
   const way = launchToTown(g);
-  return way !== null && g.rig.fuel >= fuelAlong(g, way, true) * (1 - perkValue(g.perks, 'fuel')) * LAUNCH_SLACK;
+  return way ? fuelAlong(g, way, true) * (1 - perkValue(g.perks, 'fuel')) : Infinity;
 }
 
 /** A rig that came less than this far between two looks only settles on the ground. */
@@ -190,7 +191,8 @@ export class FuelWatch {
       // Through ground, the way is as long from the next column, give or take some ore. So only a rig that goes up is on its way home.
       if (moved) this.homeward = y < at.y - MOVES;
     } else if (this.way !== before) this.homeward = before === 0 ? g.rig.thrusting : this.way < before;
-    if (makesIt(g)) {
+    // If the fuel may just not last to town, a stop is good only for the way back to an outpost.
+    if (g.rig.fuel >= launchHome(g) * (back === 'outpost' ? LAUNCH_SLACK : 1)) {
       // It flies away from an outpost that it has passed, and is on its way home all the same.
       this.homeward = true;
       if (this.told === 'flyOn') return null;

@@ -92,7 +92,7 @@ const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   launch: 'Turn back now with the Rocket. The way home needs this fuel.',
   outpost: 'Turn back to your outpost now. The Rocket may need more fuel to reach town.',
   flyUp: 'Fly up now. From the ground below, the Rocket may need more fuel than you have.',
-  flyOn: 'Do not stop the Rocket now. This fuel is only enough if it flies on.',
+  flyOn: 'Do not stop the Rocket now. After a stop, you may not have enough fuel.',
   low: 'Fuel is low. An empty tank below ground ends the run.',
 };
 

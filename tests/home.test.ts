@@ -336,7 +336,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
   }
   const news = (g: Game): ReturnType<FuelWatch['look']> => { g.rig.fuel = fuelToTurnBack(g) * 0.95; return new FuelWatch().look(g); };
 
-  it.each([[3, 'turnBack'], [5, 'flyUp'], [6, 'flyUp']])('is for the way up by hand at tier %i when the ground is far below, and the player hears "%s"', (tier, heard) => {
+  it.each([[3, 'turnBack'], [5, 'turnBack'], [6, 'flyUp']])('is for the way up by hand at tier %i when the ground is far below, and the player hears "%s"', (tier, heard) => {
     const g = inTheAir(tier, 100);
     expect(fuelHome(g)).toBe(fuelHome(inTheAir(tier, 100, false)));
     expect(news(g)).toBe(heard);
@@ -385,7 +385,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(news(g)).toBe('launch');
   });
 
-  it.each([5, 6])('comes early enough at tier %i to fly up by hand a second later', (tier) => {
+  it.each([[5, 'turnBack'], [6, 'flyUp']])('comes early enough at tier %i to fly up by hand a second later', (tier, wanted) => {
     const g = inTheAir(tier, 299);
     g.tremorIn = 1e9;
     const fuel = fuelHome(g) * 0.8;
@@ -394,7 +394,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     const watch = new FuelWatch();
     let steps = 0;
     let heard: ReturnType<FuelWatch['look']> = null;
-    until(g, () => { if (steps++ % 30 === 0) heard = watch.look(g); return heard === 'flyUp'; });
+    until(g, () => { if (steps++ % 30 === 0) heard = watch.look(g); return heard === wanted; });
     expect(g.rig.grounded).toBe(false);
     run(g, 1);
     until(g, () => g.rig.y <= 0 || g.status.kind !== 'active', { up: true }, 200);
@@ -424,6 +424,26 @@ describe('what the player hears with augments', () => {
     }
     return { before, after };
   }
+
+  it.each([1.03, 1.08])('is a word against a stop from the first moment on, with %f times the fuel of the launch', (share) => {
+    expect(duringLaunch(share).before[0]).toBe('flyOn');
+  });
+
+  it('is nothing about a stop or an outpost during a launch that ends below ground', () => {
+    const g = withAugment(inShaft(), 'rocket', 5);
+    setCell(g.world, 10, 5, CELL.soil);
+    g.tremorIn = 1e9;
+    run(g, 0.4);
+    g.rig.fuel = fuelHome(g) * 1.1;
+    const watch = new FuelWatch();
+    expect(watch.look(g)).toBe('turnBack');
+    launch(g);
+    const news: (string | null)[] = [];
+    until(g, () => { news.push(watch.look(g)); return stateOf(g, 'rocket').flight === null; });
+    expect(g.rig.y).toBeGreaterThan(5);
+    expect(news).not.toContain('flyOn');
+    expect(news).not.toContain('outpost');
+  });
 
   it('is a word against a stop of the launch, once, if the fuel is not enough for another one', () => {
     expect(duringLaunch(1.3).before.filter((one) => one === 'flyOn')).toHaveLength(1);
@@ -478,7 +498,7 @@ describe('what the player hears with augments', () => {
     return { news: [...news], firstAt, status: g.status.kind };
   }
 
-  it.each([[5, 1.3, []], [6, 1.3, []], [5, 1.05, ['flyOn']], [6, 1.05, ['outpost', 'turnBack', 'flyOn']]])(
+  it.each([[5, 1.3, []], [6, 1.3, []], [5, 1.05, ['flyOn']], [6, 1.05, ['outpost', 'flyOn']]])(
     'comes during a launch at tier %i past an outpost only if the fuel hardly lasts to town, with %f times as much as that takes', (tier, share, heard) => {
       expect(pastOutpost(tier, share)).toMatchObject({ news: heard, status: 'active' });
     },
