@@ -8,7 +8,7 @@ import { climbSpeed, driveSpeed, finishDig } from '../rig';
 import { endFall, hasRoom, type Controls, type Game, type Rig } from '../state';
 import { CELL, tileOf } from '../tiles';
 import { getCell, isSolid, openWaysHome, setCell } from '../world';
-import { stateOf } from './level';
+import { levelOf, stateOf } from './level';
 import type { AugmentRules } from './rules';
 
 export const ROCKET = {
@@ -44,7 +44,9 @@ const { halfWidth: HW, halfHeight: HH } = RIG;
 const THERE = 0.02;
 /** With this much to the side, the rig still fits into a shaft that is one tile wide. */
 const FITS = 0.1;
-/** A rig that is this far from where the rocket has left it got a ride, or something pushed it. */
+/** With nothing in its way, the rig is never further than this from where the rocket has left it. */
+const SLIP = 0.01;
+/** A rig that came so many tiles off its way got a ride, or a jaw of the Vise holds it. It can come off at once or bit by bit. */
 const MOVED = 0.5;
 /** How much more than the rig itself has to be open around it. */
 const GAP = 0.03;
@@ -58,7 +60,7 @@ export type RocketCue =
   /** The driver asked for it, and it cannot launch here. */
   | { readonly kind: 'blocked'; readonly why: string };
 
-type Spot = readonly [x: number, y: number];
+export type Spot = readonly [x: number, y: number];
 
 export interface Flight {
   /** The places where it turns, and the one where it ends. From each to the next, it goes straight up, down, or sideways. */
@@ -66,6 +68,8 @@ export interface Flight {
   speed: number;
   /** Where the rig should be after this step. */
   next: Spot;
+  /** How many tiles something has pushed or held it off its way so far. */
+  off: number;
   /** Seconds until the next sound. */
   roar: number;
   /** Whether it broke ground since the last sound. */
@@ -175,6 +179,22 @@ function wayFrom(g: Game, level: ActiveLevel): readonly Spot[] {
   }
 }
 
+/**
+ * The way to town of a rocket that goes through ground. Null if this rig has none, or if it ends before town: at ground
+ * that nothing breaks, or at the ceiling of a chamber. Below tier 6, the rocket follows the same open way as a flight without it.
+ */
+export function wayThroughGround(g: Game): readonly Spot[] | null {
+  if (levelOf(g, 'rocket') !== 3 || isInArena(g)) return null;
+  const way = throughGround(g);
+  return (way.at(-1)?.[1] ?? 0) < 0 ? way : null;
+}
+
+/** Whether a launch leads to town and past every outpost on the way. At tier 3, it ends after some rows. */
+export const fliesToTown = (g: Game): boolean => levelOf(g, 'rocket') >= 2;
+
+/** Whether such a launch is on now. */
+export const isOnFlightToTown = (g: Game): boolean => fliesToTown(g) && stateOf(g, 'rocket').flight !== null;
+
 const tell = (g: Game, cue: RocketCue): void => { g.events.push({ kind: 'augment', id: 'rocket', cue }); };
 
 /** Whether the rig is where a launch can begin. In town and upside down, two presses of Up are only that. */
@@ -188,7 +208,7 @@ function launch(g: Game, level: ActiveLevel, s: RocketState): void {
     tell(g, { kind: 'blocked', why: level === 1 ? 'No open shaft above' : 'No open way up' });
     return;
   }
-  s.flight = { way, speed: ROCKET.start, next: [rig.x, rig.y], roar: ROCKET.roar, breaks: false };
+  s.flight = { way, speed: ROCKET.start, next: [rig.x, rig.y], off: 0, roar: ROCKET.roar, breaks: false };
   endFall(rig);
   tell(g, { kind: 'launch' });
   makeNoise(g, 'slam', rig.x, rig.y + HH);
@@ -294,7 +314,9 @@ const brakeWay = (speed: number): number => (speed ** 2 - ROCKET.end ** 2) / (2 
 
 function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input: Controls, isStopped: boolean, dt: number): void {
   const { rig } = g;
-  if (rig.action.kind !== 'free' || g.flip.pull < 0 || Math.hypot(rig.x - flight.next[0], rig.y - flight.next[1]) > MOVED) { breakOff(g, s); return; }
+  const off = Math.hypot(rig.x - flight.next[0], rig.y - flight.next[1]);
+  if (off > SLIP) flight.off += off;
+  if (rig.action.kind !== 'free' || g.flip.pull < 0 || flight.off > MOVED) { breakOff(g, s); return; }
 
   const [there] = flight.way;
   if (there && Math.hypot(there[0] - rig.x, there[1] - rig.y) < THERE) flight.way = flight.way.slice(1);
@@ -334,7 +356,8 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
   const along = Math.abs(aside) < FITS ? dir * Math.min(left, flight.speed * dt) : 0;
   const over = clamp(aside, -ROCKET.aside * dt, ROCKET.aside * dt);
   const [dx, dy] = isUpright ? [over, along] : [along, over];
-  flight.next = [rig.x + dx, rig.y + dy];
+  // Without Up, a rig never goes down faster than in a long fall. So there, nothing holds it.
+  flight.next = [rig.x + dx, rig.y + (input.up ? dy : Math.min(dy, RIG.terminalFall * dt))];
   if (level === 3) breakGround(g, flight, flight.next);
   burn(g, input, Math.abs(dx), dy, dt);
   Object.assign(rig, { vx: dx / dt, vy: dy / dt, ...(!isUpright && { facing: dir < 0 ? -1 : 1 }) });
@@ -386,7 +409,8 @@ function readFlight(v: unknown): Flight | null {
   if (!isRecord(v) || !Array.isArray(v['way'])) throw new Error('the rocket has no way');
   return {
     way: v['way'].map(spot), speed: number(v['speed'], 0, ROCKET.most[3]), next: spot(v['next']),
-    roar: number(v['roar'], 0, ROCKET.roar), breaks: v['breaks'] === true,
+    // A save from before this was counted does not have it.
+    off: number(v['off'] ?? 0, 0, MOVED), roar: number(v['roar'], 0, ROCKET.roar), breaks: v['breaks'] === true,
   };
 }
 

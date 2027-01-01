@@ -87,7 +87,8 @@ A charge of Short cut with `dir: 0` goes straight to where the feet are. For a n
 - **Burst.** Magma or gas that a blast opens hits the rig, and that calls `hurt` again before the first blast has ended.
 - **Ghost.** The time can run out while the rig is in solid ground. It has to get out first, also after a reload. A hard landing is a hit too, but Ghost does not count the cause `fall`, or the rig would fall through one floor after the other.
 - **Ghost and `passes`.** This hook does not get the keys, so remember them in `step`. While a save loads, the game asks `passes` before it knows which way gravity pulls and whether a boss fights. During a dig, it asks about the place where the dig began.
-- **Rocket.** It has to brake below a ceiling. A hit on the head costs hull, and `landed` does not hear of it.
+- **Rocket.** It has to brake below a ceiling. A hit on the head costs hull, and `landed` does not hear of it. No key but Down does anything in a flight, so the flight ends once something has held or pushed the rig half a tile off its way in all.
+- **Fuel for the way home.** `src/sim/home.ts` knows where the Pipeline fills the tank, how a Rocket of tier 6 flies, and how much the Magnet pulls in meanwhile. Only a line that goes on up to town, at tier 6, ends the way home. A rig can pass the line of an outpost too fast to fill up. An augment that changes the way home or what it burns has to be counted there.
 - **Magnet.** `finishDig` counts each tile as dug and leaves a hole. The Magnet does not use it, and leaves soil.
 - **Bottomless.** However heavy `load` makes the bay, the game stops at `RIG.mostLoad`, so the rig can always climb. With the Pipeline, nothing sends the driver home: the bay is never full, and the tank fills below ground.
 - **Living hull and Ghost.** `pose` in `AugmentLook` makes the rig smaller or lets the ground show through.
@@ -108,6 +109,4 @@ In the browser console, `dev.game.augments.fitted.drill = 'saw'` puts one on, in
 
 ## Still open
 
-- At the Vise, a jaw can hold the rig in the middle of a flight with the Rocket until it opens. The longest one took 16 seconds, and no key helps meanwhile. That is in `fly` in `src/sim/augments/rocket.ts`.
-- The warning to turn back reckons with a normal flight home. It knows neither the Rocket nor the Pipeline. That is in `src/sim/home.ts`.
 - The prices do not take into account what tier 6 earns. In one minute at 2,200 m, a simulated driver who stood still made $210,000 with the Magnet, and $380,000 with the Magnet and the Freezer.

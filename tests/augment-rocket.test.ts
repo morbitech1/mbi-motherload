@@ -9,8 +9,9 @@ import { askFlip } from '../src/sim/flip';
 import { loadGame, saveGame } from '../src/sim/save';
 import { baySize, damageRig, maxFuel, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
+import { slotTop, VISE, type Bite } from '../src/sim/vise';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, listenerOf, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, DT, listenerOf, makeStore, plainGame, putInCell, run, until, viseOf, withAugment } from './helpers';
 
 const [X, Y] = [10, 90];
 
@@ -366,6 +367,40 @@ describe('what ends a flight', () => {
     expect(g.rig.x).toBeCloseTo(X + 10.5, 1);
   });
 
+  it.each([
+    ['under the edge of its gap', 20.5, 4],
+    ['beside its teeth', 17.7, VISE.slots - 1],
+  ])('is a jaw of the Vise that holds the rig %s, and the driver can steer again at once', (_, x, slot) => {
+    for (const tier of [3, 5, 6]) {
+      const g = pilot(tier, { bossNumber: bossAt('vise') });
+      const v = viseOf(g);
+      const bite: Bite = {
+        first: 1, meet: 20, gap: 4, cracked: 1, crack: 1, shows: 0, guard: null, lag: 4, way: 20, crank: 5, stop: 0, grind: null, caught: false, opened: null,
+      };
+      // The jaws stand still and stay shut for longer than any test waits.
+      Object.assign(v, { mode: 'fighting', turn: { kind: 'shut', left: 999, bite } });
+      [v.jaws[0].out, v.jaws[1].out] = [17.3, 21.2];
+      Object.assign(g.rig, { x, y: slotTop(bite, slot) + VISE.slotRows - RIG.halfHeight, vx: 0, vy: 0, hull: 1e6 });
+      run(g, ROCKET.rest + 0.1);
+      expect(twice(g)[0], `tier ${tier}`).toEqual({ kind: 'launch' });
+      expect(flyOn(g), `tier ${tier}`).toBeLessThan(0.3);
+      expect(v.turn.kind).toBe('shut');
+      const from = g.rig.x;
+      run(g, 0.15, x > 20 ? { left: true } : { right: true });
+      expect(Math.abs(g.rig.x - from), `tier ${tier}`).toBeGreaterThan(0.1);
+    }
+  });
+
+  it('is no small push, and the rocket gets back on its way', () => {
+    const g = launch(pilot(3, { top: 10 }));
+    run(g, 0.2);
+    g.rig.x += 0.08;
+    run(g, DT);
+    expect(flightOf(g)?.off).toBeCloseTo(0.08, 2);
+    flyOn(g);
+    expect(g.rig.y).toBeCloseTo(Y + 0.5 - ROCKET.rows, 1);
+  });
+
   it('is ground that closes the shaft on the way, and it brakes in time', () => {
     for (const tier of [3, 5]) {
       const g = pilot(tier, { top: 0 });
@@ -411,6 +446,20 @@ describe('what the Rocket costs', () => {
     // The longer way has 25 rows more down and 25 more up. Only the ones up cost as much as the 90 rows of the short way.
     const short = used(0);
     expect(used(25) - short).toBeLessThan((short / 90) * 25 * 1.2);
+  });
+
+  it('takes a way that leads down to its end, also with Up held, and that is no push', () => {
+    for (const keys of [{}, { up: true }]) {
+      const g = pilot(5, { top: 40 });
+      for (let x = X; x <= X + 8; x++) setCell(g.world, x, x <= X + 4 ? 40 : 65, CELL.empty);
+      openRows(g, 40, 66, X + 4);
+      openRows(g, 0, 66, X + 8);
+      launch(g);
+      until(g, () => g.rig.y > 60 && g.rig.x > X + 5, keys);
+      expect(flightOf(g)?.off).toBe(0);
+      flyOn(g, keys);
+      expect(g.rig.y).toBeLessThan(0);
+    }
   });
 
   it('is less with the permanent upgrade for fuel', () => {
@@ -542,12 +591,15 @@ describe('a save of the Rocket', () => {
   it('refuses a state that is wrong', () => {
     const fresh = ROCKET_RULES.start();
     expect(ROCKET_RULES.read(fresh)).toEqual(fresh);
-    const flight: Flight = { way: [[10.5, 20.5]], speed: 20, next: [10.5, 60], roar: 0.1, breaks: true };
+    const flight: Flight = { way: [[10.5, 20.5]], speed: 20, next: [10.5, 60], off: 0.2, roar: 0.1, breaks: true };
     expect(ROCKET_RULES.read({ ...fresh, flight })).toEqual({ ...fresh, flight });
+    // A save from before the rocket counted that.
+    const { off: _, ...old } = flight;
+    expect(ROCKET_RULES.read({ ...fresh, flight: old })).toEqual({ ...fresh, flight: { ...flight, off: 0 } });
     for (const wrong of [
       null, [], 'up', {}, { ...fresh, rest: -1 }, { ...fresh, again: 9 }, { ...fresh, rest: Number.NaN }, { ...fresh, flight: 1 },
       { ...fresh, flight: { ...flight, way: 'up' } }, { ...fresh, flight: { ...flight, way: [[1]] } }, { ...fresh, flight: { ...flight, way: [[1, 1e9]] } },
-      { ...fresh, flight: { ...flight, speed: 1e3 } }, { ...fresh, flight: { ...flight, next: null } },
+      { ...fresh, flight: { ...flight, speed: 1e3 } }, { ...fresh, flight: { ...flight, next: null } }, { ...fresh, flight: { ...flight, off: 9 } },
     ]) expect(() => ROCKET_RULES.read(wrong), JSON.stringify(wrong)).toThrow();
   });
 });
