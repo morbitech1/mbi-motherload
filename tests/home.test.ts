@@ -336,10 +336,14 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
   }
   const news = (g: Game): ReturnType<FuelWatch['look']> => { g.rig.fuel = fuelToTurnBack(g) * 0.95; return new FuelWatch().look(g); };
 
-  it.each([[3, 'turnBack'], [5, 'turnBack'], [6, 'flyUp']])('is for the way up by hand at tier %i when the ground is far below, and the player hears "%s"', (tier, heard) => {
+  it.each([[3, 'turnBack'], [5, 'flyUp'], [6, 'flyUp']])('is for the way up by hand at tier %i when the ground is far below, and the player hears "%s"', (tier, heard) => {
     const g = inTheAir(tier, 100);
     expect(fuelHome(g)).toBe(fuelHome(inTheAir(tier, 100, false)));
     expect(news(g)).toBe(heard);
+  });
+
+  it('is no word to fly up at tier 5 when the fuel is also enough from the ground below, where the Rocket takes the same way', () => {
+    expect(news(inTheAir(5, 285))).toBe('turnBack');
   });
 
   it('is for a launch from the ground below when the way up is closed', () => {
@@ -377,6 +381,9 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     putInCell(g, 10, CEILING + 1);
     g.rig.grounded = false;
     expect(news(g)).toBe('turnBack');
+    // Also when it is not enough from the floor.
+    g.rig.fuel = fuelHome(g) * 1.001;
+    expect(new FuelWatch().look(g)).toBe('turnBack');
   });
 
   it('is for a launch when the rig is about to stand again', () => {
@@ -385,7 +392,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(news(g)).toBe('launch');
   });
 
-  it.each([[5, 'turnBack'], [6, 'flyUp']])('comes early enough at tier %i to fly up by hand a second later', (tier, wanted) => {
+  it.each([5, 6])('comes early enough at tier %i to fly up by hand a second later', (tier) => {
     const g = inTheAir(tier, 299);
     g.tremorIn = 1e9;
     const fuel = fuelHome(g) * 0.8;
@@ -394,7 +401,7 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     const watch = new FuelWatch();
     let steps = 0;
     let heard: ReturnType<FuelWatch['look']> = null;
-    until(g, () => { if (steps++ % 30 === 0) heard = watch.look(g); return heard === wanted; });
+    until(g, () => { if (steps++ % 30 === 0) heard = watch.look(g); return heard === 'flyUp'; });
     expect(g.rig.grounded).toBe(false);
     run(g, 1);
     until(g, () => g.rig.y <= 0 || g.status.kind !== 'active', { up: true }, 200);
@@ -417,7 +424,7 @@ describe('what the player hears with augments', () => {
     const [before, after]: [string[], string[]] = [[], []];
     let steps = 0;
     const hear = (to: string[]): void => { if (steps++ % 10 === 0) to.push(watch.look(g) ?? ''); };
-    until(g, () => { hear(before); return stateOf(g, 'rocket').flight === null || g.rig.y < stopAt; });
+    until(g, () => { hear(before); return g.status.kind !== 'active' || stateOf(g, 'rocket').flight === null || g.rig.y < stopAt; });
     if (stopAt > 0) {
       run(g, 0.05, { down: true });
       until(g, () => { hear(after); return g.rig.grounded; });
@@ -427,6 +434,11 @@ describe('what the player hears with augments', () => {
 
   it.each([1.03, 1.08])('is a word against a stop from the first moment on, with %f times the fuel of the launch', (share) => {
     expect(duringLaunch(share).before[0]).toBe('flyOn');
+  });
+
+  it('is no word against a stop while the launch may not make it', () => {
+    expect(duringLaunch(0.92).before[0]).toBe('');
+    expect(duringLaunch(0.6).before).not.toContain('flyOn');
   });
 
   it('is nothing about a stop or an outpost during a launch that ends below ground', () => {
@@ -509,6 +521,25 @@ describe('what the player hears with augments', () => {
     expect(news).toEqual(['outpost', 'turnBack']);
     expect(firstAt).toBeGreaterThan(36);
     expect(status).toBe('wrecked');
+  });
+
+  it.each([1.02, 1.05])('is no longer about an outpost once the driver heard not to stop, with %f times the fuel of the launch', (share) => {
+    const g = withAugment(plainGame(), 'rocket', 6);
+    // The Rocket comes out of the ground below the outpost, and flies past it.
+    open(g, 10, 0, 10, 94);
+    g.outposts.push({ x: 10, row: 80 });
+    g.upgrades.tank = 5;
+    g.tremorIn = 1e9;
+    putInCell(g, 10, 100);
+    run(g, 0.4);
+    g.rig.fuel = fuelHome(g) * share;
+    const watch = new FuelWatch();
+    expect(watch.look(g)).toBe('launch');
+    launch(g);
+    const news: (string | null)[] = [];
+    until(g, () => { news.push(watch.look(g)); return stateOf(g, 'rocket').flight === null; });
+    expect(news.filter((one) => one !== null && one !== 'low')).toEqual(['flyOn']);
+    expect(g.rig.y).toBeLessThan(0);
   });
 
   it('counts nearly nothing for the part of a launch that leads down', () => {

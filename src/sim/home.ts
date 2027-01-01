@@ -113,10 +113,13 @@ interface WayHome {
  * open way from here takes less than that, the driver has to fly up by hand. During a launch, this is what is left after a stop.
  */
 function wayHome(g: Game): WayHome {
-  const { rig: { x, y }, world } = g;
+  const { rig, world } = g;
+  const { x, y } = rig;
   if (y <= 0 || lineOf(g)?.fills(x, y)) return { liters: 0, news: 'turnBack' };
   const saved = 1 - perkValue(g.perks, 'fuel');
-  const open = openWay(world, Math.floor(x), Math.floor(y), (cx, cy) => isOutpostCell(g, cx, cy));
+  const openFrom = (fromX: number, fromY: number): ReturnType<typeof openWay> =>
+    openWay(world, Math.floor(fromX), Math.floor(fromY), (cx, cy) => isOutpostCell(g, cx, cy));
+  const open = openFrom(x, y);
   // In an outpost, the way is empty.
   const isToTown = open === null || (open.at(-1)?.[1] ?? 0) < 0;
   const byHand = fuelAlong(g, open ?? [[x, -1]], false);
@@ -130,8 +133,11 @@ function wayHome(g: Game): WayHome {
     // A line to town also fills the tank of a Rocket that flies past the outpost where it begins.
     return { liters: byHand * saved, news: !through && lineOf(g)?.isToTown ? 'turnBack' : 'outpost' };
   }
-  // Below tier 6, a launch follows the same open way, so what the driver has to do is the same in the air and on the ground.
-  return { liters: byHand * saved, news: through && below && !launchToTown(g) ? 'flyUp' : 'turnBack' };
+  if (!below || !open || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
+  // A driver who waits for the ground has the whole way from there. Through ground, that always takes more than from here.
+  // Below tier 6, a launch follows the open way.
+  const fromBelow = through ? Infinity : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], false) * saved;
+  return { liters: byHand * saved, news: rig.fuel < fromBelow ? 'flyUp' : 'turnBack' };
 }
 
 /** Liters that a good flight home takes. This searches the map, so do not call it in every step. */
@@ -191,8 +197,10 @@ export class FuelWatch {
       // Through ground, the way is as long from the next column, give or take some ore. So only a rig that goes up is on its way home.
       if (moved) this.homeward = y < at.y - MOVES;
     } else if (this.way !== before) this.homeward = before === 0 ? g.rig.thrusting : this.way < before;
-    // If the fuel may just not last to town, a stop is good only for the way back to an outpost.
-    if (g.rig.fuel >= launchHome(g) * (back === 'outpost' ? LAUNCH_SLACK : 1)) {
+    // If the fuel may just not last to town, a stop is good only for the way back to an outpost. Who heard not to stop hears nothing else
+    // for the rest of the launch, unless it will clearly not make it. The start of one burns a bit more than its share.
+    const enough = this.told === 'flyOn' ? 1 / LAUNCH_SLACK : back === 'outpost' ? LAUNCH_SLACK : 1;
+    if (g.rig.fuel >= launchHome(g) * enough) {
       // It flies away from an outpost that it has passed, and is on its way home all the same.
       this.homeward = true;
       if (this.told === 'flyOn') return null;
