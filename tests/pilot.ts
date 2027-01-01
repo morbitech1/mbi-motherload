@@ -1,7 +1,7 @@
 import { step } from '../src/sim/game';
 import { NO_INPUT, type Controls, type Game } from '../src/sim/state';
 import { isDiggable, tileOf } from '../src/sim/tiles';
-import { getCell, openWaysHome } from '../src/sim/world';
+import { getCell, openWay } from '../src/sim/world';
 import type { Rng } from '../src/util';
 import { DT } from './helpers';
 
@@ -40,22 +40,21 @@ export function digAbout(rng: Rng): Pilot {
   };
 }
 
-/** Follows the open way to the surface like a careful player: up in the middle of a shaft, and along the floor. */
-export function flyHome(g: Game): void {
+/** Follows the open way to the surface or to another exit like a careful player: up in the middle of a shaft, and along the floor. */
+export function flyHome(g: Game, isExit: (x: number, y: number) => boolean = () => false): void {
   steer(g, () => ({}), () => g.rig.action.kind !== 'digging');
-  const { width } = g.world;
-  const wayFromHere = (): number[] => [...openWaysHome(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), () => false)].reverse();
+  const wayFromHere = (): ReturnType<typeof openWay> => openWay(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), isExit);
   let way = wayFromHere();
-  let next = 1;
+  let next = 0;
   let slowly = 0;
   steer(g, ({ rig }) => {
     slowly += DT;
-    if (slowly > 6) { way = wayFromHere(); next = 1; slowly = 0; }
-    const cell = way[next] ?? (way.at(-1) ?? 0) - width;
-    const dx = (cell % width) + 0.5 - rig.x;
-    const dy = Math.floor(cell / width) + 0.6 - rig.y;
-    if (next < way.length && Math.abs(dx) < 0.3 && Math.abs(dy) < 0.45) { next += 1; slowly = 0; }
+    if (slowly > 6) { way = wayFromHere(); next = 0; slowly = 0; }
+    const [x, y] = way?.[next] ?? way?.at(-1) ?? [0, 0];
+    const dx = x + 0.5 - rig.x;
+    const dy = y + 0.6 - rig.y;
+    if (way && next < way.length && Math.abs(dx) < 0.3 && Math.abs(dy) < 0.45) { next += 1; slowly = 0; }
     const up = dy < -0.4 ? Math.abs(dx) < 0.12 || !rig.grounded : !rig.grounded && dy < -0.02;
     return { left: dx < -0.08, right: dx > 0.08, up };
-  }, (t) => g.rig.y <= 0 || t > 400);
+  }, (t) => g.rig.y <= 0 || isExit(Math.floor(g.rig.x), Math.floor(g.rig.y)) || t > 400);
 }

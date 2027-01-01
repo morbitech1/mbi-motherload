@@ -109,6 +109,31 @@ describe('the warning to turn back', () => {
     expect(toast()).toContain(text);
   });
 
+  it('says to fly up when the ground to launch from is too far below', () => {
+    withAugment(game, 'rocket', 6);
+    for (let y = 0; y < 300; y++) setCell(game.world, 10, y, CELL.empty);
+    putInCell(game, 10, 60);
+    game.rig.fuel = 3;
+    begin(game);
+    play(FIRST_LOOK);
+    expect(toast()).toContain('Fly up now');
+  });
+
+  it('says not to stop the Rocket when the fuel is only enough if it flies on', () => {
+    withAugment(game, 'rocket', 6);
+    Object.assign(game, { tremorIn: 1e9 });
+    putInCell(game, 10, 200);
+    game.upgrades.tank = 5;
+    game.rig.fuel = 7.5;
+    begin(game);
+    play(FIRST_LOOK);
+    expect(toast()).toContain('Turn back now with the Rocket');
+    tap('ArrowUp', 2);
+    for (let i = 0; i < 20 && !toast().includes('Do not stop'); i++) play(0.1);
+    expect(toast()).toContain('Do not stop the Rocket now');
+    expect(game.rig.y).toBeGreaterThan(0);
+  });
+
   it('comes again in the next run', () => {
     stranded();
     begin(game);

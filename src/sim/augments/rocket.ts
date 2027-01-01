@@ -192,8 +192,14 @@ export function wayThroughGround(g: Game): readonly Spot[] | null {
 /** Whether a launch leads to town and past every outpost on the way. At tier 3, it ends after some rows. */
 export const fliesToTown = (g: Game): boolean => levelOf(g, 'rocket') >= 2;
 
-/** Whether such a launch is on now. */
-export const isOnFlightToTown = (g: Game): boolean => fliesToTown(g) && stateOf(g, 'rocket').flight !== null;
+/** Tiles a second on the long straight parts of a launch. */
+export const launchSpeed = (g: Game): number => ROCKET.most[levelOf(g, 'rocket') || 1];
+
+/** The rest of the way of a launch to town that is on now, or null. One that the driver has stopped no longer leads there. */
+export function launchToTown(g: Game): readonly Spot[] | null {
+  const way = fliesToTown(g) ? stateOf(g, 'rocket').flight?.way : undefined;
+  return way && (way.at(-1)?.[1] ?? 0) < 0 ? way : null;
+}
 
 const tell = (g: Game, cue: RocketCue): void => { g.events.push({ kind: 'augment', id: 'rocket', cue }); };
 

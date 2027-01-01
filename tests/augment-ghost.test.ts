@@ -13,7 +13,7 @@ import { isInGround } from '../src/sim/rig';
 import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { baySize, damageRig, hitRig, maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
-import { getCell, isSolid, openWayCost, setCell } from '../src/sim/world';
+import { getCell, isSolid, openWay, setCell } from '../src/sim/world';
 import { bossAt, DT, listenerOf, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 const [X, Y] = [20, 60];
@@ -52,7 +52,7 @@ function isInside({ rig, world }: Game): boolean {
 }
 
 const hasWayHome = (g: Game): boolean =>
-  openWayCost(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), (x, y) => g.outposts.some((o) => o.x === x && o.row === y), { row: 1, across: 1, bend: 0 }) !== null;
+  openWay(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), (x, y) => g.outposts.some((o) => o.x === x && o.row === y)) !== null;
 
 function reloaded(g: Game): Game {
   const store = makeStore();

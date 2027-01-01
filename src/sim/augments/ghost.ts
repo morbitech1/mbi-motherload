@@ -5,7 +5,7 @@ import { isOutpostCell } from '../outposts';
 import { finishDig } from '../rig';
 import { endFall, hasRoom, type Controls, type Game, type Pull } from '../state';
 import { CELL, isDiggable, tileOf, type Tile } from '../tiles';
-import { getCell, isSolid, openWayCost, setCell } from '../world';
+import { getCell, isSolid, openWay, setCell } from '../world';
 import { stateOf } from './level';
 import type { AugmentRules, Hurt } from './rules';
 
@@ -74,9 +74,8 @@ function isThin(tile: Tile, level: ActiveLevel): boolean {
   }
 }
 
-const NO_PRICE = { row: 0, across: 0, bend: 0 } as const;
 const hasWayHome = (g: Game): boolean =>
-  g.rig.y <= 0 || openWayCost(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), (x, y) => isOutpostCell(g, x, y), NO_PRICE) !== null;
+  g.rig.y <= 0 || openWay(g.world, Math.floor(g.rig.x), Math.floor(g.rig.y), (x, y) => isOutpostCell(g, x, y)) !== null;
 
 /** What it costs to open a cell on the way home. It goes around ore, and through rock that the drill does not cut only if there is nothing else. */
 function priceOf(g: Game, tile: Tile): number {
