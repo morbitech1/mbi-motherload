@@ -358,7 +358,7 @@ describe('a lamp that lights more than the screen shows', () => {
     enterWorks();
     mouseClick('show-light');
     expect(hint()).toBeNull();
-    mouseClick('buy-lamp');
+    mouseClick('buy-lamp', 200, 200); // The rows move when the button goes away.
     expect(game.upgrades.lamp).toBe(0);
   });
 

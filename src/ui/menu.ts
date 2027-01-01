@@ -35,7 +35,7 @@ export class MenuHost {
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
-  private spot = { x: 0, y: 0 };
+  private spot: { readonly x: number; readonly y: number; readonly key: string | undefined } = { x: 0, y: 0, key: undefined };
   /** Where something else has come under the pointer since the last click. A new page is new everywhere. */
   private isNew: false | 'here' | 'everywhere' = false;
   /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
@@ -45,11 +45,13 @@ export class MenuHost {
     // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      // On a page that stays, a quick click somewhere else is one that the player means.
-      const isElsewhere = this.isNew === 'here' && Math.hypot(e.clientX - this.spot.x, e.clientY - this.spot.y) > SAME_SPOT;
+      const spot = { x: e.clientX, y: e.clientY, key: e.target instanceof Element ? e.target.closest('button')?.dataset['key'] : undefined };
+      // On a page that stays, a quick click somewhere else is one that the player means. The same button is never somewhere else.
+      const isSameButton = spot.key !== undefined && spot.key === this.spot.key;
+      const isElsewhere = this.isNew === 'here' && !isSameButton && Math.hypot(spot.x - this.spot.x, spot.y - this.spot.y) > SAME_SPOT;
       if (!this.isSecondClick() || isElsewhere) {
         this.pressedAt = performance.now();
-        this.spot = { x: e.clientX, y: e.clientY };
+        this.spot = spot;
         this.isNew = false;
         return;
       }

@@ -112,6 +112,10 @@ describe('quick clicks', () => {
     mouseClick('buy-drill', 805, 110);
     mouseClick('buy-hull', 800, 154);
     expect(game.upgrades).toMatchObject({ drill: 1, hull: 1 });
+    // The button is wide, and its other end is still the same button.
+    wait(120);
+    mouseClick('buy-hull', 860, 154);
+    expect(game.upgrades.hull).toBe(1);
   });
 
   it('press nothing on a page that has just opened, wherever they are', () => {
