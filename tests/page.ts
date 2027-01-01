@@ -205,8 +205,8 @@ export function newGame(key = 'new'): void {
 }
 
 /** Clicks a button with the mouse. Unlike `button(key).click()`, this counts as a real click. */
-export function mouseClick(key: string): void {
-  button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+export function mouseClick(key: string, clientX = 0, clientY = 0): void {
+  button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY }));
 }
 
 /** jsdom has no layout. Arrow keys need one, so tests say where the buttons are. */

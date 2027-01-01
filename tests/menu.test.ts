@@ -103,6 +103,36 @@ describe('quick clicks', () => {
     expect(game.upgrades.drill).toBe(2);
   });
 
+  it('count right after each other on two parts, because they are not in the same place', () => {
+    parkAt('works');
+    wait(5_000);
+    tap('KeyE');
+    mouseClick('buy-drill', 800, 100);
+    wait(120);
+    mouseClick('buy-drill', 805, 110);
+    mouseClick('buy-hull', 800, 154);
+    expect(game.upgrades).toMatchObject({ drill: 1, hull: 1 });
+  });
+
+  it('open and close the details of a part, and a double-click presses nothing that comes under the pointer', () => {
+    game.augments = newAugments();
+    for (const id of PART_IDS) game.upgrades[id] = 2;
+    game.rig.hull = 20;
+    parkAt('works');
+    wait(5_000);
+    tap('KeyE');
+    const before = owned();
+    for (const under of ['fit-magnet', 'repair']) {
+      mouseClick('augment-bay');
+      wait(120);
+      mouseClick(under);
+      expect([game.augments.fitted, game.rig.hull, owned()], under).toEqual([{}, 20, before]);
+      wait(600);
+    }
+    mouseClick('repair');
+    expect(game.rig.hull).toBeGreaterThan(20);
+  });
+
   it('count right after a key opened the menu', () => {
     parkAt('supply');
     wait(5_000);

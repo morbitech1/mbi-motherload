@@ -56,11 +56,11 @@ describe('the row of a part', () => {
     openWorks();
     expect(part('bay', 'effect')).toBe('Now: 8 units. Next: Crate, 14 units.');
     button('buy-drill').click();
-    expect(part('drill', 'effect')).toBe('Now: 1.6x cut. Next: Carbide helix, 2.5x cut, cuts boulders.');
+    expect(part('drill', 'effect')).toBe('Now: 1.6x cut. Next: Carbide helix, 2.5x cut, also cuts boulders.');
     for (const { minDrill, plural } of ROCKS) {
       game.upgrades.drill = minDrill;
       openPart('drill');
-      expect(part('drill', 'effect')).toMatch(new RegExp(`^Now: [\\d.]+x cut, cuts ${plural}\\.`));
+      expect(part('drill', 'effect')).toMatch(new RegExp(`^Now: [\\d.]+x cut, also cuts ${plural}\\.`));
     }
   });
 
@@ -99,6 +99,38 @@ describe('the details of a part', () => {
     button('augment-lamp').click();
     expect(opened()).toEqual([]);
     expect(button('augment-lamp').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it.each(PART_IDS)('name every tier after the next one, with its price: %s', (id) => {
+    const { tiers } = PARTS[id];
+    openWorks();
+    for (let tier = 0; tier < tiers.length; tier++) {
+      game.upgrades[id] = tier;
+      openPart(id);
+      const later = [...partRow(id).querySelectorAll('.later-tiers > span')].map((line) => line.textContent ?? '');
+      expect(later).toHaveLength(Math.max(0, tiers.length - tier - 2));
+      for (const [i, { name, price }] of tiers.slice(tier + 2).entries()) {
+        expect(later[i]).toMatch(new RegExp(`^Tier ${tier + i + 3}: ${name}`));
+        expect(later[i]).toContain(formatCash(price));
+      }
+      button(`augment-${id}`).click();
+    }
+    game.upgrades.drill = 0;
+    openPart('drill');
+    for (const { plural } of ROCKS.slice(1)) expect(part('drill', 'details')).toContain(`also cuts ${plural}`);
+  });
+
+  it('mark how strong the augment on the part is now', () => {
+    Object.assign(game.augments?.fitted ?? {}, { drill: 'saw' });
+    openWorks();
+    for (const [tier, now] of [[2, 'Tier 3'], [3, 'Tier 3'], [4, 'Tier 5'], [5, 'Tier 6']] as const) {
+      game.upgrades.drill = tier;
+      openPart('drill');
+      const marked = [...partRow('drill').querySelectorAll('small.now')].map((line) => line.textContent ?? '');
+      expect(marked, `tier ${tier + 1}`).toHaveLength(1);
+      expect(marked[0]).toMatch(new RegExp(`^${now}, active: `));
+      button('augment-drill').click();
+    }
   });
 
   it('stay open while the driver buys parts, and are closed at the next visit', () => {

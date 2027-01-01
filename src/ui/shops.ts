@@ -293,12 +293,17 @@ interface WorksPlace {
 /** Each visit begins with all details closed. */
 const worksPlaces = new WeakMap<ShopHooks, WorksPlace>();
 
-/** With the rock that a drill cuts from this tier on, for example "2.5x cut, cuts boulders". */
+/** The rock that a drill cuts from this tier on, for example ", also cuts boulders". */
+function newRock(id: PartId, tier: number): string {
+  const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
+  return rock ? `, also cuts ${rock.plural}` : '';
+}
+
+/** For example "2.5x cut, also cuts boulders." */
 function tierEffect(id: PartId, tier: number): string {
   const { describe, tiers } = PARTS[id];
-  const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
   const depth = id === 'lamp' ? `, bright down to ${formatMeters(pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow)}` : '';
-  return `${describe(pick(tiers, tier).value)}${rock ? `, cuts ${rock.plural}` : ''}${depth}.`;
+  return `${describe(pick(tiers, tier).value)}${newRock(id, tier)}${depth}.`;
 }
 
 /** A share alone hides that a hull can take no more hits with one tier of the shield than with the one before. */
@@ -322,6 +327,13 @@ function partEffect(g: Game, id: PartId): HTMLElement {
   return h('small', { class: 'part-effect' },
     h('span', {}, `Now: ${tierEffect(id, tier)}${isShield ? hitEffect(g) : ''}`),
     ...(next ? [' ', h('span', {}, `Next: ${next.name}, ${tierEffect(id, tier + 1)}${isShield ? ` Then it costs ${Math.round(hardestHit(g, tier + 1))}.` : ''}${augmentGain(g, id)}`)] : []));
+}
+
+/** The tiers that the row does not name yet, or null. The radio, a rock, and the job board can name one of them long before the driver gets there. */
+function laterTiers(g: Game, id: PartId): HTMLElement | null {
+  const from = g.upgrades[id] + 2;
+  const later = PARTS[id].tiers.slice(from).map(({ name, price }, i) => h('span', {}, `Tier ${from + i + 1}: ${name}${newRock(id, from + i)}, ${formatCash(price)}.`));
+  return later.length === 0 ? null : h('p', { class: 'dim later-tiers' }, 'After that:', ...later.flatMap((tier) => [' ', tier]));
 }
 
 /** Without this, a better lamp seems to do nothing on a screen that shows fewer columns than it lights. */
@@ -381,9 +393,10 @@ function augmentRows(k: ShopHooks, place: WorksPlace, part: PartId): readonly HT
   const canChoose = offers.some(({ offer }) => offer.kind === 'sale' || offer.kind === 'early');
   const rows = offers.map(({ id, offer }) => {
     const { name, blurb, built } = rulesOf(id);
+    const now = levelOf(g, id) - 1;
     return h('div', { class: offer.kind === 'fitted' ? 'tier augment fitted' : 'tier augment' }, augmentIcon(id),
       h('span', { class: 'grow' }, name, h('small', {}, blurb),
-        ...LEVEL_TIERS.map((from, i) => h('small', {}, `Tier ${from + 1}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`)),
+        ...LEVEL_TIERS.map((from, i) => h('small', i === now ? { class: 'now' } : {}, `Tier ${from + 1}${i === now ? ', active' : ''}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`)),
         augmentNote(g, id, offer)),
       offerEnd(k, place, id, offer));
   });
@@ -404,6 +417,7 @@ function detailsButton(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement
     place.open = place.open === id ? null : id;
     place.last = id;
     k.sound.click();
+    k.ignoreSecondClick(); // The page can scroll, and another button comes under the pointer.
     k.refresh();
     // The details of a low row would open out of view.
     byId('screen').querySelector('.part.open')?.scrollIntoView({ block: 'nearest' });
@@ -413,7 +427,7 @@ function detailsButton(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement
   return h('button', {
     class: 'part-augment', key: `augment-${id}`, expanded: place.open === id, onClick: toggle,
     title: g.augments === null ? `About the ${label.toLowerCase()}` : `${label}: ${isFree ? 'you can choose an augment for free' : fitted ? rulesOf(fitted).name : 'no augment'}`,
-  }, g.augments === null ? 'About' : fitted ? augmentIcon(fitted) : h('span', { class: 'no-augment' }), isFree ? mark : null);
+  }, g.augments === null ? 'About' : fitted ? augmentIcon(fitted) : h('span', { class: 'no-augment' }, 'Augment'), isFree ? mark : null);
 }
 
 /** A part on a single line. Its details open below that. */
@@ -441,7 +455,7 @@ function partRow(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement {
         ? h('button', { class: 'part-buy', key: `buy-${id}`, title: `Buy the ${next.name}`, disabled: g.cash < next.price, onClick: buy }, formatCash(next.price))
         : h('span', { class: 'part-buy good' }, 'Complete')),
     id === 'lamp' ? zoomHint(k, place) : null,
-    isOpen ? h('div', { class: 'part-details' }, h('p', { class: 'dim' }, blurb), ...augmentRows(k, place, id)) : null);
+    isOpen ? h('div', { class: 'part-details' }, h('p', { class: 'dim' }, blurb), laterTiers(g, id), ...augmentRows(k, place, id)) : null);
 }
 
 function works(k: ShopHooks): MenuView {

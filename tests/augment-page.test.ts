@@ -93,7 +93,7 @@ describe('on the page for test saves', () => {
     expect([game.cash, game.augments?.fitted]).toEqual([cash, { drill: 'saw' }]);
     expect(bought).toHaveBeenCalledTimes(1);
     expect(rows()[0]).toMatch(/Fitted$/);
-    expect(rows()[0]).toContain('Tier 3: Cuts 2 tiles wideTier 5: Cuts 3 tiles wideTier 6: Cuts 5 tiles wide');
+    expect(rows()[0]).toContain('Tier 3, active: Cuts 2 tiles wideTier 5: Cuts 3 tiles wideTier 6: Cuts 5 tiles wide');
     // The row of the part says what the next tier does for it, if that makes it stronger.
     const gains = [2, 3, 4, 5].map((tier) => {
       game.upgrades.drill = tier;
@@ -110,7 +110,7 @@ describe('on the page for test saves', () => {
     expect(game.augments?.fitted).toEqual({ drill: 'cut' });
     // It only has the levels that somebody has built.
     const [now, later] = rulesOf('cut').levels;
-    expect(text()).toContain(`Tier 3: ${now}`);
+    expect(text()).toContain(`Tier 3, active: ${now}`);
     expect(text()).not.toContain(`${now} (not built yet)`);
     expect(text()).toContain(`Tier 5: ${later} (not built yet)`);
     game.upgrades.drill = 3;

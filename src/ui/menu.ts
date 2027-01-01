@@ -24,6 +24,8 @@ type Control = HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement;
 
 /** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
 const DOUBLE_CLICK = 500;
+/** How far apart its two clicks can be, in pixels. A finger is less exact than a mouse. */
+const SAME_SPOT = 30;
 
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
@@ -33,6 +35,7 @@ export class MenuHost {
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
+  private spot = { x: 0, y: 0 };
   /** Whether something else has come under the pointer since the last click. */
   private isNew = false;
   /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
@@ -42,8 +45,10 @@ export class MenuHost {
     // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      if (!this.isSecondClick()) {
+      // A quick click somewhere else is one that the player means.
+      if (!this.isSecondClick() || Math.hypot(e.clientX - this.spot.x, e.clientY - this.spot.y) > SAME_SPOT) {
         this.pressedAt = performance.now();
+        this.spot = { x: e.clientX, y: e.clientY };
         this.isNew = false;
         return;
       }
