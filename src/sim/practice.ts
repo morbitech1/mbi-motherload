@@ -31,7 +31,7 @@ export function practiceGame(seed: number, bossNumber: number, rig: Loadout = TI
   const x = WORLD.spawnX;
   equip(g, rig);
   for (const id of PART_IDS) g.gear[id].step = GEAR[id].length; // Or their jobs would count the way down.
-  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, outpost: 0, fork: g.boss.kind === 'choir' ? 3 : 0 });
+  Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, slingshot: 0, recall: 0, outpost: 0, fork: g.boss.kind === 'choir' ? 3 : 0 });
   for (let row = CAVE.shaftTop; row < WORLD.soilRows; row++) {
     for (let column = CAVE.left; column <= CAVE.right; column++) {
       const isFloor = row >= WORLD.soilRows - 2;

@@ -27,20 +27,25 @@ export type Opening =
   | { readonly by: 'boss'; readonly boss: BossKind };
 
 /**
- * An hour with a first rig brings about 80 to 130 echoes, so one good run opens one of the two and leaves some for the cheap
- * first levels of the permanent upgrades. That is before the first win, which pays 500.
+ * The six for echoes cost 5,000 in all. That is what one win over each boss at the first strength pays, so a driver who has
+ * beaten all five has all 14 augments, unless the echoes went into permanent upgrades. Each win about pays for the next one.
+ * A driver who buys the cheapest part first has found about 85 to 180 echoes when all parts have tier 5, so the first augment opens
+ * about then, before the first win. Who buys the drill first has found 300 to 500, because the fifth drill cuts obsidian.
  */
-const ECHOES = 60;
-
 export const OPENED_BY: Readonly<Record<AugmentId, Opening>> = {
   saw: { by: 'start' }, cut: { by: 'boss', boss: 'listener' },
-  living: { by: 'start' }, slam: { by: 'boss', boss: 'keeper' },
+  living: { by: 'echoes', price: 100 }, slam: { by: 'boss', boss: 'keeper' },
   rocket: { by: 'start' }, flip: { by: 'boss', boss: 'vise' },
-  pipeline: { by: 'start' }, freezer: { by: 'echoes', price: ECHOES },
-  burst: { by: 'start' }, ghost: { by: 'boss', boss: 'understudy' },
-  magnet: { by: 'start' }, bottomless: { by: 'echoes', price: ECHOES },
-  lens: { by: 'start' }, pitch: { by: 'boss', boss: 'choir' },
+  pipeline: { by: 'echoes', price: 550 }, freezer: { by: 'echoes', price: 1_300 },
+  burst: { by: 'echoes', price: 250 }, ghost: { by: 'boss', boss: 'understudy' },
+  magnet: { by: 'start' }, bottomless: { by: 'echoes', price: 1_950 },
+  lens: { by: 'echoes', price: 850 }, pitch: { by: 'boss', boss: 'choir' },
 };
+
+/** The ones that echoes open, the cheapest first. */
+export const FOR_ECHOES: readonly { readonly id: AugmentId; readonly price: number }[] = AUGMENT_IDS
+  .flatMap((id) => { const opening = OPENED_BY[id]; return opening.by === 'echoes' ? [{ id, price: opening.price }] : []; })
+  .sort((a, b) => a.price - b.price);
 
 /** The augments that a win over this boss opens. */
 export const openedByWin = (kind: BossKind): readonly AugmentId[] => AUGMENT_IDS.filter((id) => {

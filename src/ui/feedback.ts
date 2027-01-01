@@ -3,12 +3,12 @@ import { canSeal, seal } from '../sim/seal';
 import { isCommit, issueOf, KIND_NAMES, MOST_TEXT, REPORT_KINDS, toLine, type Report, type ReportKind } from '../sim/report';
 import { loadProfile, PROFILE_KEY } from '../sim/profile';
 import { collectSave, copyOf, isEmpty, sealSave, unreadableIn, type Save } from '../sim/transfer';
-import { formatInt } from '../util';
+import { formatInt, list } from '../util';
 import { h } from './dom';
 import type { PracticeChoice } from './practice';
 import { slotFor } from './slot';
 import { usesTouch } from './touch';
-import { deviceOf, list, type TransferHooks } from './transfer';
+import { deviceOf, type TransferHooks } from './transfer';
 
 export interface EndedRun {
   /** From just before the end. */

@@ -111,7 +111,7 @@ If you use a touchscreen and a keyboard, the controls follow the one you used la
 - A boss has four strengths, and you choose one on the card of its map. The first is open, and each of the others opens when you beat this boss at the one before. Each step brings 25% more health and attacks that are 7% faster, and pays a quarter more. A boss never gets stronger by itself, and nothing changes the strength of a run that has begun.
 - When the bosses still came in turn, one after the other and then again from the first, a run from then keeps its boss, and its win pays no less than it promised. Your old wins count for the bosses in that order. With four wins, you have beaten the Keeper twice, and the Choir and the Listener once each. The Narrows is open for everybody who has beaten the Listener.
 - A run from before a win ended it goes on after the Keeper has fallen. Its owner gets the 500 echoes once, when it ends in any way, also by a new game over its save.
-- Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward. Echoes also open two [augments](#augments).
+- Echoes buy permanent upgrades, such as faster digging or better pay for jobs. They count in every run you start afterward. Five of them have 8 levels, and the first levels are cheap. The sixth gives you things to start with: an outpost kit, then also a slingshot, then also a recall line. Echoes also open six of the [augments](#augments).
 - The game saves to the browser's local storage at every step: each dug tile, item, hit, and trade, and once a second while the rig only moves. The game also pauses and saves when its window loses the focus. You can close the page anywhere and go on later from the same spot. A save is a bookmark, so going back to before a mistake is not possible. A device also refuses a save with an older copy of a run it has had. If the game is open in two tabs, only the last one you started playing in saves.
 - The rig digs only while it stands on the ground, or on the ceiling while gravity is turned over.
 - The rig's lamp decides how far you see, on every screen and at every zoom. A new rig sees 6 tiles to each side, and the best lamp 20. Ground you have seen stays on the screen, but darker. Everything else is dark.
@@ -193,9 +193,9 @@ An augment changes how a part of the rig works. Each of the seven parts has two,
 - In the Works, press the button next to the price of a part to see its two augments. A yellow mark on it says that a free choice waits there.
 - The first choice for each part is free. After that, a switch costs 5% of the price of the tier that the part has.
 - From your second run on, you bring one augment that you have opened. It works from the first minute, as strong as at tier 3, and gets stronger at tiers 5 and 6 of its part. From tier 3 of that part, you can change it for the other one, and the first change is free.
-- Saw, Living hull, Rocket, Pipeline, Burst, Magnet, and Burning lens are open from the start.
-- Freezer and Bottomless cost 60 echoes each, in **Permanent upgrades**. That only lets you choose them. It does not make them stronger.
-- Bosses open the other five, each at the first win over it. What you open counts from your next run on.
+- Saw, Rocket, and Magnet are open from the start.
+- Bosses open five, each at the first win over it. What you open counts from your next run on.
+- The other six cost echoes, in **Permanent upgrades**: Living hull 100, Burst 250, Pipeline 550, Burning lens 850, Freezer 1,300, and Bottomless 1,950. That is as much as one win over each of the five bosses pays. Echoes only open an augment. They do not make it stronger.
 - A map can lend you augments for the whole run, as strong as at tier 3. They take no room on your rig.
 
 | Map | Boss | Lends you | A win opens |

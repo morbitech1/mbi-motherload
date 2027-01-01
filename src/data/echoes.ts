@@ -4,7 +4,7 @@ import { ROCKS } from './rocks';
 
 /** Echoes are crystals that only a drill can collect. They pay for upgrades that outlast a run. */
 export const ECHO = {
-  /** A new rig runs dry before it gets here, even with every permanent upgrade, so wrecking new rigs earns nothing. */
+  /** A new rig runs dry before it gets here. With every permanent upgrade, it runs dry about here, so wrecking new rigs earns next to nothing. */
   firstRow: 100,
   /** The last rows stay plain ground, like in every world. */
   lastRow: WORLD.soilRows - 3,

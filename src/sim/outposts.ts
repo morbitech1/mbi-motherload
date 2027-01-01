@@ -1,6 +1,6 @@
 import { RIG, WORLD } from '../config';
 import { OUTPOST } from '../data/outposts';
-import { perkValue } from '../data/perks';
+import { inKit } from '../data/perks';
 import { placeRig, rideHome } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -16,7 +16,7 @@ export interface Outpost {
 const kits = (g: Game): number => g.outposts.length + g.items.outpost;
 
 /** Price of the next kit, or null after the last one. A kit from the permanent upgrades does not raise it. */
-export const kitPrice = (g: Game): number | null => OUTPOST.prices[Math.max(0, kits(g) - perkValue(g.perks, 'kit'))] ?? null;
+export const kitPrice = (g: Game): number | null => OUTPOST.prices[Math.max(0, kits(g) - inKit(g.perks, 'outpost'))] ?? null;
 
 export const outpostMeters = (o: Outpost): number => (o.row + 1) * WORLD.metersPerRow;
 

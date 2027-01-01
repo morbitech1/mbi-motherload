@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AUGMENT_IDS, OPENED_BY, PART_OF, type AugmentId } from '../src/data/augments';
+import { AUGMENT_IDS, FOR_ECHOES, OPENED_BY, PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, BOSS_NAMES, strengthOf, type BossKind } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
 import { PART_IDS, type PartId } from '../src/data/parts';
@@ -109,7 +109,7 @@ describe('a new game', () => {
   });
 
   it('goes back to the same map and strength, and takes the strength along', () => {
-    openTitle({ bosses: { keeper: { wins: 2, strengths: 2 } } });
+    openTitle({ bosses: { keeper: { wins: 2, strengths: 2 } }, boughtAugments: ['lens'] });
     button('new').click();
     button('keeper-3').click();
     button('map-keeper').click();
@@ -190,24 +190,28 @@ describe('the menu to bring one', () => {
   });
 
   it('says how to open each closed one, and keeps the names of bosses to itself that the driver has not met', () => {
-    onlyBuilt(...AUGMENT_IDS.filter((id) => !['lens', 'bottomless', 'ghost'].includes(id)));
+    onlyBuilt(...AUGMENT_IDS.filter((id) => !['magnet', 'bottomless', 'ghost'].includes(id)));
     openTitle({ runsEnded: 1, ...beaten('keeper') });
     toBring();
     const closed = Object.fromEntries(all('.bring-card.closed').map((card) => [AUGMENT_IDS.find((id) => card.textContent?.startsWith(nameOf(id))), card.querySelector('.bring-how')?.textContent]));
     expect(closed).toEqual({
       cut: 'Beat the boss of Hush Moor to open it.',
+      living: '100 echoes open it for every new run, in Permanent upgrades.',
       flip: 'Beat the boss of the Narrows to open it.',
-      freezer: '60 echoes open it for every new run, in Permanent upgrades.',
+      pipeline: '550 echoes open it for every new run, in Permanent upgrades.',
+      freezer: '1,300 echoes open it for every new run, in Permanent upgrades.',
+      burst: '250 echoes open it for every new run, in Permanent upgrades.',
       ghost: 'Beat the boss of Mirror Flats to open it. It is not built yet.',
-      bottomless: '60 echoes open it for every new run, in Permanent upgrades. It is not built yet.',
-      lens: 'Not built yet.',
+      magnet: 'Not built yet.',
+      bottomless: '1,950 echoes open it for every new run, in Permanent upgrades. It is not built yet.',
+      lens: '850 echoes open it for every new run, in Permanent upgrades.',
       pitch: 'Beat the Choir in Bell Frost to open it.',
     });
     for (const kind of ['listener', 'vise', 'understudy'] as const) expect(text()).not.toContain(BOSS_NAMES[kind]);
   });
 
   it('has nothing closed left for a driver who has them all', () => {
-    openTitle({ runsEnded: 9, boughtAugments: ['freezer', 'bottomless'], ...beaten(...BOSS_KINDS) });
+    openTitle({ runsEnded: 9, boughtAugments: FOR_ECHOES.map(({ id }) => id), ...beaten(...BOSS_KINDS) });
     toBring();
     expect(all('button.bring-card')).toHaveLength(AUGMENT_IDS.length);
     expect(text()).not.toContain('Still closed');
@@ -294,30 +298,33 @@ describe('the permanent upgrades', () => {
     return [...next?.children ?? []].map((own) => own.textContent ?? '');
   };
 
-  it('sell Freezer and Bottomless for echoes, and the next run can bring and choose them', () => {
-    openTitle({ runsEnded: 1, echoes: 100 });
+  it('sell six augments for echoes, the cheapest first, and the next run can bring and choose the ones that are open', () => {
+    openTitle({ runsEnded: 1, echoes: 340 });
     button('perks').click();
-    expect(section('Augments')).toHaveLength(2);
-    expect(section('Augments')[0]).toBe(`Freezer${rulesOf('freezer').blurb}For the fuel tank. Tier 3: ${rulesOf('freezer').levels[0]}60 echoes`);
-    expect(section('Augments')[1]).toContain('For the cargo bay.');
-    button('open-freezer').click();
-    expect(text('.balance')).toBe('You have 40 echoes');
-    expect(section('Augments')[0]).toMatch(/Open$/);
-    expect(has('open-freezer')).toBe(false);
-    expect(button('open-bottomless').disabled).toBe(true);
+    const order = ['living', 'burst', 'pipeline', 'lens', 'freezer', 'bottomless'] as const;
+    expect(section('Augments').map((own) => order.find((id) => own.startsWith(nameOf(id))))).toEqual(order);
+    expect(section('Augments')[0]).toBe(`Living hull${rulesOf('living').blurb}For the hull. Tier 3: ${rulesOf('living').levels[0]}100 echoes`);
+    expect(section('Augments')[4]).toMatch(/^Freezer.*For the fuel tank\. .*1,300 echoes$/);
+    expect(order.filter((id) => !button(`open-${id}`).disabled)).toEqual(['living', 'burst']);
+    button('open-burst').click();
+    expect(text('.balance')).toBe('You have 90 echoes');
+    expect(section('Augments')[1]).toMatch(/Open$/);
+    expect(has('open-burst')).toBe(false);
+    expect(button('open-living').disabled).toBe(true);
     button('start').click();
     button('map-keeper').click();
-    expect(has('bring-bottomless')).toBe(false);
-    button('bring-freezer').click();
-    expect(currentGame().augments).toMatchObject({ brought: 'freezer', open: expect.arrayContaining(['freezer']) });
+    expect(has('bring-living')).toBe(false);
+    button('bring-burst').click();
+    expect(currentGame().augments).toMatchObject({ brought: 'burst', open: expect.arrayContaining(['burst']) });
   });
 
   it('do not sell one that nobody has built', () => {
     onlyBuilt('saw');
-    openTitle({ runsEnded: 1, echoes: 100 });
+    openTitle({ runsEnded: 1, echoes: 9_000 });
     button('perks').click();
-    for (const own of section('Augments')) expect(own).toMatch(/60 echoes, not built yet$/);
-    expect([has('open-freezer'), has('open-bottomless')]).toEqual([false, false]);
+    expect(section('Augments')).toHaveLength(6);
+    for (const own of section('Augments')) expect(own).toMatch(/\d echoes, not built yet$/);
+    expect(FOR_ECHOES.filter(({ id }) => has(`open-${id}`))).toEqual([]);
   });
 
   it('list the ones that bosses have opened, in the order of the bosses, in place of the moves', () => {
@@ -386,12 +393,12 @@ describe('the Works', () => {
     expect(row('saw')).toMatch(/You brought it along\.Fitted$/);
     expect(row('cut')).toContain('Beat the boss of Hush Moor to open it.');
     openPart('tank');
-    expect(row('freezer')).toContain('60 echoes open it for every new run, in Permanent upgrades.');
+    expect(row('freezer')).toContain('1,300 echoes open it for every new run, in Permanent upgrades.');
     expect(text()).not.toContain(BOSS_NAMES.listener);
   });
 
   it('marks each part that still has a free choice', () => {
-    const game = withSaw();
+    const game = withSaw({ boughtAugments: ['living', 'lens'] });
     openWorks('hull');
     expect(marked()).toEqual([]);
     Object.assign(game.upgrades, { drill: 2, hull: 2, lamp: 4 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AUGMENT_IDS, LENT_ON, levelAtTier, OPENED_BY, openedByWin, PART_OF, type AugmentId } from '../src/data/augments';
-import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
+import { AUGMENT_IDS, FOR_ECHOES, LENT_ON, levelAtTier, OPENED_BY, openedByWin, PART_OF, type AugmentId } from '../src/data/augments';
+import { BOSS_KINDS, bossPay, type BossKind } from '../src/data/bosses';
 import { PART_IDS, PARTS } from '../src/data/parts';
 import { PERK_IDS, PERKS } from '../src/data/perks';
 import { newAugments, rulesOf } from '../src/sim/augments';
@@ -11,9 +11,9 @@ import { loadGame, saveGame } from '../src/sim/save';
 import { createGame, type Game } from '../src/sim/state';
 import { bossAt, makeStore, plainGame, type TestStore } from './helpers';
 
-const START: readonly AugmentId[] = ['saw', 'living', 'rocket', 'pipeline', 'burst', 'magnet', 'lens'];
+const START: readonly AugmentId[] = ['saw', 'rocket', 'magnet'];
 const FROM_BOSS = [['keeper', 'slam'], ['choir', 'pitch'], ['listener', 'cut'], ['vise', 'flip'], ['understudy', 'ghost']] as const satisfies readonly (readonly [BossKind, AugmentId])[];
-const FOR_ECHOES = ['freezer', 'bottomless'] as const satisfies readonly AugmentId[];
+const BOUGHT: readonly AugmentId[] = ['living', 'burst', 'pipeline', 'lens', 'freezer', 'bottomless'];
 
 let undo: (() => void)[] = [];
 /** As if this one had so many levels, until the test ends. */
@@ -46,8 +46,12 @@ function reloaded(g: Game): Game {
 }
 
 describe('an augment is open', () => {
-  it('from the start, for seven of them', () => {
+  it('from the start, for three of them', () => {
     expect(openAugments(loadProfile(makeStore()))).toEqual(START);
+  });
+
+  it('in exactly one of three ways: from the start, with a boss, or for echoes', () => {
+    expect([...START, ...FROM_BOSS.map(([, id]) => id), ...BOUGHT].sort()).toEqual([...AUGMENT_IDS].sort());
   });
 
   it.each(FROM_BOSS)('after a win over the %s for %s, and that win opens no other', (kind, id) => {
@@ -75,14 +79,26 @@ describe('an augment is open', () => {
     expect(won({ bossWins: { 5: 5 } })).toEqual(['cut', 'slam', 'flip', 'ghost', 'pitch']);
     expect(won({ runsEnded: 9, echoes: 4000 })).toEqual([]);
   });
+
+  it('no longer because seven of them once were open from the start, except in a run from then', () => {
+    const old: readonly AugmentId[] = ['saw', 'living', 'rocket', 'pipeline', 'burst', 'magnet', 'lens'];
+    const store = veteran({ echoes: 4000, lastBrought: 'living', boughtAugments: ['freezer'] });
+    expect(openAugments(loadProfile(store))).toEqual(AUGMENT_IDS.filter((id) => START.includes(id) || id === 'freezer'));
+    expect(bringable(loadProfile(store))).not.toContain('living');
+    const g = Object.assign(createGame(5), { augments: newAugments(old, 'living') });
+    saveGame(store, g);
+    const result = loadGame(store);
+    expect(result.kind === 'loaded' && result.game.augments).toMatchObject({ open: old, brought: 'living', fitted: { hull: 'living' } });
+  });
 });
 
 describe('echoes', () => {
-  it('open Freezer and Bottomless, each of them once and for good', () => {
-    for (const id of FOR_ECHOES) {
-      const opening = OPENED_BY[id];
-      const price = opening.by === 'echoes' ? opening.price : NaN;
-      expect(price).toBeGreaterThan(0);
+  it('open six, each of them once and for good, and the page has them from the cheapest to the dearest', () => {
+    expect(FOR_ECHOES).toEqual([
+      { id: 'living', price: 100 }, { id: 'burst', price: 250 }, { id: 'pipeline', price: 550 },
+      { id: 'lens', price: 850 }, { id: 'freezer', price: 1_300 }, { id: 'bottomless', price: 1_950 },
+    ]);
+    for (const { id, price } of FOR_ECHOES) {
       const store = storeWith({ echoes: price - 1 });
       expect(augmentPrice(loadProfile(store), id)).toBe(price);
       expect(buyAugment(store, id)).toBe(false);
@@ -96,14 +112,25 @@ describe('echoes', () => {
     }
   });
 
-  it('open one for more than any first level of a permanent upgrade costs, and for less than any last one', () => {
-    const prices = FOR_ECHOES.map((id) => augmentPrice(loadProfile(makeStore()), id) ?? NaN);
-    const firsts = PERK_IDS.map((id) => PERKS[id].levels[0]?.price ?? NaN);
-    const lasts = PERK_IDS.filter((id) => PERKS[id].levels.length > 1).map((id) => PERKS[id].levels.at(-1)?.price ?? NaN);
-    for (const price of prices) {
-      expect(price).toBeGreaterThan(Math.max(...firsts));
-      expect(price).toBeLessThan(Math.min(...lasts));
-    }
+  it('from one win over each boss at the first strength open them all, without a single crystal', () => {
+    const store = makeStore();
+    const open = (): number => openAugments(loadProfile(store)).length;
+    const counts = BOSS_KINDS.map((kind, seed) => {
+      const g = newRun(seed, loadProfile(store), kind, 0);
+      g.boss.mode = 'fallen';
+      g.status = { kind: 'won' };
+      expect(cashIn(store, g)).toBe(true);
+      for (const { id } of FOR_ECHOES) buyAugment(store, id);
+      return open();
+    });
+    // Each win brings its own augment, and about one more for its echoes.
+    expect(counts).toEqual([6, 8, 10, 12, 14]);
+    expect(loadProfile(store).echoes).toBe(0);
+    expect(FOR_ECHOES.reduce((sum, { price }) => sum + price, 0)).toBe(BOSS_KINDS.reduce((sum, kind) => sum + bossPay(kind, 0), 0));
+  });
+
+  it('open the first one for more than any first level of a permanent upgrade costs', () => {
+    expect(FOR_ECHOES[0]?.price).toBeGreaterThan(Math.max(...PERK_IDS.map((id) => PERKS[id].levels[0]?.price ?? NaN)));
   });
 
   it('open none of the others', () => {
@@ -116,9 +143,9 @@ describe('echoes', () => {
 
   it('never make one stronger', () => {
     const rich = veteran({ echoes: 1e6, bosses: beaten(...BOSS_KINDS) });
-    for (const id of FOR_ECHOES) expect(buyAugment(rich, id)).toBe(true);
+    for (const id of BOUGHT) expect(buyAugment(rich, id)).toBe(true);
     for (const id of PERK_IDS) while (buyPerk(rich, id));
-    const poor = veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: FOR_ECHOES });
+    const poor = veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: BOUGHT });
     for (const id of AUGMENT_IDS) {
       const levels = [rich, poor].map((store) => {
         const g = newRun(1, loadProfile(store), 'keeper', 0, id);
@@ -132,7 +159,7 @@ describe('echoes', () => {
 
 describe('the profile', () => {
   it('keeps what another tab has opened, and what only a newer version knows', () => {
-    const store = storeWith({ echoes: 500, boughtAugments: ['laser'], lastBrought: 'laser' });
+    const store = storeWith({ echoes: 1_500, boughtAugments: ['laser'], lastBrought: 'laser' });
     const early = loadProfile(store);
     expect(early).toMatchObject({ boughtAugments: [], lastBrought: null });
     expect(buyAugment(store, 'freezer')).toBe(true);
@@ -177,7 +204,7 @@ describe('an augment that comes along', () => {
   });
 
   it('is as strong as at tier 3 from the first minute, and gets stronger with its part', () => {
-    const profile = loadProfile(veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: FOR_ECHOES }));
+    const profile = loadProfile(veteran({ bosses: beaten(...BOSS_KINDS), boughtAugments: BOUGHT }));
     for (const id of AUGMENT_IDS) {
       const g = reloaded(newRun(1, profile, 'keeper', 0, id));
       expect(g.augments, id).toMatchObject({ brought: id, fitted: { [PART_OF[id]]: id } });
