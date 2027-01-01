@@ -1,6 +1,6 @@
 import type { ActiveLevel } from '../../data/augments';
 import { maxFuel, type Game } from '../state';
-import { stateOf } from './level';
+import { levelOf, stateOf } from './level';
 import type { AugmentRules } from './rules';
 
 export const PIPELINE = {
@@ -41,24 +41,36 @@ export const lineEnds = (g: Game): readonly LineEnd[] =>
 /** The row of the lowest outpost, or of the town if there is none. */
 export const lowestEnd = (g: Game): LineEnd => lineEnds(g).reduce((lowest, end) => (end.y > lowest.y ? end : lowest));
 
-const tilesTo = ({ rig }: Game, { x, y, isTown }: LineEnd): number => (isTown ? Math.max(0, rig.y) : Math.hypot(rig.x - x, rig.y - y));
+const tilesTo = (x: number, y: number, end: LineEnd): number => (end.isTown ? Math.max(0, y) : Math.hypot(x - end.x, y - end.y));
 
 /** The end that is closest to the rig. */
-export const closestEnd = (g: Game): LineEnd => lineEnds(g).reduce((best, end) => (tilesTo(g, end) < tilesTo(g, best) ? end : best));
-
-/** How many tiles the rig is outside of what the line reaches. Inside, it is 0. */
-function tilesOutside(g: Game, level: ActiveLevel): number {
-  const outside = Math.max(0, tilesTo(g, closestEnd(g)) - reachOf(level));
-  // The rig can stand on the floor of the outpost, a bit lower than the middle of it.
-  return level === 3 ? Math.min(outside, Math.max(0, g.rig.y - lowestEnd(g).y - 0.5)) : outside;
+export function closestEnd(g: Game): LineEnd {
+  const { x, y } = g.rig;
+  return lineEnds(g).reduce((best, end) => (tilesTo(x, y, end) < tilesTo(x, y, best) ? end : best));
 }
 
-export const isInReach = (g: Game, level: ActiveLevel): boolean => tilesOutside(g, level) === 0;
+/** Says for any place how many tiles it is outside of what the line reaches. Inside, that is 0. */
+function tilesOutside(g: Game, level: ActiveLevel): (x: number, y: number) => number {
+  const [ends, lowest] = [lineEnds(g), lowestEnd(g)];
+  return (x, y) => {
+    const outside = Math.max(0, Math.min(...ends.map((end) => tilesTo(x, y, end))) - reachOf(level));
+    // The rig can stand on the floor of the outpost, a bit lower than the middle of it.
+    return level === 3 ? Math.min(outside, Math.max(0, y - lowest.y - 0.5)) : outside;
+  };
+}
+
+/** Says for any place whether the line fills the tank there. Without a line, that is nowhere. */
+export function lineReach(g: Game): (x: number, y: number) => boolean {
+  const level = levelOf(g, 'pipeline');
+  if (level === 0) return () => false;
+  const outside = tilesOutside(g, level);
+  return (x, y) => outside(x, y) === 0;
+}
 
 function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {
   const { rig } = g;
   const s = stateOf(g, 'pipeline');
-  const isLinked = tilesOutside(g, level) <= (s.isLinked ? PIPELINE.slack : 0);
+  const isLinked = tilesOutside(g, level)(rig.x, rig.y) <= (s.isLinked ? PIPELINE.slack : 0);
   if (isLinked !== s.isLinked) {
     s.isLinked = isLinked;
     g.events.push({ kind: 'augment', id: 'pipeline', cue: { kind: isLinked ? 'linked' : 'left' } });

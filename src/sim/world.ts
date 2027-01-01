@@ -231,17 +231,22 @@ export interface WayPrices {
   readonly row: number;
   readonly across: number;
   readonly bend: number;
+  /** From the first cell on for which this is true, the rest of the way costs only `rest`. */
+  readonly isPaid?: (x: number, y: number) => boolean;
+  readonly rest?: number;
 }
 
 /** What the shortest open way from a cell to the surface or to another exit costs, or null if there is none. */
 export function openWayCost(
-  world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean, { row, across, bend }: WayPrices,
+  world: World, fromX: number, fromY: number, isExit: (x: number, y: number) => boolean, { row, across, bend, isPaid, rest = 0 }: WayPrices,
 ): number | null {
   const { width, cells } = world;
   const start = fromY * width + fromX;
   const costs = new Float32Array(cells.length).fill(-1);
   /** 1 where the way comes in from above or below, and 2 where it comes from the side. */
   const cameBy = new Uint8Array(cells.length);
+  /** 1 where the rest of the way is paid. */
+  const paid = new Uint8Array(cells.length);
   const queue = [start];
   costs[start] = 0;
   for (const cell of queue) {
@@ -249,13 +254,15 @@ export function openWayCost(
     const y = Math.floor(cell / width);
     const cost = costs[cell] ?? 0;
     if (isExit(x, y)) return cost;
-    if (y === 0) return cost + row;
+    if (y === 0) return paid[cell] ? cost : cost + row;
     for (const [nx, ny] of [[x, y - 1], [x - 1, y], [x + 1, y], [x, y + 1]] as const) {
       const next = ny * width + nx;
       if (getCell(world, nx, ny) !== CELL.empty || costs[next] !== -1) continue;
       const by = nx === x ? 1 : 2;
-      costs[next] = cost + (by === 1 ? row : across) + (cell !== start && cameBy[cell] !== by ? bend : 0);
       cameBy[next] = by;
+      if (paid[cell] || isPaid?.(nx, ny)) paid[next] = 1;
+      if (paid[cell]) costs[next] = cost;
+      else costs[next] = cost + (by === 1 ? row : across) + (cell !== start && cameBy[cell] !== by ? bend : 0) + (paid[next] ? rest : 0);
       queue.push(next);
     }
   }

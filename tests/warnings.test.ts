@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CELL } from '../src/sim/tiles';
 import { layFoundations, setCell } from '../src/sim/world';
 import type { Game } from '../src/sim/state';
-import { plainGame, putInCell } from './helpers';
+import { plainGame, putInCell, withAugment } from './helpers';
 import { begin, button, currentGame, down, play, reload, tap, up } from './page';
 
 /** The rig gets a moment to move off before the first look at the fuel. */
@@ -94,6 +94,15 @@ describe('the warning to turn back', () => {
     play(1);
     up('ArrowDown');
     expect(toast(), 'until the rig goes down again').toContain('Turn back now');
+  });
+
+  it('names the Rocket when it counts on a launch through the ground', () => {
+    stranded();
+    withAugment(game, 'rocket', 6);
+    game.rig.fuel = 1.5;
+    begin(game);
+    play(FIRST_LOOK);
+    expect(toast()).toContain('Turn back now with the Rocket');
   });
 
   it('comes again in the next run', () => {

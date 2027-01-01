@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, TOWN_RESERVE } from '../src/config';
+import { RIG, TOWN_RESERVE, TURN_BACK } from '../src/config';
 import { NO_PERKS, perkValue } from '../src/data/perks';
+import { CEILING } from '../src/sim/arena';
+import { stateOf } from '../src/sim/augments/level';
 import { askFlip } from '../src/sim/flip';
 import { step } from '../src/sim/game';
 import { fuelHome, fuelToTurnBack, FuelWatch } from '../src/sim/home';
 import { createGame, maxFuel, NO_INPUT, type Controls, type Game } from '../src/sim/state';
-import { CELL } from '../src/sim/tiles';
+import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
-import { DT, plainGame, putInCell } from './helpers';
+import { DT, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { digAbout, flyHome, steer } from './pilot';
 
 function open(g: Game, fromX: number, fromY: number, toX: number, toY: number): void {
@@ -94,6 +96,191 @@ describe('the fuel for the way home', () => {
     const toSurface = fuelHome(g);
     setCell(g.world, 10, 5, CELL.soil);
     expect(fuelHome(g)).toBeGreaterThan(toSurface * 0.95);
+  });
+});
+
+/** Presses Up twice on the ground. */
+function launch(g: Game): void {
+  run(g, 0.4);
+  for (const up of [true, false, true, false]) run(g, 0.07, { up });
+  expect(stateOf(g, 'rocket').flight).not.toBeNull();
+}
+
+describe('the fuel for the way to where the Pipeline fills the tank', () => {
+  /** The same rig in the same place without the line is 60 rows below the surface. */
+  const perRow = fuelHome(inShaft()) / 60;
+  /** So many rows to where the line begins, and the ones to spare. */
+  const rows = (count: number): number => perRow * (count + TURN_BACK.line);
+
+  it.each([[3, 10], [5, 25], [6, 25]])('ends within reach of town at tier %i, which is %i tiles', (tier, tiles) => {
+    const g = withAugment(inShaft(), 'pipeline', tier);
+    expect(fuelHome(g)).toBeCloseTo(rows(59 - tiles), 2);
+    putInCell(g, 10, tiles - 1);
+    expect(fuelHome(g)).toBe(0);
+  });
+
+  it('ends at an outpost behind solid ground too, but only within reach of it', () => {
+    const g = withAugment(inShaft(), 'pipeline', 3);
+    const toTown = fuelHome(g);
+    g.outposts.push({ x: 24, row: 59 });
+    expect(fuelHome(g)).toBe(toTown);
+    g.outposts.push({ x: 20, row: 59 });
+    expect(fuelHome(g)).toBe(0);
+    g.outposts.splice(0, 2, { x: 14, row: 40 });
+    // 9 tiles up and 4 to the side are 9.8 tiles.
+    expect(fuelHome(g)).toBeCloseTo(rows(59 - 49), 2);
+  });
+
+  it('ends at the row of the deepest outpost at tier 6, however far to the side that is', () => {
+    const g = withAugment(inShaft(), 'pipeline', 6);
+    g.outposts.push({ x: 39, row: 50 });
+    expect(fuelHome(g)).toBeCloseTo(rows(9), 2);
+  });
+
+  it('counts straight up to there when nothing open leads anywhere', () => {
+    const g = withAugment(inShaft(), 'pipeline', 3);
+    const open = fuelHome(g);
+    setCell(g.world, 10, 40, CELL.soil);
+    expect(Math.abs(fuelHome(g) - open)).toBeLessThan(perRow);
+  });
+});
+
+describe('the fuel for the way home with the Rocket', () => {
+  /** A rig at the end of a gallery that is 20 tiles long, with solid ground above. */
+  function inGallery(tier: number): Game {
+    const g = withAugment(inShaft(), 'rocket', tier);
+    open(g, 10, 59, 30, 59);
+    putInCell(g, 30, 59);
+    g.tremorIn = 1e9;
+    return g;
+  }
+  /** What the same rig needs at the bottom of a straight shaft. */
+  const straight = (tier: number): number => { const g = withAugment(inShaft(), 'rocket', tier); return fuelHome(g); };
+
+  it('is for the open way below tier 6, and straight up through the ground at tier 6', () => {
+    expect(fuelHome(inGallery(5))).toBeGreaterThan(straight(5) * 1.2);
+    expect(fuelHome(inGallery(6))).toBeCloseTo(straight(6), 2);
+  });
+
+  it('counts the ore on the way, and is what a launch burns', () => {
+    const g = inGallery(6);
+    Object.assign(g.upgrades, { tank: 3, bay: 3 });
+    g.rig.fuel = maxFuel(g);
+    const empty = fuelHome(g);
+    for (let y = 20; y < 58; y += 1) setCell(g.world, 30, y, oreCell(3));
+    const need = fuelHome(g);
+    expect(need).toBeGreaterThan(empty * 1.1);
+    const { fuel } = g.rig;
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+    expect(g.rig.y).toBeLessThan(0);
+    expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.95);
+    expect(fuel - g.rig.fuel).toBeLessThan(need * 1.15);
+  });
+
+  it('ends at an outpost that is closer by the open way', () => {
+    const g = inGallery(6);
+    g.outposts.push({ x: 27, row: 59 });
+    expect(fuelHome(g)).toBeLessThan(straight(6) / 10);
+  });
+
+  it('ends where the Pipeline fills the tank', () => {
+    const g = withAugment(inGallery(6), 'pipeline', 3);
+    expect(fuelHome(g)).toBeCloseTo((straight(6) / 60) * (49 + TURN_BACK.line), 2);
+  });
+
+  it('is for the open way in the chamber of a boss, where the Rocket stops at the ceiling', () => {
+    const need = (isRocket: boolean, row: number): number => {
+      const g = plainGame();
+      g.upgrades.engine = 5;
+      if (isRocket) withAugment(g, 'rocket', 6);
+      open(g, 10, 0, 10, 99);
+      open(g, 10, 99, 30, 99);
+      open(g, 30, 99, 30, CEILING - 1);
+      putInCell(g, 30, row);
+      return fuelHome(g);
+    };
+    expect(need(true, CEILING + 2)).toBe(need(false, CEILING + 2));
+    expect(need(true, CEILING - 2)).toBeLessThan(need(false, CEILING - 2));
+  });
+});
+
+describe('what the player hears with augments', () => {
+  it('names the Rocket when the fuel counts on a launch through the ground', () => {
+    const at = (tier: number): ReturnType<FuelWatch['look']> => {
+      const g = withAugment(inShaft(), 'rocket', tier);
+      g.rig.fuel = fuelToTurnBack(g) * 0.95;
+      return new FuelWatch().look(g);
+    };
+    expect([at(5), at(6)]).toEqual(['turnBack', 'launch']);
+  });
+
+  it('comes to a Rocket of tier 6 that flew up and then goes aside, which is no way home', () => {
+    const g = withAugment(inShaft(), 'rocket', 6);
+    open(g, 10, 50, 30, 50);
+    const watch = new FuelWatch();
+    g.rig.fuel = fuelToTurnBack(g) + 1;
+    expect(watch.look(g)).toBeNull();
+    putInCell(g, 10, 50);
+    g.rig.fuel = fuelToTurnBack(g) * 0.9;
+    expect(watch.look(g), 'on the way up').toBeNull();
+    expect(watch.look(g), 'during a rest on the way').toBeNull();
+    putInCell(g, 12, 50);
+    expect(watch.look(g)).toBe('launch');
+    expect(watch.look(g), 'once is enough').toBeNull();
+  });
+
+  it('is nothing about the fuel where the Pipeline fills the tank', () => {
+    const at = (x: number, tier: number): ReturnType<FuelWatch['look']> => {
+      const g = withAugment(inShaft(), 'pipeline', tier);
+      g.outposts.push({ x, row: 59 });
+      g.rig.fuel = 1;
+      return new FuelWatch().look(g);
+    };
+    expect([at(18, 2), at(18, 3), at(25, 3), at(25, 5)]).toEqual(['turnBack', null, 'turnBack', null]);
+  });
+
+  /** Digs about in a real world until the game says to turn back, and for 3 seconds more. */
+  function digUntilTold(g: Game, seed: number): ReturnType<FuelWatch['look']> {
+    Object.assign(g.rig, { hull: 1e9 });
+    const pilot = digAbout(makeRng(seed));
+    const watch = new FuelWatch();
+    let steps = 0;
+    let news: ReturnType<FuelWatch['look']> = null;
+    steer(g, pilot, () => {
+      if (steps++ % 30 === 0) news = watch.look(g);
+      return news === 'turnBack' || news === 'launch' || g.rig.y > CEILING - 10;
+    });
+    steer(g, pilot, (seconds) => seconds >= 3);
+    return news;
+  }
+
+  it.each([1, 2, 3, 4])('comes early enough for a launch home at tier 6 (%i)', (seed) => {
+    const g = withAugment(createGame(seed), 'rocket', 6);
+    Object.assign(g.upgrades, { tank: 5, drill: 5, bay: 5 });
+    g.tremorIn = 1e9;
+    open(g, 18, 0, 18, 120);
+    putInCell(g, 18, 120);
+    g.rig.fuel = 25;
+    expect(digUntilTold(g, seed)).toBe('launch');
+    until(g, () => g.rig.grounded && g.rig.action.kind === 'free');
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+    expectHomeWithoutReserve(g);
+  });
+
+  it.each([1, 2, 3, 4])('comes early enough to get back to the line of an outpost (%i)', (seed) => {
+    const g = withAugment(createGame(seed), 'pipeline', 3);
+    Object.assign(g.upgrades, { engine: 2, drill: 2, bay: 2 });
+    g.tremorIn = 1e9;
+    open(g, 18, 0, 18, 80);
+    putInCell(g, 18, 80);
+    g.outposts.push({ x: 18, row: 80 });
+    g.rig.fuel = maxFuel(g);
+    expect(digUntilTold(g, seed)).toBe('turnBack');
+    expect(stateOf(g, 'pipeline').isLinked).toBe(false);
+    flyHome(g);
+    expectHomeWithoutReserve(g);
   });
 });
 
