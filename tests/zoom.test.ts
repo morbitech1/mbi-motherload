@@ -10,7 +10,7 @@ import { createGame, type Game } from '../src/sim/state';
 import { coveredByControls } from '../src/ui/touch';
 import { loadZooms, saveZooms, screenWay, watchZoom, ZOOM_STEP } from '../src/ui/zoom';
 import { choirOf, run } from './helpers';
-import { begin, button, down, menuTitle, mouseClick, play, tap } from './page';
+import { begin, button, down, menuTitle, mouseClick, openPart, partRow, play, tap } from './page';
 
 const KEY = 'gravelheart.zoom';
 const stored = (): number => loadZooms(localStorage)[screenWay()];
@@ -283,7 +283,11 @@ describe('a lamp that lights more than the screen shows', () => {
     play(0.1);
     tap('KeyE');
     expect(menuTitle()).toBe('The Works');
-    button('tab-lamp').click();
+  };
+  /** Buys one lamp after the other, up to this tier, counted from 0. */
+  const buyLamp = (tier: number): void => {
+    for (let next = game.upgrades.lamp + 1; next <= tier; next++) button('buy-lamp').click();
+    expect(game.upgrades.lamp).toBe(tier);
   };
   const zoomTo = (step: '+' | '-', times: number): void => {
     for (let i = 0; i < times; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: step, code: 'Slash' }));
@@ -303,37 +307,49 @@ describe('a lamp that lights more than the screen shows', () => {
   it('says so in the Works, with the real numbers, and again right after a better one is bought', () => {
     enterWorks();
     expect(hint()).toBe('It lights 13 tiles across. Your screen shows 9.');
-    button('buy-lamp-1').click();
+    buyLamp(1);
     expect(hint()).toBe('It lights 17 tiles across. Your screen shows 9.');
-    button('buy-lamp-5').click();
+    buyLamp(5);
     expect(hint()).toBe('It lights 40 tiles across. Your screen shows 9.');
-    button('tab-hull').click();
-    expect(hint()).toBeNull();
+  });
+
+  it('says so at the lamp, whichever details are open', () => {
+    enterWorks();
+    const isAtLamp = (): boolean => document.querySelectorAll('#screen .hint').length === 1 && partRow('lamp').querySelector('.hint') !== null;
+    expect([document.querySelector('.part.open'), isAtLamp()]).toEqual([null, true]);
+    for (const id of ['lamp', 'hull'] as const) {
+      openPart(id);
+      expect([partRow(id).classList.contains('open'), isAtLamp()], id).toEqual([true, true]);
+    }
   });
 
   it('is sold with the depth down to which it is bright', () => {
     enterWorks();
-    const offers = [...document.querySelectorAll('.tier small')].map((e) => e.textContent);
-    expect(offers).toEqual([
-      '6 tiles to each side, bright down to 200\u00a0m', '8 tiles to each side, bright down to 400\u00a0m',
-      '10 tiles to each side, bright down to 750\u00a0m', '13 tiles to each side, bright down to 1,350\u00a0m',
-      '16 tiles to each side, bright down to 1,950\u00a0m', '20 tiles to each side, bright down to 2,600\u00a0m',
-    ]);
-    button('tab-hull').click();
-    expect(document.querySelector('.tier small')?.textContent).toBe('20 hull');
+    const lamps = [
+      '6 tiles to each side, bright down to 200\u00a0m.', '8 tiles to each side, bright down to 400\u00a0m.',
+      '10 tiles to each side, bright down to 750\u00a0m.', '13 tiles to each side, bright down to 1,350\u00a0m.',
+      '16 tiles to each side, bright down to 1,950\u00a0m.', '20 tiles to each side, bright down to 2,600\u00a0m.',
+    ];
+    for (const [tier, lamp] of lamps.entries()) {
+      buyLamp(tier);
+      const next = lamps[tier + 1];
+      expect(partRow('lamp').querySelector('.part-effect')?.textContent).toBe(`Now: ${lamp}${next === undefined ? '' : ` Next: ${PARTS.lamp.tiers[tier + 1]?.name}, ${next}`}`);
+    }
+    expect(partRow('hull').querySelector('.part-effect')?.textContent).toBe('Now: 20 hull. Next: Riveted steel, 36 hull.');
   });
 
   it('offers to zoom out just far enough, and remembers that zoom', () => {
     enterWorks();
-    button('buy-lamp-2').click();
+    buyLamp(2);
+    button('augment-hull').click();
     button('show-light').focus();
     button('show-light').click();
     expect(hint()).toBeNull();
-    expect(document.activeElement).toBe(button('tab-lamp'));
+    expect(document.activeElement).toBe(button('augment-lamp'));
     expect(stored() * tileSize(780, 1688)).toBeCloseTo(Math.floor(780 / 21));
-    button('buy-lamp-3').click();
+    buyLamp(3);
     expect(hint()).toBe('It lights 27 tiles across. Your screen shows 21.');
-    button('buy-lamp-5').click();
+    buyLamp(5);
     button('show-light').click();
     expect(hint()).toBeNull();
   });
@@ -342,13 +358,13 @@ describe('a lamp that lights more than the screen shows', () => {
     enterWorks();
     mouseClick('show-light');
     expect(hint()).toBeNull();
-    mouseClick('buy-lamp-1');
+    mouseClick('buy-lamp');
     expect(game.upgrades.lamp).toBe(0);
   });
 
   it('follows a phone that turns while the menu is open', () => {
     enterWorks();
-    button('buy-lamp-5').click();
+    buyLamp(5);
     turn(844, 390);
     const shown = Math.floor(1688 / Math.round(tileSize(1688, 780) * stored()));
     expect(shown).toBeGreaterThan(9);
@@ -372,7 +388,7 @@ describe('a lamp that lights more than the screen shows', () => {
     turn(short, long, pixels);
     zoomTo('+', 30);
     enterWorks();
-    button('buy-lamp-3').click();
+    buyLamp(3);
     button('show-light').click();
     expect(hint()).toBeNull();
     const fits = Math.floor((short * pixels) / 27);

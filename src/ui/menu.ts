@@ -113,7 +113,7 @@ export class MenuHost {
     (same ?? this.startButton())?.focus({ preventScroll: !fresh || view.startsAtTop === true });
   }
 
-  /** The button that the menu names, or the main one. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
+  /** The button that the menu names, or the main one. Without one it is the chosen one of several or Esc, so a second tap of Enter never buys or drops anything. */
   private startButton(): Control | undefined {
     const buttons = this.buttons();
     const startsOn = this.view?.startsOn;
@@ -174,7 +174,9 @@ export class MenuHost {
     if (!active || !buttons.some((b) => b === active)) { buttons[0]?.focus(); return; }
     const body = this.root.querySelector('.menu-body');
     const inBody = (b: Element): boolean => body?.contains(b) ?? false;
-    const rows = buttons.filter((b) => b !== active && inBody(b));
+    // Left and Right stay with the part of the Works that they are at, also if its other button is gray.
+    const part = dx === 0 ? null : active.closest('.part');
+    const rows = buttons.filter((b) => b !== active && inBody(b) && (part === null || part.contains(b)));
     // Rows of a scrolled list can lie behind the header, so its button only comes after the first row.
     // It is in the corner. Down from there leads to the first row, also if that ends further to the left.
     const next = inBody(active)

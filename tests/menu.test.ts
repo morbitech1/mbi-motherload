@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
-import { PART_IDS, PARTS } from '../src/data/parts';
+import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { newAugments } from '../src/sim/augments';
 import { createGame, win, wreck, type Game } from '../src/sim/state';
 import { begin, button, down, hold, menuTitle, mouseClick, place, play, tap, up } from './page';
 
 let game: Game;
-const owned = (): string => JSON.stringify([game.cash, game.items, game.cargo]);
+const owned = (): string => JSON.stringify([game.cash, game.items, game.cargo, game.upgrades]);
 
 function parkAt(id: BuildingId): void {
   const building = BUILDINGS.find((b) => b.id === id);
@@ -23,12 +24,12 @@ beforeEach(() => {
 });
 
 describe('Enter in a menu', () => {
-  it('never buys anything at Odds & Ends, however often you tap it', () => {
+  it.each([['supply', 'Odds & Ends'], ['works', 'The Works']] as const)('never buys anything at %s, however often you tap it', (id, title) => {
     for (let taps = 1; taps <= 6; taps++) {
-      parkAt('supply');
+      parkAt(id);
       const before = owned();
       tap('Enter');
-      expect(menuTitle()).toBe('Odds & Ends');
+      expect(menuTitle()).toBe(title);
       tap('Enter', taps - 1);
       expect(owned(), `${taps} taps`).toBe(before);
     }
@@ -89,6 +90,19 @@ describe('quick clicks', () => {
     expect(game.items.foam).toBe(4);
   });
 
+  it('buy one tier of a part, because the same button then sells a dearer one, and a later click buys that', () => {
+    parkAt('works');
+    wait(5_000);
+    tap('KeyE');
+    mouseClick('buy-drill');
+    wait(120);
+    mouseClick('buy-drill');
+    expect(game.upgrades.drill).toBe(1);
+    wait(600);
+    mouseClick('buy-drill');
+    expect(game.upgrades.drill).toBe(2);
+  });
+
   it('count right after a key opened the menu', () => {
     parkAt('supply');
     wait(5_000);
@@ -116,42 +130,110 @@ describe('quick clicks', () => {
 });
 
 describe('moving through the Works by keyboard', () => {
-  /** Opens the Works with a damaged hull and puts its top rows where a wide window has them. */
+  const focused = (): string | undefined => (document.activeElement instanceof HTMLElement ? document.activeElement.dataset['key'] : undefined);
+  /** Where the focus is after each of so many taps. */
+  const walk = (code: string, taps: number = PART_IDS.length): (string | undefined)[] => Array.from({ length: taps }, () => { tap(code); return focused(); });
+  const keys = (what: 'augment' | 'buy', ids: readonly PartId[] = PART_IDS): string[] => ids.map((id) => `${what}-${id}`);
+  const top = (row: number): number => 160 + row * 54;
+
+  /** Opens the Works with a damaged hull and puts its rows where a wide window has them. */
   function openWorks(): void {
     game.rig.hull = 5;
     parkAt('works');
     tap('KeyE');
-    place('close', 740, 0, 60);
-    place('repair', 0, 100, 800);
-    PART_IDS.forEach((id, i) => place(`tab-${id}`, i * 134, 160, 128));
-    PARTS.drill.tiers.slice(1).forEach((_, i) => place(`buy-drill-${i + 1}`, 690, 290 + i * 56, 104));
+    place('close', 840, 0, 60);
+    place('repair', 180, 100, 720);
+    PART_IDS.forEach((id, i) => {
+      place(`augment-${id}`, 714, top(i), 56);
+      place(`buy-${id}`, 782, top(i), 108);
+    });
   }
 
-  it('starts on the open tab and gets to Repair from there and from Esc', () => {
+  it('starts at the first part and gets to Repair from there and from Esc', () => {
     openWorks();
-    expect(document.activeElement).toBe(button('tab-drill'));
+    expect(focused()).toBe('augment-drill');
     tap('ArrowUp');
-    expect(document.activeElement).toBe(button('repair'));
+    expect(focused()).toBe('repair');
     button('close').focus();
     tap('ArrowDown');
-    expect(document.activeElement).toBe(button('repair'));
+    expect(focused()).toBe('repair');
   });
 
-  it('goes through the tabs in order with Right and Left, and stops at both ends', () => {
+  it('goes between the two buttons of a row with Left and Right, and stops at both', () => {
     openWorks();
-    const tabs = PART_IDS.map((id) => button(`tab-${id}`));
-    const walk = (code: string): (Element | null)[] => tabs.map(() => { tap(code); return document.activeElement; });
-    expect(walk('ArrowRight')).toEqual([...tabs.slice(1), tabs.at(-1)]);
-    expect(walk('ArrowLeft')).toEqual([...tabs.slice(0, -1).reverse(), tabs[0]]);
+    for (const id of PART_IDS) {
+      button(`augment-${id}`).focus();
+      expect(walk('ArrowRight', 2), id).toEqual([`buy-${id}`, `buy-${id}`]);
+      expect(walk('ArrowLeft', 2), id).toEqual([`augment-${id}`, `augment-${id}`]);
+    }
   });
 
-  it('stays at the parts after you buy one', () => {
-    parkAt('works');
-    tap('KeyE');
-    button('buy-drill-1').focus();
+  it.each(['augment', 'buy'] as const)('goes from row to row with Down and Up, at the same button: %s', (what) => {
+    openWorks();
+    button(`${what}-drill`).focus();
+    expect(walk('ArrowDown')).toEqual([...keys(what).slice(1), `${what}-lamp`]);
+    expect(walk('ArrowUp')).toEqual([...keys(what).slice(0, -1).reverse(), 'repair']);
+  });
+
+  it('skips no row whose part costs too much, and does not leave it to the side', () => {
+    game.cash = PARTS.lamp.tiers[1]?.price ?? NaN; // Only a lamp is this cheap.
+    openWorks();
+    expect(PART_IDS.filter((id) => !button(`buy-${id}`).disabled)).toEqual(['lamp']);
+    button('buy-lamp').focus();
+    expect(walk('ArrowUp', 2)).toEqual(['augment-bay', 'augment-cooling']);
+    expect(walk('ArrowRight', 1)).toEqual(['augment-cooling']);
+    expect(walk('ArrowDown', 2)).toEqual(['augment-bay', 'augment-lamp']);
+    expect(walk('ArrowRight', 1)).toEqual(['buy-lamp']);
+  });
+
+  it('gets to the choice of an augment below its row, back to the row, and on to the next one', () => {
+    game.augments = newAugments();
+    game.upgrades.drill = 2;
+    openWorks();
     tap('Enter');
-    expect(game.upgrades.drill).toBe(1);
-    expect(document.activeElement).toBe(button('tab-drill'));
+    PART_IDS.forEach((id, i) => {
+      place(`augment-${id}`, 714, top(i) + (i > 0 ? 330 : 0), 56);
+      place(`buy-${id}`, 782, top(i) + (i > 0 ? 330 : 0), 108);
+    });
+    place('fit-saw', 776, 320, 104);
+    expect(walk('ArrowDown', 2)).toEqual(['fit-saw', 'buy-hull']);
+    button('fit-saw').focus();
+    expect(walk('ArrowLeft', 1)).toEqual(['augment-drill']);
+  });
+
+  it('stays on the button after a purchase, so the next press buys the next tier', () => {
+    openWorks();
+    button('buy-drill').focus();
+    for (const tier of [1, 2, 3]) {
+      tap('Enter');
+      expect([game.upgrades.drill, focused()]).toEqual([tier, 'buy-drill']);
+    }
+  });
+
+  it('stays in the row if the next tier costs too much or there is none, and Enter buys nothing there', () => {
+    const last = PARTS.hull.tiers.length - 1;
+    for (const [tier, cash] of [[1, 3_200], [last - 1, 1e8]] as const) {
+      Object.assign(game, { cash });
+      game.upgrades.hull = tier;
+      openWorks();
+      button('buy-hull').focus();
+      tap('Enter');
+      expect([game.upgrades.hull, focused()]).toEqual([tier + 1, 'augment-hull']);
+      const before = owned();
+      tap('Enter', 3);
+      expect([owned(), focused()]).toEqual([before, 'augment-hull']);
+    }
+  });
+
+  it('stays in the row after you choose an augment there, also if the last purchase was in another one', () => {
+    game.augments = newAugments();
+    game.upgrades.drill = 2;
+    openWorks();
+    button('augment-drill').click();
+    button('buy-lamp').click();
+    button('fit-saw').focus();
+    tap('Enter');
+    expect([game.augments.fitted.drill, focused()]).toEqual(['saw', 'augment-drill']);
   });
 });
 

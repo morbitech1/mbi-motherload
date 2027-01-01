@@ -29,6 +29,8 @@ An augment gets stronger at tiers 3, 5, and 6 of its part. Tiers 2 and 4 only ra
 
 **In a run.** From the second run on, a driver brings one opened augment, which is as strong as at tier 3 from the first minute. At tier 3 of any part, the driver chooses one of its two for free, also if the brought one is on that part. After that, a switch in town costs a share of what the tier has cost, see `SWITCH_SHARE`.
 
+The Works sells each part one tier at a time. The row of a part says what the next tier does for the augment on it, if that makes it stronger. The details below the row have both augments with all of their levels, and the choice between them.
+
 **Across runs.** Saw, Rocket, Living hull, Pipeline, Burst, Magnet, and Burning lens are open from the start. Echoes open Freezer and Bottomless, for 60 each. Bosses open the others. What opens during a run counts from the next run on.
 
 | Map | Lends for the run | A win opens |

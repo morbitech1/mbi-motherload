@@ -168,21 +168,39 @@ small { display: block; font-size: 14px; color: var(--dim); }
 #screen button.close { padding: 4px 10px; font-size: 14px; color: var(--dim); }
 .price { color: var(--amber); white-space: nowrap; }
 
-.tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 14px; }
-#screen .tab { padding: 8px 2px; font-size: 15px; text-align: center; }
-#screen :is(.tab, .kind).on { background: var(--cream); color: var(--ink); border-color: var(--cream); }
+#screen .kind.on { background: var(--cream); color: var(--ink); border-color: var(--cream); }
 .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 #screen .kind { padding: 10px 8px; }
-.tab.on small { color: #5b4d68; }
 .hint { display: flex; align-items: center; gap: 12px; margin: 8px 0; line-height: 1.3; }
 .hint button { flex: none; }
 .tiers, .cargo { display: grid; gap: 4px; margin-top: 8px; }
 .tier, .cargo-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; background: var(--panel-raised); border-radius: 5px; min-height: 52px; }
 .tier.fitted { box-shadow: inset 4px 0 0 var(--teal); }
-.tier.past { opacity: 0.5; }
-.tier-n { width: 18px; text-align: center; color: var(--dim); }
 .tier button { min-width: 104px; }
 .grow { flex: 1; min-width: 0; }
+
+/* The Works has a row for each part. The details of one part open below its row. */
+.menu.works { width: min(960px, 100%); }
+.works-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.works-top .balance { margin: 0; }
+#screen .works-top button { flex: 1 1 300px; width: auto; margin: 0; }
+.parts { display: grid; gap: 4px; margin-top: 8px; }
+.part { padding: 5px 10px; background: var(--panel-raised); border-radius: 5px; }
+.part.open { box-shadow: inset 4px 0 0 var(--cream); }
+.part-row { display: grid; grid-template: 'tier name augment buy' 'tier effect augment buy' / 30px minmax(0, 1fr) 56px 108px; align-items: center; gap: 0 12px; }
+.part-tier { grid-area: tier; font-size: 20px; line-height: 1; text-align: center; }
+.part-tier small { margin-bottom: 2px; line-height: 1; }
+.part-name { grid-area: name; }
+.part-name > span { margin-left: 6px; }
+.part-effect { grid-area: effect; }
+.part-effect > span { display: inline-block; }
+#screen .part-augment { grid-area: augment; display: grid; place-items: center; position: relative; min-height: 40px; padding: 0; font-size: 14px; }
+#screen .part-augment[aria-expanded='true'] { border-color: var(--cream); }
+.no-augment { width: 26px; height: 26px; border: 2px dashed var(--dim); border-radius: 50%; }
+#screen .part-buy { grid-area: buy; min-height: 40px; padding-inline: 4px; text-align: center; align-content: center; }
+.part .hint { margin: 4px 0 2px; }
+.part-details { margin-top: 6px; padding: 2px 10px 10px; background: var(--ink); border-radius: 5px; }
+.part-details h3 { margin-top: 10px; }
 
 /* A job on the board. The hidden longest texts of its kind hold its place, so nothing moves when the job changes. */
 .offers { display: grid; gap: 6px; margin-top: 8px; }
@@ -308,9 +326,8 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .bring-now { color: var(--teal); }
 .bring-how, .bring-lent { color: var(--amber); }
 .map-lent { color: var(--teal); }
-/* The part of the rig that waits for an augment. */
-#screen .tab { position: relative; }
-.free-choice { position: absolute; top: -10px; right: -6px; width: 16px; height: 16px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--ink); background: var(--amber); border-radius: 50%; }
+/* This part of the rig waits for an augment. */
+.free-choice { position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; font-size: 13px; font-weight: 600; line-height: 16px; color: var(--ink); background: var(--amber); border-radius: 50%; }
 @media (min-width: 1240px) {
   .menu.maps { width: min(1440px, 100%); }
   .map-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -417,7 +434,6 @@ small { display: block; font-size: 14px; color: var(--dim); }
   body:not(.touch) .hotbar:has(.move:not([hidden])) :is(.slot, .move) { width: 40px; height: 40px; }
   body:not(.touch) .hotbar:has(.move ~ .move:not([hidden])) { gap: 5px; }
   body:not(.touch) .hotbar:has(.move ~ .move:not([hidden])) :is(.slot, .move) { width: 36px; height: 36px; }
-  #screen .tab { padding: 6px 2px; font-size: 14px; }
 }
 /* In a fight, nothing may cover the bells, the rig, or the signs on the floor. With a keyboard, only the strip above the
    bells is free, between the gauges and the cash. The banner waits for a message there, and a toast covers it for a moment. */
@@ -639,7 +655,19 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 @keyframes appear { from { opacity: 0; } }
 /* A row that is too narrow puts its price and button under its text. */
 @media (max-width: 480px) {
-  .tabs { grid-template-columns: repeat(4, 1fr); }
+  .works :is(header, .menu-body) { padding-inline: 12px; }
+  .works .menu-body { padding-bottom: 12px; }
+  .part { padding-block: 4px; }
+  .part-row { grid-template: 'tier name augment buy' 'effect effect effect effect' / 28px minmax(0, 1fr) 48px 104px; gap: 2px 8px; }
+  .part-details { margin-inline: -6px; padding: 1px 4px 4px; }
+  /* The texts of an augment go below its name and its button. */
+  .part-details .augment { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0 12px; }
+  .augment > .icon { grid-area: 1 / 1; }
+  .augment > :last-child { grid-area: 1 / 3; }
+  .part-details .grow { display: contents; }
+  .augment small { grid-column: 1 / -1; }
+  .part-name > span { display: block; margin: 0; font-size: 14px; }
+  .part-effect > span { display: inline; }
   .tier, .cargo-row { flex-wrap: wrap; justify-content: flex-end; }
   .grow { flex-basis: 120px; }
   body:has(#banner:not([hidden], .waiting)) .jobs { display: none; }
@@ -648,6 +676,9 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   /* The names of the touch controls are long, and beside them only a few words would fit in a line. So each text goes below its name. */
   .touch .keys { display: block; }
   .touch .keys dd { margin-bottom: 12px; }
+}
+@media (max-width: 359px) {
+  .part-row { grid-template: 'tier name name' 'effect effect effect' 'augment augment buy' / 28px minmax(0, 1fr) 104px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   .board { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: start; }

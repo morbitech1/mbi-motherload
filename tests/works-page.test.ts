@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUGMENT_IDS, PART_OF } from '../src/data/augments';
+import { BUILDINGS } from '../src/data/buildings';
+import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { ROCKS } from '../src/data/rocks';
+import { newAugments, rulesOf } from '../src/sim/augments';
+import { createGame, type Game } from '../src/sim/state';
+import { augmentIcon, howToOpen } from '../src/ui/augments';
+import { formatCash } from '../src/util';
+import { begin, button, menuTitle, openPart, partRow, tap } from './page';
+
+let game: Game;
+const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
+const part = (id: PartId, name: string): string | undefined => partRow(id).querySelector(`.part-${name}`)?.textContent ?? undefined;
+/** The parts that show their details. */
+const opened = (): readonly PartId[] => PART_IDS.filter((id) => partRow(id).querySelector('.part-details') !== null);
+
+function openWorks(): void {
+  const { x, width } = BUILDINGS.find(({ id }) => id === 'works')!;
+  begin(game);
+  Object.assign(game.rig, { x: x + width / 2, y: -0.36, vx: 0, vy: 0, grounded: true });
+  tap('KeyE');
+  expect(menuTitle()).toBe('The Works');
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  game = Object.assign(createGame(1), { augments: newAugments(), cash: 1e8 });
+});
+
+describe('the row of a part', () => {
+  it.each(PART_IDS)('shows the tier that the rig has and the next one, with its price, until the last: %s', (id) => {
+    const { label, tiers } = PARTS[id];
+    openWorks();
+    for (const [i, { name }] of tiers.entries()) {
+      expect(part(id, 'tier')).toBe(`Tier ${i + 1}`);
+      expect(part(id, 'name')).toBe(`${label} ${name}`);
+      const next = tiers[i + 1];
+      if (!next) break;
+      expect(part(id, 'effect')).toContain(` Next: ${next.name}, `);
+      expect(button(`buy-${id}`).textContent).toBe(formatCash(next.price));
+      const { cash } = game;
+      button(`buy-${id}`).click();
+      expect([game.upgrades[id], game.cash]).toEqual([i + 1, cash - next.price]);
+    }
+    expect(has(`buy-${id}`)).toBe(false);
+    expect(part(id, 'buy')).toBe('Complete');
+    expect(part(id, 'effect')).toMatch(/^Now: /);
+    expect(part(id, 'effect')).not.toContain('Next');
+    // The other parts are as they were.
+    for (const other of PART_IDS) if (other !== id) expect(part(other, 'tier'), other).toBe('Tier 1');
+  });
+
+  it('says what the part does now and with the next tier, and which rock a drill cuts then', () => {
+    openWorks();
+    expect(part('bay', 'effect')).toBe('Now: 8 units. Next: Crate, 14 units.');
+    button('buy-drill').click();
+    expect(part('drill', 'effect')).toBe('Now: 1.6x cut. Next: Carbide helix, 2.5x cut, cuts boulders.');
+    for (const { minDrill, plural } of ROCKS) {
+      game.upgrades.drill = minDrill;
+      openPart('drill');
+      expect(part('drill', 'effect')).toMatch(new RegExp(`^Now: [\\d.]+x cut, cuts ${plural}\\.`));
+    }
+  });
+
+  it('sells nothing that costs more than the driver has', () => {
+    game.cash = 900;
+    openWorks();
+    const forSale = PART_IDS.filter((id) => !button(`buy-${id}`).disabled);
+    expect(forSale).toEqual(PART_IDS.filter((id) => (PARTS[id].tiers[1]?.price ?? NaN) <= 900));
+    expect(forSale).toContain('drill');
+    expect(forSale).not.toContain('cooling');
+  });
+
+  it('shows the augment that is on the part, or an empty place', () => {
+    Object.assign(game.augments?.fitted ?? {}, { drill: 'saw', bay: 'magnet' });
+    openWorks();
+    expect(button('augment-drill').innerHTML).toBe(augmentIcon('saw').outerHTML);
+    expect(button('augment-drill').title).toBe('Drill: Saw');
+    expect(button('augment-bay').innerHTML).toBe(augmentIcon('magnet').outerHTML);
+    expect(button('augment-hull').querySelector('.icon')).toBeNull();
+    expect(button('augment-hull').querySelector('.no-augment')).not.toBeNull();
+    expect(button('augment-hull').title).toBe('Hull: no augment');
+  });
+});
+
+describe('the details of a part', () => {
+  it('open below its row and close again, for one part at a time', () => {
+    openWorks();
+    expect(opened()).toEqual([]);
+    for (const id of PART_IDS) {
+      button(`augment-${id}`).click();
+      expect(opened()).toEqual([id]);
+      expect(part(id, 'details')).toContain(PARTS[id].blurb);
+      expect(partRow(id).querySelectorAll('.augment'), id).toHaveLength(2);
+      expect(PART_IDS.filter((own) => button(`augment-${own}`).getAttribute('aria-expanded') === 'true')).toEqual([id]);
+    }
+    button('augment-lamp').click();
+    expect(opened()).toEqual([]);
+    expect(button('augment-lamp').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('stay open while the driver buys parts, and are closed at the next visit', () => {
+    openWorks();
+    button('augment-engine').click();
+    button('buy-engine').click();
+    button('buy-hull').click();
+    expect(opened()).toEqual(['engine']);
+    tap('Escape');
+    expect(menuTitle()).toBeNull();
+    tap('KeyE');
+    expect(menuTitle()).toBe('The Works');
+    expect(opened()).toEqual([]);
+  });
+
+  it('send no driver to a choice where every augment is closed, and say how to open each', () => {
+    game.augments = newAugments(['saw', 'rocket', 'magnet'], 'saw');
+    for (const id of PART_IDS) game.upgrades[id] = 5; // From tier 3 on, a choice would be free.
+    openWorks();
+    const closed = ['hull', 'tank', 'cooling', 'lamp'] as const;
+    expect(PART_IDS.filter((id) => partRow(id).querySelector('.free-choice'))).toEqual(['engine', 'bay']);
+    for (const id of closed) {
+      openPart(id);
+      expect(button(`augment-${id}`).title).toBe(`${PARTS[id].label}: no augment`);
+      expect(partRow(id).textContent, id).not.toMatch(/choose|choice/i);
+      const rows = [...partRow(id).querySelectorAll('.augment')].map((row) => row.textContent ?? '');
+      const own = AUGMENT_IDS.filter((augment) => PART_OF[augment] === id);
+      expect(rows).toHaveLength(own.length);
+      for (const [i, augment] of own.entries()) {
+        expect(rows[i]).toContain(rulesOf(augment).name);
+        // Only the map of the Keeper is open to this driver.
+        expect(rows[i]).toContain(howToOpen(augment, (map) => map === 'keeper'));
+        expect(rows[i]).toMatch(/Not open yet$/);
+      }
+      expect(partRow(id).querySelector('.augment button')).toBeNull();
+    }
+    // The Saw is on the drill, and the other one for it is closed.
+    openPart('drill');
+    expect(partRow('drill').textContent).not.toMatch(/choose|choice/i);
+    openPart('engine');
+    expect(partRow('engine').textContent).toContain('Choose one augment');
+  });
+
+  it('come into view when they open, and nothing moves when they close', () => {
+    openWorks();
+    const moved = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    button('augment-lamp').click();
+    expect(moved.mock.contexts).toEqual([partRow('lamp')]);
+    button('augment-lamp').click();
+    expect(moved).toHaveBeenCalledTimes(1);
+    moved.mockRestore();
+  });
+});

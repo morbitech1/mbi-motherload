@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AUGMENT_IDS, OPENED_BY, PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, BOSS_NAMES, strengthOf, type BossKind } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
+import { PART_IDS, type PartId } from '../src/data/parts';
 import { rulesOf } from '../src/sim/augments';
 import { cashIn, loadProfile, PROFILE_KEY } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
@@ -12,7 +13,7 @@ import { oldWin } from './helpers';
 
 window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
-const { button, currentGame, menuTitle, newGame, reload, tap } = await import('./page');
+const { button, currentGame, menuTitle, newGame, openPart, partRow, reload, tap } = await import('./page');
 const slot = slotFor(true);
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
@@ -55,12 +56,12 @@ function toBring(map: BossKind = 'keeper'): void {
   expect(menuTitle()).toBe('Bring one augment');
 }
 
-function openWorks(part: string): void {
+function openWorks(part: PartId): void {
   const { x, width } = BUILDINGS.find(({ id }) => id === 'works')!;
   Object.assign(currentGame().rig, { x: x + width / 2, y: -0.36, vx: 0, vy: 0, grounded: true });
   tap('KeyE');
   expect(menuTitle()).toBe('The Works');
-  button(`tab-${part}`).click();
+  openPart(part);
 }
 const row = (id: AugmentId): string => all('.augment').map((own) => own.textContent ?? '').find((own) => own.startsWith(nameOf(id))) ?? '';
 
@@ -337,11 +338,12 @@ describe('the Works', () => {
     button('bring-saw').click();
     return currentGame();
   }
-  const marked = (): readonly (string | undefined)[] => all('.tab').filter((tab) => tab.querySelector('.free-choice')).map((tab) => tab.dataset['key']);
+  const marked = (): readonly (string | undefined)[] => all('button').filter((own) => own.querySelector('.free-choice')).map((own) => own.dataset['key']);
 
-  it('says what the first choice and a switch cost', () => {
+  it('says what the first choice and a switch cost, for a part that has one', () => {
     withSaw();
-    openWorks('drill');
+    openWorks('engine');
+    expect(text()).toContain('Choose one augment');
     expect(text()).toContain('The first choice for each part is free, from tier 3 on. After that, a switch costs 5% of the price of the tier.');
   });
 
@@ -351,7 +353,7 @@ describe('the Works', () => {
     expect(row('saw')).toContain('You brought it along. It is as strong as at tier 3 already.');
     expect(row('cut')).toMatch(/From tier 3$/);
     game.upgrades.drill = 2;
-    button('tab-drill').click();
+    openPart('drill');
     expect(row('saw')).toContain('You brought it along. If you want the other one, that is free the first time.');
     expect(button('fit-cut').textContent).toBe('Choose');
     game.cash = 0;
@@ -367,12 +369,12 @@ describe('the Works', () => {
     openWorks('drill');
     for (const tier of [1, 3, 4]) {
       game.upgrades.drill = tier - 1;
-      button('tab-drill').click();
+      openPart('drill');
       expect(row('cut'), `tier ${tier}`).toContain('You have it on loan in the Narrows. That is as strong as at tier 3, so a choice pays off from tier 5 on.');
       expect(row('saw'), `tier ${tier}`).not.toContain('If you want the other one');
     }
     game.upgrades.drill = 4;
-    button('tab-drill').click();
+    openPart('drill');
     expect(row('cut')).toContain('You have it on loan in the Narrows. Choose it here to make it stronger.');
     expect(row('saw')).toContain('If you want the other one, that is free the first time.');
   });
@@ -383,7 +385,7 @@ describe('the Works', () => {
     openWorks('drill');
     expect(row('saw')).toMatch(/You brought it along\.Fitted$/);
     expect(row('cut')).toContain('Beat the boss of Hush Moor to open it.');
-    button('tab-tank').click();
+    openPart('tank');
     expect(row('freezer')).toContain('60 echoes open it for every new run, in Permanent upgrades.');
     expect(text()).not.toContain(BOSS_NAMES.listener);
   });
@@ -393,18 +395,31 @@ describe('the Works', () => {
     openWorks('hull');
     expect(marked()).toEqual([]);
     Object.assign(game.upgrades, { drill: 2, hull: 2, lamp: 4 });
-    button('tab-hull').click();
-    expect(marked()).toEqual(['tab-hull', 'tab-lamp']);
+    openPart('hull');
+    expect(marked()).toEqual(['augment-hull', 'augment-lamp']);
+    expect(button('augment-hull').title).toBe('Hull: you can choose an augment for free');
     button('fit-living').click();
-    expect(marked()).toEqual(['tab-lamp']);
+    expect(marked()).toEqual(['augment-lamp']);
+    expect(button('augment-hull').title).toBe('Hull: Living hull');
+  });
+
+  it('promises nothing of the next tier that the one from home does already', () => {
+    const game = withSaw();
+    openWorks('drill');
+    const gain = (tier: number): string | undefined => {
+      game.upgrades.drill = tier - 1;
+      openPart('drill');
+      return / Saw: (.*)\.$/.exec(partRow('drill').querySelector('.part-effect')?.textContent ?? '')?.[1];
+    };
+    expect([1, 2, 3, 4, 5, 6].map(gain)).toEqual([undefined, undefined, undefined, 'Cuts 3 tiles wide', 'Cuts 5 tiles wide', undefined]);
   });
 
   it('has a picture for each augment', () => {
     withSaw();
     openWorks('drill');
     const pictures = new Set<string>();
-    for (const tab of all('.tab').map((own) => own.dataset['key'] ?? '')) {
-      button(tab).click();
+    for (const part of PART_IDS) {
+      openPart(part);
       for (const icon of all('.augment .icon')) pictures.add(icon.innerHTML);
     }
     expect(pictures.size).toBe(AUGMENT_IDS.length);

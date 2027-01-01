@@ -60,13 +60,45 @@ describe('trade', () => {
     expect(g.rig.fuel).toBe(1);
   });
 
-  it('sells each part once, for its price', () => {
+  it.each(PART_IDS)('sells the tiers of a part one after the other, each once and for its price: %s', (id) => {
     const g = createGame(1);
-    expect(buyPart(g, 'drill', 1)).toBe(false);
-    g.cash = 1_000;
-    expect(buyPart(g, 'drill', 1)).toBe(true);
-    expect(g.cash).toBe(100);
-    expect(buyPart(g, 'drill', 1)).toBe(false);
+    const others = (): object => ({ ...g.upgrades, [id]: 0 });
+    const before = others();
+    for (const [i, { price }] of PARTS[id].tiers.slice(1).entries()) {
+      g.cash = price - 1;
+      expect(buyPart(g, id), `tier ${i + 2}`).toBe(false);
+      expect([g.upgrades[id], g.cash]).toEqual([i, price - 1]);
+      g.cash = price;
+      expect(buyPart(g, id), `tier ${i + 2}`).toBe(true);
+      expect([g.upgrades[id], g.cash]).toEqual([i + 1, 0]);
+    }
+    g.cash = 1e9;
+    expect(buyPart(g, id)).toBe(false);
+    expect([g.upgrades[id], g.cash]).toEqual([PARTS[id].tiers.length - 1, 1e9]);
+    expect(others()).toEqual(before);
+  });
+
+  it('skips no tier for a driver who could pay for a better one', () => {
+    const g = createGame(1);
+    g.cash = 1e9;
+    for (const tier of [1, 2, 3]) {
+      expect(buyPart(g, 'drill')).toBe(true);
+      expect(g.upgrades.drill).toBe(tier);
+    }
+    expect(g.cash).toBe(1e9 - 900 - 3_600 - 16_000);
+  });
+
+  it('goes on from the tiers in a save, whichever they are', () => {
+    const g = createGame(1);
+    Object.assign(g.upgrades, { drill: 4, bay: 2 });
+    g.cash = 900_000;
+    const store = memoryStore();
+    saveGame(store, g);
+    const loaded = loadGame(store);
+    if (loaded.kind !== 'loaded') throw new Error(loaded.kind);
+    expect(loaded.game.upgrades).toEqual(g.upgrades);
+    expect(buyPart(loaded.game, 'drill')).toBe(true);
+    expect(loaded.game).toMatchObject({ cash: 0, upgrades: { ...g.upgrades, drill: 5 } });
   });
 
   it('makes every part tier cost more and do more than the one before', () => {

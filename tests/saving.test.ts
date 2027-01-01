@@ -98,11 +98,12 @@ describe('the run is saved right after', () => {
   it('a new lamp', () => {
     game.cash = 1_000_000;
     enter('works');
-    button('tab-lamp').click();
-    button('buy-lamp-2').click();
-    expect(game.upgrades.lamp).toBe(2);
-    expect(saved().upgrades.lamp).toBe(2);
-    expect(saved().seen).toEqual(game.seen);
+    for (const tier of [1, 2]) {
+      button('buy-lamp').click();
+      expect(game.upgrades.lamp).toBe(tier);
+      expect(saved().upgrades.lamp).toBe(tier);
+      expect(saved().seen).toEqual(game.seen);
+    }
   });
 
   it('taking a job, and reading what the board offers', () => {

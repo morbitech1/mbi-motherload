@@ -12,7 +12,7 @@ import { createGame, maxFuel, maxHull, wreck, type Game, type WreckCause } from 
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { oldWin, plainGame } from './helpers';
-import { begin, button, currentGame, menuTitle, newGame, play, reload, tap } from './page';
+import { begin, button, currentGame, menuTitle, newGame, openPart, partRow, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
@@ -31,50 +31,56 @@ beforeEach(() => {
 });
 
 describe('the shield in the Works', () => {
-  /** What the row of each tier says, for a rig with this hull. */
-  function rows(hull: number, bossNumber = 0): readonly (string | null)[] {
+  /** What the row of the shield says at each of its tiers, for a rig with this hull. */
+  const rows = (hull: number, bossNumber = 0): readonly string[] => PARTS.cooling.tiers.map((_, cooling) => {
     game = begin(createGame(1, undefined, bossNumber));
-    game.upgrades.hull = hull;
+    Object.assign(game.upgrades, { hull, cooling });
     openWorks();
-    button('tab-cooling').click();
-    return [...document.querySelectorAll('.tier small')].map((small) => small.textContent);
-  }
-
-  it('says what each tier blocks, and that it decides how hard the boss is', () => {
-    openWorks();
-    button('tab-cooling').click();
-    expect(text('.tab.on')).toBe('ShieldTier 1');
-    expect(text()).toMatch(/Blocks damage from magma, gas, and the boss at the bottom, but not from falls\. It decides how hard the boss is\./);
-    expect(rows(3).map((row) => /^Blocks (\d+)%\. /.exec(row ?? '')?.[1])).toEqual(['0', '14', '30', '48', '66', '82', '90']);
+    return partRow('cooling').querySelector('.part-effect')?.textContent ?? '';
   });
 
-  it('says for each tier what a hard hit costs, next to the hull that has to take it', () => {
-    expect(rows(3)).toEqual([[0, 88], [14, 76], [30, 62], [48, 46], [66, 30], [82, 16], [90, 9]]
-      .map(([share, hit]) => `Blocks ${share}%. A hard hit of a boss costs ${hit} of your 105 hull.`));
+  it('says what its tier blocks and what the next one will, and that it decides how hard the boss is', () => {
+    openWorks();
+    openPart('cooling');
+    expect(partRow('cooling').querySelector('.part-tier')?.textContent).toBe('Tier 1');
+    expect(text()).toMatch(/Blocks damage from magma, gas, and the boss at the bottom, but not from falls\. It decides how hard the boss is\./);
+    const shares = ['0', '14', '30', '48', '66', '82', '90'];
+    expect(rows(3).map((row) => /^Now: blocks (\d+)%\. /.exec(row)?.[1])).toEqual(shares);
+    expect(rows(3).map((row) => / Next: [A-Z][a-z ]+, blocks (\d+)%\. /.exec(row)?.[1])).toEqual([...shares.slice(1), undefined]);
+  });
+
+  it('says what a hard hit costs now, next to the hull that has to take it, and with the next tier', () => {
+    const tiers = [[0, 88], [14, 76], [30, 62], [48, 46], [66, 30], [82, 16], [90, 9]] as const;
+    expect(rows(3)).toEqual(tiers.map(([share, hit], i) => {
+      const next = tiers[i + 1];
+      return `Now: blocks ${share}%. A hard hit of a boss costs ${hit} of your 105 hull.${next ? ` Next: ${PARTS.cooling.tiers[i + 1]?.name}, blocks ${next[0]}%. Then it costs ${next[1]}.` : ''}`;
+    }));
     // The bells of the Choir hit harder.
-    expect(rows(3, 1)[0]).toBe('Blocks 0%. A hard hit of a boss costs 94 of your 105 hull.');
+    expect(rows(3, 1)[0]).toContain('Now: blocks 0%. A hard hit of a boss costs 94 of your 105 hull.');
     // That hit ends the run.
-    expect(rows(0).slice(3, 6)).toEqual(['Blocks 48%. A hard hit of a boss costs 46 hull, and you have 20.', 'Blocks 66%. A hard hit of a boss costs 30 hull, and you have 20.', 'Blocks 82%. A hard hit of a boss costs 16 of your 20 hull.']);
+    const thin = rows(0);
+    expect(thin[3]).toContain('Now: blocks 48%. A hard hit of a boss costs 46 hull, and you have 20.');
+    expect(thin[4]).toContain('Now: blocks 66%. A hard hit of a boss costs 30 hull, and you have 20.');
+    expect(thin[5]).toContain('Now: blocks 82%. A hard hit of a boss costs 16 of your 20 hull.');
     // No other part says anything about it.
     for (const id of PART_IDS.filter((part) => part !== 'cooling')) {
-      button(`tab-${id}`).click();
-      expect(text('.tiers'), id).not.toContain('hard hit');
+      openPart(id);
+      expect(partRow(id).textContent, id).not.toContain('hard hit');
     }
   });
 
   it('sells a seventh tier, which no other part has', () => {
     game.cash = 6_000_000;
+    for (const id of PART_IDS) game.upgrades[id] = 5;
     openWorks();
-    for (const id of PART_IDS) {
-      button(`tab-${id}`).click();
-      expect(document.querySelectorAll('.tier'), id).toHaveLength(id === 'cooling' ? 7 : 6);
-    }
-    button('tab-cooling').click();
-    expect(button('buy-cooling-6').textContent).toBe('$6,000,000');
-    button('buy-cooling-6').click();
+    const forSale = (): readonly (string | undefined)[] => [...document.querySelectorAll<HTMLElement>('#screen .part button[data-key^="buy-"]')].map((own) => own.dataset['key']);
+    expect(forSale()).toEqual(['buy-cooling']);
+    expect(button('buy-cooling').textContent).toBe('$6,000,000');
+    button('buy-cooling').click();
     expect([game.upgrades.cooling, game.cash]).toEqual([6, 0]);
-    expect(text('.tab.on')).toBe('ShieldTier 7');
-    expect(text('.tier.fitted')).toContain(PARTS.cooling.tiers[6]!.name);
+    expect(forSale()).toEqual([]);
+    expect(partRow('cooling').querySelector('.part-tier')?.textContent).toBe('Tier 7');
+    expect(partRow('cooling').querySelector('.part-name')?.textContent).toBe(`Shield ${PARTS.cooling.tiers[6]?.name}`);
   });
 });
 

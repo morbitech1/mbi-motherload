@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BUILDINGS } from '../src/data/buildings';
+import { PARTS } from '../src/data/parts';
 import { newAugments, rulesOf } from '../src/sim/augments';
 import { cashIn, loadProfile, openAugments, PROFILE_KEY } from '../src/sim/profile';
 import { loadGame, saveGame } from '../src/sim/save';
 import { createGame } from '../src/sim/state';
-import { begin, bringOne, button, currentGame, menuTitle, newGame, oldControls, play, reload, tap } from './page';
+import { begin, bringOne, button, currentGame, menuTitle, newGame, oldControls, openPart, play, reload, tap } from './page';
 
 const text = (): string => document.querySelector('#screen')?.textContent ?? '';
 /** What the save holds about augments. */
@@ -22,7 +23,7 @@ function openWorks(): void {
   Object.assign(currentGame().rig, { x: x + width / 2, y: -0.36, vx: 0, vy: 0, grounded: true });
   tap('KeyE');
   expect(menuTitle()).toBe('The Works');
-  button('tab-drill').click();
+  openPart('drill');
 }
 
 beforeEach(() => { localStorage.clear(); });
@@ -53,6 +54,9 @@ describe('a run from before the augments', () => {
     openWorks();
     expect(text()).not.toMatch(/augment|Saw/i);
     expect(document.querySelectorAll('#screen .augment')).toHaveLength(0);
+    // What the part is for still opens below its row.
+    expect(button('augment-drill').textContent).toBe('About');
+    expect(text()).toContain(PARTS.drill.blurb);
     tap('Escape');
     tap('Escape');
     expect(menuTitle()).toBe('Paused');

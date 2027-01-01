@@ -358,12 +358,13 @@ export function dropOre(g: Game, index: number): void {
   noteThrown(g, index);
 }
 
-export function buyPart(g: Game, id: PartId, tier: number): boolean {
-  const target = PARTS[id].tiers[tier];
-  if (!target || tier <= g.upgrades[id] || g.cash < target.price) return false;
+/** Buys the next tier of a part. Nobody can skip one. */
+export function buyPart(g: Game, id: PartId): boolean {
+  const next = PARTS[id].tiers[g.upgrades[id] + 1];
+  if (!next || g.cash < next.price) return false;
   const hullBefore = maxHull(g);
-  g.cash -= target.price;
-  g.upgrades[id] = tier;
+  g.cash -= next.price;
+  g.upgrades[id] += 1;
   // The added plating is new, so it counts as undamaged. Old dents stay until repaired.
   if (id === 'hull') g.rig.hull += maxHull(g) - hullBefore;
   openGear(g, id);
