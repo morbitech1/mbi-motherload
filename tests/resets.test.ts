@@ -221,7 +221,7 @@ describe('permanent upgrades', () => {
     expect(PERKS.kit.levels.map((level) => level.price)).toEqual([40, 300, 900]);
   });
 
-  it('are full, next to all augments, only after more than 80% of the wins in the game', () => {
+  it('are full, next to all augments, only after at least 80% of the wins in the game', () => {
     const price = PERK_IDS.flatMap((id) => PERKS[id].levels).reduce((sum, level) => sum + level.price, 0) + FOR_ECHOES.reduce((sum, own) => sum + own.price, 0);
     // A driver who beats every boss at one strength before the next, and finds so many more echoes in each of these runs.
     const pays = Array.from({ length: ROUNDS }, (_, strength) => BOSS_KINDS.map((kind) => bossPay(kind, strength))).flat();
@@ -229,7 +229,7 @@ describe('permanent upgrades', () => {
     expect(pays).toHaveLength(20);
     expect(winsFor(700)).toBe(17);
     expect(winsFor(850)).toBeGreaterThanOrEqual(16);
-    // Who fights as soon as every part has tier 5 finds about 110, and still has something to buy after the last one.
+    // Who always buys the cheapest part, and fights as soon as all have tier 5, finds about 110, and still has something to buy after the last one.
     expect(winsFor(110)).toBe(0);
   });
 

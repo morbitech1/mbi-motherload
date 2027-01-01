@@ -242,7 +242,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   d195: bellwether('Magma below. Steer around it, or bring a good shield and a thick hull. Bonus sent.'),
   d320: bellwether('1,600 meters. Bonus sent. The record was yours already.'),
   d400: quill('That hum again. My coffee makes rings before I even hear it. Here is the advance from head office. Put it into the shield, unless you want a real fight.'),
-  echo: unknown('...another one. Keep it. When this run is over, echoes buy augments and upgrades that last.'),
+  echo: unknown('...another one. Keep it. After this run, echoes buy augments and upgrades that last.'),
   tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
   doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
   doneSurvey: bellwether('Every marker is read. The map goes in the drawer with the others.'),
@@ -410,7 +410,7 @@ const FIRST_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {
   },
 };
 
-const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}The Works puts an augment on a part from tier 3 on. Echoes and bosses open more of them.`);
+const again = (lent = ''): Line => bellwether(`New claim, driller. Same ore, same fuel gauge, same tow truck. You know where the shops are. ${lent}The Works puts an augment on a part from tier 3 on. Echoes and bosses open more.`);
 
 /** The same for every meeting after that. */
 const LATER_WITH_AUGMENTS: Readonly<Record<BossKind, Lines>> = {

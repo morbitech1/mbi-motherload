@@ -190,7 +190,7 @@ describe('the messages of each map in a run with augments', () => {
   });
 
   it('point a driver who comes back to the Works', () => {
-    for (const kind of BOSS_KINDS) expect(sayOn(kind, true, 'start')).toContain('The Works puts an augment on a part from tier 3 on. Echoes and bosses open more of them.');
+    for (const kind of BOSS_KINDS) expect(sayOn(kind, true, 'start')).toContain('The Works puts an augment on a part from tier 3 on. Echoes and bosses open more.');
   });
 
   it('are ready, because the game asks for them many times a second', () => {
