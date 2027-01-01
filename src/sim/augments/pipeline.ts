@@ -59,12 +59,21 @@ function tilesOutside(g: Game, level: ActiveLevel): (x: number, y: number) => nu
   };
 }
 
-/** Says for any place whether the line fills the tank there. Without a line, that is nowhere. */
-export function lineReach(g: Game): (x: number, y: number) => boolean {
+export interface Line {
+  /** How many tiles from its end it reaches. */
+  readonly tiles: number;
+  /** Whether it fills the tank on the whole way from its deepest end up to town. */
+  readonly isToTown: boolean;
+  /** Whether it fills the tank in this place. */
+  fills(x: number, y: number): boolean;
+}
+
+/** The line as it is now, or null for a rig without one. */
+export function lineOf(g: Game): Line | null {
   const level = levelOf(g, 'pipeline');
-  if (level === 0) return () => false;
+  if (level === 0) return null;
   const outside = tilesOutside(g, level);
-  return (x, y) => outside(x, y) === 0;
+  return { tiles: PIPELINE.tiles[level], isToTown: level === 3, fills: (x, y) => outside(x, y) === 0 };
 }
 
 function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {

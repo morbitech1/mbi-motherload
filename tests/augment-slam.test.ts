@@ -321,6 +321,33 @@ describe('the fuel of Dead weight', () => {
     expect(reasons(some.events)).toEqual([WHY.home]);
     expect(some.g.rig.fuel).toBeGreaterThan(fuelToTurnBack(some.g) * 0.98);
   });
+
+  it('is less for the way home with the Pipeline, and with a Rocket that goes straight up', () => {
+    /** The shaft over the ground ends 60 rows higher up, and leads to town by a way that first goes down again. */
+    const winding = (): Game => {
+      const g = above(40, 6);
+      g.upgrades.engine = 5;
+      const top = GROUND - 60;
+      for (let x = COLUMN - 6; x < COLUMN; x++) setCell(g.world, x, x < COLUMN - 3 ? GROUND + 40 : top, CELL.empty);
+      for (let y = top; y <= GROUND + 40; y++) setCell(g.world, COLUMN - 3, y, CELL.empty);
+      for (let y = 0; y <= GROUND + 40; y++) setCell(g.world, COLUMN - 6, y, CELL.empty);
+      return g;
+    };
+    const onGround = winding();
+    onGround.rig.y = GROUND - RIG.halfHeight;
+    const fuel = fuelToTurnBack(onGround) - 1;
+    const rows = (change: (g: Game) => void): number => {
+      const g = winding();
+      change(g);
+      g.rig.fuel = fuel;
+      fall(g);
+      return depth(g);
+    };
+    expect(rows(() => {})).toBe(3);
+    expect(rows((g) => { withAugment(g, 'rocket', 6); })).toBeGreaterThan(5);
+    // The line of this outpost does not reach the rig, but the way home.
+    expect(rows((g) => { withAugment(g, 'pipeline', 3).outposts.push({ x: COLUMN - 9, row: GROUND + 25 }); })).toBeGreaterThan(5);
+  });
 });
 
 describe('Dead weight and the chamber of a boss', () => {

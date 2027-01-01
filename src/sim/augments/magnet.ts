@@ -8,12 +8,19 @@ import { CELL, oreCell, tileOf } from '../tiles';
 import { startTrip } from '../trip';
 import { getCell, setCell } from '../world';
 import { onMined } from './index';
+import { levelOf } from './level';
 import { NO_STATE, type AugmentRules } from './rules';
 
 /** From how many tiles away each level pulls ore. */
 export const REACH = { 1: 2, 2: 4, 3: 8 } as const satisfies Readonly<Record<ActiveLevel, number>>;
 /** Seconds between two pulls. One at a time, so the driver sees and hears each of them. */
 const EVERY = { 1: 0.3, 2: 0.18, 3: 0.1 } as const satisfies Readonly<Record<ActiveLevel, number>>;
+
+/** How many units of ore it pulls in a second at most, which is 0 for a rig without it. */
+export function pullsPerSecond(g: Game): number {
+  const level = levelOf(g, 'magnet');
+  return level === 0 ? 0 : 1 / EVERY[level];
+}
 
 /** Ore that came out of this cell, and the ore that went back into it from a full bay. Both are positions in ORES. */
 export interface MagnetCue { readonly x: number; readonly y: number; readonly ore: number; readonly out: number | null }

@@ -96,13 +96,17 @@ describe('the warning to turn back', () => {
     expect(toast(), 'until the rig goes down again').toContain('Turn back now');
   });
 
-  it('names the Rocket when it counts on a launch through the ground', () => {
+  it.each([
+    ['names the Rocket when it counts on a launch through the ground', 0, 'Turn back now with the Rocket'],
+    ['says so when the fuel is only enough for an outpost', 45, 'Turn back to your outpost now'],
+  ])('%s', (_, outpostRow, text) => {
     stranded();
     withAugment(game, 'rocket', 6);
+    if (outpostRow > 0) game.outposts.push({ x: 10, row: outpostRow });
     game.rig.fuel = 1.5;
     begin(game);
     play(FIRST_LOOK);
-    expect(toast()).toContain('Turn back now with the Rocket');
+    expect(toast()).toContain(text);
   });
 
   it('comes again in the next run', () => {

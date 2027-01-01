@@ -189,6 +189,9 @@ export function wayThroughGround(g: Game): readonly Spot[] | null {
   return (way.at(-1)?.[1] ?? 0) < 0 ? way : null;
 }
 
+/** Whether a launch leads to town and past every outpost on the way. At tier 3, it ends after some rows. */
+export const fliesToTown = (g: Game): boolean => levelOf(g, 'rocket') >= 2;
+
 const tell = (g: Game, cue: RocketCue): void => { g.events.push({ kind: 'augment', id: 'rocket', cue }); };
 
 /** Whether the rig is where a launch can begin. In town and upside down, two presses of Up are only that. */
@@ -350,7 +353,8 @@ function fly(g: Game, level: ActiveLevel, s: RocketState, flight: Flight, input:
   const along = Math.abs(aside) < FITS ? dir * Math.min(left, flight.speed * dt) : 0;
   const over = clamp(aside, -ROCKET.aside * dt, ROCKET.aside * dt);
   const [dx, dy] = isUpright ? [over, along] : [along, over];
-  flight.next = [rig.x + dx, rig.y + dy];
+  // Without Up, a rig never goes down faster than in a long fall. So there, nothing holds it.
+  flight.next = [rig.x + dx, rig.y + (input.up ? dy : Math.min(dy, RIG.terminalFall * dt))];
   if (level === 3) breakGround(g, flight, flight.next);
   burn(g, input, Math.abs(dx), dy, dt);
   Object.assign(rig, { vx: dx / dt, vy: dy / dt, ...(!isUpright && { facing: dir < 0 ? -1 : 1 }) });

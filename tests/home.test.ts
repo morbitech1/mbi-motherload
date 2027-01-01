@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, TOWN_RESERVE, TURN_BACK } from '../src/config';
+import { RIG, TOWN_RESERVE } from '../src/config';
 import { NO_PERKS, perkValue } from '../src/data/perks';
 import { CEILING } from '../src/sim/arena';
 import { stateOf } from '../src/sim/augments/level';
@@ -108,41 +108,38 @@ function launch(g: Game): void {
 
 describe('the fuel for the way to where the Pipeline fills the tank', () => {
   /** The same rig in the same place without the line is 60 rows below the surface. */
-  const perRow = fuelHome(inShaft()) / 60;
-  /** So many rows to where the line begins, and the ones to spare. */
-  const rows = (count: number): number => perRow * (count + TURN_BACK.line);
+  const rows = (count: number): number => (fuelHome(inShaft()) / 60) * count;
 
-  it.each([[3, 10], [5, 25], [6, 25]])('ends within reach of town at tier %i, which is %i tiles', (tier, tiles) => {
+  it.each([[3, 10], [5, 25], [6, 25]])('is nothing within reach of town at tier %i, which is %i tiles, and the whole way outside', (tier, tiles) => {
     const g = withAugment(inShaft(), 'pipeline', tier);
-    expect(fuelHome(g)).toBeCloseTo(rows(59 - tiles), 2);
+    expect(fuelHome(g)).toBeCloseTo(rows(59), 2);
+    putInCell(g, 10, tiles + 2);
+    expect(fuelHome(g)).toBeCloseTo(rows(tiles + 2), 2);
     putInCell(g, 10, tiles - 1);
     expect(fuelHome(g)).toBe(0);
   });
 
-  it('ends at an outpost behind solid ground too, but only within reach of it', () => {
+  // The outposts are 4 tiles to the side, behind solid ground. In the shaft, that leaves 9 rows at tier 3 and 25 at tier 5.
+  it.each([[3, 30, 39, 10], [5, 9, 34, 25], [6, 30, 30, 25]])(
+    'ends at tier %i with an outpost in row %i where its line begins, in row %i, and has %i rows to spare', (tier, row, begins, spare) => {
+      const g = withAugment(inShaft(), 'pipeline', tier);
+      // At tier 6, it does not matter how far to the side that is.
+      g.outposts.push({ x: tier === 6 ? 39 : 14, row });
+      expect(fuelHome(g)).toBeCloseTo(rows(59 - begins + spare), 2);
+      setCell(g.world, 10, 50, CELL.soil);
+      expect(fuelHome(g) / rows(1), 'with no open way to anywhere').toBeCloseTo(59.64 - begins + spare, 1);
+    },
+  );
+
+  it('is nothing next to an outpost behind solid ground, but only within reach of it', () => {
     const g = withAugment(inShaft(), 'pipeline', 3);
     const toTown = fuelHome(g);
     g.outposts.push({ x: 24, row: 59 });
     expect(fuelHome(g)).toBe(toTown);
     g.outposts.push({ x: 20, row: 59 });
     expect(fuelHome(g)).toBe(0);
-    g.outposts.splice(0, 2, { x: 14, row: 40 });
-    // 9 tiles up and 4 to the side are 9.8 tiles.
-    expect(fuelHome(g)).toBeCloseTo(rows(59 - 49), 2);
   });
 
-  it('ends at the row of the deepest outpost at tier 6, however far to the side that is', () => {
-    const g = withAugment(inShaft(), 'pipeline', 6);
-    g.outposts.push({ x: 39, row: 50 });
-    expect(fuelHome(g)).toBeCloseTo(rows(9), 2);
-  });
-
-  it('counts straight up to there when nothing open leads anywhere', () => {
-    const g = withAugment(inShaft(), 'pipeline', 3);
-    const open = fuelHome(g);
-    setCell(g.world, 10, 40, CELL.soil);
-    expect(Math.abs(fuelHome(g) - open)).toBeLessThan(perRow);
-  });
 });
 
 describe('the fuel for the way home with the Rocket', () => {
@@ -184,9 +181,31 @@ describe('the fuel for the way home with the Rocket', () => {
     expect(fuelHome(g)).toBeLessThan(straight(6) / 10);
   });
 
-  it('ends where the Pipeline fills the tank', () => {
-    const g = withAugment(inGallery(6), 'pipeline', 3);
-    expect(fuelHome(g)).toBeCloseTo((straight(6) / 60) * (49 + TURN_BACK.line), 2);
+  // At tier 6, the line begins 25 rows below the outpost, goes on up to town, and has 25 rows to spare.
+  it.each([[3, 60], [5, 60], [6, 4 + 25]])('with a Pipeline of tier %i is for %i rows, because the Rocket only flies past the line of an outpost', (tier, rows) => {
+    const g = withAugment(inGallery(6), 'pipeline', tier);
+    g.outposts.push({ x: 32, row: 30 });
+    expect(fuelHome(g)).toBeCloseTo((straight(6) / 60) * rows, 2);
+  });
+
+  it.each([5, 6])('counts what a Magnet of tier %i pulls in on the way', (tier) => {
+    const g = createGame(tier);
+    Object.assign(g.upgrades, { tank: 5, bay: tier - 1, drill: 5 });
+    withAugment(g, 'rocket', 6);
+    g.tremorIn = 1e9;
+    setCell(g.world, 20, 351, CELL.soil);
+    putInCell(g, 20, 350);
+    const without = fuelHome(g);
+    withAugment(g, 'magnet', tier);
+    g.rig.fuel = maxFuel(g);
+    run(g, 0.4);
+    const [need, { fuel }] = [fuelHome(g), g.rig];
+    expect(need).toBeGreaterThan(without * 1.15);
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+    expect(g.rig.y).toBeLessThan(0);
+    expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.9);
+    expect(fuel - g.rig.fuel).toBeLessThan(need * 1.1);
   });
 
   it('is for the open way in the chamber of a boss, where the Rocket stops at the ceiling', () => {
@@ -215,6 +234,16 @@ describe('what the player hears with augments', () => {
     expect([at(5), at(6)]).toEqual(['turnBack', 'launch']);
   });
 
+  it('names the outpost when the fuel is for the way to there, and the Rocket would fly past it', () => {
+    const at = (tier: number): ReturnType<FuelWatch['look']> => {
+      const g = withAugment(inShaft(), 'rocket', tier);
+      g.outposts.push({ x: 10, row: 45 });
+      g.rig.fuel = fuelToTurnBack(g) * 0.95;
+      return new FuelWatch().look(g);
+    };
+    expect([at(2), at(3), at(5), at(6)]).toEqual(['turnBack', 'turnBack', 'outpost', 'outpost']);
+  });
+
   it('comes to a Rocket of tier 6 that flew up and then goes aside, which is no way home', () => {
     const g = withAugment(inShaft(), 'rocket', 6);
     open(g, 10, 50, 30, 50);
@@ -228,6 +257,8 @@ describe('what the player hears with augments', () => {
     putInCell(g, 12, 50);
     expect(watch.look(g)).toBe('launch');
     expect(watch.look(g), 'once is enough').toBeNull();
+    putInCell(g, 13, 50);
+    expect(watch.look(g), 'until the rig goes on').toBe('launch');
   });
 
   it('is nothing about the fuel where the Pipeline fills the tank', () => {

@@ -372,6 +372,28 @@ describe('Short cut at tier 6', () => {
     }
   });
 
+  it('keeps less of it with the Pipeline, and with a Rocket that goes straight up', () => {
+    /** The open way home first leads 60 rows down. */
+    const winding = (): Game => {
+      const g = ready(6);
+      g.upgrades.engine = 5;
+      for (const [left, top, right, bottom] of [[X - 3, Y, X, Y], [X - 3, Y, X - 3, Y + 60], [X - 6, Y + 60, X - 3, Y + 60], [X - 6, 0, X - 6, Y + 60]] as const) openUp(g, left, top, right, bottom);
+      return g;
+    };
+    const fuel = fuelToTurnBack(winding()) - 1;
+    const tiles = (change: (g: Game) => void): number => {
+      const g = winding();
+      change(g);
+      g.rig.fuel = fuel;
+      charge(g, { right: true });
+      return opened(g, 1, 0);
+    };
+    expect(tiles(() => {})).toBe(6);
+    expect(tiles((g) => { withAugment(g, 'rocket', 6); })).toBeGreaterThan(8);
+    // The line of this outpost does not reach the rig, but the way home.
+    expect(tiles((g) => { withAugment(g, 'pipeline', 3).outposts.push({ x: X - 9, row: Y + 30 }); })).toBeGreaterThan(8);
+  });
+
   it('goes on when it goes up, because that makes the way home shorter', () => {
     const g = withAugment(ready(6), 'flip', 3);
     openUp(g, X, Y - 15, X + 1, Y - 14);
