@@ -13,7 +13,7 @@ import { makeRng, pick, type Rng } from '../util';
 import { feltLoad, onHurt, onWreck, type AugmentEvent } from './augments';
 import { levelOf, type Augments } from './augments/level';
 import { NO_LOOK, refreshBoard, type Job } from './jobs';
-import { NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
+import { inKit, NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
 import { createBoss, type Boss } from './boss';
@@ -395,7 +395,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
       fallFrom: -RIG.halfHeight, press: 'none', again: 0, blink: 0, slamming: false,
     },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
-    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: 0, recall: 0, outpost: perkValue(perks, 'kit'), fork: 0 },
+    items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: inKit(perks, 'slingshot'), recall: inKit(perks, 'recall'), outpost: inKit(perks, 'outpost'), fork: 0 },
     cargo: ORES.map(() => 0),
     relics: RELICS.map(() => 0),
     charges: [],

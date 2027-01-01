@@ -4,7 +4,7 @@ import { AUGMENT_IDS, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, ROUNDS } from '../src/data/bosses';
 import { MOVE_IDS } from '../src/data/moves';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { NO_PERKS } from '../src/data/perks';
+import { NO_PERKS, PERKS } from '../src/data/perks';
 import { canMove, levelOf } from '../src/sim/augments/level';
 import { metBosses, noteMeeting, type Loadout, type Parts } from '../src/sim/met';
 import { isSameRig, practiceGame, TIER_FIVE } from '../src/sim/practice';
@@ -198,6 +198,8 @@ describe('the rig for practice', () => {
     expect([own.rig.fuel, own.rig.hull]).toEqual([maxFuel(own), maxHull(own)]);
     expect(own.items).toEqual(plain.items);
     expect(own.rig).toMatchObject({ x: plain.rig.x, y: plain.rig.y });
+    // Nothing of the kit that a real run starts with, such as a recall line to leave the fight with.
+    expect(practiceGame(1, 0, bare(parts), { ...perks, kit: PERKS.kit.levels.length }).items).toEqual(plain.items);
   });
 
   it('is a copy, so the fight changes nothing in what the profile remembers', () => {

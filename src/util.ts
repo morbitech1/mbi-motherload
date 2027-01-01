@@ -75,6 +75,8 @@ export function packBits(flags: Uint8Array): Uint8Array {
 export const unpackBits = (bytes: Uint8Array, length: number): Uint8Array =>
   Uint8Array.from({ length }, (_, i) => ((bytes[i >> 3] ?? 0) >> (i & 7)) & 1);
 
+/** For example "a, b, and c". */
+export const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
 export const formatEchoes = (n: number): string => (n === 1 ? '1 echo' : `${formatInt(n)} echoes`);
 const dayFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
 export const formatDay = (at: number): string => dayFormat.format(at);

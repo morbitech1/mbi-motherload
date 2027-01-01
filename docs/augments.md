@@ -27,9 +27,11 @@ An augment gets stronger at tiers 3, 5, and 6 of its part. Tiers 2 and 4 only ra
 | Lamp | Burning lens | `lens` | Melts the soil in front of you | 3 tiles ahead | Also all soil within 2 tiles |
 | Lamp | Perfect pitch | `pitch` | A pointer every 20 seconds | Always on, and it marks gas within 5 tiles | Ore, relics, echoes, and caves glow through the ground |
 
-**In a run.** From the second run on, a driver brings one opened augment, which is as strong as at tier 3 from the first minute. At tier 3 of any part, the driver chooses one of its two for free, also if the brought one is on that part. After that, a switch in town costs a share of what the tier has cost, see `SWITCH_SHARE`.
+**In a run.** From the second run on, a driver brings one opened augment, which is as strong as at tier 3 from the first minute. At tier 3 of any part, the driver chooses one of its open augments for free, also if the brought one is on that part. Hull, tank, shield, and lamp have none open at first. After that, a switch in town costs a share of what the tier has cost, see `SWITCH_SHARE`.
 
-**Across runs.** Saw, Rocket, Living hull, Pipeline, Burst, Magnet, and Burning lens are open from the start. Echoes open Freezer and Bottomless, for 60 each. Bosses open the others. What opens during a run counts from the next run on.
+**Across runs.** Saw, Rocket, and Magnet are open from the start. The first win over each boss opens one, see the table below. Echoes open the other six, from Living hull for 100 to Bottomless for 1,950, see `OPENED_BY` in `src/data/augments.ts`. What opens during a run counts from the next run on.
+
+The six cost 5,000 echoes together, which is what one win over each boss at the first strength pays. So a driver who spends echoes on nothing else has all 14 after the fifth map. If you change a price, or what a boss pays, keep the two sums the same. `tests/augment-open.test.ts` checks it.
 
 | Map | Lends for the run | A win opens |
 | --- | --- | --- |

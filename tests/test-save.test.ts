@@ -184,7 +184,7 @@ describe('a wrong option', () => {
     ['--items rope=1', '--items does not know "rope=1". It takes a list such as jerrycan=1'],
     ['--items cap', 'takes a whole number from 0 to 10, not ""'],
     ['--items cap=11', '--items cap= takes a whole number from 0 to 10, not "11"'],
-    ['--perks kit=2', '--perks kit= takes a whole number from 0 to 1'],
+    ['--perks kit=4', '--perks kit= takes a whole number from 0 to 3'],
     ['--moves --augments saw', '--moves is for a run without augments, so it does not go with --augments'],
     ['--url example.com', '--url takes an address that starts with http'],
     [`--note ${'x'.repeat(201)}`, '--note has 201 characters, and it can have 200'],

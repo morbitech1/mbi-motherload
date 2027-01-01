@@ -6,7 +6,7 @@ import { loadGame, type SaveStore } from '../sim/save';
 import { canSeal } from '../sim/seal';
 import { keptEchoes, type Game } from '../sim/state';
 import { collectSave, isEmpty, lossFrom, placeSave, readSave, refusalFor, sealSave, storedIn, storeOf, unreadableIn, withRun, type Loss, type Refusal, type Save, type Unreadable } from '../sim/transfer';
-import { formatEchoes, formatInt, formatMeters, formatTime } from '../util';
+import { formatEchoes, formatInt, formatMeters, formatTime, list } from '../util';
 import { h, roomyText } from './dom';
 import type { MenuView } from './menu';
 import { linkTo, LONGEST_LINK, slotFor } from './slot';
@@ -49,9 +49,6 @@ const PROBLEMS: Readonly<Record<Problem, string>> = {
 const TITLES: Readonly<Partial<Record<Problem, string>>> = { insecure: 'Needs an https address', halfStored: 'Only partly stored' };
 
 const UNREADABLE: Readonly<Record<Unreadable, string>> = { run: 'the run', profile: 'the echoes, upgrades, and achievements' };
-
-/** For example "a, b, and c". */
-export const list = (parts: readonly string[]): string => new Intl.ListFormat('en-US').format(parts);
 
 /** Says what this version cannot read here, and what happens to it. Null if it can read everything. */
 const aboutUnreadable = (parts: readonly Unreadable[], then: string): HTMLElement | null =>
