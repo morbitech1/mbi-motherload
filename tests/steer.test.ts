@@ -2185,6 +2185,24 @@ describe('entering without the joypad', () => {
     }
   });
 
+  it('buys nothing with the second half of a double-click on the rig', () => {
+    onTop((BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5);
+    game.cash = 1e6;
+    const { clientX = 0, clientY = 0 } = resting(0, 0);
+    // Far from the corner, where a click without a place would be.
+    expect(Math.hypot(clientX, clientY)).toBeGreaterThan(100);
+    shortTap(0, 0, 0.08, MOUSE);
+    // The browser sends its own click too, for the same press.
+    find('#game').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY }));
+    expect(menuTitle()).toBe('The Works');
+    clock += 120;
+    mouseClick('buy-drill', clientX, clientY);
+    expect(game.upgrades.drill).toBe(0);
+    clock += 1000;
+    mouseClick('buy-drill', clientX, clientY);
+    expect(game.upgrades.drill).toBe(1);
+  });
+
   it.each([
     ['rests on the rig', () => shortTap(0, 0, 0.5)],
     ['taps next to the rig', () => shortTap(0, -1)],

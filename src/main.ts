@@ -880,7 +880,7 @@ function dock(): boolean {
     close: () => { save(); closeMenu(); },
     save,
     achievementsButton: () => boardButton(open),
-    ignoreSecondClick: () => menu.ignoreSecondClick(),
+    ignoreSecondClick: () => menu.ignoreSecondClick('here'),
     hiddenLight: () => scene.hiddenLight(game),
     showAllLight: () => {
       scene.showAllLight(game);

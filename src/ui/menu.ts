@@ -36,8 +36,8 @@ export class MenuHost {
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
   private spot = { x: 0, y: 0 };
-  /** Whether something else has come under the pointer since the last click. */
-  private isNew = false;
+  /** Where something else has come under the pointer since the last click. A new page is new everywhere. */
+  private isNew: false | 'here' | 'everywhere' = false;
   /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
   private readonly places = new Map<string, { readonly key: string | undefined; readonly scroll: number }>();
 
@@ -45,8 +45,9 @@ export class MenuHost {
     // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      // A quick click somewhere else is one that the player means.
-      if (!this.isSecondClick() || Math.hypot(e.clientX - this.spot.x, e.clientY - this.spot.y) > SAME_SPOT) {
+      // On a page that stays, a quick click somewhere else is one that the player means.
+      const isElsewhere = this.isNew === 'here' && Math.hypot(e.clientX - this.spot.x, e.clientY - this.spot.y) > SAME_SPOT;
+      if (!this.isSecondClick() || isElsewhere) {
         this.pressedAt = performance.now();
         this.spot = { x: e.clientX, y: e.clientY };
         this.isNew = false;
@@ -63,11 +64,11 @@ export class MenuHost {
 
   /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything. */
   isSecondClick(): boolean {
-    return this.isNew && performance.now() - this.pressedAt < DOUBLE_CLICK;
+    return this.isNew !== false && performance.now() - this.pressedAt < DOUBLE_CLICK;
   }
 
-  /** Call this when a click changes what the same button does next. */
-  ignoreSecondClick(): void { this.isNew = true; }
+  /** Call this when a click changes what comes under the pointer. With 'here', a quick click somewhere else still counts. */
+  ignoreSecondClick(where: 'here' | 'everywhere' = 'everywhere'): void { this.isNew = where; }
 
   open(render: () => MenuView): void {
     this.render = render;
@@ -87,7 +88,7 @@ export class MenuHost {
     this.view = null;
     this.root.hidden = true;
     this.root.replaceChildren();
-    this.isNew = true;
+    this.isNew = 'everywhere';
   }
 
   /** Redraws the open menu and keeps focus on the same button where it can. */
@@ -100,7 +101,7 @@ export class MenuHost {
     }
     const view = this.render();
     const place = this.places.get(view.title);
-    if (fresh || view.title !== this.view?.title) this.isNew = true;
+    if (fresh || view.title !== this.view?.title) this.isNew = 'everywhere';
     this.view = view;
     const { onClose } = view;
     const heading = h('h2', {}, view.title);

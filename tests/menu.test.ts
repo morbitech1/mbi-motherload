@@ -114,6 +114,19 @@ describe('quick clicks', () => {
     expect(game.upgrades).toMatchObject({ drill: 1, hull: 1 });
   });
 
+  it('press nothing on a page that has just opened, wherever they are', () => {
+    begin(game);
+    wait(5_000);
+    tap('Escape');
+    mouseClick('scuttle', 400, 300);
+    wait(150);
+    mouseClick('scuttle', 480, 380);
+    expect([menuTitle(), game.status.kind]).toEqual(['Scuttle the rig?', 'active']);
+    wait(600);
+    mouseClick('scuttle', 480, 380);
+    expect(game.status.kind).toBe('wrecked');
+  });
+
   it('open and close the details of a part, and a double-click presses nothing that comes under the pointer', () => {
     game.augments = newAugments();
     for (const id of PART_IDS) game.upgrades[id] = 2;

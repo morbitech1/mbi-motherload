@@ -37,7 +37,7 @@ export interface ShopHooks {
   readonly save: () => boolean;
   readonly achievementsButton: () => HTMLElement;
   readonly sound: { click(): void; buy(): void; sell(): void };
-  /** For a click that changes what the same button does next. */
+  /** For a click that changes what the same button does next, on a page that stays. */
   readonly ignoreSecondClick: () => void;
   /** The columns the lamp lights and the screen shows, or null if the screen shows them all. */
   readonly hiddenLight: () => HiddenLight | null;
