@@ -133,11 +133,11 @@ function wayHome(g: Game): WayHome {
     // A line to town also fills the tank of a Rocket that flies past the outpost where it begins.
     return { liters: byHand * saved, news: !through && lineOf(g)?.isToTown ? 'turnBack' : 'outpost' };
   }
-  if (!below || !open || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
-  // A driver who waits for the ground has the whole way from there. Through ground, that always takes more than from here.
-  // Below tier 6, a launch follows the open way.
-  const fromBelow = through ? Infinity : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], false) * saved;
-  return { liters: byHand * saved, news: rig.fuel < fromBelow ? 'flyUp' : 'turnBack' };
+  if (!below || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
+  // A driver who waits for the ground launches there. Through ground, that always takes more than flying up from here. Below tier 6,
+  // a launch follows the open way. A long drop makes that longer, but the Rocket loses nothing in bends, so it can also take less.
+  const fromBelow = through ? Infinity : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], true) * saved;
+  return { liters: byHand * saved, news: byHand * saved < fromBelow && rig.fuel < fromBelow * LAUNCH_SLACK ? 'flyUp' : 'turnBack' };
 }
 
 /** Liters that a good flight home takes. This searches the map, so do not call it in every step. */
@@ -191,25 +191,27 @@ export class FuelWatch {
     const { liters, news: back } = wayHome(g);
     this.way = liters;
     this.at = { x, y };
+    // Who heard not to stop hears nothing else until the launch is over. The start of one burns a bit more than its share, and that would
+    // bring the opposite word a moment later.
+    if (this.told === 'flyOn' && launchToTown(g)) { this.homeward = true; return null; }
     const isLaunch = back === 'launch';
     const moved = Math.hypot(x - at.x, y - at.y) > MOVES;
     if (before > 0 && isLaunch) {
       // Through ground, the way is as long from the next column, give or take some ore. So only a rig that goes up is on its way home.
       if (moved) this.homeward = y < at.y - MOVES;
     } else if (this.way !== before) this.homeward = before === 0 ? g.rig.thrusting : this.way < before;
-    // If the fuel may just not last to town, a stop is good only for the way back to an outpost. Who heard not to stop hears nothing else
-    // for the rest of the launch, unless it will clearly not make it. The start of one burns a bit more than its share.
-    const enough = this.told === 'flyOn' ? 1 / LAUNCH_SLACK : back === 'outpost' ? LAUNCH_SLACK : 1;
-    if (g.rig.fuel >= launchHome(g) * enough) {
+    // If the fuel may just not last to town, a stop is good only for the way back to an outpost.
+    if (g.rig.fuel >= launchHome(g) * (back === 'outpost' ? LAUNCH_SLACK : 1)) {
       // It flies away from an outpost that it has passed, and is on its way home all the same.
       this.homeward = true;
-      if (this.told === 'flyOn') return null;
       if (g.rig.fuel < liters * TURN_BACK.slack) return (this.told = 'flyOn');
     }
     if (this.way > 0 && g.rig.fuel < fuelToTurnBack(g, this.way)) {
       // On the way home, the player already does what this asks for. Once told, only going on brings it back.
       const goesOn = isLaunch ? moved : this.way !== before;
       if (this.homeward || (this.told === back && !goesOn)) return null;
+      // Above each ledge of an old shaft, a launch is as good as flying up. A driver who follows both words goes up and down until the tank is empty.
+      if (this.told === 'flyUp' && isLaunch && !g.rig.grounded) return null;
       this.told = back;
       return back;
     }

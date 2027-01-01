@@ -342,8 +342,57 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(news(g)).toBe(heard);
   });
 
-  it('is no word to fly up at tier 5 when the fuel is also enough from the ground below, where the Rocket takes the same way', () => {
-    expect(news(inTheAir(5, 285))).toBe('turnBack');
+  it.each([0, PERKS.fuel.levels.length])('is a word to fly up at tier 5 until the fuel is enough for a launch from the ground below, with the fuel upgrade at level %i', (level) => {
+    const at = (row: number): Game => Object.assign(inTheAir(5, row), { perks: { ...NO_PERKS, fuel: level } });
+    const g = at(299);
+    g.tremorIn = 1e9;
+    const full = (g.rig.fuel = maxFuel(g));
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+    const burned = full - g.rig.fuel;
+    let row = 100;
+    while (news(at(row)) === 'flyUp') row += 2;
+    const last = at(row);
+    expect(news(last)).toBe('turnBack');
+    expect(last.rig.fuel).toBeGreaterThan(burned * 1.02);
+    expect(last.rig.fuel).toBeLessThan(burned * 1.15);
+  });
+
+  it('is no word to fly up at tier 5 in a shaft with many bends, where a launch from below takes less than that', () => {
+    const g = inTheAir(5, 299);
+    g.tremorIn = 1e9;
+    g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
+    for (let i = 0; i < 20; i++) {
+      const [x, y] = [i % 2 === 0 ? 10 : 14, i * 15];
+      open(g, x, y, x, y + 14);
+      if (i < 19) open(g, 10, y + 14, 14, y + 14);
+    }
+    // First what is just enough by hand from here, and then only just enough for the launch.
+    let fuel = Infinity;
+    for (let i = 0; i < 2; i++) {
+      putInCell(g, 14, 226);
+      g.rig.grounded = false;
+      fuel = Math.min(fuel, fuelHome(g) * 1.02);
+      g.rig.fuel = fuel;
+      expect(new FuelWatch().look(g)).toBe('turnBack');
+      until(g, () => g.rig.grounded);
+      launch(g);
+      until(g, () => stateOf(g, 'rocket').flight === null);
+      expect([g.status.kind, g.rig.y < 0]).toEqual(['active', true]);
+      fuel = (fuel - g.rig.fuel) * 1.05;
+    }
+  });
+
+  it('is no word for the Rocket after the one to fly up, until the rig stands', () => {
+    const g = inTheAir(6, 100);
+    g.tremorIn = 1e9;
+    g.rig.fuel = fuelHome(g) * 1.1;
+    const watch = new FuelWatch();
+    const heard: (string | null)[] = [];
+    until(g, () => { heard.push(watch.look(g)); return g.rig.grounded; });
+    expect(heard[0]).toBe('flyUp');
+    expect(heard.slice(0, -1)).not.toContain('launch');
+    expect(heard.at(-1)).toBe('launch');
   });
 
   it('is for a launch from the ground below when the way up is closed', () => {
