@@ -24,6 +24,8 @@ type Control = HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement;
 
 /** Most milliseconds between the two clicks of a double-click. This is what Windows uses. */
 const DOUBLE_CLICK = 500;
+/** How far apart its two clicks can be, in pixels. A finger is less exact than a mouse. */
+const SAME_SPOT = 30;
 
 /** One menu at a time, drawn over the game. Arrow keys move between buttons. */
 export class MenuHost {
@@ -33,8 +35,9 @@ export class MenuHost {
   /** Keys that went down since the menu opened. */
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
-  /** Whether something else has come under the pointer since the last click. */
-  private isNew = false;
+  private spot: { readonly x: number; readonly y: number; readonly key: string | undefined } = { x: 0, y: 0, key: undefined };
+  /** Where something else has come under the pointer since the last click. A new page is new everywhere. */
+  private isNew: false | 'here' | 'everywhere' = false;
   /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
   private readonly places = new Map<string, { readonly key: string | undefined; readonly scroll: number }>();
 
@@ -42,8 +45,13 @@ export class MenuHost {
     // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      if (!this.isSecondClick()) {
+      const spot = { x: e.clientX, y: e.clientY, key: e.target instanceof Element ? e.target.closest('button')?.dataset['key'] : undefined };
+      // On a page that stays, a quick click somewhere else is one that the player means. The same button is never somewhere else.
+      const isSameButton = spot.key !== undefined && spot.key === this.spot.key;
+      const isElsewhere = this.isNew === 'here' && !isSameButton && Math.hypot(spot.x - this.spot.x, spot.y - this.spot.y) > SAME_SPOT;
+      if (!this.isSecondClick() || isElsewhere) {
         this.pressedAt = performance.now();
+        this.spot = spot;
         this.isNew = false;
         return;
       }
@@ -58,11 +66,11 @@ export class MenuHost {
 
   /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything. */
   isSecondClick(): boolean {
-    return this.isNew && performance.now() - this.pressedAt < DOUBLE_CLICK;
+    return this.isNew !== false && performance.now() - this.pressedAt < DOUBLE_CLICK;
   }
 
-  /** Call this when a click changes what the same button does next. */
-  ignoreSecondClick(): void { this.isNew = true; }
+  /** Call this when a click changes what comes under the pointer. With 'here', a quick click somewhere else still counts. */
+  ignoreSecondClick(where: 'here' | 'everywhere' = 'everywhere'): void { this.isNew = where; }
 
   open(render: () => MenuView): void {
     this.render = render;
@@ -82,7 +90,7 @@ export class MenuHost {
     this.view = null;
     this.root.hidden = true;
     this.root.replaceChildren();
-    this.isNew = true;
+    this.isNew = 'everywhere';
   }
 
   /** Redraws the open menu and keeps focus on the same button where it can. */
@@ -95,7 +103,7 @@ export class MenuHost {
     }
     const view = this.render();
     const place = this.places.get(view.title);
-    if (fresh || view.title !== this.view?.title) this.isNew = true;
+    if (fresh || view.title !== this.view?.title) this.isNew = 'everywhere';
     this.view = view;
     const { onClose } = view;
     const heading = h('h2', {}, view.title);
@@ -113,7 +121,7 @@ export class MenuHost {
     (same ?? this.startButton())?.focus({ preventScroll: !fresh || view.startsAtTop === true });
   }
 
-  /** The button that the menu names, or the main one. Without one it is the open tab or Esc, so a second tap of Enter never buys or drops anything. */
+  /** The button that the menu names, or the main one. Without one it is the chosen one of several or Esc, so a second tap of Enter never buys or drops anything. */
   private startButton(): Control | undefined {
     const buttons = this.buttons();
     const startsOn = this.view?.startsOn;
@@ -174,7 +182,9 @@ export class MenuHost {
     if (!active || !buttons.some((b) => b === active)) { buttons[0]?.focus(); return; }
     const body = this.root.querySelector('.menu-body');
     const inBody = (b: Element): boolean => body?.contains(b) ?? false;
-    const rows = buttons.filter((b) => b !== active && inBody(b));
+    // Left and Right stay with the part of the Works that they are at, also if its other button is gray.
+    const part = dx === 0 ? null : active.closest('.part');
+    const rows = buttons.filter((b) => b !== active && inBody(b) && (part === null || part.contains(b)));
     // Rows of a scrolled list can lie behind the header, so its button only comes after the first row.
     // It is in the corner. Down from there leads to the first row, also if that ends further to the left.
     const next = inBody(active)

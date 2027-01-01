@@ -72,7 +72,7 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   cooling: {
     label: 'Shield',
     blurb: 'Blocks damage from magma, gas, and the boss at the bottom, but not from falls. It decides how hard the boss is. With a thin shield, that is a real fight.',
-    describe: (v) => `Blocks ${Math.round(v * 100)}%`,
+    describe: (v) => `blocks ${Math.round(v * 100)}%`,
     tiers: [
       { name: 'Shower curtain', price: 0, value: 0 },
       { name: 'Oven door', price: 1_200, value: 0.14 },

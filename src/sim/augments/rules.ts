@@ -34,7 +34,7 @@ export interface AugmentRules<State> extends AugmentHooks {
   readonly name: string;
   /** One sentence for the Works. */
   readonly blurb: string;
-  /** What each level does, for the rows of the tiers in the Works. */
+  /** What each level does, for the details of its part in the Works. */
   readonly levels: readonly [string, string, string];
   /** How many of its levels the game has. The Works offers none with 0. */
   readonly built: AugmentLevel;

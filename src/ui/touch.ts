@@ -107,7 +107,7 @@ export function watchTouch(): void {
     // game never wait for one. A menu does when it can, because the browser knows best what was a scroll.
     if (!button || (e.touches.length === 0 && !isOverGame(button))) return;
     e.preventDefault(); // Otherwise a click can follow and count twice.
-    if (pressed) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    if (pressed) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: finger.clientX, clientY: finger.clientY }));
   }, { capture: true, passive: false });
 }
 

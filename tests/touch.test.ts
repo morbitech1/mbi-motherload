@@ -111,7 +111,7 @@ function lift(target: HTMLElement, { x = 50, y = 20, alone = true, after = 1000,
   // The browser clicks what is under the finger by now, and the button can have moved away.
   const { left, right } = target.getBoundingClientRect();
   const under = x >= left && x <= right ? target : document.body;
-  under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }));
 }
 
 // This one runs first, because the page starts its sound only once.
@@ -559,6 +559,29 @@ describe('buttons on a touchscreen', () => {
     expect(menuTitle()).toBe('Paused');
     lift(button('scuttle'), { after: 700 });
     expect(menuTitle()).toBe('Scuttle the rig?');
+  });
+
+  it.each([
+    ['button of a shop', () => lift(find('.enter'))],
+    ['middle of the joypad', () => tapMiddle()],
+  ] as const)('do not let a double tap on the %s buy something in the shop', (_, enter) => {
+    game.cash = 1e6;
+    parkAt('works');
+    enter();
+    expect(menuTitle()).toBe('The Works');
+    lift(button('buy-drill'), { after: 150 });
+    expect(game.upgrades.drill).toBe(0);
+    lift(button('buy-drill'));
+    expect(game.upgrades.drill).toBe(1);
+  });
+
+  it('let a double tap buy only one tier, also if another finger lifts between the two taps', () => {
+    game.cash = 1e6;
+    parkAt('works');
+    lift(find('.enter'));
+    lift(button('buy-drill'), { alone: false });
+    lift(button('buy-drill'), { after: 150 });
+    expect(game.upgrades.drill).toBe(1);
   });
 
   it('do not let a double tap press something behind the menu that closes', () => {

@@ -191,13 +191,22 @@ describe('a depth in a shop', () => {
     expect(loose()).toEqual([]);
   });
 
-  it.each([['works', 6], ['supply', 1], ['bunk', 3]] as const)('never leaves its unit alone on the next line: %s', (id, least) => {
+  it.each([['supply', 1], ['bunk', 3]] as const)('never leaves its unit alone on the next line: %s', (id, least) => {
     game.deepestRow = 311;
     game.outposts.push({ x: 10, row: 60 }, { x: 30, row: 260 });
     open(id);
-    if (id === 'works') button('tab-lamp').click();
     expect(loose()).toEqual([]);
     expect(depths()).toBeGreaterThanOrEqual(least);
+  });
+
+  it('never leaves its unit alone on the next line: works, with each lamp', () => {
+    for (const lamp of PARTS.lamp.tiers.keys()) {
+      game.upgrades.lamp = lamp;
+      open('works');
+      expect(loose(), `tier ${lamp + 1}`).toEqual([]);
+      // The depth of this lamp and of the next one.
+      expect(depths(), `tier ${lamp + 1}`).toBe(lamp < PARTS.lamp.tiers.length - 1 ? 2 : 1);
+    }
   });
 });
 

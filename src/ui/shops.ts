@@ -1,5 +1,5 @@
 import { PRICES, WORLD } from '../config';
-import { AUGMENT_IDS, LENT_ON, LEVEL_TIERS, PART_OF, SWITCH_SHARE, type AugmentId } from '../data/augments';
+import { AUGMENT_IDS, LENT_ON, levelAtTier, LEVEL_TIERS, PART_OF, SWITCH_SHARE, type AugmentId } from '../data/augments';
 import { BOSS_KINDS } from '../data/bosses';
 import type { BuildingId } from '../data/buildings';
 import { MAPS } from '../data/maps';
@@ -12,6 +12,7 @@ import { ROCKS } from '../data/rocks';
 import { GALLERY, JOB_KINDS, JOB_LEVEL, JOB_OPENS, SURVEY, SURVEY_SHAPES, type JobKind } from '../data/jobs';
 import { rulesOf } from '../sim/augments';
 import { fitAugment, hasFreeChoice, isWorthChoosing, offerOf, type Offer } from '../sim/augments/fit';
+import { levelOf } from '../sim/augments/level';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
@@ -23,11 +24,12 @@ import type { HiddenLight } from '../render/scene';
 import { baySize, cargoUnits, hardestHit, maxFuel, maxHull, type Game } from '../sim/state';
 import { formatCash, formatInt, formatMeters, formatTime, pick } from '../util';
 import { augmentIcon, howToOpen, levelText } from './augments';
-import { h } from './dom';
+import { byId, h } from './dom';
 import { itemIcon, oreIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
 import { usesTouch } from './touch';
 
+/** Each visit to a building has its own. */
 export interface ShopHooks {
   readonly game: Game;
   readonly refresh: () => void;
@@ -35,6 +37,8 @@ export interface ShopHooks {
   readonly save: () => boolean;
   readonly achievementsButton: () => HTMLElement;
   readonly sound: { click(): void; buy(): void; sell(): void };
+  /** For a click that changes what the same button does next, on a page that stays. */
+  readonly ignoreSecondClick: () => void;
   /** The columns the lamp lights and the screen shows, or null if the screen shows them all. */
   readonly hiddenLight: () => HiddenLight | null;
   readonly showAllLight: () => void;
@@ -109,19 +113,6 @@ function assay(k: ShopHooks): MenuView {
         h('span', {}, 'Sell everything'), h('span', { class: 'price' }, formatCash(total))),
     ],
   };
-}
-
-/** A share alone hides that a hull can take no more hits with one tier of the shield than with the one before. */
-function hitEffect(g: Game, shield: number): string {
-  const [hit, hull] = [hardestHit(g, shield), maxHull(g)];
-  return `. A hard hit of a boss costs ${Math.round(hit)} ${hit < hull ? `of your ${hull} hull` : `hull, and you have ${hull}`}.`;
-}
-
-/** Adds the rock a drill tier unlocks, for example "2.5x cut, cuts boulders". */
-function tierEffect(g: Game, id: PartId, tier: number, value: number): string {
-  const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
-  const depth = id === 'lamp' ? pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow : 0;
-  return PARTS[id].describe(value) + (rock ? `, cuts ${rock.plural}` : '') + (depth ? `, bright down to ${formatMeters(depth)}` : '') + (id === 'cooling' ? hitEffect(g, tier) : '');
 }
 
 let dropping: JobKind | null = null;
@@ -292,26 +283,82 @@ function jobBoard(k: ShopHooks): MenuView {
   };
 }
 
-let openPart: PartId = 'drill';
+/** Where a player is in the Works. */
+interface WorksPlace {
+  /** The part that shows its details. */
+  open: PartId | null;
+  /** The part whose row had the last press. */
+  last: PartId;
+}
+/** Each visit begins with all details closed. */
+const worksPlaces = new WeakMap<ShopHooks, WorksPlace>();
+
+/** The rock that a drill cuts from this tier on, for example ", also cuts boulders". */
+function newRock(id: PartId, tier: number): string {
+  const rock = id === 'drill' ? ROCKS.find((r) => r.minDrill === tier) : undefined;
+  return rock ? `, also cuts ${rock.plural}` : '';
+}
+
+/** For example "2.5x cut, also cuts boulders." */
+function tierEffect(id: PartId, tier: number): string {
+  const { describe, tiers } = PARTS[id];
+  const depth = id === 'lamp' ? `, bright down to ${formatMeters(pick(LAMP_ROWS, tier).bright * WORLD.metersPerRow)}` : '';
+  return `${describe(pick(tiers, tier).value)}${newRock(id, tier)}${depth}.`;
+}
+
+/** A share alone hides that a hull can take no more hits with one tier of the shield than with the one before. */
+function hitEffect(g: Game): string {
+  const [hit, hull] = [hardestHit(g, g.upgrades.cooling), maxHull(g)];
+  return ` A hard hit of a boss costs ${Math.round(hit)} ${hit < hull ? `of your ${hull} hull` : `hull, and you have ${hull}`}.`;
+}
+
+/** What the next tier does for the augment that is on the part, or nothing if that stays as strong as it is. */
+function augmentGain(g: Game, part: PartId): string {
+  const id = g.augments?.fitted[part];
+  const level = levelAtTier(g.upgrades[part] + 1);
+  return id !== undefined && level > levelOf(g, id) ? ` ${rulesOf(id).name}: ${levelText(id, level - 1)}.` : '';
+}
+
+/** What a part does now, and what the next tier brings. */
+function partEffect(g: Game, id: PartId): HTMLElement {
+  const tier = g.upgrades[id];
+  const next = PARTS[id].tiers[tier + 1];
+  const isShield = id === 'cooling';
+  return h('small', { class: 'part-effect' },
+    h('span', {}, `Now: ${tierEffect(id, tier)}${isShield ? hitEffect(g) : ''}`),
+    ...(next ? [' ', h('span', {}, `Next: ${next.name}, ${tierEffect(id, tier + 1)}${isShield ? ` Then it costs ${Math.round(hardestHit(g, tier + 1))}.` : ''}${augmentGain(g, id)}`)] : []));
+}
+
+/** The tiers that the row does not name yet, or null. The radio, a rock, and the job board can name one of them long before the driver gets there. */
+function laterTiers(g: Game, id: PartId): HTMLElement | null {
+  const from = g.upgrades[id] + 2;
+  const later = PARTS[id].tiers.slice(from).map(({ name, price }, i) => h('span', {}, `Tier ${from + i + 1}: ${name}${newRock(id, from + i)}, ${formatCash(price)}.`));
+  return later.length === 0 ? null : h('p', { class: 'dim later-tiers' }, 'After that:', ...later.flatMap((tier) => [' ', tier]));
+}
 
 /** Without this, a better lamp seems to do nothing on a screen that shows fewer columns than it lights. */
-function zoomHint(k: ShopHooks): HTMLElement | null {
+function zoomHint(k: ShopHooks, place: WorksPlace): HTMLElement | null {
   const light = k.hiddenLight();
   return light && h('div', { class: 'hint' },
     h('span', { class: 'grow' }, `It lights ${light.lit} tiles across. Your screen shows ${light.shown}.`),
-    h('button', { key: 'show-light', onClick: () => { k.showAllLight(); k.sound.click(); k.refresh(); } }, 'Zoom out'));
+    h('button', { key: 'show-light', onClick: () => { place.last = 'lamp'; k.showAllLight(); k.sound.click(); k.refresh(); } }, 'Zoom out'));
 }
 
 /** The end of the row of an augment: a button, or why there is none. */
-function offerEnd(k: ShopHooks, id: AugmentId, offer: Offer): HTMLElement {
+function offerEnd(k: ShopHooks, place: WorksPlace, id: AugmentId, offer: Offer): HTMLElement {
   const { game: g } = k;
+  const fit = (): void => {
+    place.last = PART_OF[id];
+    if (fitAugment(g, id)) k.sound.buy();
+    k.refresh();
+  };
   const note = (text: string): HTMLElement => h('span', { class: 'dim' }, text);
   switch (offer.kind) {
     case 'fitted': return note('Fitted');
     case 'unbuilt': return note('Not built yet');
     case 'closed': return note('Not open yet');
     case 'early': return note(`From tier ${LEVEL_TIERS[0] + 1}`);
-    case 'sale': return h('button', { key: `fit-${id}`, disabled: g.cash < offer.price, onClick: () => { if (fitAugment(g, id)) k.sound.buy(); k.refresh(); } },
+    case 'sale': return h('button', { key: `fit-${id}`, disabled: g.cash < offer.price, onClick: fit },
       offer.price > 0 ? formatCash(offer.price) : 'Choose');
     default: {
       const _exhaustive: never = offer;
@@ -334,67 +381,98 @@ function augmentNote(g: Game, id: AugmentId, offer: Offer): HTMLElement | null {
   return h('small', { class: 'good' }, `You brought it along.${hasOther ? ' If you want the other one, that is free the first time.' : ''}`);
 }
 
-/** The two augments of the open part. The rows of the tiers say what the one on the part does, so only the other one says it here. A run without augments shows nothing. */
-function augmentRows(k: ShopHooks): readonly HTMLElement[] {
+/** The two augments of a part. A run without augments shows nothing. */
+function augmentRows(k: ShopHooks, place: WorksPlace, part: PartId): readonly HTMLElement[] {
   const { game: g } = k;
-  const rows = AUGMENT_IDS.filter((id) => PART_OF[id] === openPart).flatMap((id) => {
+  const offers = AUGMENT_IDS.filter((id) => PART_OF[id] === part).flatMap((id) => {
     const offer = offerOf(g, id);
-    if (!offer) return [];
-    const { name, blurb, built } = rulesOf(id);
-    const isFitted = offer.kind === 'fitted';
-    return [h('div', { class: isFitted ? 'tier augment fitted' : 'tier augment' }, augmentIcon(id),
-      h('span', { class: 'grow' }, name, h('small', {}, blurb),
-        ...(isFitted ? [] : LEVEL_TIERS.map((from, i) => h('small', {}, `Tier ${from + 1}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`))),
-        augmentNote(g, id, offer)),
-      offerEnd(k, id, offer))];
+    return offer ? [{ id, offer }] : [];
   });
-  if (rows.length === 0) return [];
+  if (offers.length === 0) return [];
+  // In the first runs of a driver, both can be closed.
+  const canChoose = offers.some(({ offer }) => offer.kind === 'sale' || offer.kind === 'early');
+  const rows = offers.map(({ id, offer }) => {
+    const { name, blurb, built } = rulesOf(id);
+    const now = levelOf(g, id) - 1;
+    return h('div', { class: offer.kind === 'fitted' ? 'tier augment fitted' : 'tier augment' }, augmentIcon(id),
+      h('span', { class: 'grow' }, name, h('small', {}, blurb),
+        ...LEVEL_TIERS.map((from, i) => h('small', i === now ? { class: 'now' } : {}, `Tier ${from + 1}${i === now ? ', active' : ''}: ${built === 0 ? rulesOf(id).levels[i] : levelText(id, i)}`)),
+        augmentNote(g, id, offer)),
+      offerEnd(k, place, id, offer));
+  });
   return [
-    h('h3', {}, 'Choose one augment'),
-    h('p', { class: 'dim' }, `The first choice for each part is free, from tier ${LEVEL_TIERS[0] + 1} on. After that, a switch costs ${Math.round(SWITCH_SHARE * 100)}% of the price of the tier.`),
+    h('h3', {}, canChoose ? 'Choose one augment' : 'Augments'),
+    h('p', { class: 'dim' }, !canChoose ? 'What you open counts from your next run on.' : `The first choice for each part is free, from tier ${LEVEL_TIERS[0] + 1} on. After that, a switch costs ${Math.round(SWITCH_SHARE * 100)}% of the price of the tier.`),
     h('div', { class: 'tiers' }, ...rows),
-    h('h3', {}, 'Tiers'),
   ];
 }
 
-/** What this tier does for the augment that is on the part, or nothing. It stands after the text about the tier, which can end with a period. */
-function augmentAt(g: Game, tier: number, about: string): string {
-  const id = g.augments?.fitted[openPart];
-  const level = LEVEL_TIERS.findIndex((from) => from === tier);
-  return id && level >= 0 ? `${about.endsWith('.') ? '' : '.'} ${rulesOf(id).name}: ${levelText(id, level)}` : '';
+/** Shows the augment that is on a part, and opens and closes the details of that part. */
+function detailsButton(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement {
+  const { game: g } = k;
+  const { label } = PARTS[id];
+  const fitted = g.augments?.fitted[id];
+  const isFree = hasFreeChoice(g, id);
+  const toggle = (): void => {
+    place.open = place.open === id ? null : id;
+    place.last = id;
+    k.sound.click();
+    k.ignoreSecondClick(); // The page can scroll, and another button comes under the pointer.
+    k.refresh();
+    // The details of a low row would open out of view.
+    byId('screen').querySelector('.part.open')?.scrollIntoView({ block: 'nearest' });
+  };
+  const mark = h('span', { class: 'free-choice' }, '!');
+  mark.setAttribute('aria-hidden', 'true'); // The title says it.
+  return h('button', {
+    class: 'part-augment', key: `augment-${id}`, expanded: place.open === id, onClick: toggle,
+    title: g.augments === null ? `About the ${label.toLowerCase()}` : `${label}: ${isFree ? 'you can choose an augment for free' : fitted ? rulesOf(fitted).name : 'no augment'}`,
+  }, g.augments === null ? 'About' : fitted ? augmentIcon(fitted) : h('span', { class: 'no-augment' }, 'Augment'), isFree ? mark : null);
+}
+
+/** A part on a single line. Its details open below that. */
+function partRow(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement {
+  const { game: g } = k;
+  const { label, blurb, tiers } = PARTS[id];
+  const tier = g.upgrades[id];
+  const next = tiers[tier + 1];
+  const isOpen = place.open === id;
+  const buy = (): void => {
+    place.last = id;
+    if (buyPart(g, id)) {
+      k.sound.buy();
+      k.ignoreSecondClick(); // The same button sells the next tier now, for several times as much.
+    }
+    k.refresh();
+  };
+  return h('div', { class: isOpen ? 'part open' : 'part' },
+    h('div', { class: 'part-row' },
+      h('span', { class: 'part-tier' }, h('small', {}, 'Tier '), String(tier + 1)),
+      h('span', { class: 'part-name' }, label, ' ', h('span', { class: 'dim' }, pick(tiers, tier).name)),
+      partEffect(g, id),
+      detailsButton(k, place, id),
+      next
+        ? h('button', { class: 'part-buy', key: `buy-${id}`, title: `Buy the ${next.name}`, disabled: g.cash < next.price, onClick: buy }, formatCash(next.price))
+        : h('span', { class: 'part-buy good' }, 'Complete')),
+    id === 'lamp' ? zoomHint(k, place) : null,
+    isOpen ? h('div', { class: 'part-details' }, h('p', { class: 'dim' }, blurb), laterTiers(g, id), ...augmentRows(k, place, id)) : null);
 }
 
 function works(k: ShopHooks): MenuView {
   const { game: g } = k;
-  const part = PARTS[openPart];
+  const place: WorksPlace = worksPlaces.get(k) ?? { open: null, last: 'drill' };
+  worksPlaces.set(k, place);
   const repair = quoteRepair(g);
-  const tabs = h('div', { class: 'tabs' }, ...PART_IDS.map((id) =>
-    h('button', { class: id === openPart ? 'tab on' : 'tab', key: `tab-${id}`, onClick: () => { openPart = id; k.sound.click(); k.refresh(); } },
-      PARTS[id].label, h('small', {}, `Tier ${g.upgrades[id] + 1}`), hasFreeChoice(g, id) ? h('span', { class: 'free-choice', title: 'You can choose an augment for free' }, '!') : null)));
-  const tiers = h('div', { class: 'tiers' }, ...part.tiers.map((tier, i) => {
-    const owned = i <= g.upgrades[openPart];
-    const fitted = i === g.upgrades[openPart];
-    const about = tierEffect(g, openPart, i, tier.value);
-    return h('div', { class: `tier ${fitted ? 'fitted' : owned ? 'past' : ''}` },
-      h('span', { class: 'tier-n' }, String(i + 1)),
-      h('span', { class: 'grow' }, tier.name, h('small', {}, about + augmentAt(g, i, about))),
-      owned
-        ? h('span', { class: 'dim' }, fitted ? 'Fitted' : '')
-        : h('button', { key: `buy-${openPart}-${i}`, disabled: g.cash < tier.price, onClick: () => { if (buyPart(g, openPart, i)) k.sound.buy(); k.refresh(); } },
-          formatCash(tier.price)));
-  }));
   return {
-    title: 'The Works', className: 'large', onClose: k.close,
+    title: 'The Works', className: 'works', onClose: k.close,
+    // Also for when the button with the focus turns gray or goes away. Enter never buys anything there.
+    startsOn: `augment-${place.last}`,
     body: [
-      purse(g),
-      h('button', { class: 'wide', key: 'repair', disabled: repair.amount < 0.05, onClick: () => { buyRepair(g); k.sound.buy(); k.refresh(); } },
-        h('span', {}, `Repair hull (${formatInt(Math.ceil(g.rig.hull))} of ${maxHull(g)})`),
-        h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost))),
-      tabs,
-      h('p', { class: 'dim' }, part.blurb),
-      openPart === 'lamp' ? zoomHint(k) : null,
-      ...augmentRows(k),
-      tiers,
+      h('div', { class: 'works-top' }, purse(g),
+        h('button', { class: 'wide', key: 'repair', disabled: repair.amount < 0.05, onClick: () => { buyRepair(g); k.sound.buy(); k.refresh(); } },
+          h('span', {}, `Repair hull (${formatInt(Math.ceil(g.rig.hull))} of ${maxHull(g)})`),
+          h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost)))),
+      h('div', { class: 'parts' }, ...PART_IDS.map((id) => partRow(k, place, id))),
     ],
   };
 }

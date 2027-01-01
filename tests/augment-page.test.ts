@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sound } from '../src/audio/audio';
 import { AUGMENT_IDS, PART_OF, type AugmentId, type AugmentLevel } from '../src/data/augments';
 import { BUILDINGS } from '../src/data/buildings';
-import { PART_IDS } from '../src/data/parts';
+import { PART_IDS, type PartId } from '../src/data/parts';
 import { radioOf } from '../src/data/radio';
 import { GHOST_LOOK } from '../src/render/augments/ghost';
 import { SAW_LOOK } from '../src/render/augments/saw';
@@ -24,18 +24,18 @@ import { bossAt, plainGame, putInCell, withAugment } from './helpers';
 vi.mock('../src/render/rigArt', { spy: true });
 window.history.replaceState(null, '', '/?test');
 // The page reads the address while it loads.
-const { begin, button, currentGame, down, menuTitle, newGame, play, playUntil, reload, rigOnScreen, tap, up } = await import('./page');
+const { begin, button, currentGame, down, menuTitle, newGame, openPart, partRow, play, playUntil, reload, rigOnScreen, tap, up } = await import('./page');
 
 const text = (selector = '#screen'): string => document.querySelector(selector)?.textContent ?? '';
 const rows = (): readonly string[] => [...document.querySelectorAll('#screen .augment')].map((row) => row.textContent ?? '');
 const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
 
-function openWorks(game: Game, part = 'drill'): void {
+function openWorks(game: Game, part: PartId = 'drill'): void {
   const { x, width } = BUILDINGS.find(({ id }) => id === 'works')!;
   Object.assign(game.rig, { x: x + width / 2, y: -0.36, vx: 0, vy: 0, grounded: true });
   tap('KeyE');
   expect(menuTitle()).toBe('The Works');
-  button(`tab-${part}`).click();
+  openPart(part);
 }
 
 /** A run with augments that has just begun, on the map of the Keeper. */
@@ -84,7 +84,7 @@ describe('on the page for test saves', () => {
     const game = fresh();
     Object.assign(game, { cash: 1_000_000 });
     openWorks(game);
-    button('buy-drill-2').click();
+    for (let tier = 2; tier <= 3; tier++) button('buy-drill').click();
     expect(button('fit-saw').textContent).toBe('Choose');
     const { cash } = game;
     const bought = vi.spyOn(Sound.prototype, 'buy');
@@ -93,10 +93,16 @@ describe('on the page for test saves', () => {
     expect([game.cash, game.augments?.fitted]).toEqual([cash, { drill: 'saw' }]);
     expect(bought).toHaveBeenCalledTimes(1);
     expect(rows()[0]).toMatch(/Fitted$/);
-    // The rows of the tiers say what it does now and what the next ones bring, so its own row does not.
-    expect(rows()[0]).not.toContain('Tier 3');
-    const tiers = [...document.querySelectorAll('#screen .tier:not(.augment) small')].map((small) => small.textContent ?? '');
-    expect(tiers.map((tier) => /Saw: (.*)$/.exec(tier)?.[1] ?? null)).toEqual([null, null, 'Cuts 2 tiles wide', null, 'Cuts 3 tiles wide', 'Cuts 5 tiles wide']);
+    expect(rows()[0]).toContain('Tier 3, active: Cuts 2 tiles wideTier 5: Cuts 3 tiles wideTier 6: Cuts 5 tiles wide');
+    // The row of the part says what the next tier does for it, if that makes it stronger.
+    const gains = [2, 3, 4, 5].map((tier) => {
+      game.upgrades.drill = tier;
+      openPart('drill');
+      return / Next: .* Saw: (.*)\.$/.exec(partRow('drill').querySelector('.part-effect')?.textContent ?? '')?.[1] ?? null;
+    });
+    expect(gains).toEqual([null, 'Cuts 3 tiles wide', 'Cuts 5 tiles wide', null]);
+    game.upgrades.drill = 2;
+    openPart('drill');
 
     expect(button('fit-cut').textContent).toMatch(/^\$\d/);
     button('fit-cut').click();
@@ -104,9 +110,12 @@ describe('on the page for test saves', () => {
     expect(game.augments?.fitted).toEqual({ drill: 'cut' });
     // It only has the levels that somebody has built.
     const [now, later] = rulesOf('cut').levels;
-    expect(text()).toContain(`Short cut: ${now}`);
+    expect(text()).toContain(`Tier 3, active: ${now}`);
     expect(text()).not.toContain(`${now} (not built yet)`);
-    expect(text()).toContain(`Short cut: ${later} (not built yet)`);
+    expect(text()).toContain(`Tier 5: ${later} (not built yet)`);
+    game.upgrades.drill = 3;
+    openPart('drill');
+    expect(partRow('drill').querySelector('.part-effect')?.textContent).toContain(`Short cut: ${later} (not built yet).`);
     // It is still there after the page was closed.
     reload();
     button('continue').click();
@@ -144,7 +153,7 @@ describe('on the page for test saves', () => {
     for (const id of PART_IDS) game.upgrades[id] = 5;
     openWorks(game);
     for (const part of PART_IDS) {
-      button(`tab-${part}`).click();
+      openPart(part);
       const own = AUGMENT_IDS.filter((id) => PART_OF[id] === part);
       expect(rows().map((row) => own.find((id) => row.startsWith(rulesOf(id).name)))).toEqual(own);
       for (const id of own) expect(has(`fit-${id}`), id).toBe(rulesOf(id).built > 0);
@@ -158,7 +167,7 @@ describe('on the page for test saves', () => {
     expect(rows()[1]).toContain('You have it on loan in the Narrows.');
     expect(rows()[0]).not.toContain('loan');
     game.upgrades.drill = 2;
-    button('tab-drill').click();
+    openPart('drill');
     button('fit-cut').click();
     expect(rows()[1]).toMatch(/Fitted$/);
     expect(rows()[1]).not.toContain('loan');
@@ -320,7 +329,7 @@ describe('on the page for test saves', () => {
     openWorks(game);
     expect(rows()[1]).toMatch(/Not open yet$/);
     expect(has('fit-cut')).toBe(false);
-    button('tab-bay').click();
+    openPart('bay');
     expect(rows()[0]?.match(/not built yet/gi)).toHaveLength(1);
   });
 

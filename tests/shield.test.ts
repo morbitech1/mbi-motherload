@@ -201,13 +201,14 @@ describe('a save with the shield', () => {
     expect(load(JSON.stringify(data))).toMatchObject({ cash: 1_234, upgrades: { cooling: 6, hull: 5 } });
   });
 
-  it('has the last tier if the driver paid for it, in one step from the first', () => {
+  it('has the last tier once the driver has paid for it and for all the tiers before it', () => {
     const g = createGame(1);
-    const price = SHIELDS[6]!.price;
-    g.cash = price - 1;
-    expect(buyPart(g, 'cooling', 6)).toBe(false);
-    g.cash = price;
-    expect(buyPart(g, 'cooling', 6)).toBe(true);
+    g.cash = SHIELDS.reduce((sum, { price }) => sum + price, 0) - 1;
+    for (let tier = 1; tier <= 5; tier++) expect(buyPart(g, 'cooling'), `${tier}`).toBe(true);
+    expect(buyPart(g, 'cooling')).toBe(false);
+    expect(g.upgrades.cooling).toBe(5);
+    g.cash += 1;
+    expect(buyPart(g, 'cooling')).toBe(true);
     expect([g.cash, g.upgrades.cooling]).toEqual([0, 6]);
     const store = makeStore();
     saveGame(store, g);

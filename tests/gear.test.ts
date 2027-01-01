@@ -574,8 +574,11 @@ describe('equipment jobs', () => {
     expect(later.gear.lamp).toEqual({ step: 2, count: 0, ready: false });
     // The light from before the new lamp counts as soon as the driver has it.
     later.cash = 1e6;
-    expect(buyPart(later, 'lamp', 3)).toBe(true);
+    expect(buyPart(later, 'lamp')).toBe(true);
     expect(later.events).toEqual([{ kind: 'job', ready: true, text: 'Lamp job done. Collect at the board.' }]);
+    expect(later.gear.lamp).toMatchObject({ step: 2, ready: true });
+    expect(buyPart(later, 'lamp')).toBe(true);
+    expect(later.events).toHaveLength(1);
     expect(later.gear.lamp).toMatchObject({ step: 2, ready: true });
     collectGear(later, 'lamp');
     expect(later.gear.lamp).toMatchObject({ step: 3, ready: true });
@@ -973,7 +976,7 @@ describe('a save with equipment jobs', () => {
     const g = createGame(1);
     g.cash = 1e6;
     g.gear.drill.step = 1;
-    expect(buyPart(g, 'drill', 2)).toBe(true);
+    for (let tier = 1; tier <= 2; tier++) expect(buyPart(g, 'drill')).toBe(true);
     sellAll(g);
     expect(reload(g).gear.drill).toEqual({ step: 1, count: 0, ready: false });
     expect(partValue(g, 'drill')).toBe(PARTS.drill.tiers[2]?.value);

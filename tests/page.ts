@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import html from '../index.html?raw';
+import type { PartId } from '../src/data/parts';
 import { createGame, type Game } from '../src/sim/state';
 import type { RigOnScreen } from '../src/ui/steer';
 
@@ -163,6 +164,19 @@ export function button(key: string): HTMLButtonElement {
   return found;
 }
 
+/** The row of a part in the Works, with its details if they are open. */
+export function partRow(id: PartId): HTMLElement {
+  const row = button(`augment-${id}`).closest('.part');
+  if (!(row instanceof HTMLElement)) throw new Error(`no row for the ${id}`);
+  return row;
+}
+
+/** Opens the details of a part in the Works, or draws them again. */
+export function openPart(id: PartId): void {
+  if (button(`augment-${id}`).getAttribute('aria-expanded') === 'true') button(`augment-${id}`).click();
+  button(`augment-${id}`).click();
+}
+
 /** Takes the augment that is selected, as Enter does, if the page asks for one. It does from the second run on. */
 export function bringOne(): void {
   if (menuTitle() !== 'Bring one augment') return;
@@ -191,8 +205,8 @@ export function newGame(key = 'new'): void {
 }
 
 /** Clicks a button with the mouse. Unlike `button(key).click()`, this counts as a real click. */
-export function mouseClick(key: string): void {
-  button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+export function mouseClick(key: string, clientX = 0, clientY = 0): void {
+  button(key).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX, clientY }));
 }
 
 /** jsdom has no layout. Arrow keys need one, so tests say where the buttons are. */
