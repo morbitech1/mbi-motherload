@@ -134,16 +134,23 @@ describe('Living hull', () => {
       expect(cuesOf(events).map(({ kind }) => kind)).toEqual(['escaped', 'grown']);
     });
 
-    it('does not do it in the chamber of a boss, at home, or for a driver who gives up', () => {
-      const inChamber = grower(6);
-      putInCell(inChamber, X, CEILING + 5);
-      damageRig(inChamber, 1e6, 'keeper');
+    it('does it in the chamber of a boss too, and the fight goes on', () => {
+      const g = grower(6);
+      putInCell(g, X, CEILING + 5);
+      g.boss.mode = 'fighting';
+      damageRig(g, 1e6, 'keeper');
+      expect([g.status.kind, isSmall(g), g.boss.mode]).toEqual(['active', true, 'fighting']);
+      damageRig(g, 1e6, 'keeper');
+      expect(g.status).toEqual({ kind: 'wrecked', cause: 'keeper' });
+    });
+
+    it('does not do it at home, or for a driver who gives up', () => {
       const inTown = withAugment(plainGame(), 'living', 6);
       expect(inTown.trip.away).toBe(false);
       damageRig(inTown, 1e6, 'fall');
       const givesUp = grower(6);
       wreck(givesUp, 'scuttle');
-      expect([inChamber, inTown, givesUp].map(({ status }) => status.kind)).toEqual(['wrecked', 'wrecked', 'wrecked']);
+      expect([inTown, givesUp].map(({ status }) => status.kind)).toEqual(['wrecked', 'wrecked']);
     });
   });
 

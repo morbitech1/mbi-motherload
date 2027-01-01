@@ -196,14 +196,14 @@ describe('Burst', () => {
   });
 
   describe('with a boss', () => {
-    it('blasts only 3 by 3 tiles in the chamber', () => {
-      const g = inFight(CEILING + 7);
-      expect(hit(g, () => { hitRig(g, 'listener', 1, 0, 0); })).toEqual(around(1));
+    it.each([[3, 1], [5, 2], [6, 3]])('blasts as far in the chamber as anywhere else: at tier %i, %i tiles to each side', (tier, reach) => {
+      const g = inFight(CEILING + 7, tier);
+      expect(hit(g, () => { hitRig(g, 'listener', 1, 0, 0); })).toEqual(around(reach));
     });
 
     it('does not open the ground above the chamber, from below or from above', () => {
       const g = inFight(CEILING);
-      expect(hit(g)).toEqual(['-1,0', '1,0', '-1,1', '0,1', '1,1']);
+      expect(hit(g)).toEqual(around(3).filter((tile) => !tile.includes(',-')));
       putInCell(g, 15, CEILING - 2);
       g.events.length = 0;
       expect(hit(g)).toEqual([]);

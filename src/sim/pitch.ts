@@ -164,7 +164,7 @@ export function steadyFind(g: Game): Find | null {
 /** Whether what it points to is still there, and still in the dark. */
 const isHidden = (g: Game, { what, x, y }: Find): boolean => kindOf(tileOf(getCell(g.world, x, y)), y) === what && sightAt(g, x, y) === 'unseen';
 
-/** Whether it does what the higher levels add: from 2 on, it is always on and marks gas, and at 3, finds glow. In a fight, it is as at tier 3, also in the shaft over the chamber, and after a win nothing counts. */
+/** Whether it does what the higher levels add: from 2 on, it is always on and marks gas, and at 3, finds glow. In a fight, the red arrow takes the place of all that, also in the shaft over the chamber, and after a win nothing counts. */
 const isAtLeast = (g: Game, level: 2 | 3): boolean => g.boss.mode === 'asleep' && g.status.kind === 'active' && g.rig.y > 0 && levelOf(g, 'pitch') >= level;
 
 /** Whether ore, relics, echoes, and caves glow through the ground. */

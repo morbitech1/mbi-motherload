@@ -46,14 +46,14 @@ export const strengthRow = (key: string, strength: number | null, open: number, 
     about);
 
 /** A press starts a run on this map, or goes on to the augment that comes along. */
-export function openCard(profile: Profile, { map, strength }: MapChoice, isMain: boolean, onStart: () => void, hasAugments = false): HTMLElement {
+export function openCard(profile: Profile, { map, strength }: MapChoice, isMain: boolean, onStart: () => void): HTMLElement {
   const { name, line } = MAPS[map];
   const pay = (i: number): string => `A win pays ${formatEchoes(bossPay(map, i))}.`;
   return h('button', { class: isMain ? 'map-card primary' : 'map-card', key: `map-${map}`, onClick: onStart },
     h('span', { class: 'map-picture' }, pictures.of(map, true)),
     h('span', { class: 'map-text' }, h('strong', {}, name), h('span', { class: 'map-line dim' }, line),
       h('span', {}, `The ${BOSS_NAMES[map]} waits here. ${timesBeaten(profile.bosses[map].wins)}.`),
-      ...(hasAugments ? augmentLines(profile, map) : []),
+      ...augmentLines(profile, map),
       h('span', { class: 'price roomy' }, ...withRoom('span', pay(strength), Array.from({ length: openStrengths(profile.bosses[map]) }, (_, i) => pay(i))))));
 }
 
@@ -69,13 +69,13 @@ export const lockedCard = (map: BossKind, ...lines: readonly HTMLElement[]): HTM
     h('span', { class: 'map-text' }, h('strong', {}, MAPS[map].name), ...lines)));
 
 /** `choices` are the open maps, each with the strength that a press on its card starts with. */
-export function mapsView(profile: Profile, choices: readonly MapChoice[], selected: BossKind, onStart: (choice: MapChoice) => void, onStrength: (choice: MapChoice) => void, onClose: () => void, hasAugments = false): MenuView {
+export function mapsView(profile: Profile, choices: readonly MapChoice[], selected: BossKind, onStart: (choice: MapChoice) => void, onStrength: (choice: MapChoice) => void, onClose: () => void): MenuView {
   const cards = choices.map((choice) => {
     const { map, strength } = choice;
     const open = openStrengths(profile.bosses[map]);
     const isMain = map === selected;
     const about = (i: number): string => aboutStrength(i, open < ROUNDS ? `Beat strength ${open} to open ${open + 1}.` : '');
-    return h('div', { class: isMain ? 'map selected' : 'map' }, openCard(profile, choice, isMain, () => onStart(choice), hasAugments),
+    return h('div', { class: isMain ? 'map selected' : 'map' }, openCard(profile, choice, isMain, () => onStart(choice)),
       open === 1 ? null : strengthRow(map, strength, open, roomyText(about(strength), Array.from({ length: open }, (_, i) => about(i))), (next) => onStrength({ map, strength: next })));
   });
   return {

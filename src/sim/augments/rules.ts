@@ -8,7 +8,7 @@ export interface Hurt { readonly amount: number; readonly cause: WreckCause }
 
 /**
  * The moments of play at which an augment can do something. The game asks only the ones that the rig has. `level` is how
- * strong it is now, which is 1 in the chamber of a boss. An augment that needs none of these can still be asked for with `levelOf`.
+ * strong it is now, also in the chamber of a boss. An augment that needs none of these can still be asked for with `levelOf`.
  */
 export interface AugmentHooks {
   /** Every step of a run that goes on, before the rig moves, also while it digs or stands in town. */

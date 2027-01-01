@@ -1,13 +1,13 @@
 import { CUT, RIG, WORLD } from '../config';
 import { drillNeed } from '../data/rocks';
 import { approach, clamp } from '../util';
-import { isInArena } from './arena';
+import { isInArena, tooHigh } from './arena';
 import { canCutDown, cutTiles, cutWait, FAR } from './augments/cut';
 import { canMove, stateOf } from './augments/level';
-import { chargeBoss, makeNoise } from './boss';
+import { bossPlatforms, chargeBoss, isOverGlass, makeNoise } from './boss';
 import { fuelToTurnBack } from './home';
 import { isOutpostCell } from './outposts';
-import { digFuel, finishDig } from './rig';
+import { digFuel, finishDig, landing } from './rig';
 import { endFall, waitForDig, type Controls, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, tileOf, type Tile } from './tiles';
 import { getCell, isSolid } from './world';
@@ -23,8 +23,10 @@ const cutFuel = (g: Game, row: number, tile: Tile): number => digFuel(g, row, ti
 
 const stopped = (g: Game, why: string): void => { g.events.push({ kind: 'cutStopped', why }); };
 
-/** What keeps a charge out of this cell, in words for the driver, or null. */
-function wallAt(g: Game, x: number, row: number): string | null {
+/** What keeps a charge in this direction out of this cell, in words for the driver, or null. */
+function wallAt(g: Game, dir: Charging['dir'], x: number, row: number): string | null {
+  const end = dir === 0 ? tooHigh(g, row) : null;
+  if (end) return end;
   if (x < 0 || x >= WORLD.width) return 'The claim ends here';
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return null;
@@ -71,7 +73,7 @@ function begin(g: Game, dir: Charging['dir']): void {
   const [dx, dy] = dir === 0 ? [0, pull] : [dir, 0];
   if (dir !== 0) rig.facing = dir;
   // Without this, a press beside hard rock would stop a fall for free.
-  const wall = wallAt(g, column + dx, row + dy);
+  const wall = wallAt(g, dir, column + dx, row + dy);
   if (wall) { stopped(g, wall); return; }
   // An outpost is a place to stop at, because the driver can travel from there.
   const most = Math.min(cutTiles(g), FAR);
@@ -134,7 +136,7 @@ const isForHome = (g: Game, { dir, elapsed }: Charging, liters: number): boolean
 /** Cuts the tile in front of the rig as the drill would, but at once. Returns whether the rig can go on. */
 function cutTile(g: Game, action: Charging, x: number, row: number): boolean {
   const { rig } = g;
-  const wall = wallAt(g, x, row);
+  const wall = wallAt(g, action.dir, x, row);
   if (wall) { stopped(g, wall); return false; }
   const tile = tileOf(getCell(g.world, x, row));
   if (tile.kind === 'empty') return true;
@@ -158,7 +160,7 @@ function goesOn(g: Game, dir: Charging['dir'], x: number, row: number, wasGround
   return wasGround || ([[dx, dy], [dy, dx], [-dy, -dx]] as const).every(([ax, ay]) => isSolid(g.world, x + ax, row + ay));
 }
 
-/** Shoots the rig straight to where its feet are. In a chamber no charge does that, so one that gets there ends. */
+/** Shoots the rig straight to where its feet are. One that comes into the chamber of a boss from above ends there. */
 function stepDown(g: Game, action: Charging, dt: number): void {
   const { rig, flip: { pull } } = g;
   const end = (): void => { rig.action = { kind: 'free' }; };
@@ -166,6 +168,14 @@ function stepDown(g: Game, action: Charging, dt: number): void {
   if (rig.x !== column + 0.5) { rig.x = approach(rig.x, column + 0.5, CUT.speed * dt); return; }
 
   const y = rig.y + pull * Math.min(action.left, CUT.speed * dt);
+  // A boss holds it as it holds a rig that falls, and so does the glass of the Understudy.
+  const held = landing(g, rig.x, rig.y + pull * HH, y + pull * HH, bossPlatforms(g.boss, false, pull), pull, true);
+  if (held && (held.onBoss || isOverGlass(g))) {
+    rig.y = held.row - pull * HH;
+    end();
+    return;
+  }
+  const wasInside = isInArena(g);
   const cell = rowAhead(y, pull);
   if (cell !== rowAhead(rig.y, pull)) {
     const wasGround = isSolid(g.world, column, cell);
@@ -178,7 +188,7 @@ function stepDown(g: Game, action: Charging, dt: number): void {
   }
   rig.y = y;
   action.left -= CUT.speed * dt;
-  if (rig.y <= 0 || isInArena(g)) { end(); return; }
+  if (rig.y <= 0 || (isInArena(g) && !wasInside)) { end(); return; }
   if (action.left > 0) return;
   rig.y = standIn(Math.floor(rig.y), pull);
   end();

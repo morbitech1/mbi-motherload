@@ -2,7 +2,7 @@ import { RIG, SLAM } from '../config';
 import { drillNeed, ROCKS, SHELF_ROWS } from '../data/rocks';
 import { canMove, levelOf, stateOf } from './augments/level';
 import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
-import { CEILING, isInArena } from './arena';
+import { CEILING, FLOOR, isInArena, tooHigh } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
 import { fuelToTurnBack } from './home';
 import { cellAt, digFuel, fallDamage, finishDig, land, openHeat, type Landing } from './rig';
@@ -117,7 +117,9 @@ function slamGround(g: Game, edge: number, speed: number): void {
   /** Why the weight broke less than the arrows showed. */
   let why = '';
   const breakNext = (): boolean => {
-    if (!breakTile(g, x, first + pull * rows, tile)) { why = 'Not enough fuel to break it'; return false; }
+    const row = first + pull * rows;
+    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile) ? null : 'Not enough fuel to break it');
+    if (end) { why = end; return false; }
     rows += 1;
     tile = tileOf(getCell(world, x, first + pull * rows));
     return true;
@@ -188,7 +190,7 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
 
   if (isFirst) makeNoise(g, 'slam', x + 0.5, edge);
   const isHeld = held() !== null;
-  const why = held() ?? unpaid();
+  const why = held() ?? tooHigh(g, row) ?? unpaid();
   if (why) {
     Object.assign(state, atRest());
     if (isFirst || isHeld) land(g, speed);
@@ -206,7 +208,8 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
     if (state.left === 0 && !isCrusher(g) && canBreak(tileOf(getCell(world, x, next)))) state.left = 1;
   }
   const heat = tile.kind === 'magma' || tile.kind === 'gas' ? tile.kind : null;
-  const isOver = state.left === 0 || heat !== null || next >= CEILING || next < 0;
+  // It ends in the last row over a chamber, and in the last one over its floor. At full speed, that floor would cost hull.
+  const isOver = state.left === 0 || heat !== null || (pull > 0 && (next === CEILING || next === FLOOR)) || next < 0;
   Object.assign(rig, { x: x + 0.5, vx: 0, vy: pull * (isOver ? SLAM.sinkSpeed : speed), grounded: false });
   // A row that costs hull is a slam of its own. The game takes damage without one for a bad landing, and gives advice on that.
   if (isFirst || costsHull) g.events.push({ kind: 'slam', x: x + 0.5, y: edge, pull, rows: 1, smashed: isTooHard });
@@ -222,11 +225,9 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
 
 /** Hits the ground or a boss with the weight down. */
 export function slam(g: Game, at: Landing, speed: number): void {
-  // The ground of a chamber is part of the chamber, also for a rig that comes from above.
-  const isHeavy = levelOf(g, 'slam') > 1 && cellAt(at.row, g.flip.pull) < CEILING;
   if (at.onBoss) slamBoss(g, at.row);
   else if (isOverGlass(g)) land(g, speed);
-  else if (!isHeavy) slamGround(g, at.row, speed);
+  else if (levelOf(g, 'slam') <= 1) slamGround(g, at.row, speed);
   else if (slamOn(g, at.row, speed)) return; // The weight is still down.
   endFall(g.rig);
 }

@@ -34,6 +34,9 @@ export interface Mouth { readonly x: number; readonly half: number; readonly top
 
 export const isInArena = (g: Game): boolean => g.rig.y > CEILING + 0.2;
 export const hasLeft = (g: Game): boolean => g.rig.y < CEILING - LEASH_ROWS;
+/** Why a slam or a charge does not go up into this row in a fight, in words for the driver, or null. It ends before the boss heals. The driver can still drill there. */
+export const tooHigh = (g: Game, row: number): string | null =>
+  (g.flip.pull < 0 && g.boss.mode === 'fighting' && row < CEILING - LEASH_ROWS + 2 ? 'The boss heals if you go higher' : null);
 
 /** The part of a boss that a blast reaches. */
 export interface BlastHit {

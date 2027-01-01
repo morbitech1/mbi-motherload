@@ -29,12 +29,13 @@ it('starts with the touch controls on a device that mainly has a touchscreen, on
   focus.mockRestore();
 });
 
-it('names the moves of the driver on the Controls page before any run has begun', async () => {
+it('names no move on the Controls page before any run has begun, only where the controls of augments will stand', async () => {
   const { button, menuTitle } = await import('./page');
   if (menuTitle() !== 'Gravelheart') button('ok').click();
   expect(menuTitle()).toBe('Gravelheart');
   button('controls').click();
-  expect(document.querySelector('.keys')?.textContent).toContain('Dead weight');
+  expect(document.querySelector('.keys')?.textContent).not.toContain('Dead weight');
+  expect(document.querySelector('#screen')?.textContent).toContain('Some augments add controls. Once one of them is on your rig, it stands here too.');
 });
 
 it.each([

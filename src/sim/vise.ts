@@ -1,7 +1,8 @@
-import { CUT, RIG, WORLD } from '../config';
+import { RIG, WORLD } from '../config';
 import { bossStrength } from '../data/bosses';
 import { approach, clamp, pick, smoothstep } from '../util';
 import { blastGap, CEILING, FLOOR, hasLeft, isInArena, touches, type BlastHit, type BossState, type Danger, type Platform } from './arena';
+import { cutTiles, FAR } from './augments/cut';
 import { climbSpeed } from './rig';
 import { endFall, hitRig, loadRatio, partValue, win, type Game, type Pull } from './state';
 
@@ -261,8 +262,8 @@ const isInSlot = (bite: Bite, slot: number, y: number): boolean => {
   return y >= top && y <= top + VISE.slotRows;
 };
 export const isInGap = (bite: Bite, y: number): boolean => isInSlot(bite, bite.gap, y);
-/** A charge from this far away gets to the teeth, also if they stop. From the middle of the rig to the tips. */
-export const CHARGE_REACH = CUT.tiles - 0.15;
+/** A charge from this far away gets to the teeth, also if they stop. From the middle of the rig to the tips, and through open air. */
+export const chargeReach = (g: Game): number => Math.min(cutTiles(g), FAR) - 0.15;
 
 export const isAtCrack = (bite: Bite, y: number): boolean => isInSlot(bite, bite.crack, y);
 /** Whether light falls through the crack. Before that, the tooth looks and holds like any other. */

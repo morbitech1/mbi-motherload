@@ -4,7 +4,6 @@ import { AUGMENT_IDS, LENT_ON, levelAtTier, PART_OF, type AugmentId } from '../s
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
 import { MOVE_IDS, MOVES } from '../src/data/moves';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { radioOf } from '../src/data/radio';
 import { pitchTarget } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { newAugments, rulesOf } from '../src/sim/augments';
@@ -100,16 +99,20 @@ describe('how strong an augment is', () => {
     expect(AUGMENT_IDS.filter((id) => levelOf(g, id) > 0)).toEqual([]);
   });
 
-  it('is that of tier 3 in the chamber of a boss, and the full one right above it', () => {
-    const g = withAugment(plainGame(), 'saw', 6);
-    g.rig.y = CEILING - 1;
-    expect(levelOf(g, 'saw')).toBe(3);
-    g.rig.y = CEILING + 1;
-    expect(levelOf(g, 'saw')).toBe(1);
-    // For every tier, up to the seventh that only the shield has.
-    const levels = (y: number): readonly number[] => [0, 1, 2, 3, 4, 5, 6].map((tier) => { g.rig.y = y; g.upgrades.drill = tier; return levelOf(g, 'saw'); });
-    expect(levels(CEILING - 1)).toEqual([0, 0, 1, 1, 2, 3, 3]);
-    expect(levels(CEILING + 1)).toEqual([0, 0, 1, 1, 1, 1, 1]);
+  it('is the same in the chamber of a boss as above it, before and in the fight', () => {
+    for (const kind of BOSS_KINDS) {
+      const g = plainGame(1, bossAt(kind));
+      for (const id of AUGMENT_IDS) {
+        for (const [tier, level] of [[3, 1], [5, 2], [6, 3]] as const) {
+          withAugment(g, id, tier);
+          for (const [mode, y] of [['asleep', CEILING - 1], ['fighting', CEILING - 1], ['fighting', CEILING + 1]] as const) {
+            g.boss.mode = mode;
+            g.rig.y = y;
+            expect(levelOf(g, id), `${id}, ${kind}, tier ${tier}, row ${y}`).toBe(level);
+          }
+        }
+      }
+    }
   });
 
   it('is that of tier 3 from the first minute for the one that came along, for as long as it is on its part', () => {
@@ -194,7 +197,8 @@ describe('the moves of the bosses', () => {
 
   it('are not what the first message of a run with augments talks about, on a map that the driver has won before', () => {
     const start = (hasAugments: boolean, map: BossKind = 'keeper'): string => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, map, 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       return g.events.flatMap((event) => (event.kind === 'radio' ? [event.message.text] : [])).join();
     };
@@ -203,15 +207,12 @@ describe('the moves of the bosses', () => {
     expect(start(true)).toContain('The Works');
     // A new map tells its own story.
     expect(start(true, 'choir')).toBe(start(false, 'choir'));
-    // All the other messages stay as they are.
-    const [plain, own] = [false, true].map((hasAugments) => radioOf(newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 1 }, 'keeper', 0, hasAugments))) as [ReturnType<typeof radioOf>, ReturnType<typeof radioOf>];
-    expect(own.map(({ id }) => id)).toEqual(plain.map(({ id }) => id));
-    expect(own.filter((message, i) => message.text !== plain[i]?.text).map(({ id }) => id)).toEqual(['start']);
   });
 
-  it('have no message on the radio in a run with augments', () => {
+  it('have no message of their own on the radio in a run with augments', () => {
     const talk = (hasAugments: boolean): readonly string[] => {
-      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0, hasAugments);
+      const g = newRun(1, { ...loadProfile(makeStore()), bossesBeaten: 4 }, 'keeper', 0);
+      if (!hasAugments) g.augments = null;
       startRadio(g);
       g.radioLog.splice(0);
       g.events.splice(0);
@@ -563,9 +564,9 @@ describe('a save', () => {
     const g = plainGame();
     expect(serialize(g)).not.toContain('augment');
     expect(reloaded(g).augments).toBeNull();
-    expect(newRun(1, loadProfile(makeStore()), 'keeper', 0).augments).toBeNull();
+    // Every new run has them.
     const profile = loadProfile(makeStore());
-    expect(newRun(1, profile, 'keeper', 0, true).augments).toEqual(newAugments(openAugments(profile)));
+    expect(newRun(1, profile, 'keeper', 0).augments).toEqual(newAugments(openAugments(profile)));
   });
 
   it('that is damaged there loses no more than what is damaged', () => {

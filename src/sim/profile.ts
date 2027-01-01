@@ -321,13 +321,13 @@ export function withWin(profile: Profile, g: Game): Profile {
 }
 
 /**
- * A new run on this map, with the boss as strong as the driver wants it. With augments, it has the ones that are open now, and
- * `brought` is on its part, if it can come along.
+ * A new run on this map, with the boss as strong as the driver wants it. The driver can choose the augments that are open now,
+ * and `brought` is on its part from the start, if it can come along.
  */
-export function newRun(seed: number, profile: Profile, map: BossKind, strength: number, hasAugments = false, brought: AugmentId | null = null): Game {
+export function newRun(seed: number, profile: Profile, map: BossKind, strength: number, brought: AugmentId | null = null): Game {
   const { perks, bossesBeaten } = profile;
   const g = createGame(seed, perks, numberOf(map, strength), BOSS_KINDS.length, { beatenBefore: bossesBeaten, bossPay: bossPay(map, strength) });
-  if (hasAugments) g.augments = newAugments(openAugments(profile), brought && bringable(profile).includes(brought) ? brought : null);
+  g.augments = newAugments(openAugments(profile), brought && bringable(profile).includes(brought) ? brought : null);
   return g;
 }
 

@@ -344,14 +344,15 @@ describe('Ghost', () => {
   });
 
   describe('with a boss', () => {
-    it('lasts as long as at tier 3 in the chamber of the Listener, also for a rig that sinks into it', () => {
-      const g = inFight(CEILING + 7);
-      expect(hitRig(g, 'listener', 1, 0, 0)).toBe(true);
-      expect(hauntOf(g)?.left).toBe(GHOST_SECONDS[1]);
+    it('lasts as long in the chamber of the Listener as anywhere else, also for a rig that sinks into it', () => {
+      for (const [tier, level] of [[3, 1], [5, 2], [6, 3]] as const) {
+        const g = inFight(CEILING + 7, tier);
+        expect(hitRig(g, 'listener', 1, 0, 0)).toBe(true);
+        expect(hauntOf(g)?.left, `tier ${tier}`).toBe(GHOST_SECONDS[level]);
+      }
       const above = hit(ghost(6, 15, CEILING - 2));
-      expect(hauntOf(above)?.left).toBe(GHOST_SECONDS[3]);
-      until(above, () => above.rig.y > CEILING + 1, { down: true });
-      expect(hauntOf(above)?.left ?? 0).toBeLessThan(GHOST_SECONDS[1]);
+      const seconds = until(above, () => above.rig.y > CEILING + 1, { down: true });
+      expect(hauntOf(above)?.left).toBeCloseTo(GHOST_SECONDS[3] - seconds, 1);
     });
 
     it('does not let the rig out of the chamber', () => {

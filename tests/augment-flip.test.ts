@@ -4,12 +4,13 @@ import { FLIP, TOWN_RESERVE, WORLD } from '../src/config';
 import { drawPointers } from '../src/render/pointers';
 import { CEILING } from '../src/sim/arena';
 import { FLIP_RULES, flipRest, flipSeconds, isTelling } from '../src/sim/augments/flip';
-import { askFlip, turnLeft } from '../src/sim/flip';
+import { askFlip, flipWait, turnLeft } from '../src/sim/flip';
 import { loadGame, saveGame } from '../src/sim/save';
 import { maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
+import { UNDERSTUDY } from '../src/sim/understudy';
 import { setCell } from '../src/sim/world';
-import { DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing } from './recorder';
 
 recordDrawing();
@@ -83,19 +84,34 @@ describe('the levels of Wrong way up', () => {
 describe('Wrong way up with a boss', () => {
   const numbers = (g: Game): readonly (number | null)[] => [flipSeconds(g), flipRest(g)];
 
-  it.each([5, 6])('is at tier %i as strong as at tier 3 in the chamber, and in the shaft over it from its waking on', (tier) => {
+  it.each([5, 6])('is at tier %i as strong in a fight as anywhere else, until the boss has fallen', (tier) => {
     const g = pilot(tier);
     const full = numbers(g);
     expect(full).not.toEqual([5, 20]);
     g.rig.y = CEILING + 3;
-    expect(numbers(g)).toEqual([5, 20]);
-    g.rig.y = CEILING - 3;
-    expect(numbers(g)).toEqual(full);
     g.boss.mode = 'fighting';
-    expect(numbers(g)).toEqual([5, 20]);
-    // After a win no key works, so a turn still needs its end.
+    expect(numbers(g)).toEqual(full);
+    // After a win no key works, so a turn needs its end then.
     g.boss.mode = 'fallen';
     expect(numbers(g)).toEqual([5, 20]);
+  });
+
+  it.each([5, 6])('ends at tier %i by itself after a win', (tier) => {
+    const g = press(pilot(tier));
+    run(g, 1);
+    g.boss.mode = 'fallen';
+    g.status = { kind: 'won' };
+    const seconds = until(g, () => !isUp(g));
+    expect(seconds).toBeGreaterThan(4);
+    expect(seconds).toBeLessThanOrEqual(5);
+  });
+
+  it('waits in the fight with the Understudy no longer than anywhere else', () => {
+    for (const [tier, wait] of [[3, UNDERSTUDY.flipWait], [5, UNDERSTUDY.flipWait], [6, 2]] as const) {
+      const g = withAugment(plainGame(1, bossAt('understudy')), 'flip', tier);
+      g.boss.mode = 'fighting';
+      expect(flipWait(g), `tier ${tier}`).toBe(wait);
+    }
   });
 
   /** A turn that has begun above the chamber and comes into it. */
@@ -106,11 +122,13 @@ describe('Wrong way up with a boss', () => {
     return g;
   };
 
-  it.each([5, 6])('lasts at tier %i at most 5 seconds more once the rig comes into the chamber', (tier) => {
-    const g = inside(tier);
-    run(g, DT);
-    expect(g.flip.left).toBeLessThanOrEqual(5);
-    expect(g.flip.left).toBeGreaterThan(4);
+  it('goes on when the rig comes into the chamber', () => {
+    for (const [tier, seconds] of [[5, 8.9], [6, null]] as const) {
+      const g = inside(tier);
+      run(g, 0.1);
+      expect(isUp(g)).toBe(true);
+      expect(turnLeft(g).seconds, `tier ${tier}`).toEqual(seconds && expect.closeTo(seconds, 1));
+    }
   });
 
   it.each([5, 6])('ends there at tier %i with the first press, at once and a moment later', (tier) => {
@@ -118,14 +136,6 @@ describe('Wrong way up with a boss', () => {
     const later = inside(tier);
     run(later, 2 * DT);
     expect(isUp(press(later))).toBe(false);
-  });
-
-  it('ends there with the first press also if its time is about that of a whole turn in there', () => {
-    const g = press(pilot(5));
-    until(g, () => g.flip.left < 4.9);
-    Object.assign(g.rig, { y: CEILING + 5, vy: 0, grounded: false });
-    run(g, 2 * DT);
-    expect(isUp(press(g))).toBe(false);
   });
 });
 
@@ -193,7 +203,7 @@ describe('the way back from a turn without an end', () => {
   });
 
   it.each([
-    ['at tier 3', 3, 300], ['at tier 4', 4, 300], ['at tier 5 in the chamber', 5, CEILING + 5], ['at tier 6 in the chamber', 6, CEILING + 5],
+    ['at tier 3', 3, 300], ['at tier 4', 4, 300], ['at tier 3 in the chamber', 3, CEILING + 5],
   ])('is %s as in a run without augments, down to the reserve, also where a dig takes more than that', (_, tier, row) => {
     /** What the clock says in each step. */
     const turn = (hasAugments: boolean): readonly number[] => {

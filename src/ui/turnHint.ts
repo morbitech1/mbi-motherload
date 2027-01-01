@@ -23,7 +23,7 @@ const note = (store: SaveStore, key: string, value: string): void => { try { sto
 
 /** What is new to a player after this turn: which way the drill or a slam goes now, or how soon the next turn is ready. */
 function news(isUpsideDown: boolean, isGlass: boolean): TurnHint | null {
-  if (!isUpsideDown) return isGlass ? { key: GLASS_KEYS.down, text: `In this fight, you can turn over again after ${UNDERSTUDY.flipWait} seconds.` } : null;
+  if (!isUpsideDown) return isGlass ? { key: GLASS_KEYS.down, text: `In this fight, you can turn over again after at most ${UNDERSTUDY.flipWait} seconds.` } : null;
   const how = usesTouch()
     ? `${joypadIsAway() ? 'Press right above the rig and hold' : 'Push up'} to ${isGlass ? 'slam toward' : 'drill into'} the ceiling.`
     : `Down ${isGlass ? 'slams toward' : 'drills into'} the ceiling. To fly away from it, press Up.`;

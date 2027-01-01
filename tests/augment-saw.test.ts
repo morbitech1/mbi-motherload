@@ -153,14 +153,16 @@ describe('the Saw', () => {
     for (const tier of [3, 5, 6]) expect(cost(tier, true)).toEqual(cost(tier, false));
   });
 
-  it('is only 2 tiles wide in the chamber of a boss', () => {
-    const g = withAugment(plainGame(1, bossAt('listener')), 'saw', 6);
-    const row = CEILING + 4;
-    for (let y = row; y <= row + 1; y++) for (let x = X - 3; x <= X + 3; x++) setCell(g.world, x, y, CELL.loose);
-    putInCell(g, X, row);
-    g.rig.fuel = maxFuel(g);
-    until(g, () => g.stats.tilesDug > 0, { down: true });
-    expect(g.stats.tilesDug).toBe(2);
+  it('is as wide in the chamber of a boss as anywhere else', () => {
+    for (const [tier, tiles] of [[3, 2], [5, 3], [6, 5]] as const) {
+      const g = withAugment(plainGame(1, bossAt('listener')), 'saw', tier);
+      const row = CEILING + 4;
+      for (let y = row; y <= row + 1; y++) for (let x = X - 3; x <= X + 3; x++) setCell(g.world, x, y, CELL.loose);
+      putInCell(g, X, row);
+      g.rig.fuel = maxFuel(g);
+      until(g, () => g.stats.tilesDug > 0, { down: true });
+      expect(g.stats.tilesDug, `tier ${tier}`).toBe(tiles);
+    }
   });
 
   it('says once for each dig which tiles it has cut, and nothing when it has cut none', () => {

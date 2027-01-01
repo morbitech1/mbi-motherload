@@ -1,7 +1,7 @@
 import { BOSS_KINDS } from '../data/bosses';
 import { PERK_IDS, PERKS } from '../data/perks';
 import { base64ToBytes, bytesToBase64 } from '../util';
-import { cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
+import { augmentPrice, cashIn, dropEndedSave, loadProfile, PROFILE_KEY, readStored, UNREADABLE_KEY } from './profile';
 import { isRecord, loadGame, SAVE_KEY, saveGame, takeSave, type SaveStore } from './save';
 import { seal, unseal, type SealFault } from './seal';
 import { keptEchoes, type Game } from './state';
@@ -216,17 +216,20 @@ export interface Loss {
   readonly echoes: number;
   readonly levels: number;
   readonly achievements: number;
-  /** They bring moves, maps, and strengths. */
+  /** The ones that echoes have opened. */
+  readonly augments: number;
+  /** They bring augments, maps, and strengths. */
   readonly wins: number;
   /** Of the run here. */
   readonly runEchoes: number;
 }
 
-/** What a driver has here and would not have with a save. Echoes that bought an upgrade there are not lost, nor are those that a run paid out. */
+/** What a driver has here and would not have with a save. Echoes that bought an upgrade or opened an augment there are not lost, nor are those that a run paid out. */
 export function lossFrom(store: SaveStore, save: Save): Loss {
   const [here, there] = [loadProfile(store), loadProfile(storeOf(save))];
   const [run, other] = [runIn(store), runIn(storeOf(save))];
-  const spent = PERK_IDS.flatMap((id) => PERKS[id].levels.slice(here.perks[id], there.perks[id])).reduce((sum, { price }) => sum + price, 0);
+  const forPerks = PERK_IDS.flatMap((id) => PERKS[id].levels.slice(here.perks[id], there.perks[id])).reduce((sum, { price }) => sum + price, 0);
+  const spent = there.boughtAugments.reduce((sum, id) => sum + (augmentPrice(here, id) ?? 0), forPerks);
   const gain = there.echoes + spent - here.echoes;
   const goesOn = run && other?.seed === run.seed;
   const kept = goesOn ? keptEchoes(other) : run && there.endedSeeds.includes(run.seed) ? Math.max(0, gain) : 0;
@@ -235,6 +238,7 @@ export function lossFrom(store: SaveStore, save: Save): Loss {
     echoes: Math.max(0, -gain),
     levels: PERK_IDS.reduce((sum, id) => sum + Math.max(0, here.perks[id] - there.perks[id]), 0),
     achievements: Object.keys(here.achievements).filter((id) => !(id in there.achievements)).length,
+    augments: here.boughtAugments.filter((id) => !there.boughtAugments.includes(id)).length,
     wins: BOSS_KINDS.reduce((sum, kind) => {
       const [mine, other] = [here.bosses[kind], there.bosses[kind]];
       return sum + Math.max(0, mine.wins - other.wins, mine.strengths - other.strengths);

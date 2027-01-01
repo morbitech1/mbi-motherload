@@ -301,15 +301,15 @@ describe('a driver who presses twice because nothing happened at once', () => {
 
 describe('the numbers in the README', () => {
   it.each([
-    ['how long a turn is', `For ${FLIP.seconds} seconds, the rig falls up`],
-    ['how long the wait is', `the move needs ${FLIP.wait} seconds`],
+    ['how long a turn is', `You fall up for ${FLIP.seconds} seconds`],
+    ['how long the wait is', `After that, it needs ${FLIP.wait} seconds, 10 at tier 5, and 2 at tier 6`],
     ['how long a double press is only one', `In the first ${FLIP.sure} seconds, that does nothing`],
     ['when the second push counts', `let go, and push again within ${SLAM.twice} seconds`],
     ['how far the rig falls before that', `once the rig has fallen ${SLAM.minFall} tiles`],
   ])('say %s', (_, words) => { expect(readme).toContain(words); });
 
   it('say the rest in words', () => {
-    expect(readme).toContain('A press during a Short cut, or in the last half second of the wait, still counts.');
+    expect(readme).toContain('A press during a Short cut, during a dig, or in the last half second of the wait counts as soon as the rig is free.');
     expect(FLIP.remember).toBe(0.5);
     expect(readme).toContain('In the last second it turns red');
     expect(FLIP.warn).toBe(1);

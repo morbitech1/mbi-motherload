@@ -14,7 +14,7 @@ import { CELL, rockCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { coveredByControls } from '../src/ui/touch';
 import { plainGame, putInCell } from './helpers';
-import { begin, button, currentGame, down, menuTitle, play, playUntil, reload, tap, up } from './page';
+import { begin, button, currentGame, down, menuTitle, oldControls, play, playUntil, reload, tap, up } from './page';
 import { makeContext } from './recorder';
 
 vi.mock('../src/render/rigArt', { spy: true });
@@ -326,29 +326,17 @@ describe('the words about Short cut', () => {
   };
 
   it.each([['keys', [], 'E elsewhere'], ['the joypad', ['touch'], 'Round button'], ['a finger', ['touch', 'joypad-away'], 'Round button']])(
-    'stand on the Controls page for %s, once the Listener has fallen', (_, classes, name) => {
+    'stand on the Controls page of a run from before the augments for %s, once the Listener has fallen', (_, classes, name) => {
       for (const count of [0, 2, 3]) {
         localStorage.clear();
         beaten(count);
-        reload('kill');
         document.body.classList.remove('touch', 'joypad-away');
         document.body.classList.add(...classes);
-        button('controls').click();
-        const line = [...document.querySelectorAll('.keys dt')].find((dt) => dt.textContent === name)?.nextElementSibling?.textContent;
+        const line = oldControls().get(name);
         expect(line === undefined, `${count} beaten`).toBe(count < 3);
         if (line) expect(line).toMatch(new RegExp(`Short cut.*${CUT.tiles} tiles.*ground or air.*${CUT.wait} seconds`));
       }
     });
-
-  it('stand with the permanent upgrades, once the Listener has fallen', () => {
-    for (const count of [2, 3]) {
-      localStorage.clear();
-      beaten(count);
-      reload('kill');
-      button('perks').click();
-      expect(/Short cut.*4 tiles.*From the Listener/s.test(find('#screen').textContent)).toBe(count === 3);
-    }
-  });
 
   it('come over the radio in a run that is older than the move', () => {
     const text = radioFor(0).find(({ id }) => id === 'tooth')?.text ?? '';

@@ -154,15 +154,19 @@ describe('the Freezer', () => {
     expect(iceIn(g)).toEqual([]);
   });
 
-  it('freezes only magma next to the rig in the chamber of a boss', () => {
-    const g = withAugment(plainGame(1, bossAt('listener')), 'freezer', 6);
+  it('freezes in the chamber of a boss what it freezes anywhere else', () => {
     const row = CEILING + 4;
-    putInCell(g, X, row);
-    g.rig.fuel = maxFuel(g);
-    const hot = [[1, CELL.magma], [-1, CELL.gas], [3, CELL.magma]] as const;
-    for (const [dx, code] of hot) setCell(g.world, X + dx, row, code);
-    run(g, 0.5);
-    expect(hot.map(([dx]) => getCell(g.world, X + dx, row))).toEqual([oreCell(crystalAt(row)), CELL.gas, CELL.magma]);
+    const ice = oreCell(crystalAt(row));
+    for (const [tier, after] of [[3, [ice, CELL.gas, CELL.magma]], [5, [ice, ice, CELL.magma]], [6, [ice, ice, ice]]] as const) {
+      const g = withAugment(plainGame(1, bossAt('listener')), 'freezer', tier);
+      g.upgrades.lamp = 5;
+      putInCell(g, X, row);
+      g.rig.fuel = maxFuel(g);
+      const hot = [[1, CELL.magma], [-1, CELL.gas], [3, CELL.magma]] as const;
+      for (const [dx, code] of hot) setCell(g.world, X + dx, row, code);
+      run(g, 0.5);
+      expect(hot.map(([dx]) => getCell(g.world, X + dx, row)), `tier ${tier}`).toEqual(after);
+    }
   });
 
   it('comes back from a save with its crystals, and refuses anything else', () => {

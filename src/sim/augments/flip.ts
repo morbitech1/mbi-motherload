@@ -22,13 +22,10 @@ const REST = [FLIP.wait, FLIP.wait, 10, 2] as const;
 const SHOWS = 2.6;
 const TELLS = 2;
 
-/**
- * How strong it is here. The shaft over a chamber is as good as the chamber while the boss is awake. Or a rig could go up
- * there for a longer turn and a shorter wait. After a win no key works, so a turn needs its end then too.
- */
+/** How strong it is now. After a win no key works, so a turn needs its end then, as at tier 3. */
 export const flipLevel = (g: Game): AugmentLevel => {
   const level = levelOf(g, 'flip');
-  return level > 1 && g.boss.mode !== 'asleep' ? 1 : level;
+  return level > 1 && g.boss.mode === 'fallen' ? 1 : level;
 };
 
 // Everything that has to know these numbers asks here: the rules, the saves, and the screen.
@@ -61,7 +58,7 @@ function read(value: unknown): FlipState {
 /** The rest of its rules is in `src/sim/flip.ts`. */
 export const FLIP_RULES: AugmentRules<FlipState> = {
   name: 'Wrong way up',
-  blurb: 'Turn gravity over with Q, or the second round button. Press again to turn it back.',
+  blurb: 'Turn gravity over with Q, or its round button. Press again to turn it back.',
   levels: ['For 5 seconds, then a wait of 20', 'For 10 seconds, then a wait of 10', 'For as long as you have fuel, then a wait of 2'],
   built: 3,
   start: () => ({ on: 0, told: 0 }),

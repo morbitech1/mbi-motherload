@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORLD } from '../src/config';
+import { AUGMENT_IDS, LENT_ON } from '../src/data/augments';
 import { bossKind, BOSS_KINDS, ROUNDS } from '../src/data/bosses';
 import { PART_IDS } from '../src/data/parts';
+import { rulesOf } from '../src/sim/augments';
 import { hurtBell } from '../src/sim/choir';
 import { practiceGame } from '../src/sim/practice';
 import { parseReport } from '../src/sim/report';
@@ -48,31 +50,29 @@ describe('the page with ?practice=choir', () => {
     expect(screen()).toContain('Nothing counts here, and your save stays as it is.');
   });
 
-  it('tells about the moves for the boss that it is about, also before the start', () => {
-    const tells = (move = 'Dead weight'): boolean => {
+  it('tells about the augments of the rig and of the map on the Controls page, also before the start', () => {
+    const NAMES = AUGMENT_IDS.map((id) => rulesOf(id).name);
+    const tells = (): readonly string[] => {
       const map = chosenMap();
       button('controls').click();
-      const shows = screen().includes(move);
+      const shows = NAMES.filter((name) => document.querySelector('#screen .keys')?.textContent.includes(name));
       button('ok').click();
       expect([menuTitle(), chosenMap()]).toEqual(['Practice', map]);
       return shows;
     };
-    expect([chosenMap(), tells(), tells('Perfect pitch')]).toEqual(['choir', true, false]);
-    button('map-listener').click();
-    expect([tells(), tells('Perfect pitch')]).toEqual([true, true]);
-    button('map-vise').click();
-    expect([tells('Perfect pitch'), tells('Short cut')]).toEqual([true, true]);
-    button('map-understudy').click();
-    expect(tells('Short cut')).toBe(true);
-    button('map-keeper').click();
-    expect(tells()).toBe(false);
-    // Who meets the Keeper at its second strength has beaten it once, and maybe no other.
-    button('strength-2').click();
-    expect([tells(), tells('Perfect pitch')]).toEqual([true, false]);
-    button('strength-1').click();
-    expect(tells()).toBe(false);
+    for (const map of BOSS_KINDS) {
+      button(`map-${map}`).click();
+      expect(tells(), map).toEqual(NAMES.filter((_, i) => LENT_ON[map].includes(AUGMENT_IDS[i]!)));
+    }
+    button('rig').click();
+    button('augment-saw').click();
+    button('done').click();
     button('map-choir').click();
-    expect([chosenMap(), tells()]).toEqual(['choir', true]);
+    expect([chosenMap(), tells()]).toEqual(['choir', ['Saw', 'Dead weight']]);
+    button('rig').click();
+    button('augment-saw').click();
+    button('done').click();
+    expect(tells()).toEqual(['Dead weight']);
   });
 
   describe('after the start', () => {

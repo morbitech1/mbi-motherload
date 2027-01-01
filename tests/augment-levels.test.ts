@@ -92,7 +92,7 @@ describe('Wrong way up for 10 seconds', () => {
     expect(flip.wait).toBe(7);
   });
 
-  it('is no longer than at tier 3 once the rig comes into a chamber', () => {
+  it('is no longer than the augment says once the rig comes to a place where that is less', () => {
     vi.mocked(flipSeconds).mockImplementation(({ rig }) => (rig.y > CEILING ? 5 : 10));
     Object.assign(game.rig, { y: CEILING + 5, vy: 0 });
     play(0.1);
@@ -343,7 +343,7 @@ describe('a wait in a save', () => {
     expect(waits(1e9)).toEqual([40, 50]);
   });
 
-  it('can be left from a chamber, where it is longer', () => {
+  it('can be left from a place where it is longer', () => {
     vi.mocked(cutWait).mockReturnValue(2);
     vi.mocked(flipRest).mockReturnValue(3);
     expect(waits(CUT.wait)).toEqual([CUT.wait, CUT.wait]);
