@@ -100,9 +100,9 @@ export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as cons
 /**
  * When the game says to turn back. `seconds` of digging on fit in, which are 3 to react and 2 to finish the
  * dig and get going. `slack` is for a flight home that is not perfect. `bend` is the liters that it takes to
- * stop and get going again wherever a shaft turns.
+ * stop in the middle of the next shaft wherever the way turns. Getting up to speed again comes on top of that.
  */
-export const TURN_BACK = { seconds: 5, slack: 1.2, bend: 0.1 } as const;
+export const TURN_BACK = { seconds: 5, slack: 1.2, bend: 0.12 } as const;
 
 /**
  * Flying over town, and down to so many rows below it, never takes the last liters. So a rig that made it home

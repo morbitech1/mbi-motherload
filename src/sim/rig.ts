@@ -315,6 +315,9 @@ function stepDig(g: Game, dt: number): void {
 export const climbSpeed = (g: Game, load = loadRatio(g)): number =>
   (RIG.baseClimb + g.upgrades.engine * RIG.climbPerEngineTier) * (1 - 0.6 * load);
 
+/** How much faster the rig gets in each second of a climb, until it is up to speed. */
+export const climbGain = (g: Game, load = loadRatio(g)): number => RIG.climbAccel * (1 - 0.7 * load);
+
 /** Cells per second sideways, once the rig is up to speed. */
 export const driveSpeed = (g: Game): number =>
   (RIG.baseDrive + g.upgrades.engine * RIG.drivePerEngineTier) * (1 - 0.25 * loadRatio(g));
@@ -341,7 +344,7 @@ function stepFlight(g: Game, input: Controls, dt: number): void {
   let fall = rig.vy * pull;
   if (rig.thrusting) {
     const climb = climbSpeed(g);
-    const accel = RIG.climbAccel * (1 - 0.7 * load) + (fall > 0 ? RIG.gravity * 0.6 : 0);
+    const accel = climbGain(g, load) + (fall > 0 ? RIG.gravity * 0.6 : 0);
     if (fall > -climb) fall = Math.max(-climb, fall - accel * dt);
     else fall = Math.min(-climb, fall + RIG.gravity * dt);
   } else {
