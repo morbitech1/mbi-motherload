@@ -45,9 +45,18 @@ export function until(g: Game, isSo: () => boolean, input: Partial<Controls> = {
   return t;
 }
 
+/**
+ * Rolls the dice of a new run as far as its first board once did. That one made ten rolls, and now it makes one. So the bosses
+ * in these tests go on with the fights that the tests were written for.
+ */
+export function rollOn(g: Game): Game {
+  for (let i = 1; i < 10; i++) g.rng();
+  return g;
+}
+
 /** A game whose ground is plain soil, so tests control every special cell. */
 export function plainGame(seed = 1, bossNumber = 0): Game {
-  const g = createGame(seed, undefined, bossNumber);
+  const g = rollOn(createGame(seed, undefined, bossNumber));
   for (let y = 0; y < g.world.soilRows; y++) {
     for (let x = 0; x < g.world.width; x++) setCell(g.world, x, y, CELL.soil);
   }

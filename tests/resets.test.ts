@@ -25,9 +25,9 @@ function endRun(store: SaveStore, seed: number, echoes: number): Game {
   return g;
 }
 
-/** A new board over a row of Saltglass, so there is something to deliver. It has the same offers each time. */
+/** A new board over rows of ore for tier 1 and tier 4, so there is something to deliver. It has the same offers each time. */
 const withBoard = (g: Game, tier = 1): Game => {
-  for (let x = 0; x < g.world.width; x++) setCell(g.world, x, 10, oreCell(1));
+  for (let x = 0; x < g.world.width; x++) for (const [row, ore] of [[10, 1], [200, 5], [201, 6]] as const) setCell(g.world, x, row, oreCell(ore));
   for (let state = 1; state <= 20; state++) {
     g.rng.state = state;
     openBoard(g, tier);

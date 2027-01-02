@@ -10,7 +10,7 @@ import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from
 import { CELL } from '../src/sim/tiles';
 import { getCell, isSolid, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
-import { DT, listenerOf } from './helpers';
+import { DT, listenerOf, rollOn } from './helpers';
 import { actOver, asSeenTurned, fallBack, giveFlip, landSoftly, sideOver, turnOver, type Turns } from './turned';
 
 /** How a simulated driver goes about the fight. */
@@ -222,7 +222,7 @@ export interface Fight { readonly won: boolean; readonly lost: boolean; readonly
  * because the numbers of the bosses are for that one. So the tiers here say how hard the fight is, and not what a hit costs.
  */
 export function enterChamber(seed: number, tier: number, bossNumber = 2): Game {
-  const g = createGame(seed, undefined, bossNumber);
+  const g = rollOn(createGame(seed, undefined, bossNumber));
   for (const part of PART_IDS) g.upgrades[part] = part === 'cooling' ? 4 : tier;
   const x = 5 + ((seed * 7) % 30);
   for (let y = CEILING - 14; y <= CEILING; y++) setCell(g.world, x, y, CELL.empty);
