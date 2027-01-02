@@ -57,8 +57,8 @@ function depot(k: ShopHooks): MenuView {
   const buy = (liters: number) => (): void => { buyFuel(g, liters); k.sound.buy(); k.refresh(); };
   const row = (label: string, liters: number, key: string, primary = false): HTMLElement => {
     const quote = quoteFuel(g, liters);
-    // On a phone, the main one opens under the finger that tapped the rig.
-    return h('button', { class: `wide ${primary ? 'primary' : ''}`, key, always: primary, disabled: quote.amount < 0.05, onClick: buy(liters) },
+    // On a phone, one of them opens under the finger that tapped the rig.
+    return h('button', { class: `wide ${primary ? 'primary' : ''}`, key, always: true, disabled: quote.amount < 0.05, onClick: buy(liters) },
       h('span', {}, label), h('span', { class: 'price' }, `${quote.amount.toFixed(1)} L for ${formatCash(quote.cost)}`));
   };
   return {
@@ -69,7 +69,7 @@ function depot(k: ShopHooks): MenuView {
       row('Fill the tank', Infinity, 'fill', true),
       row('Buy 5 L', 5, 'five'),
       canTakeCharity(g)
-        ? h('button', { class: 'wide', key: 'charity', onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
+        ? h('button', { class: 'wide', key: 'charity', always: true, onClick: () => { takeCharity(g); k.sound.click(); k.refresh(); } },
           h('span', {}, 'Ask for a free splash'), h('span', { class: 'price' }, `up to ${PRICES.charityLiters} L`))
         : needsCharity(g)
           ? h('p', { class: 'dim' }, `Free fuel is only for a rig with an empty bay. ${emptyBayHint(g)}`)

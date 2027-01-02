@@ -431,26 +431,24 @@ describe('the middle of the joypad', () => {
   });
 
   it('does not let a second tap press something in the menu that opened', () => {
-    parkAt('depot');
-    game.rig.fuel = 1;
+    parkAt('supply');
     game.cash = 1000;
     tapMiddle();
     clock += 200;
-    mouseClick('five', 80 + 10, 80 + 10); // The joypad is there.
+    mouseClick('item-foam', 80 + 10, 80 + 10); // The joypad is there.
     expect(game.cash).toBe(1000);
     clock += 600;
-    mouseClick('five', 80 + 10, 80 + 10);
+    mouseClick('item-foam', 80 + 10, 80 + 10);
     expect(game.cash).toBeLessThan(1000);
   });
 
   it('counts the first tap on a button away from the joypad, however soon that comes after the one that entered', () => {
     for (const after of [0, 50, 200, 450]) {
-      parkAt('depot');
-      game.rig.fuel = 1;
+      parkAt('supply');
       game.cash = 1000;
       tapMiddle();
       clock += after;
-      mouseClick('five', 80, 80 - 200);
+      mouseClick('item-foam', 80, 80 - 200);
       expect(game.cash, `after ${after} ms`).toBeLessThan(1000);
       clock += 1000;
       lift(button('close'));
