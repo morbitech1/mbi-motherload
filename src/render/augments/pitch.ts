@@ -69,9 +69,8 @@ function cellsOn(ctx: Ctx): readonly [x0: number, x1: number, y0: number, y1: nu
 }
 
 /**
- * Everything that is open and that the driver has not seen, with a line along the ground around it. As one path, it took the
- * glow from 0.9 to 5.2 ms a frame at 2560 by 1440. The rectangles show no seams, because the light of two halves of a pixel
- * adds up.
+ * Everything that is open and has no light, with a line along the ground around it. As one path, it took the glow from 0.9
+ * to 5.2 ms a frame at 2560 by 1440. The rectangles show no seams, because the light of two halves of a pixel adds up.
  */
 function drawCaves(ctx: Ctx, { world }: Game, caves: readonly (readonly [x: number, y: number])[]): void {
   ctx.fillStyle = CAVE.inside;
@@ -99,7 +98,7 @@ function drawGlow(ctx: Ctx, g: Game, time: number): void {
       const isOre = tile.kind === 'ore';
       if (!isOre && tile.kind !== 'relic' && tile.kind !== 'echo' && tile.kind !== 'empty') continue;
       if (tile.kind === 'empty') {
-        if (sightAt(g, x, y, light) === 'unseen') caves.push([x, y]);
+        if (sightAt(g, x, y, light) !== 'lit') caves.push([x, y]);
         continue;
       }
       const isLit = isInShaft(light, x, y) || litWithoutLamp(g, x, y);

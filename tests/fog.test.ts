@@ -36,17 +36,29 @@ const picturesOn = (ctx: Recorded, left: number, top: number, tile: number): rea
   ctx.calls.filter((c) => c.name === 'drawImage').map((c) => c.args.slice(-4)).filter(([x, y]) => x === left && y === top).filter(([, , w]) => w === tile);
 
 describe('how dark the ground is', () => {
-  it('is solid where nobody has been, dim where somebody was, and clear around the rig', () => {
+  it('is solid outside the light, also where the driver has been, and clear around the rig', () => {
     const g = gameAt(10, 60);
     putInCell(g, 30, 60);
     run(g, 0.02);
-    expect(shadeAt(g, 20, 60)).toBe(1);
+    expect([sightAt(g, 20, 60), shadeAt(g, 20, 60)]).toEqual(['unseen', 1]);
+    expect([sightAt(g, 10, 60), shadeAt(g, 10, 60)]).toEqual(['remembered', 1]);
     expect(shadeAt(g, 30, 60)).toBe(0);
-    const remembered = shadeAt(g, 10, 60);
-    expect(remembered).toBeGreaterThan(0.5);
-    expect(remembered).toBeLessThan(0.8);
     for (let x = 30; x < 36; x++) expect(shadeAt(g, x + 1, 60)).toBeGreaterThanOrEqual(shadeAt(g, x, 60));
-    expect(shadeAt(g, 36, 60)).toBeGreaterThan(0.5);
+    const edge = Array.from({ length: 10 }, (_, i) => 30 + i).findLast((x) => sightAt(g, x, 60) === 'lit') ?? NaN;
+    expect(shadeAt(g, edge, 60)).toBeGreaterThan(0.4);
+    expect(shadeAt(g, edge, 60)).toBeLessThan(0.7);
+    expect(shadeAt(g, edge + 1, 60)).toBe(1);
+  });
+
+  it.each(PARTS.lamp.tiers.map(({ name, value }, lamp) => [name, lamp, value] as const))('depends only on the lamp, and on nothing that the driver has seen before: %s', (_, lamp, tiles) => {
+    const g = plainGame();
+    g.upgrades.lamp = lamp;
+    g.seen.fill(1);
+    putInCell(g, 20, 30);
+    for (let x = 0; x < WORLD.width; x++) {
+      if (Math.abs(x - 20) <= tiles) expect(shadeAt(g, x, 30), `column ${x}`).toBeLessThan(0.8);
+      else expect(shadeAt(g, x, 30), `column ${x}`).toBe(1);
+    }
   });
 
   it('is never dark in the sky and in the first two rows', () => {
@@ -65,24 +77,14 @@ describe('how dark the ground is', () => {
     expect(shadeAt(g, 39, WORLD.soilRows + 10)).toBeLessThan(0.3);
   });
 
-  it('lets remembered magma glow, but tells nothing about unseen magma', () => {
+  it('tells nothing about magma far away, also where the driver has seen it', () => {
     const g = gameAt(10, 60);
     setCell(g.world, 8, 60, CELL.magma);
     setCell(g.world, 20, 60, CELL.magma);
     putInCell(g, 30, 60);
     run(g, 0.02);
-    expect(shadeAt(g, 8, 60)).toBeLessThan(shadeAt(g, 7, 60));
+    expect(shadeAt(g, 8, 60)).toBe(1);
     expect(shadeAt(g, 20, 60)).toBe(1);
-  });
-
-  it('is not as dark on the way back when the lamp fails, but still darker than in its light', () => {
-    const g = plainGame();
-    g.seen.fill(1);
-    putInCell(g, 20, 300);
-    const shade = (lamp: number): number => { g.upgrades.lamp = lamp; return shadeAt(g, 39, 280); };
-    expect(shade(0)).toBeLessThan(shade(5) - 0.05);
-    expect(shade(0)).toBeGreaterThan(0.5);
-    expect(shadeAt(g, 20, 300)).toBe(0);
   });
 
   it('leaves the open shaft under the rig and magma nearby easy to see, however weak the lamp is', () => {
@@ -128,14 +130,13 @@ describe('the fog on the screen', () => {
     };
   }
 
-  it('is solid all over an unseen cell, up to its borders, and lets seen cells through', () => {
+  it('is solid all over a dark cell, up to its borders, and lets lit cells through', () => {
     const g = gameAt(20, 60);
     const at = drawFog(new Fog(), g, 0);
     let borders = 0;
     for (let y = 52; y < 68; y++) {
       for (let x = 12; x < 28; x++) {
-        const unseen = sightAt(g, x, y) === 'unseen';
-        if (unseen) {
+        if (sightAt(g, x, y) !== 'lit') {
           for (const dx of [0, 0.5, 1]) for (const dy of [0, 0.5, 1]) expect(at(x + dx, y + dy), `${x + dx}, ${y + dy}`).toBe(255);
           borders += 1;
         } else {
@@ -163,6 +164,54 @@ describe('the fog on the screen', () => {
     fog.clear();
     expect(drawFog(fog, g, 0.016)(12.5, 60.5)).toBe(0);
   });
+
+  it('fades out what has left the light, until it is as solid as the dark around it', () => {
+    const g = gameAt(12, 60);
+    const fog = new Fog();
+    expect(drawFog(fog, g, 0.016)(12.5, 60.5)).toBe(0);
+    expect(fog.hides(g, 12, 60)).toBe(false);
+    putInCell(g, 25, 60);
+    run(g, 0.02);
+    const first = drawFog(fog, g, 0.016)(12.5, 60.5);
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(105);
+    expect(fog.hides(g, 12, 60)).toBe(false);
+    for (let i = 0; i < 60; i++) drawFog(fog, g, 0.016);
+    const at = drawFog(fog, g, 0.016);
+    for (const dx of [0, 0.5, 1]) for (const dy of [0, 0.5, 1]) expect(at(12 + dx, 60 + dy), `${dx}, ${dy}`).toBe(255);
+    expect(fog.hides(g, 12, 60)).toBe(true);
+    expect(fog.hides(g, 25, 60)).toBe(false);
+  });
+
+  it('fades the same after a trip as in a new game, also while the camera moves', () => {
+    const g = gameAt(12, 60);
+    /** How solid the fog is in each of three frames, with the camera one tile further up and to the left each time. */
+    const frames = (fog: Fog): readonly (readonly number[])[] => [0, 1, 2].map((moved) => {
+      putInCell(g, 20 - 3 * moved, 60 - moved);
+      const ctx = makeContext(400, 400);
+      fog.draw(ctx, g, { left: (10 - moved) * 20, top: (50 - moved) * 20, tile: 20 }, 0.016);
+      const small = ctx.calls.find((c) => c.name === 'drawImage')?.args[0];
+      if (!(small instanceof HTMLCanvasElement)) throw new Error('no fog was drawn');
+      const image = contextOf(small).calls.filter((c) => c.name === 'putImageData').at(-1)?.args[0];
+      if (typeof image !== 'object' || image === null || !('data' in image) || !(image.data instanceof Uint8ClampedArray)) throw new Error('no fog was painted');
+      return [...image.data];
+    });
+    const used = new Fog();
+    frames(used);
+    used.clear();
+    expect(frames(used)).toEqual(frames(new Fog()));
+  });
+
+  it('never shows again what left the screen in the light', () => {
+    const g = gameAt(12, 60);
+    const fog = new Fog();
+    expect(drawFog(fog, g, 0.016)(12.5, 60.5)).toBe(0);
+    putInCell(g, 12, 200);
+    run(g, 0.02);
+    fog.draw(makeContext(400, 400), g, { left: 10 * 20, top: 190 * 20, tile: 20 }, 0.016);
+    expect(fog.hides(g, 12, 60)).toBe(true);
+    expect(drawFog(fog, g, 0.016)(12.5, 60.5)).toBe(255);
+  });
 });
 
 describe('the ground on the screen', () => {
@@ -184,23 +233,28 @@ describe('the ground on the screen', () => {
     }
   });
 
-  it('shows remembered ground with everything that is in it now', () => {
+  it('draws nothing of ground that the driver has seen, except while it fades out', () => {
     const g = gameAt(20, 30);
     setCell(g.world, 15, 30, oreCell(0));
+    setCell(g.world, 15, 31, CELL.gas);
     putInCell(g, 35, 30);
     expect(sightAt(g, 15, 30)).toBe('remembered');
-    const ctx = makeContext(20 * TILE, 20 * TILE);
-    new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
-    expect(picturesOn(ctx, 5 * TILE, 10 * TILE, TILE)).toHaveLength(2);
+    const drawn = (hides?: (x: number, y: number) => boolean): readonly number[] => {
+      const ctx = makeContext(20 * TILE, 20 * TILE);
+      new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0, hides);
+      return [picturesOn(ctx, 5 * TILE, 10 * TILE, TILE).length, ctx.calls.filter((c) => c.name === 'arc').length];
+    };
+    expect(drawn()).toEqual([0, 0]);
+    expect(drawn(() => false)).toEqual([2, 3]);
   });
 
   describe('with small tiles', () => {
     const SMALL = 20;
     const near = { left: 10 * SMALL, top: 50 * SMALL, tile: SMALL };
-    /** Draws one frame, and counts the ready slabs and the single cells in it. */
+    /** Draws one frame as if all of it had light, and counts the ready slabs and the single cells in it. */
     const frame = (terrain: Terrain, g: Game, at = near, sprites = small): { slabs: number; cells: number } => {
       const ctx = makeContext(20 * SMALL, 20 * SMALL);
-      terrain.draw(ctx, g, at, sprites, 0);
+      terrain.draw(ctx, g, at, sprites, 0, () => false);
       const pictures = ctx.calls.filter((c) => c.name === 'drawImage').map((c) => c.args.at(-1));
       return { slabs: pictures.filter((size) => size === 10 * at.tile).length, cells: pictures.filter((size) => size === at.tile).length };
     };
@@ -209,7 +263,6 @@ describe('the ground on the screen', () => {
     beforeEach(() => {
       small = buildGroundSprites(SMALL);
       g = gameAt(20, 60);
-      g.seen.fill(1);
     });
 
     it('prepares a few slabs in each frame, and draws the rest cell by cell until then', () => {
