@@ -493,7 +493,7 @@ const meets = (spot: Spot, x: number, y: number): boolean => {
   return x > left && x < right && y > top && y < bottom + 1;
 };
 
-/** Whether it is on its way to this charge. The charge then waits for it, so it always gets there in time. */
+/** Whether it is on its way to this charge. One that lies there then waits for it, so it always gets there in time. */
 export const isBait = (l: Listener, charge: Charge): boolean =>
   l.mode === 'fighting' && ((l.act.kind === 'come' && l.heard?.what === 'charge' && Math.floor(l.heard.x) === Math.floor(charge.x))
     || ((l.act.kind === 'feint' || l.act.kind === 'rise') && meets(l.act.spot, charge.x, charge.y)));
@@ -581,12 +581,13 @@ function burst(g: Game, l: Listener, spot: Spot, blind: boolean): Act {
   const wasHollow = isHollow(g.world, spot);
   // The shaft is a safe place, but not one to win from. Otherwise a driver could go up at each sign, and down again to each open throat.
   const isGone = !isInArena(g);
-  // It does not get stuck on a charge, or on the hole that one made. Otherwise each charge would open its throat, however far away the driver is.
+  // It does not get stuck on a charge, or on the hole that one made, or where one went off in the air while it was on its way.
+  // Otherwise each charge would open its throat, however far away the driver is.
   const bait = g.charges.filter(({ x, y }) => meets(spot, x, y));
-  const isBlast = l.heard?.what === 'blast';
-  const stuck = !blind && wasHollow && !isGone && !isBlast && bait.length === 0;
+  const isForCharge = l.heard?.what === 'charge' || l.heard?.what === 'blast';
+  const stuck = !blind && wasHollow && !isGone && !isForCharge && bait.length === 0;
   if (!blind && wasHollow && isGone) g.events.push({ kind: 'hitWasted', why: 'You left, so its throat stays shut' });
-  else if (isBlast && wasHollow && bait.length === 0) g.events.push({ kind: 'hitWasted', why: 'A blast keeps its throat shut' });
+  else if (isForCharge && wasHollow && bait.length === 0) g.events.push({ kind: 'hitWasted', why: 'A blast keeps its throat shut' });
   if (blind && isGone) l.more += 1;
   const { left, right, top, bottom } = boxOf(spot);
   for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) setCell(g.world, x, y, CELL.empty);

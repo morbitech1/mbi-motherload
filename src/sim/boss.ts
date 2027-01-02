@@ -1,4 +1,4 @@
-import { FUSE_SECONDS, RIG } from '../config';
+import { FUSE_FALL, RIG } from '../config';
 import { bossKind, bossName } from '../data/bosses';
 import { CAP_DAMAGE } from '../data/items';
 import { bellBody, bellHealth, choirBlast, choirDangers, choirPlatforms, createChoir, outlinesAt, slamBell, stepChoir, wholeBells, type Choir } from './choir';
@@ -62,9 +62,6 @@ export function chargePlatforms(boss: Boss, x: number, pull: Pull): readonly Pla
   }
 }
 
-/** A charge falls this far while its fuse burns. */
-const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
-
 /**
  * The boss sees a charge coming that is set in this row, if the blast then hits something whose top is below the row
  * that this returns. So nobody can bomb a boss from where it cannot hit back.
@@ -77,7 +74,7 @@ export function chargeLimit(g: Game, y: number): number {
     case 'keeper': return boss.y - KEEPER.halfHeight <= row ? FLOOR : CEILING;
     // A bell can drop through the whole chamber before the blast.
     case 'choir': return row;
-    // It can come up anywhere. It is blind, but it hears a charge that falls for long, and one from the shaft above.
+    // It can come up anywhere. It is blind, but it hears a charge from high up, and one from the shaft above.
     case 'listener': return boss.mode === 'fighting' && !isInArena(g) ? CEILING : row;
     // Only a rig that broke into a jaw can set a charge at its hinge.
     case 'vise': return FLOOR;
@@ -126,7 +123,7 @@ export function chargeBoss(g: Game, x: number, y: number, dir: -1 | 1): 'stop' |
   }
 }
 
-/** Whether the boss is on its way to swallow this charge, or will land on it. Its fuse waits for that. */
+/** Whether the boss is on its way to swallow this charge, or will land on it. Once the charge lies on something, its fuse waits for that. */
 export const isBossBait = ({ boss }: Game, charge: Charge): boolean =>
   (boss.kind === 'listener' && isBait(boss, charge)) || (boss.kind === 'understudy' && isMine(boss, charge));
 

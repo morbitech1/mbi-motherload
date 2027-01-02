@@ -363,7 +363,7 @@ function parseAction(g: Game, value: Record<string, unknown>, pull: Pull): RigAc
 }
 
 const parseCharge = (c: Record<string, unknown>): Charge => ({
-  // No charge starts higher than the sky, so each one lands in the end.
+  // No charge gets higher than the sky.
   x: num(c, 'x'), y: num(c, 'y', -WORLD.skyCeiling),
   // In older saves, charges hang still.
   vy: c['vy'] === undefined ? 0 : signed(c, 'vy', RIG.terminalFall), radius: c['radius'] === 2 ? 2 : 1,
