@@ -335,6 +335,21 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     return g;
   }
   const news = (g: Game): ReturnType<FuelWatch['look']> => { g.rig.fuel = fuelToTurnBack(g) * 0.95; return new FuelWatch().look(g); };
+  /** The same rig in a shaft that goes 4 cells aside after every so many rows, first to the right, then back to the left, and so on. */
+  function inBends(tier: number, rows: number, column: number, row: number): Game {
+    const g = inTheAir(tier, row);
+    g.tremorIn = 1e9;
+    g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
+    const legs = 300 / rows;
+    for (let i = 0; i < legs; i++) {
+      const [x, y] = [i % 2 === 0 ? 10 : 14, i * rows];
+      open(g, x, y, x, y + rows - 1);
+      if (i < legs - 1) open(g, 10, y + rows - 1, 14, y + rows - 1);
+    }
+    putInCell(g, column, row);
+    g.rig.grounded = false;
+    return g;
+  }
 
   it.each([[3, 'turnBack'], [5, 'flyUp'], [6, 'flyUp']])('is for the way up by hand at tier %i when the ground is far below, and the player hears "%s"', (tier, heard) => {
     const g = inTheAir(tier, 100);
@@ -342,8 +357,13 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(news(g)).toBe(heard);
   });
 
-  it.each([0, PERKS.fuel.levels.length])('is a word to fly up at tier 5 until the fuel is enough for a launch from the ground below, with the fuel upgrade at level %i', (level) => {
-    const at = (row: number): Game => Object.assign(inTheAir(5, row), { perks: { ...NO_PERKS, fuel: level } });
+  it.each([
+    [5, 0, 'turnBack'],
+    [5, PERKS.fuel.levels.length, 'turnBack'],
+    [6, 0, 'launch'],
+    [6, PERKS.fuel.levels.length, 'launch'],
+  ])('is a word to fly up at tier %i until the fuel is enough for a launch from the ground below, with the fuel upgrade at level %i', (tier, level, then) => {
+    const at = (row: number): Game => Object.assign(inTheAir(tier, row), { perks: { ...NO_PERKS, fuel: level } });
     const g = at(299);
     g.tremorIn = 1e9;
     const full = (g.rig.fuel = maxFuel(g));
@@ -353,20 +373,13 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     let row = 100;
     while (news(at(row)) === 'flyUp') row += 2;
     const last = at(row);
-    expect(news(last)).toBe('turnBack');
+    expect(news(last)).toBe(then);
     expect(last.rig.fuel).toBeGreaterThan(burned * 1.02);
     expect(last.rig.fuel).toBeLessThan(burned * 1.15);
   });
 
   it('is no word to fly up at tier 5 in a shaft with many bends, where a launch from below takes less than that', () => {
-    const g = inTheAir(5, 299);
-    g.tremorIn = 1e9;
-    g.world.cells.fill(CELL.soil, 0, g.world.width * g.world.soilRows);
-    for (let i = 0; i < 20; i++) {
-      const [x, y] = [i % 2 === 0 ? 10 : 14, i * 15];
-      open(g, x, y, x, y + 14);
-      if (i < 19) open(g, 10, y + 14, 14, y + 14);
-    }
+    const g = inBends(5, 15, 14, 226);
     // First what is just enough by hand from here, and then only just enough for the launch.
     let fuel = Infinity;
     for (let i = 0; i < 2; i++) {
@@ -381,6 +394,58 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
       expect([g.status.kind, g.rig.y < 0]).toEqual(['active', true]);
       fuel = (fuel - g.rig.fuel) * 1.05;
     }
+  });
+
+  it('is only a word for the Rocket at tier 6 in a shaft with bends, when the fuel is enough for a launch from the ledge below', () => {
+    const g = inBends(6, 50, 10, 105);
+    g.rig.fuel = fuelToTurnBack(g) * 0.95;
+    const watch = new FuelWatch();
+    const heard = new Set<string | null>();
+    until(g, () => { heard.add(watch.look(g)); return g.rig.grounded; });
+    heard.delete(null);
+    expect([...heard]).toEqual(['launch']);
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+    expectHomeWithoutReserve(g);
+  });
+
+  /** A rig with the best parts and Magnet in this row of an open shaft with so many rows, in a world with ore. */
+  function withMagnet(tier: number, row: number, rows: number): Game {
+    const g = createGame(5);
+    Object.assign(g.upgrades, { engine: 5, tank: 5, bay: 5, drill: 5 });
+    withAugment(g, 'rocket', tier);
+    withAugment(g, 'magnet', 6);
+    g.tremorIn = 1e9;
+    open(g, 20, 0, 20, rows - 1);
+    setCell(g.world, 20, rows, CELL.soil);
+    putInCell(g, 20, row);
+    g.rig.grounded = false;
+    return g;
+  }
+  function fallAndLaunch(g: Game): void {
+    until(g, () => g.rig.grounded);
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+  }
+
+  it.each([[5, 'turnBack'], [6, 'launch']])('is a word to fly up at tier %i until the fuel is enough for a launch with what a Magnet pulls in during the fall', (tier, then) => {
+    let row = 150;
+    while (news(withMagnet(tier, row, 300)) === 'flyUp') row += 2;
+    const g = withMagnet(tier, row, 300);
+    expect(news(g)).toBe(then);
+    fallAndLaunch(g);
+    expectHomeWithoutReserve(g);
+  });
+
+  it('counts what a Magnet pulls in during the fall when the way up is closed', () => {
+    const g = withMagnet(6, 40, 200);
+    setCell(g.world, 20, 30, CELL.soil);
+    g.rig.fuel = maxFuel(g);
+    const [need, { fuel }] = [fuelHome(g), g.rig];
+    fallAndLaunch(g);
+    expect(g.rig.y).toBeLessThan(0);
+    expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.9);
+    expect(fuel - g.rig.fuel).toBeLessThan(need * 1.1);
   });
 
   it('is no word for the Rocket after the one to fly up, until the rig stands', () => {
@@ -511,9 +576,9 @@ describe('what the player hears with augments', () => {
     expect(duringLaunch(4).before).not.toContain('flyOn');
   });
 
-  it('is no longer that after a stop, but to launch again', () => {
-    const { before, after } = duringLaunch(1.6, 80);
-    expect(before).not.toContain('flyOn');
+  it.each([[1.3, true], [1.6, false]])('is no longer that after a stop, but to launch again, with %f times the fuel of the launch', (share, isTold) => {
+    const { before, after } = duringLaunch(share, 80);
+    expect(before.includes('flyOn')).toBe(isTold);
     expect(after).not.toContain('flyOn');
     expect(after).toContain('launch');
   });
