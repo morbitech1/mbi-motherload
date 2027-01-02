@@ -287,7 +287,9 @@ export class Scene {
       look.sky(ctx, sky);
       look.skyline(ctx, sky);
     }
-    this.terrain.draw(ctx, g, corner, this.sprites, time);
+    const light = lightOf(g);
+    const hides = (x: number, y: number): boolean => this.fog.hides(g, x, y, light);
+    this.terrain.draw(ctx, g, corner, this.sprites, time, hides);
 
     const toWorld = (): void => ctx.setTransform(tile, 0, 0, tile, -left, -top);
     toWorld();
@@ -316,7 +318,7 @@ export class Scene {
     if (chamberVisible) this.drawInSight(g, () => drawBossAttacks(ctx, g, time));
     fx.draw(ctx);
 
-    this.drawGlow(g, left, top, time);
+    this.drawGlow(g, left, top, time, hides);
     this.fog.draw(ctx, g, corner, dt);
     toWorld();
     // These go over the darkness, or nobody could tell what comes.
@@ -343,7 +345,7 @@ export class Scene {
   }
 
   /**
-   * Draws something that moves. Remembered ground shows only what stays where it is, so this stops at the edge of the light.
+   * Draws something that moves. Ground that has just left the light still fades out, but this stops right at the edge.
    * The Listener has a light of its own.
    */
   private drawInSight(g: Game, draw: () => void): void {
@@ -425,7 +427,7 @@ export class Scene {
   }
 
   /** The glow of magma, on the ground around it. The fog goes over it. */
-  private drawGlow(g: Game, left: number, top: number, time: number): void {
+  private drawGlow(g: Game, left: number, top: number, time: number, hides: (x: number, y: number) => boolean): void {
     const { ctx, tile, canvas, sprites } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const x0 = Math.max(0, Math.floor(left / tile) - 1);
@@ -433,10 +435,9 @@ export class Scene {
     const y0 = Math.max(0, Math.floor(top / tile) - 1);
     const y1 = Math.floor((top + canvas.height) / tile) + 1;
     ctx.globalCompositeOperation = 'lighter';
-    const light = lightOf(g);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        if (getCell(g.world, x, y) !== CELL.magma || sightAt(g, x, y, light) === 'unseen') continue;
+        if (getCell(g.world, x, y) !== CELL.magma || hides(x, y)) continue;
         ctx.globalAlpha = 0.34 + 0.1 * Math.sin(time * 1.7 + hash2(x, y) * 9);
         ctx.drawImage(sprites.glow, (x - 0.9) * tile - left, (y - 0.9) * tile - top, tile * 2.8, tile * 2.8);
       }

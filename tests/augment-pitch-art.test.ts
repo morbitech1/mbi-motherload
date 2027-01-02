@@ -86,8 +86,9 @@ describe('the glow of Perfect pitch', () => {
     }
   });
 
-  it('shows caves where the driver has not looked, with one line around both halves', () => {
+  it.each([['has not looked', 0], ['has been before', 1]])('shows caves in the dark where the driver %s, with one line around both halves', (_, seen) => {
     const g = listener(6);
+    g.seen.fill(seen);
     for (const [x, y] of [[X, DARK], [X + 1, DARK], [X + 3, ROW]] as const) setCell(g.world, x, y, CELL.empty);
     const { caves, lines } = drawn(g);
     expect(caves).toEqual([`${X},${DARK}`, `${X + 1},${DARK}`]);

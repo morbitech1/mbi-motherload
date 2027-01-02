@@ -6,7 +6,10 @@ import { partValue, type Game } from './state';
 import { CELL } from './tiles';
 import { getCell, isSolid } from './world';
 
-/** What the driver knows about a cell of ground. A remembered cell shows what is in it, but nothing that moves. */
+/**
+ * What the driver knows about a cell of ground. Only a lit one shows. The screen is as dark over a remembered cell as over
+ * an unseen one, and only rules tell them apart, such as which tunnels a tremor leaves open.
+ */
 export type Sight = 'unseen' | 'remembered' | 'lit';
 
 /** The light of the rig, wherever it is right now. Work it out once, and then ask about many cells. */

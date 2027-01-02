@@ -25,6 +25,8 @@ export const PITCH = {
   echoInSight: 3,
   /** Once it is always on, it leaves a find for one that costs at most this share of it. With more, it would swing back and forth. */
   leaves: 0.5,
+  /** Once it is always on, it turns to something that the driver has seen only this many seconds after its last turn. In known tunnels, everything that was left behind is in the dark again, and the rig passes something every second or two. */
+  calm: 6,
   /** It marks gas this many tiles away, which is as far as magma glows. */
   gasReach: 5,
   /** A sound and a brighter mark come when gas is among so many tiles that the drill gets to next. */
@@ -108,7 +110,7 @@ function hiddenAround(g: Game): { readonly relics: readonly Offer[]; readonly ot
   const { world, rig: { x, y } } = g;
   const light = lightOf(g);
   const usual = oreValueAt(Math.max(1, Math.floor(y)));
-  const isUnseen = (column: number, row: number): boolean => sightAt(g, column, row, light) === 'unseen';
+  const isDark = (column: number, row: number): boolean => sightAt(g, column, row, light) !== 'lit';
   const relics: Offer[] = [];
   const others: Offer[] = [];
   let isBusy = false;
@@ -122,11 +124,11 @@ function hiddenAround(g: Game): { readonly relics: readonly Offer[]; readonly ot
       const what = kindOf(tile, row);
       // The drill does not dig upward, except in a turn, and nobody should need one for this.
       const isAbove = down < -1;
-      if (!isUnseen(column, row)) {
+      if (!isDark(column, row)) {
         if (!isAbove && across + Math.max(0, down) < PITCH.worthTiles * worthInSight(tile, usual)) isBusy = true;
       } else if (what === 'relic') relics.push({ find: { what, x: column, y: row }, cost: far });
       else if (what && !isAbove) {
-        const worth = what === 'echo' ? PITCH.echo * usual : oreAround(world, column, row, isUnseen);
+        const worth = what === 'echo' ? PITCH.echo * usual : oreAround(world, column, row, isDark);
         if (what === 'ore' && worth < richFrom(row)) continue;
         // The rig is on its way down anyway, so the way down counts half.
         others.push({ find: { what, x: column, y: row }, cost: (LEAST_WAY + across + Math.max(0, down) / 2) / worth });
@@ -138,9 +140,9 @@ function hiddenAround(g: Game): { readonly relics: readonly Offer[]; readonly ot
 }
 
 /**
- * The nearest relic, or else the echo or the rich place that is worth the most for the way there. What the driver has
- * seen already does not count. A driver who leaves good things in sight for it would lose more than they find, so then
- * it only shows a relic.
+ * The nearest relic, or else the echo or the rich place that is worth the most for the way there. What has light does not
+ * count, and what is dark again does, because the screen does not show it. A driver who leaves good things in sight for it
+ * would lose more than they find, so then it only shows a relic.
  */
 export function nextFind(g: Game): Find | null {
   const { relics, others, isBusy } = hiddenAround(g);
@@ -151,10 +153,15 @@ export function nextFind(g: Game): Find | null {
 /**
  * What it points to while it is always on. It stays on a find for as long as that counts, but not if a relic comes in
  * reach or something much better does. It also points while good things are in sight, and the driver compares them.
+ * Soon after a turn, only something new gets it to turn again.
  */
 export function steadyFind(g: Game): Find | null {
   const { relics, others } = hiddenAround(g);
-  const offers = relics.length > 0 ? relics : others;
+  const light = lightOf(g);
+  const isCalm = stateOf(g, 'pitch').calm > 0;
+  const counts = ({ find }: Offer): boolean => !isCalm || isSame(find, g.pitch.find) || sightAt(g, find.x, find.y, light) === 'unseen';
+  const relicsNow = relics.filter(counts);
+  const offers = relicsNow.length > 0 ? relicsNow : others.filter(counts);
   const [best] = offers;
   if (!best) return null;
   const now = offers.find(({ find }) => isSame(find, g.pitch.find));
@@ -162,7 +169,7 @@ export function steadyFind(g: Game): Find | null {
 }
 
 /** Whether what it points to is still there, and still in the dark. */
-const isHidden = (g: Game, { what, x, y }: Find): boolean => kindOf(tileOf(getCell(g.world, x, y)), y) === what && sightAt(g, x, y) === 'unseen';
+const isHidden = (g: Game, { what, x, y }: Find): boolean => kindOf(tileOf(getCell(g.world, x, y)), y) === what && sightAt(g, x, y) !== 'lit';
 
 /** Whether it does what the higher levels add: from 2 on, it is always on and marks gas, and at 3, finds glow. In a fight, the red arrow takes the place of all that, also in the shaft over the chamber, and after a win nothing counts. */
 const isAtLeast = (g: Game, level: 2 | 3): boolean => g.boss.mode === 'asleep' && g.status.kind === 'active' && g.rig.y > 0 && levelOf(g, 'pitch') >= level;
@@ -218,6 +225,7 @@ function stepSteady(g: Game, dt: number): void {
   const { pitch } = g;
   const state = stateOf(g, 'pitch');
   state.quiet = Math.max(0, state.quiet - dt);
+  state.calm = Math.max(0, state.calm - dt);
   // At tier 3, a wait is longer than here.
   pitch.wait = Math.min(pitch.wait, PITCH.retry) - dt;
   if (pitch.left > 0) pitch.left = pitch.find && isHidden(g, pitch.find) ? Math.max(PITCH.shows / 2, pitch.left - dt) : 0;
@@ -227,8 +235,12 @@ function stepSteady(g: Game, dt: number): void {
   const find = steadyFind(g);
   if (find && pitch.left > 0 && isSame(find, pitch.find)) return;
   Object.assign(pitch, { find, left: find ? PITCH.shows : 0 });
-  // Deep down, a drill meets something new every few seconds, so only a relic always has its sound.
-  if (!find || (find.what !== 'relic' && state.quiet > 0)) return;
+  if (!find) return;
+  state.calm = PITCH.calm;
+  // Deep down, a drill meets something new every few seconds, so only a relic always has its sound. One that the driver has
+  // seen is a find again each time that the light leaves it, and has to wait like the others.
+  const isNewRelic = find.what === 'relic' && sightAt(g, find.x, find.y) === 'unseen';
+  if (!isNewRelic && state.quiet > 0) return;
   state.quiet = PITCH.every;
   g.events.push({ kind: 'pitch' });
 }

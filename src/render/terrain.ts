@@ -1,5 +1,4 @@
 import { WORLD } from '../config';
-import { lightOf, sightAt, type Light } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
 import { getCell, isSolid, type World } from '../sim/world';
@@ -23,6 +22,9 @@ interface Area {
   readonly x1: number;
   readonly y1: number;
 }
+
+/** Whether nothing of a cell shows. */
+type Hides = (x: number, y: number) => boolean;
 
 /** Faint bubbles are the only warning of gas. */
 export const GAS = 'rgba(216,255,170,0.3)';
@@ -50,7 +52,7 @@ export class Terrain {
   /** In the order in which they were last on the screen, so the ones away longest come first. */
   private readonly slabs = new Map<string, Slab>();
 
-  draw(ctx: Ctx, g: Game, corner: Corner, sprites: GroundSprites, time: number): void {
+  draw(ctx: Ctx, g: Game, corner: Corner, sprites: GroundSprites, time: number, hides: Hides): void {
     const { left, top, tile } = corner;
     const seen: Area = {
       x0: Math.floor(left / tile), x1: Math.floor((left + ctx.canvas.width) / tile),
@@ -58,15 +60,14 @@ export class Terrain {
     };
     if (tile > LARGEST_SLAB_TILE) this.drop([...this.slabs], 0);
     if (seen.y1 < seen.y0) return;
-    const light = lightOf(g);
     ctx.fillStyle = DARK;
     ctx.fillRect(0, seen.y0 * tile - top, ctx.canvas.width, ctx.canvas.height);
     if (tile <= LARGEST_SLAB_TILE) {
-      this.drawSlabs(ctx, g, light, corner, seen, sprites);
+      this.drawSlabs(ctx, g, hides, corner, seen, sprites);
       const away = [...this.slabs].filter(([, { area }]) => area.x1 < seen.x0 || area.x0 > seen.x1 || area.y1 < seen.y0 || area.y0 > seen.y1);
       this.drop(away, ctx.canvas.width * ctx.canvas.height);
-    } else paintCells(ctx, g.world, corner, seen, sprites, (x, y) => sightAt(g, x, y, light) === 'unseen');
-    drawMoving(ctx, g, light, corner, seen, sprites, time);
+    } else paintCells(ctx, g.world, corner, seen, sprites, hides);
+    drawMoving(ctx, g, hides, corner, seen, sprites, time);
   }
 
   /** Drops slabs from the start of the list until the rest of it has no more pixels than `spare`. */
@@ -80,7 +81,7 @@ export class Terrain {
     }
   }
 
-  private drawSlabs(ctx: Ctx, g: Game, light: Light, corner: Corner, seen: Area, sprites: GroundSprites): void {
+  private drawSlabs(ctx: Ctx, g: Game, hides: Hides, corner: Corner, seen: Area, sprites: GroundSprites): void {
     const { left, top, tile } = corner;
     let budget = SLABS_PER_FRAME;
     for (let sy = Math.floor(seen.y0 / SLAB); sy <= Math.floor(seen.y1 / SLAB); sy++) {
@@ -101,7 +102,7 @@ export class Terrain {
           ctx.drawImage(slab.canvas, x0 * tile - left, y0 * tile - top, SLAB * tile, SLAB * tile);
         } else {
           const part = { x0: Math.max(x0, seen.x0), y0: Math.max(y0, seen.y0), x1: Math.min(x1, seen.x1), y1: Math.min(y1, seen.y1) };
-          paintCells(ctx, g.world, corner, part, sprites, (x, y) => sightAt(g, x, y, light) === 'unseen');
+          paintCells(ctx, g.world, corner, part, sprites, hides);
         }
       }
     }
@@ -138,7 +139,7 @@ function paintSlab(slab: Slab, world: World, sprites: GroundSprites, tile: numbe
 }
 
 /** Paints ground that stands still, with its tunnels. */
-export function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, skip: (x: number, y: number) => boolean): void {
+export function paintCells(ctx: Ctx, world: World, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, skip: Hides): void {
   const edge = Math.max(1, Math.round(tile * 0.05));
   const { floorLight } = LOOKS[sprites.map];
   const patch = (sheets: GroundSprites['soil'], index: number, x: number, y: number, sx: number, sy: number): void => {
@@ -257,11 +258,11 @@ function drawTileFace(ctx: Ctx, sprites: GroundSprites, code: number, x: number,
   }
 }
 
-function drawMoving(ctx: Ctx, g: Game, light: Light, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, time: number): void {
+function drawMoving(ctx: Ctx, g: Game, hides: Hides, { left, top, tile }: Corner, { x0, y0, x1, y1 }: Area, sprites: GroundSprites, time: number): void {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       const code = getCell(g.world, x, y);
-      if ((code !== CELL.echo && code !== CELL.gas) || sightAt(g, x, y, light) === 'unseen') continue;
+      if ((code !== CELL.echo && code !== CELL.gas) || hides(x, y)) continue;
       const sx = x * tile - left;
       const sy = y * tile - top;
       if (code === CELL.echo) {

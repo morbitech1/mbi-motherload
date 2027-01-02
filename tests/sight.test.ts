@@ -315,7 +315,7 @@ describe('the message about the dark', () => {
     expect(heard(g)).toBe(0);
   });
 
-  it('comes at once in a deep save from before lamps had a depth, and the way up still shows', () => {
+  it('comes at once in a deep save from before lamps had a depth, and the way up is still known', () => {
     const g = plainGame();
     for (let y = 1; y <= 300; y++) { setCell(g.world, 20, y, CELL.empty); g.seen.fill(1, y * 40 + 14, y * 40 + 27); }
     putInCell(g, 20, 300);
