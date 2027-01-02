@@ -358,15 +358,14 @@ export function dropOre(g: Game, index: number): void {
   noteThrown(g, index);
 }
 
-/** Buys the next tier of a part. Nobody can skip one. */
+/** Buys the next tier of a part. Nobody can skip one. A new hull comes undamaged, and a new tank comes full. */
 export function buyPart(g: Game, id: PartId): boolean {
   const next = PARTS[id].tiers[g.upgrades[id] + 1];
   if (!next || g.cash < next.price) return false;
-  const hullBefore = maxHull(g);
   g.cash -= next.price;
   g.upgrades[id] += 1;
-  // The added plating is new, so it counts as undamaged. Old dents stay until repaired.
-  if (id === 'hull') g.rig.hull += maxHull(g) - hullBefore;
+  if (id === 'hull') g.rig.hull = maxHull(g);
+  if (id === 'tank') g.rig.fuel = maxFuel(g);
   openGear(g, id);
   return true;
 }

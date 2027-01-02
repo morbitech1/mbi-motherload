@@ -10,7 +10,7 @@ import { BLAST_FADE } from '../src/sim/blasts';
 import { blastBoss } from '../src/sim/boss';
 import { KEEPER } from '../src/sim/keeper';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
-import { cargoUnits, createGame, maxFuel, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
+import { cargoUnits, createGame, maxFuel, maxHull, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { DT, oldWin, plainGame, putInCell, run, keeperOf, hurtKeeper } from './helpers';
@@ -86,6 +86,26 @@ describe('trade', () => {
       expect(g.upgrades.drill).toBe(tier);
     }
     expect(g.cash).toBe(1e9 - 900 - 3_600 - 16_000);
+  });
+
+  it('sells every hull undamaged and every tank full, and no other part repairs or fills anything', () => {
+    for (const id of PART_IDS) {
+      const g = createGame(1);
+      g.cash = 1e9;
+      for (let tier = 2; tier <= PARTS[id].tiers.length; tier++) {
+        Object.assign(g.rig, { hull: 3, fuel: 2 });
+        expect(buyPart(g, id)).toBe(true);
+        expect([g.rig.hull, g.rig.fuel], `${id}, tier ${tier}`).toEqual([id === 'hull' ? maxHull(g) : 3, id === 'tank' ? maxFuel(g) : 2]);
+      }
+    }
+  });
+
+  it('repairs and fills nothing for a driver who cannot pay for the part', () => {
+    const g = createGame(1);
+    g.cash = 0;
+    Object.assign(g.rig, { hull: 3, fuel: 2 });
+    for (const id of ['hull', 'tank'] as const) expect(buyPart(g, id)).toBe(false);
+    expect([g.rig.hull, g.rig.fuel]).toEqual([3, 2]);
   });
 
   it('goes on from the tiers in a save, whichever they are', () => {
