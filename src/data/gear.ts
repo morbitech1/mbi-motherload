@@ -10,8 +10,8 @@ import type { PartId } from './parts';
 export type GearGoal =
   /** Tiles that the drill digs out. */
   | { readonly kind: 'tiles'; readonly count: number }
-  /** Tiles that the drill digs out within some seconds, in this row or deeper. */
-  | { readonly kind: 'speed'; readonly count: number; readonly seconds: number; readonly fromRow: number }
+  /** Tiles that the drill digs out within some seconds, from one row to another. Ground gets slower to dig with depth. */
+  | { readonly kind: 'speed'; readonly count: number; readonly seconds: number; readonly fromRow: number; readonly toRow: number }
   /** `rock` is a position in ROCKS. Only the drill counts, not a blast. */
   | { readonly kind: 'rock'; readonly rock: number; readonly count: number }
   /** What the hull lacks, in this row or deeper. */
@@ -42,8 +42,8 @@ export interface GearStep {
 export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
   drill: [
     { goal: { kind: 'tiles', count: 25 }, item: 'cap' },
-    // No rock is that high up. The first drill takes at least 11 seconds.
-    { goal: { kind: 'speed', count: 12, seconds: 10, fromRow: 20 } },
+    // No rock is that high up. The first drill takes at least 12 seconds. The second one takes up to 9.5, and further down it gets too slow as well.
+    { goal: { kind: 'speed', count: 12, seconds: 11, fromRow: 20, toRow: 40 } },
     { goal: { kind: 'rock', rock: 0, count: 12 } },
     { goal: { kind: 'rock', rock: 1, count: 20 } },
     { goal: { kind: 'rock', rock: 2, count: 30 } },

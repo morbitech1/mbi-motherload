@@ -251,6 +251,29 @@ describe('help that does not count', () => {
     expect(describeGearProgress(light.g, light.job)).toBe('Ore weighs 7 of 8');
   });
 
+  it('can be done with the drill of its tier at every depth that the card names, across and down', () => {
+    for (const perks of [NO_PERKS, ALL_PERKS]) for (const have of [1, 2]) {
+      const goal = gearGoal(onJob('drill', 2).g, 'drill');
+      if (goal.kind !== 'speed') throw new Error('no speed');
+      for (const row of [goal.fromRow, 30, goal.toRow]) {
+        const { g, job } = onJob('drill', 2, have, perks);
+        dig(g, job, row, CELL.soil, goal.count * 3);
+        expect(job.ready, `drill ${have} across at ${row}`).toBe(have === 2);
+      }
+      for (const row of [goal.fromRow, goal.toRow - goal.count]) {
+        const { g, job } = onJob('drill', 2, have, perks);
+        for (let y = row; y <= goal.toRow + 20; y++) setCell(g.world, 20, y, CELL.soil);
+        putInCell(g, 20, row - 1);
+        for (let i = 0; i < 400 && g.rig.y < goal.toRow + 10 && !job.ready; i++) { g.rig.fuel = maxFuel(g); run(g, 0.05, { down: true }); }
+        expect(job.ready, `drill ${have} down from ${row}`).toBe(have === 2);
+      }
+    }
+    // Below that, no tile counts.
+    const { g, job } = onJob('drill', 2, 6);
+    dig(g, job, 41, CELL.soil, 30);
+    expect(job.count).toBe(0);
+  });
+
   it('leaves the sky over the town out of a climb', () => {
     for (const tier of TIERS) {
       const { g, job } = onJob('engine', tier, 6);

@@ -122,7 +122,7 @@ export function noteDug(g: Game, tile: Tile): void {
  */
 export function noteDrill(g: Game, row: number, seconds: number): void {
   const speed = openGear(g, 'drill', 'speed');
-  if (!speed || row < speed.goal.fromRow) return;
+  if (!speed || row < speed.goal.fromRow || row > speed.goal.toRow) return;
   const { times } = speed.job;
   const saved = times.length === 0 ? 0 : Math.max(0, pick(times, times.length - 1) + seconds - g.playTime);
   speed.job.times = times.map((time) => time - saved);
@@ -215,7 +215,7 @@ const rockTiles = (count: number, rock: number): string => {
 function describeGoal(part: PartId, goal: GearGoal): { readonly title: string; readonly detail: string } {
   switch (goal.kind) {
     case 'tiles': return { title: `Dig ${goal.count} tiles`, detail: 'Any kind of ground counts.' };
-    case 'speed': return { title: `Dig ${goal.count} tiles in ${seconds(goal.seconds)}`, detail: `At ${meters(goal.fromRow)} or deeper, with the drill alone.` };
+    case 'speed': return { title: `Dig ${goal.count} tiles in ${seconds(goal.seconds)}`, detail: `Between ${meters(goal.fromRow)} and ${meters(goal.toRow)}, with the drill alone.` };
     case 'rock': return { title: `Cut ${rockTiles(goal.count, goal.rock)}`, detail: `With the drill, and not with a charge. The first lie at ${meters(pick(ROCKS, goal.rock).firstRow)}.` };
     case 'damage': return { title: `Lose ${goal.amount} hull and keep going`, detail: `Without a repair, and at ${meters(goal.row)} or deeper in the end.` };
     case 'climb': return { title: `Climb ${meters(goal.rows)} in ${seconds(goal.seconds)}`, detail: `With ore that weighs ${goal.weight} or more. Only the engine counts.` };
