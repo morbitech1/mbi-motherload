@@ -182,13 +182,50 @@ describe('the details of a part', () => {
     expect(partRow('engine').textContent).toContain('Choose one augment');
   });
 
-  it('come into view when they open, and nothing moves when they close', () => {
+  it.each([
+    ['a phone, where they are taller than the page', { view: 550, details: 600 }],
+    ['a desktop, where they fit', { view: 630, details: 350 }],
+  ])('come into view below their row, whichever part was open before and wherever the button was, on %s', (_, { view, details }) => {
+    const ROW = 60;
+    const heightOf = (id: PartId): number => ROW + (partRow(id).querySelector('.part-details') ? details : 0);
+    const topOf = (id: PartId): number => PART_IDS.slice(0, PART_IDS.indexOf(id)).reduce((sum, above) => sum + heightOf(above), 0);
+    let scroll = 0;
+    /** The page ends with its last row. */
+    const scrollTo = (to: number): void => { scroll = Math.max(0, Math.min(to, topOf('lamp') + heightOf('lamp') - view)); };
+    // jsdom has no layout, so this does what a browser does for `nearest`.
+    const moved = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (this: HTMLElement, how) {
+      expect(how).toEqual({ block: 'nearest' });
+      const id = PART_IDS.find((own) => partRow(own).contains(this))!;
+      const height = this === partRow(id) ? heightOf(id) : ROW;
+      scrollTo(scroll); // The part that was open has closed.
+      const above = topOf(id) - scroll;
+      const below = above + height - view;
+      if (above < 0 === below > 0) return; // All of it is in view, or it fills the view.
+      scrollTo(scroll + (above < 0 === height < view ? above : below));
+    });
     openWorks();
+    for (const before of PART_IDS) for (const id of PART_IDS) {
+      if (before === id) continue;
+      for (const at of ['top', 'end'] as const) {
+        openPart(before);
+        scrollTo(at === 'top' ? topOf(id) : topOf(id) + ROW - view);
+        button(`augment-${id}`).click();
+        const start = topOf(id) - scroll;
+        const what = `${id} after ${before}, from the ${at}`;
+        expect(start, what).toBeGreaterThanOrEqual(0);
+        expect(start + Math.min(heightOf(id), view), what).toBeLessThanOrEqual(view);
+      }
+    }
+    moved.mockRestore();
+  });
+
+  it('move nothing when they close', () => {
+    openWorks();
+    button('augment-lamp').click();
     const moved = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     button('augment-lamp').click();
-    expect(moved.mock.contexts).toEqual([partRow('lamp')]);
-    button('augment-lamp').click();
-    expect(moved).toHaveBeenCalledTimes(1);
+    expect(opened()).toEqual([]);
+    expect(moved).not.toHaveBeenCalled();
     moved.mockRestore();
   });
 });

@@ -420,7 +420,10 @@ function detailsButton(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement
     k.ignoreSecondClick(); // The page can scroll, and another button comes under the pointer.
     k.refresh();
     // The details of a low row would open out of view.
-    byId('screen').querySelector('.part.open')?.scrollIntoView({ block: 'nearest' });
+    const part = byId('screen').querySelector('.part.open');
+    part?.scrollIntoView({ block: 'nearest' });
+    // On a phone, they can be taller than the page. Then that can show only their end, and not the row.
+    part?.querySelector('.part-row')?.scrollIntoView({ block: 'nearest' });
   };
   const mark = h('span', { class: 'free-choice' }, '!');
   mark.setAttribute('aria-hidden', 'true'); // The title says it.

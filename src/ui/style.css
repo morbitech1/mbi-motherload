@@ -188,7 +188,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .parts { display: grid; gap: 4px; margin-top: 8px; }
 .part { padding: 5px 10px; background: var(--panel-raised); border-radius: 5px; }
 .part.open { box-shadow: inset 4px 0 0 var(--cream); }
-.part-row { display: grid; grid-template: 'face name augment buy' 'face effect augment buy' / 72px minmax(0, 1fr) 56px 108px; align-items: center; gap: 0 12px; }
+.part-row { display: grid; grid-template: 'face name augment buy' 'face effect augment buy' / 72px minmax(0, 1fr) 56px 108px; align-items: center; gap: 0 12px; scroll-margin-top: 8px; }
 .part-face { grid-area: face; display: flex; align-items: center; gap: 10px; }
 .part-tier { flex: 1; font-size: 20px; line-height: 1; text-align: center; }
 .part-tier small { margin-bottom: 2px; line-height: 1; }
