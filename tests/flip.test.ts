@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import readme from '../README.md?raw';
-import { BURN, FLIP, FUSE_SECONDS, RIG, SLAM, TOWN_RESERVE, WORLD } from '../src/config';
+import { BURN, FLIP, FUSE_FALL, FUSE_SECONDS, RIG, SLAM, TOWN_RESERVE, WORLD } from '../src/config';
 import { hasMove, MOVES } from '../src/data/moves';
 import { bossKind } from '../src/data/bosses';
 import { CEILING, FLOOR } from '../src/sim/arena';
@@ -839,6 +839,20 @@ describe('a charge', () => {
     // A square of three, and one more tile straight into the ground that it lies on.
     expect(openIn(g, ROW - 10, ROW - 5)).toEqual([ROW - 8, ROW - 7, ROW - 6, ROW - 5]);
     expect(openIn(g, ROW - 10, ROW - 5, COLUMN + 1)).toEqual([ROW - 7, ROW - 6, ROW - 5]);
+  });
+
+  it('goes off in the air under a high ceiling, as far up as it falls down otherwise', () => {
+    const g = ready();
+    openUp(g, ROW - 20);
+    g.items.cap = 1;
+    press(g);
+    const { y } = g.rig;
+    useItem(g, 'cap');
+    const events = run(g, FUSE_SECONDS + 0.05);
+    const [blast] = events.flatMap((e) => (e.kind === 'explosion' ? [e.y] : []));
+    expect(blast).toBeCloseTo(y - FUSE_FALL, 1);
+    expect(g.charges).toEqual([]);
+    expect(openIn(g, ROW - 22, ROW - 19)).toEqual([ROW - 20, ROW - 19]);
   });
 
   it('that lies on the ground stays there when gravity turns over, on the floor and on the ceiling', () => {

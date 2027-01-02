@@ -200,7 +200,8 @@ export function choirBlast(g: Game, c: Choir, x: number, y: number, radius: numb
   if (down) {
     const { left, right, top } = bellBody(down);
     return {
-      top,
+      // One that drops counts as in the floor already. Otherwise a charge could go off beside it up here, set from where nothing hits the driver.
+      top: CHOIR.stuckY - CHOIR.height,
       strike: () => {
         g.events.push({ kind: 'bossHurt', x: clamp(x, left, right), y: top });
         hurtBell(g, c, down, damage * CHOIR.blastShare);

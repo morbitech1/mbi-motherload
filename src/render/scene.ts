@@ -359,7 +359,7 @@ export class Scene {
     ctx.restore();
   }
 
-  /** A charge can fall far away from the lamp, so it shows wherever its cell has light, like the open shaft under the rig. */
+  /** A charge can be out of the light of the lamp, for example once the rig flies off. So it shows wherever its cell has light, like the open shaft under the rig. */
   private drawCharges(g: Game, time: number): void {
     const { ctx } = this;
     for (const c of g.charges) {

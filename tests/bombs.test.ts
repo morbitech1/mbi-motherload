@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RIG, WORLD } from '../src/config';
+import { FUSE_FALL, FUSE_SECONDS, RIG, WORLD } from '../src/config';
 import { SHELF_ROWS } from '../src/data/rocks';
 import { CEILING, FLOOR } from '../src/sim/arena';
 import { step, useItem } from '../src/sim/game';
@@ -63,13 +63,13 @@ describe('a charge in the air', () => {
     const charge = drop(g, 10.5, 50.5);
     g.rig.hull = 1e6;
     let far = 0;
-    for (let t = 0; t < 2.5; t += DT) {
+    while (g.charges.length > 0) {
       step(g, NO_INPUT, DT);
       expect(charge.y).toBeCloseTo(g.rig.y, 9);
       expect(charge.x).toBe(10.5);
       far = Math.max(far, charge.y - 50.5);
     }
-    expect(far).toBeGreaterThan(20);
+    expect(far).toBeGreaterThan(3);
   });
 
   it.each([['flies off', { up: true, right: true }], ['falls', { right: true }]])('starts to fall from rest, also when the rig %s', (_, input) => {
@@ -122,7 +122,7 @@ describe('a charge in the air', () => {
     const g = plainGame();
     putInCell(g, 10, 50);
     run(g, 0.1, { down: true });
-    while (g.rig.action.kind === 'digging' && g.rig.action.elapsed < 0.6 * g.rig.action.duration) step(g, NO_INPUT, DT);
+    while (g.rig.action.kind === 'digging' && g.rig.action.elapsed < 0.8 * g.rig.action.duration) step(g, NO_INPUT, DT);
     g.items.cap = 1;
     const { y } = g.rig;
     expect(Math.floor(y)).toBe(51);
@@ -156,25 +156,39 @@ describe('the fuse of a charge', () => {
     expect(blasts(events)).toEqual([{ x: 10.5, y: on(53) }]);
   });
 
-  it('waits for the ground in a deep shaft, and clears the bottom of it', () => {
+  it('takes 0.7 seconds in the air too, so in a deep shaft it goes off about three and a half tiles down', () => {
     const g = plainGame();
     digShaft(g, 10, 50, 89);
     drop(g, 10.5, 50.5);
     const { events, seconds } = watch(g, 20);
-    expect(seconds).toBeGreaterThan(3);
-    expect(blasts(events)).toEqual([{ x: 10.5, y: on(90) }]);
-    for (const [x, y] of [[9, 88], [11, 90], [10, 91]] as const) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.empty);
-    for (const [x, y] of [[9, 50], [11, 51], [9, 91], [10, 92]] as const) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.soil);
+    expect(seconds).toBeCloseTo(FUSE_SECONDS, 1);
+    expect(FUSE_FALL).toBeCloseTo(3.43, 2);
+    const [blast, ...more] = blasts(events);
+    expect(more).toEqual([]);
+    expect(blast?.x).toBe(10.5);
+    expect(blast?.y).toBeCloseTo(50.5 + FUSE_FALL, 1);
+    // It clears the walls around it, and the bottom of the shaft stays as it is.
+    for (const [x, y] of [[9, 52], [11, 52], [9, 54], [11, 54]] as const) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.empty);
+    for (const [x, y] of [[9, 51], [11, 51], [9, 55], [11, 55], [10, 90]] as const) expect(getCell(g.world, x, y), `${x}, ${y}`).toBe(CELL.soil);
   });
 
-  it('is short enough that no charge stays forever, wherever it falls', () => {
+  it.each([[3.3, true], [3.6, false]])('reaches ground %d tiles below the charge: %s', (rows, lands) => {
+    const g = plainGame();
+    digShaft(g, 10, 50, 59);
+    drop(g, 10.5, on(60) - rows);
+    const [blast] = blasts(watch(g, 3).events);
+    expect(blast?.y === on(60)).toBe(lands);
+  });
+
+  it('takes 0.7 seconds wherever the charge falls', () => {
     for (let x = 0; x < WORLD.width; x++) {
       const g = plainGame();
       digShaft(g, x, 0, WORLD.soilRows - 1);
       const at = Math.min(WORLD.width - RIG.halfWidth, Math.max(RIG.halfWidth, x + 0.9));
       drop(g, at, 0.3);
-      const { events } = watch(g, 45);
+      const { events, seconds } = watch(g, 45);
       expect(g.charges, `column ${x}`).toEqual([]);
+      expect(seconds, `column ${x}`).toBeCloseTo(FUSE_SECONDS, 1);
       expect(blasts(events)).toHaveLength(1);
     }
   });
@@ -185,22 +199,31 @@ describe('a charge from above', () => {
     const g = plainGame();
     digShaft(g, 8, 54, 59, 5);
     for (let x = 0; x < g.world.width; x++) for (let dy = 0; dy < SHELF_ROWS; dy++) setCell(g.world, x, 60 + dy, rockCell(1));
-    drop(g, 10.5, 55.5);
+    drop(g, 10.5, 56.5);
     watch(g, 3);
     for (let dy = 0; dy < SHELF_ROWS; dy++) expect(getCell(g.world, 10, 60 + dy)).toBe(CELL.empty);
   });
 
-  it('falls into the hole of the one before it, so several go deeper than one', () => {
-    const depth = (count: number): number => {
-      const g = plainGame();
-      putInCell(g, 10, 50);
-      for (let i = 0; i < count; i++) drop(g, 10.5, on(51));
-      watch(g, 9);
-      let row = 51;
-      while (getCell(g.world, 10, row) === CELL.empty) row += 1;
-      return row - 51;
-    };
-    expect([1, 2, 3].map(depth)).toEqual([2, 4, 6]);
+  /** How many rows are open below a rig that sets so many charges in one place, each one after the blast of the last, or all at once. */
+  const depth = (count: number, atOnce: boolean): number => {
+    const g = plainGame();
+    putInCell(g, 10, 50);
+    for (let i = 0; i < count; i++) {
+      drop(g, 10.5, on(51));
+      if (!atOnce) watch(g, 9);
+    }
+    watch(g, 9);
+    let row = 51;
+    while (getCell(g.world, 10, row) === CELL.empty) row += 1;
+    return row - 51;
+  };
+
+  it('falls into the hole of the one before it, so several go deeper than one, until the hole is too deep for the fuse', () => {
+    expect([1, 2, 3, 4, 5].map((count) => depth(count, false))).toEqual([2, 4, 6, 6, 6]);
+  });
+
+  it('goes off together with one that was set at the same time, so the two go no deeper than one', () => {
+    expect([1, 2, 3].map((count) => depth(count, true))).toEqual([2, 2, 2]);
   });
 
   it('stops at the floor of an outpost and leaves it whole', () => {
@@ -208,7 +231,7 @@ describe('a charge from above', () => {
     digShaft(g, 10, 40, 60);
     setCell(g.world, 10, 61, CELL.foundation);
     g.outposts.push({ x: 10, row: 60 });
-    drop(g, 10.5, 41, 'breach');
+    drop(g, 10.5, 58, 'breach');
     expect(blasts(watch(g, 9).events)).toEqual([{ x: 10.5, y: on(61) }]);
     expect(getCell(g.world, 10, 61)).toBe(CELL.foundation);
   });
@@ -229,7 +252,7 @@ describe('a charge in the fight with the Keeper', () => {
   // How far the drawn shell is below the top of the back, and past its side the floor.
   it.each([[0, 0], [1, 0.16], [-1.76, 0.6], [2, 0.91], [2.14, 1.2], [2.35, 2 * KEEPER.halfHeight]])('lands on its shell from above, %d tiles from the middle, and breaks into it', (side, lower) => {
     const g = withKeeper();
-    const charge = drop(g, keeperOf(g).x + side, on(backOf(g)) - 2, 'breach');
+    const charge = drop(g, keeperOf(g).x + side, on(backOf(g)) - 0.2, 'breach');
     keeperOf(g).attack = { kind: 'spines', left: 1e6 };
     const { events } = watch(g, 3);
     const [blast] = blasts(events);
@@ -244,6 +267,8 @@ describe('a charge in the fight with the Keeper', () => {
     k.attack = { kind: 'spines', left: 1e6 };
     const charge = drop(g, k.x, backOf(g) - RIG.halfHeight);
     Object.assign(g.rig, { x: 3 });
+    // Long enough for the jump and the fall after it.
+    charge.fuse = 1.5;
     watch(g, 0.1);
     expect(charge.y).toBe(on(backOf(g)));
     const before = charge.y;
@@ -256,20 +281,22 @@ describe('a charge in the fight with the Keeper', () => {
   });
 
   it.each([
-    ['close above it', 3.2, true], ['so far above it that the fall takes longer than the fuse', 3.7, false],
-    ['right under the ceiling', 10, false], ['the shaft, where the Keeper cannot hit back', 13, false],
-  ])('counts from %s: %d rows, %s', (_, rows, counts) => {
+    ['close above it', 3.2, 'hurts'], ['so far above it that it goes off in the air', 3.7, 'seen'], ['just in reach of the blast', 6, 'seen'],
+    ['out of reach of the blast', 6.3, 'misses'], ['right under the ceiling', 10, 'misses'], ['the shaft, where the Keeper cannot hit back', 13, 'misses'],
+  ])('from %s, %d rows: %s', (_, rows, what) => {
     const g = withKeeper();
     const k = keeperOf(g);
     k.attack = { kind: 'spines', left: 1e6 };
     digShaft(g, 19, CEILING - 8, CEILING - 1, 2);
     drop(g, k.x, on(backOf(g)) - rows, 'breach');
     const { events } = watch(g, 3);
-    expect(blasts(events)).toEqual([{ x: k.x, y: on(backOf(g)) }]);
-    expect(k.hp).toBe(KEEPER.maxHp - (counts ? 140 : 0));
-    expect(events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
+    expect(blasts(events)).toHaveLength(1);
+    expect(blasts(events)[0]?.y).toBeCloseTo(on(backOf(g)) - Math.max(0, rows - FUSE_FALL), 1);
+    expect(k.hp).toBe(KEEPER.maxHp - (what === 'hurts' ? 140 : 0));
+    expect(events.filter((e) => e.kind === 'blastSeen')).toHaveLength(what === 'seen' ? 1 : 0);
     // It braces for as long as after a blast that hurt it.
-    expect(k.braced).toBeGreaterThan(2.9);
+    if (what === 'misses') expect(k.braced).toBe(0);
+    else expect(k.braced).toBeGreaterThan(2.9);
   });
 
   it.each([[3.2, true], [3.7, false]])('counts from where the Keeper is in its jump when it is set there, %d rows above it: %s', (rows, counts) => {
@@ -283,20 +310,21 @@ describe('a charge in the fight with the Keeper', () => {
     expect(events.filter((e) => e.kind === 'blastSeen')).toHaveLength(counts ? 0 : 1);
   });
 
-  it('gives it no time to brace when it falls for longer in the shaft above, or before the fight', () => {
+  it('gives it no time to brace when it goes off in the shaft above, or before the fight', () => {
     const g = withKeeper();
     digShaft(g, 10, CEILING - 10, CEILING - 4);
     drop(g, 10.5, CEILING - 9.5);
-    expect(blasts(watch(g, 3).events)).toEqual([{ x: 10.5, y: on(CEILING - 3) }]);
+    expect(blasts(watch(g, 3).events)).toHaveLength(1);
     expect(g.boss.braced).toBe(0);
     const early = plainGame();
     digShaft(early, 10, CEILING - 10, CEILING - 1);
-    drop(early, 10.5, CEILING - 5);
-    expect(blasts(watch(early, 5).events)).toEqual([{ x: 10.5, y: on(FLOOR) }]);
+    drop(early, 10.5, CEILING - 2);
+    const [blast] = blasts(watch(early, 5).events);
+    expect(blast?.y).toBeGreaterThan(CEILING + 1);
     expect(early.boss).toMatchObject({ mode: 'asleep', braced: 0 });
   });
 
-  it.each([['before the charge lands', 3, 0.3], ['from under the charge', 0, 0.6]])('still counts when the Keeper steps away %s, and it falls to the floor', (_, rows, seconds) => {
+  it.each([['before the charge lands', 3, 0.3], ['from under the charge', 0, 0.6]])('still counts when the Keeper steps away %s, and it goes off in the air', (_, rows, seconds) => {
     const g = withKeeper();
     const k = keeperOf(g);
     k.attack = { kind: 'spines', left: 1e6 };
@@ -305,7 +333,7 @@ describe('a charge in the fight with the Keeper', () => {
     watch(g, seconds);
     k.x += KEEPER.halfWidth + 1;
     const { events } = watch(g, 3);
-    expect(blasts(events)[0]?.y).toBe(on(FLOOR));
+    expect(blasts(events)[0]?.y).toBeLessThan(on(FLOOR) - 1);
     expect(k.hp).toBe(KEEPER.maxHp - 140);
     expect(events.map((e) => e.kind)).not.toContain('blastSeen');
   });
@@ -316,7 +344,7 @@ describe('a charge in the fight with the Keeper', () => {
     k.attack = { kind: 'spines', left: 1e6 };
     drop(g, k.x + 8, CEILING + 1, 'breach');
     const { events } = watch(g, 3);
-    expect(blasts(events)).toEqual([{ x: k.x + 8, y: on(FLOOR) }]);
+    expect(blasts(events)).toHaveLength(1);
     expect(events.map((e) => e.kind)).not.toContain('blastSeen');
     expect(k).toMatchObject({ hp: KEEPER.maxHp, braced: 0 });
   });
@@ -324,7 +352,7 @@ describe('a charge in the fight with the Keeper', () => {
   it.each([['its back', 0], ['far too high above it', 9]])('falls and goes off after a win too, and nothing else happens: from %s', (_, rows) => {
     const g = withKeeper();
     const k = keeperOf(g);
-    const charge = drop(g, k.x, on(backOf(g)) - rows);
+    drop(g, k.x, on(backOf(g)) - rows);
     Object.assign(g.rig, { x: 3 });
     watch(g, 0.1);
     hurtKeeper(g, 1e6);
@@ -332,7 +360,6 @@ describe('a charge in the fight with the Keeper', () => {
     g.events.length = 0;
     const { hull } = g.rig;
     const { events } = watch(g, 3);
-    expect(charge.y).toBe(on(FLOOR));
     // No label either, because each one needs an event of its own.
     expect(events.map((e) => e.kind)).toEqual(['explosion']);
     expect(g.rig.hull).toBe(hull);

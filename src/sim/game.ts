@@ -89,14 +89,14 @@ export function heardRadio(g: Game, { id }: RadioMessage): void {
 
 // ---- Charges and tremors ----------------------------------------------------
 
-/** Clears a square, and one more tile straight into the ground it lies on, so the smallest charge gets through a whole shelf. */
+/** Clears a square, and one more tile straight the way it falls, so the smallest charge gets through a whole shelf that it lies on. */
 function explode(g: Game, charge: Charge): void {
   const { x, y, radius, bossDamage, maxRock, seenBelow } = charge;
   const pull = pullOn(g, charge);
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let held: Rock | null = null;
-  // The rows go by the fall, from the one behind the charge to the last one in the ground.
+  // The rows go by the fall, from the one behind the charge to the last one ahead of it.
   for (let i = -radius; i <= radius + 1; i++) {
     const ty = cy + pull * i;
     const reach = i > radius ? 0 : radius;
@@ -138,8 +138,10 @@ function dropCharge(g: Game, charge: Charge, dt: number): boolean {
 
 function stepCharges(g: Game, dt: number): void {
   for (const charge of [...g.charges]) {
-    if (!isBossBait(g, charge)) charge.fuse = Math.max(0, charge.fuse - dt);
-    if (!dropCharge(g, charge, dt) || charge.fuse > 0) continue;
+    const isLying = dropCharge(g, charge, dt);
+    // In the air, nothing holds the fuse up.
+    if (!isLying || !isBossBait(g, charge)) charge.fuse = Math.max(0, charge.fuse - dt);
+    if (charge.fuse > 0) continue;
     g.charges.splice(g.charges.indexOf(charge), 1);
     explode(g, charge);
   }
