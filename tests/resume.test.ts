@@ -205,18 +205,21 @@ describe('a reload at any moment', () => {
     }
   });
 
-  it.each([['before its fuse is over', 0.3], ['with only the ground to wait for', 1.5]])('keeps a charge falling, %s', (_, seconds) => {
+  it('keeps a charge falling, and it goes off in the air at the same moment', () => {
     const g = plainGame();
     for (let y = 50; y < 90; y++) for (const x of [10, 11]) setCell(g.world, x, y, CELL.empty);
     Object.assign(g.rig, { x: 10.5, y: 50.5, grounded: false, hull: 1e6 });
     g.items.breach = 1;
     useItem(g, 'breach');
-    run(g, seconds);
+    run(g, 0.3);
     expect(g.charges[0]?.vy).toBeGreaterThan(3);
-    const [, copy] = bothWays(g, 0.5);
+    const [, copy] = bothWays(g, 0.3);
     expect(copy.charges).toEqual(g.charges);
     expect(copy.charges[0]?.y).toBeGreaterThan(52);
-    for (const after of bothWays(g, 5)) expect(getCell(after.world, 12, 91)).toBe(CELL.empty);
+    for (const after of bothWays(g, 0.15)) {
+      expect(after.charges).toEqual([]);
+      expect([getCell(after.world, 12, 55), getCell(after.world, 12, 56)]).toEqual([CELL.empty, CELL.soil]);
+    }
   });
 
   it('knows from how high a charge was set, and an older save does not', () => {
@@ -240,7 +243,15 @@ describe('a reload at any moment', () => {
     expect(copy.rig.y).toBe(50.5);
     expect(copy.charges[0]).toMatchObject({ y: 50.5, vy: 0 });
     run(copy, 3);
-    expect(getCell(copy.world, 10, 61)).toBe(CELL.empty);
+    expect([getCell(copy.world, 11, 54), getCell(copy.world, 10, 60)]).toEqual([CELL.empty, CELL.soil]);
+  });
+
+  it('lets a charge go off at once that had only the ground to wait for in an older save', () => {
+    const copy = reload(plainGame(), (data) => { data['charges'] = [{ x: 10.5, y: 40.5, vy: 9, radius: 1, bossDamage: 50, maxRock: 1, fuse: 0, on: null, seenBelow: 30 }]; });
+    for (let y = 35; y < 60; y++) setCell(copy.world, 10, y, CELL.empty);
+    const [blast] = run(copy, 2 * DT).flatMap((e) => (e.kind === 'explosion' ? [e.y] : []));
+    expect(blast).toBeCloseTo(40.5, 0);
+    expect(copy.charges).toEqual([]);
   });
 
   it.each([['far above it', { x: 9, y: -1e9 }], ['beside it', { x: 90, y: 1 }], ['below it', { x: 9, y: 1e9 }], ['with an odd speed', { x: 9, y: -3, vy: -1e9 }], ['with an endless fuse', { x: 9, y: -3, fuse: 1e9 }]])('gets rid of a charge that a save puts outside the world, %s', (_, odd) => {
