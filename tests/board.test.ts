@@ -9,7 +9,7 @@ import { acceptJob, jobProgress, opensAtMeters, type Job, type OrePlace } from '
 import { createGame, type Game } from '../src/sim/state';
 import { formatCash, formatMeters } from '../src/util';
 import { finishGear, finishJob, putInCell } from './helpers';
-import { begin, button, css, currentGame, menuTitle, mouseClick, play, reload, tap } from './page';
+import { begin, button, css, currentGame, fitWindow, menuTitle, mouseClick, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -168,6 +168,15 @@ describe('the button that collects everything', () => {
     button('gear-bay').click();
     expect(shown()).toEqual(['Collect all', '$0']);
     expect(button('collect-all').disabled).toBe(true);
+  });
+
+  // With more cash, the text before the button gets longer. In a narrow window, that must not push the button to another line.
+  it.each([[320, true], [500, true], [590, true], [639, true], [640, false], [1366, false]])('has a line of its own in a narrow window, whatever the cash: %i px', (width, isAlone) => {
+    fitWindow(width, 800);
+    open('jobs');
+    const cash = document.querySelector('.shop-top > .balance');
+    if (!cash) throw new Error('no cash');
+    expect(getComputedStyle(cash).flexBasis === '100%').toBe(isAlone);
   });
 
   it('saves the pay at once, so it is there after the page reloads', () => {

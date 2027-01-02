@@ -179,10 +179,12 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .tier button { min-width: 104px; }
 .grow { flex: 1; min-width: 0; }
 
-/* The cash and the main button of a shop, side by side where both fit. */
+/* The cash and the main button of a shop, side by side where both fit with any amount of cash. */
 .shop-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
 .shop-top .balance { margin: 0; }
 #screen .shop-top button { flex: 1 1 300px; width: auto; margin: 0; }
+/* Otherwise a sale or a purchase could move the button to another line, and everything below it. */
+@media (max-width: 639px) { .shop-top .balance { flex-basis: 100%; } }
 
 /* The Works has a row for each part. The details of one part open below its row.
    Its top edge stays in place meanwhile, so the button under the pointer does too. */
