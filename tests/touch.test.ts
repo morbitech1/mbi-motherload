@@ -6,7 +6,8 @@ import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { ORES } from '../src/data/ores';
 import { OUTPOST } from '../src/data/outposts';
-import { PART_IDS } from '../src/data/parts';
+import { BOARD } from '../src/data/jobs';
+import { PART_IDS, PARTS } from '../src/data/parts';
 import { BOSS_KINDS } from '../src/data/bosses';
 import { radioFor } from '../src/data/radio';
 import { Scene } from '../src/render/scene';
@@ -17,7 +18,7 @@ import { CELL, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, panelsOnScreen, usesTouch } from '../src/ui/touch';
-import { finishGear, finishJob, listenerOf, plainGame, putInCell } from './helpers';
+import { deliveryJob, finishJob, galleryJob, gearJob, listenerOf, plainGame, putInCell, setJobs, surveyJob } from './helpers';
 import { begin, button, css, down, fitWindow, holdPhone, menuTitle, play, tap, up } from './page';
 
 let game: Game;
@@ -999,11 +1000,10 @@ describe('the places of the controls', () => {
   /** Takes three jobs with the longest texts. */
   function takeJobs(): void {
     const names = ORES.map((ore, i) => ({ i, length: ore.name.length })).sort((a, b) => b.length - a.length).map(({ i }) => i);
-    const base = { pay: 976_000, accepted: true };
-    game.jobs.splice(0, game.jobs.length,
-      { ...base, kind: 'delivery', ore: names[0] ?? 0, units: 10, second: { ore: names[1] ?? 0, units: 6 }, place: { fromRow: 518, side: 'right', found: [0, 0] } },
-      { ...base, kind: 'survey', markers: [{ x: 0, row: 500, reached: false }] },
-      { ...base, kind: 'gallery', fromRow: 500, tiles: 39, dug: 20, width: 32, columns: Array.from({ length: 20 }, (_, x) => x) });
+    const pay = 976_000;
+    setJobs(game,
+      deliveryJob({ pay, ore: names[0] ?? 0, units: 10, second: { ore: names[1] ?? 0, units: 6 }, place: { fromRow: 518, side: 'right' } }),
+      surveyJob([[0, 500]], { pay }), galleryJob(500, { pay, tiles: 39, dug: 20, width: 32, columns: Array.from({ length: 20 }, (_, x) => x) }));
   }
 
   /** The width of an average letter, as a share of the font size. In a browser, the texts here take 0.46 to 0.48. */
@@ -1156,7 +1156,7 @@ describe('the places of the controls', () => {
     if (delivery?.kind !== 'delivery' || !delivery.second || !delivery.place) throw new Error('no delivery');
     game.cargo[delivery.ore] = 10;
     game.cargo[delivery.second.ore] = 5;
-    delivery.place.found.splice(0, 2, 10, 5);
+    delivery.found.splice(0, 2, 10, 5);
     play(0.1);
     expect(lines()[0]).toBe('10/10 Cobalt thread, 5/6 Dusk quartz ');
     putInCell(game, 20, 30);
@@ -1167,8 +1167,7 @@ describe('the places of the controls', () => {
     play(0.1);
     expect(lines()[0]).toBe('9/10 and 5/6 right side, 2,590 m+');
     fits();
-    const { second: _, ...one } = delivery;
-    game.jobs[0] = { ...one, units: 12, place: { fromRow: 0, side: 'right', found: [10, 0] } };
+    game.jobs[0] = { ...delivery, second: null, units: 12, place: { fromRow: 0, side: 'right' } };
     play(0.1);
     expect(lines()[0]).toBe('9/12 Cobalt thread right side');
     game.jobs[0] = delivery;
@@ -1177,49 +1176,20 @@ describe('the places of the controls', () => {
     expect(lines()[0]).toBe('Delivery Collect $976,000');
   });
 
-  describe('of a phone, with jobs for the equipment', () => {
+  it('give a job for the equipment its short line too', () => {
     const lines = (): string[] => [...document.querySelectorAll('.job')].map((job) => [...job.children].map((part) => part.textContent).join(' '));
-    const TAKEN = ['Delivery right side, 2,590 m+', 'Survey 0/1 markers', 'Gallery 20/39 tiles, 20/32 columns'];
-
-    it('say that one is done, below the jobs you took', () => {
-      finishGear(game, 'tank');
+    for (let tier = 1; tier <= BOARD.tiers; tier++) for (const id of PART_IDS) {
+      game.jobTier = tier;
+      setJobs(game, gearJob(id, { pay: 976_000 }));
       play(0.1);
-      expect(lines()).toEqual(['Fuel tank job Collect $80']);
-      takeJobs();
-      for (const id of PART_IDS) {
-        game.gear[id].step = 5;
-        finishGear(game, id);
-      }
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).toContain(`${PARTS[id].label} job `);
+      // A phone of 640 pixels has 234 for a line, and a letter takes 6.4 of them.
+      expect(lines()[0]?.length, lines()[0]).toBeLessThanOrEqual(36);
+      setJobs(game, gearJob(id, { pay: 976_000, ready: true }));
       play(0.1);
-      expect(lines()).toEqual([...TAKEN, '7 equipment jobs Collect $880,000']);
-      for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
-    });
-
-    it('say which one only needs the way home, and never drop a job you took for it', () => {
-      const home = 'Fuel tank job Get home to finish it';
-      putInCell(game, 20, 15);
-      play(0.1);
-      expect(lines()).toEqual([home]);
-      takeJobs();
-      play(0.1);
-      expect(lines()).toEqual([...TAKEN, home]);
-      // There is no fifth line. Pay that waits in town can wait for its line too.
-      game.gear.hull.step = 5;
-      finishGear(game, 'hull');
-      play(0.1);
-      expect(lines()).toEqual([...TAKEN, home]);
-      game.jobs.splice(1, 1);
-      play(0.1);
-      expect(lines()).toEqual([TAKEN[0], TAKEN[2], home, 'Hull job Collect $150,000']);
-      takeJobs();
-      for (const job of game.jobs) finishJob(game, job);
-      play(0.1);
-      expect(lines()).toHaveLength(4);
-      expect(lines().filter((line) => line.includes('Collect'))).toHaveLength(3);
-      // The ore for the delivery is also a load for the engine.
-      expect(lines()[3]).toBe('2 equipment jobs Get home to finish');
-      for (const line of lines()) expect(line.length).toBeLessThanOrEqual(36);
-    });
+      expect(lines()).toEqual([`${PARTS[id].label} job Collect $976,000`]);
+    }
   });
 
   /** Every boss for the first time, and again. */
@@ -1341,9 +1311,8 @@ describe('the places of the controls', () => {
   it.each((['sideways', 'upright'] as const).flatMap((way) => ['right', 'left'].flatMap((side) => ['joypad', 'small joypad'].map((control) => [way, control, side] as const))))(
     'keep the middle clear and never cover the rig or each other, held %s with the %s on the %s', (way, control, side) => {
       takeJobs();
-      finishGear(game, 'tank');
       play(0.1);
-      expect(jobRows()).toBe(4);
+      expect(jobRows()).toBe(3);
       game.echoes = 123;
       refuseOutpost();
       offerLongestName();

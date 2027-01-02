@@ -6,6 +6,8 @@ export const WORLD = {
   /** Height of the open chamber under the last soil row. */
   chamberRows: 14,
   metersPerRow: 5,
+  /** No magma is higher up than this row. */
+  magmaRow: 205,
   /** Center of the landing pad, where the rig starts and returns to. */
   spawnX: 19.5,
   padWidth: 3,

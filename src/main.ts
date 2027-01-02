@@ -18,7 +18,7 @@ import { askCut } from './sim/cut';
 import { respawn } from './sim/departure';
 import { askFlip } from './sim/flip';
 import { heardRadio, newsInFight, resumeRadio, startRadio, step, useItem } from './sim/game';
-import { openGearJobs } from './sim/gear';
+import { describeJob, describeProgress, isJobReady, takenJobs } from './sim/jobs';
 import { FuelWatch, type FuelNews } from './sim/home';
 import { metBosses, noteMeeting, type Met } from './sim/met';
 import { gateAt, outpostMeters, outpostSide, travel, type Gate, type Outpost } from './sim/outposts';
@@ -657,7 +657,7 @@ function showPause(): void {
       feedbackButton('Pause menu.', showPause),
       h('button', { class: 'wide', key: 'scuttle', onClick: confirmScuttle }, h('span', {}, 'Scuttle the rig'),
         h('span', { class: 'dim' }, keptEchoes(game) > 0 ? `Ends the run, keeps ${formatEchoes(keptEchoes(game))}` : 'Ends the run')),
-      ...gearGoals(),
+      ...jobGoals(),
     ],
   }));
 }
@@ -676,13 +676,17 @@ function showPracticePause(p: Practice): void {
   }));
 }
 
-/** Below ground nothing else shows how the equipment jobs go. They come last, so every button keeps its place. */
-function gearGoals(): readonly HTMLElement[] {
-  const open = openGearJobs(game);
-  if (open.length === 0) return [];
+/** Below ground nothing else says all that a job asks for. They come last, so every button keeps its place. */
+function jobGoals(): readonly HTMLElement[] {
+  const jobs = takenJobs(game);
+  if (jobs.length === 0) return [];
   return [
-    h('h3', {}, 'Jobs for your equipment'),
-    h('div', { class: 'goals' }, ...open.map(({ title, progress }) => h('div', {}, h('span', {}, title), h('span', { class: 'dim' }, progress)))),
+    h('h3', {}, 'Your jobs'),
+    h('div', { class: 'goals' }, ...jobs.map((job) => {
+      const { title, detail } = describeJob(game, job);
+      const progress = isJobReady(game, job) ? 'Done. Collect your pay at the job board.' : describeProgress(game, job);
+      return h('div', {}, h('span', {}, title), h('span', { class: 'dim' }, progress), h('small', {}, detail));
+    })),
   ];
 }
 

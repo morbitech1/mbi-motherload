@@ -5,6 +5,7 @@ import { BOSS_KINDS } from '../src/data/bosses';
 import { ECHO } from '../src/data/echoes';
 import { ITEMS } from '../src/data/items';
 import { ORES, RELICS } from '../src/data/ores';
+import type { PartId } from '../src/data/parts';
 import { NO_PERKS, PERK_IDS, PERKS, perkValue } from '../src/data/perks';
 import { ROCKS } from '../src/data/rocks';
 import { BRACE_SECONDS, FLOOR } from '../src/sim/arena';
@@ -21,7 +22,7 @@ import { slam } from '../src/sim/slam';
 import { createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
+import { bossAt, deliveryJob, DT, galleryJob, gearJob, keeperOf, plainGame, putInCell, run, until } from './helpers';
 
 /** The shaft that the rig falls down, and the row of its floor. */
 const COLUMN = 10;
@@ -62,6 +63,8 @@ function depth(g: Game): number {
   return rows;
 }
 /** The gallery on the board. */
+const gearCount = (g: Game, part: PartId): number | undefined => g.jobs.flatMap((job) => (job.kind === 'gear' && job.part === part ? [job.count] : []))[0];
+
 function galleryOf(g: Game): Extract<Job, { kind: 'gallery' }> {
   const job = g.jobs.find((j) => j.kind === 'gallery');
   if (job?.kind !== 'gallery') throw new Error('no gallery');
@@ -326,21 +329,20 @@ describe('a slam', () => {
   });
 
   it.each<[string, number, (g: Game) => number | undefined]>([
-    ['the tiles of a trip', CELL.soil, (g) => g.trip.tiles],
     ['all tiles dug', CELL.soil, (g) => g.stats.tilesDug],
-    ['the ore of a trip', oreCell(2), (g) => g.trip.mined[2]],
-    ['the magma of a trip', CELL.magma, (g) => g.trip.heat],
-    ['the rock cut', rockCell(0), (g) => g.rocksCut[0]],
+    ['a job for the shield', CELL.magma, (g) => gearCount(g, 'cooling')],
+    ['a job for the drill', rockCell(0), (g) => gearCount(g, 'drill')],
     ['the tiles of a gallery', CELL.soil, (g) => galleryOf(g).dug],
     ['the width of a gallery', CELL.soil, (g) => galleryOf(g).columns.length],
-    ['the ore of a delivery', oreCell(2), (g) => g.jobs.flatMap((job) => (job.kind === 'delivery' ? job.place?.found ?? [] : []))[0]],
+    ['the ore of a delivery', oreCell(2), (g) => g.jobs.flatMap((job) => (job.kind === 'delivery' ? job.found : []))[0]],
   ])('does not count for %s. The drill does', (_, cell, count) => {
     const g = (drill: number): Game => {
       const game = above(12, 1, drill);
       game.jobs.splice(0, game.jobs.length,
-        { kind: 'gallery', fromRow: GROUND, tiles: 30, width: 20, dug: 0, columns: [], pay: 1, accepted: true },
-        { kind: 'delivery', ore: 2, units: 9, place: { fromRow: GROUND, side: null, found: [0] }, pay: 1, accepted: true },
+        galleryJob(GROUND, { tiles: 30, width: 20 }), deliveryJob({ ore: 2, units: 9, place: { fromRow: GROUND, side: null } }), gearJob('drill'), gearJob('cooling'),
       );
+      game.jobTier = 3;
+      game.upgrades.cooling = 5;
       layer(game, GROUND, cell);
       return game;
     };

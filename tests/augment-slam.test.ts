@@ -12,7 +12,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { baySize, damageTaken, maxFuel, maxHull, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, keeperOf, plainGame, run, until, withAugment } from './helpers';
+import { bossAt, deliveryJob, DT, gearJob, keeperOf, plainGame, run, setJobs, until, withAugment } from './helpers';
 
 /** The shaft that the rig falls down, and the row of its floor. */
 const [COLUMN, GROUND] = [10, 200];
@@ -178,9 +178,14 @@ describe('what Dead weight does with the ground', () => {
       layer(g, oreCell(1), 0);
       layer(g, rockCell(0), 2);
       layer(g, CELL.magma, 4);
+      const delivery = deliveryJob({ ore: 1 });
+      const [rock, shield] = [gearJob('drill'), gearJob('cooling')];
+      Object.assign(g, { jobTier: 3 });
+      g.upgrades.cooling = 5;
+      setJobs(g, delivery, rock, shield);
       fall(g);
       expect(depth(g)).toBe(5);
-      expect([g.stats.tilesDug, g.trip.tiles, g.trip.mined[1], g.rocksCut[0], g.trip.heat]).toEqual([1, 1, 1, 0, 0]);
+      expect([g.stats.tilesDug, delivery.found[0], rock.count, shield.count]).toEqual([1, 1, 0, 0]);
     }
   });
 

@@ -10,7 +10,7 @@ import { crystalAt, FREEZER_RULES, iceIn } from '../src/sim/augments/freezer';
 import { baySize, maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, oreValueAt, setCell } from '../src/sim/world';
-import { bossAt, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing } from './recorder';
 
 recordDrawing();
@@ -111,12 +111,14 @@ describe('the Freezer', () => {
   it('counts magma for the jobs that ask for it once the driver digs out its crystal, and gas for none', () => {
     const g = cold(5, [[1, 0], [2, 0, CELL.gas], [3, 0], [-1, 0]]);
     setCell(g.world, X + 4, Y, ICE);
+    g.upgrades.cooling = 5;
+    const shield = counterFor(g, 'cooling', 6);
     run(g, DT / 2);
-    expect([at(g, 1, 0), at(g, -1, 0), g.trip.heat]).toEqual([ICE, ICE, 0]);
+    expect([at(g, 1, 0), at(g, -1, 0), shield.count]).toEqual([ICE, ICE, 0]);
     const counts: number[] = [];
     for (let i = 1; i <= 4; i++) {
       until(g, () => g.stats.tilesDug === i, { right: true });
-      counts.push(g.trip.heat);
+      counts.push(shield.count);
     }
     expect(counts).toEqual([1, 1, 2, 2]);
     expect(g.cargo[crystalAt(Y)]).toBe(4);
@@ -124,7 +126,7 @@ describe('the Freezer', () => {
     g.cargo[0] = baySize(g);
     setCell(g.world, X + 5, Y, CELL.magma);
     until(g, () => g.stats.tilesDug === 5, { right: true });
-    expect([g.cargo[crystalAt(Y)], g.trip.heat]).toEqual([4, 3]);
+    expect([g.cargo[crystalAt(Y)], shield.count]).toEqual([4, 3]);
   });
 
   it('says once which tiles have frozen, and nothing where nothing is hot', () => {

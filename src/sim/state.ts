@@ -2,26 +2,25 @@ import { RIG, WORLD } from '../config';
 import { BOSS_KINDS, termsInTurn, type BossKind, type Terms } from '../data/bosses';
 import type { BetterEchoes } from '../data/echoes';
 import type { ItemId } from '../data/items';
-import type { JobKind } from '../data/jobs';
 import type { MoveId } from '../data/moves';
 import { ORES, RELICS } from '../data/ores';
 import { PARTS, type PartId } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
-import { ROCKS, type Rock } from '../data/rocks';
+import type { Rock } from '../data/rocks';
 import type { Relic } from '../data/ores';
 import { makeRng, pick, type Rng } from '../util';
 import { feltLoad, onHurt, onWreck, type AugmentEvent } from './augments';
 import { levelOf, type Augments } from './augments/level';
-import { NO_LOOK, refreshBoard, type Job } from './jobs';
+import { openBoard } from './board';
+import type { Job } from './jobs';
 import { inKit, NO_PERKS, perkValue, type PerkLevels } from '../data/perks';
-import { newGearLine, type GearLine } from './gear';
 import type { Outpost } from './outposts';
 import { createBoss, type Boss } from './boss';
 import type { AttackKind } from './keeper';
 import { fillChamber } from './listener';
 import { newPitch, type Pitch } from './pitch';
 import { look } from './sight';
-import { bandOf, newTrip, type Trip } from './trip';
+import type { Trip } from './trip';
 import type { Guard, Knock, Trick } from './understudy';
 import { generateWorld, type World } from './world';
 
@@ -306,18 +305,8 @@ export interface Game extends Terms {
   /** Unsold relics carried, indexed like RELICS. */
   readonly relics: number[];
   readonly charges: Charge[];
-  /** At most one job of each kind. */
+  /** Everything on the job board: the offers, and the jobs that the driver has taken or finished at this tier. */
   readonly jobs: Job[];
-  /** The level on the board, from 1. It is one more than `JOB_LEVEL.max` once every level is done. */
-  readonly jobLevels: Record<JobKind, number>;
-  /** The look of the last offer of each kind, so the next one can differ. See `lookOf`. */
-  readonly jobLooks: Record<JobKind, number>;
-  /** How good the job was that the driver dropped, see `share` of a job. No offer of its level beats that. 0 is no limit. */
-  readonly dropShares: Record<JobKind, number>;
-  /** The jobs for each part of the rig. */
-  readonly gear: Record<PartId, GearLine>;
-  /** Tiles of rock that the drill cut in this run, indexed like ROCKS. */
-  readonly rocksCut: number[];
   readonly outposts: Outpost[];
   /** The boss at the bottom and its strength, see `bossKind`. */
   readonly bossNumber: number;
@@ -343,16 +332,15 @@ export interface Game extends Terms {
   /** Drained by the UI after every frame. */
   readonly events: GameEvent[];
   status: Status;
-  /** The trip the rig is on, or the last one while it is in town. */
-  trip: Trip;
+  readonly trip: Trip;
   /** Where the run goes on if the rig is lost. Null while it stands in town. */
   departure: Departure | null;
   cash: number;
   /** Found in this run, and not cashed in yet. */
   echoes: number;
   deepestRow: number;
-  /** Value of stats.trips when the board last changed its offers. */
-  jobsTrip: number;
+  /** The tier of all jobs on the board, from 1. It is one more than `BOARD.tiers` once every tier is done. */
+  jobTier: number;
   tremorIn: number;
   tremorLeft: number;
   /** Only in a run from when a win did not end it: the boss has fallen, and the player has not seen the ending through yet. */
@@ -414,13 +402,6 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     relics: RELICS.map(() => 0),
     charges: [],
     jobs: [],
-    jobLevels: { delivery: 1, survey: 1, gallery: 1 },
-    jobLooks: { delivery: NO_LOOK, survey: NO_LOOK, gallery: NO_LOOK },
-    dropShares: { delivery: 0, survey: 0, gallery: 0 },
-    gear: {
-      drill: newGearLine(), hull: newGearLine(), engine: newGearLine(), tank: newGearLine(), cooling: newGearLine(), bay: newGearLine(), lamp: newGearLine(),
-    },
-    rocksCut: ROCKS.map(() => 0),
     outposts: [],
     bossNumber,
     bossKinds,
@@ -438,18 +419,18 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     rng: makeRng(seed ^ 0x5bd1e995),
     events: [],
     status: { kind: 'active' },
-    trip: newTrip(),
+    trip: { away: false },
     departure: null,
     cash: 20,
     echoes: 0,
     deepestRow: 0,
-    jobsTrip: 0,
+    jobTier: 1,
     tremorIn: 300,
     tremorLeft: 0,
     endingDue: false,
     playTime: 0,
   };
-  refreshBoard(g);
+  openBoard(g, 1);
   look(g); // The title screen shows the world before its first step.
   return g;
 }
@@ -482,8 +463,6 @@ export function damageRig(g: Game, amount: number, cause: WreckCause): void {
   if (g.status.kind !== 'active' || amount <= 0) return;
   const taken = damageTaken(g, amount);
   g.rig.hull = Math.max(0, g.rig.hull - taken);
-  const band = bandOf(rigRow(g));
-  g.trip.damage[band] = (g.trip.damage[band] ?? 0) + taken;
   g.events.push({ kind: 'hurt', amount: taken, cause });
   if (g.rig.hull <= 0) wreck(g, cause);
   if (g.rig.hull > 0) onHurt(g, { amount: taken, cause });

@@ -138,7 +138,7 @@ canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-acti
 #screen { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(12, 8, 18, 0.5); overflow: auto; }
 .menu { width: min(480px, 100%); max-height: calc(100vh - 40px - var(--top, 0px)); max-height: calc(100dvh - 40px - var(--top, 0px)); display: flex; flex-direction: column; background: var(--ink); border: 2px solid var(--line); border-radius: 8px; }
 .menu.large { width: min(660px, 100%); }
-.menu.job-board { width: min(1240px, 100%); }
+.menu.job-board { width: min(1000px, 100%); }
 .menu header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 0; }
 .menu h2 { margin: 0; font-size: 26px; font-weight: 600; }
 .menu h3 { margin: 18px 0 6px; font-size: 18px; font-weight: 600; }
@@ -208,39 +208,32 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .later-tiers > span { display: inline-block; }
 .augment small.now { color: var(--teal); }
 
-/* A job on the board. The hidden longest texts of its kind hold its place, so nothing moves when the job changes. */
-.offers { display: grid; gap: 6px; margin-top: 8px; }
+/* The six offers on the board. Three columns at most, and all of them as tall as the tallest. */
+.tier-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.menu .tier-head h3 { margin: 0; }
+.pips { display: flex; gap: 5px; }
+.pip { width: 12px; height: 12px; border: 2px solid var(--teal); border-radius: 50%; }
+.pip.done { background: var(--teal); }
+.offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); grid-auto-rows: 1fr; gap: 6px; margin-top: 8px; }
 .offer {
   display: grid; grid-template: 'top top' 'work work' 1fr 'progress button' / minmax(0, 1fr) 116px;
   gap: 2px 12px; padding: 8px 10px; background: var(--panel-raised); border-radius: 5px;
 }
 .offer.taken { box-shadow: inset 4px 0 0 var(--teal); }
+.offer.paid { opacity: 0.55; }
 .offer-top { grid-area: top; display: flex; justify-content: space-between; height: 20px; line-height: 20px; white-space: nowrap; }
-.offer-level, .offer-detail, .offer-progress { font-size: 14px; color: var(--dim); }
+.offer-kind, .offer-detail, .offer-need, .offer-progress { font-size: 14px; color: var(--dim); }
 .offer-work { grid-area: work; }
 .offer-title { display: block; margin-bottom: 2px; }
+.offer-detail, .offer-need { display: block; }
+.offer-need { color: var(--amber); }
 .offer-progress { grid-area: progress; align-items: end; padding-bottom: 10px; }
-.offer.taken .offer-progress { color: var(--teal); }
+.offer:is(.taken, .paid) .offer-progress { color: var(--teal); }
 .offer button { grid-area: button; align-self: end; white-space: nowrap; }
 .roomy { display: grid; }
 .roomy > * { grid-area: 1 / 1; }
 .ghost { visibility: hidden; }
-/* Four columns at most. */
-.gear { grid-template-columns: repeat(auto-fit, minmax(min(max(210px, 24%), 100%), 1fr)); }
-.gear .offer { grid-template-columns: minmax(0, 1fr) auto; }
-.gear .offer-progress { padding-bottom: 5px; }
-#screen .gear button { padding: 2px 12px; }
-.gear-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; }
-.gear-head > * { margin-block: 12px 0; }
-/* The three jobs to take lie side by side, or each one has its button on the right. */
-@media (min-width: 760px) {
-  .offers:not(.gear) { grid-template-columns: repeat(3, 1fr); }
-}
-@media (min-width: 481px) and (max-width: 759px) {
-  .offers:not(.gear) .offer { grid-template: 'top top' 'work button' 'progress button' / minmax(0, 1fr) 116px; }
-  .offers:not(.gear) .offer-progress { padding-bottom: 0; }
-  .offers:not(.gear) .offer button { align-self: center; }
-}
+@media (max-width: 480px) { .offers { grid-auto-rows: auto; } }
 .menu .icon { width: 32px; height: 32px; flex: none; }
 .menu .icon svg { width: 100%; height: 100%; }
 
@@ -274,6 +267,7 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .roomy > .line input { flex: 1; min-width: 0; height: 100%; min-height: 0; margin: 0; }
 .goals { display: grid; gap: 6px; }
 .goals > * { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; }
+.goals small { flex-basis: 100%; color: var(--dim); }
 .log { display: grid; gap: 2px; }
 .log strong { color: var(--teal); font-weight: 600; }
 
@@ -557,8 +551,6 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 .touch :is(.slot, .tool) { width: 46px; height: 46px; padding: 7px; touch-action: manipulation; }
 .touch .slot-key { display: none; }
 .touch #hud .jobs { top: 8px; left: 224px; right: 164px; width: auto; max-width: 420px; padding: 5px 9px; gap: 1px; font-size: 13px; line-height: 1.2; }
-/* A fourth line only fits above the rig if all of them move closer together. */
-.touch #hud .jobs:has(.job:nth-child(4)) { padding-block: 2px; gap: 0; line-height: 1.12; }
 .touch .job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 .touch .boss { top: 10px; left: 224px; right: 164px; width: auto; transform: none; font-size: 15px; }
 /* Messages go below the rig, between the controls. There is little room, so the sender is on the first line. */
@@ -576,7 +568,6 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 .touch #screen button { min-height: 44px; touch-action: manipulation; }
 @media (orientation: landscape) {
   .touch:has(#radio:not([hidden])) #toast { top: 56px; bottom: auto; left: 224px; right: 164px; transform: none; width: auto; max-width: none; }
-  .touch #hud .jobs:has(.job:nth-child(4)) { top: 4px; }
   /* The buttons for the moves need the place of the banner here, and between the cash and the items there is another one. */
   .touch.lefty.moves-out #banner { top: 104px; left: auto; right: 12px; }
   /* The bells hang right below the gauges here. */

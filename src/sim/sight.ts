@@ -103,13 +103,20 @@ export function sightAt(g: Game, x: number, y: number, light = lightOf(g)): Sigh
   return g.seen[row * g.world.width + column] === 1 ? 'remembered' : 'unseen';
 }
 
-/** Remembers everything in the light of the rig. This runs in every step, so it fills whole rows at once. */
-export function look(g: Game): void {
+/**
+ * Remembers everything in the light of the rig. This runs in every step, so it fills whole rows at once. Returns how much of it
+ * was new and lies at least `away` tiles to the left or right.
+ */
+export function look(g: Game, away = Infinity): number {
   const { rig, seen } = g;
   const { across, upDown, shaft } = lightOf(g);
   if (inChamber(g) && isChamberLit(g)) seen.fill(1, WORLD.soilRows * WORLD.width);
+  let fresh = 0;
   const see = (y: number, from: number, to: number): void => {
-    seen.fill(1, y * WORLD.width + Math.max(0, from), y * WORLD.width + Math.min(WORLD.width - 1, to) + 1);
+    const [first, last] = [Math.max(0, from), Math.min(WORLD.width - 1, to)];
+    // Only a job for the lamp asks for that.
+    if (away < Infinity) for (let x = first; x <= last; x++) if (seen[y * WORLD.width + x] === 0 && Math.abs(x + 0.5 - rig.x) >= away) fresh += 1;
+    seen.fill(1, y * WORLD.width + first, y * WORLD.width + last + 1);
   };
   const bottom = WORLD.soilRows + WORLD.chamberRows - 1;
   const act = darkener(g)?.act;
@@ -128,10 +135,11 @@ export function look(g: Game): void {
   for (let y = Math.max(0, shaft.y0); y <= Math.min(bottom, shaft.y1); y++) see(y, shaft.x0, shaft.x1);
   // A lamp that reaches past the glow has shown the magma already.
   const glow = SIGHT.glowRadius;
-  if (Math.min(across, upDown) >= glow) return;
+  if (Math.min(across, upDown) >= glow) return fresh;
   for (let y = Math.max(0, Math.ceil(rig.y - glow - 0.5)); y <= Math.min(bottom, rig.y + glow - 0.5); y++) {
     const half = Math.sqrt(glow ** 2 - (y + 0.5 - rig.y) ** 2);
     const to = Math.min(WORLD.width - 1, Math.floor(rig.x + half - 0.5));
     for (let x = Math.max(0, Math.ceil(rig.x - half - 0.5)); x <= to; x++) if (getCell(g.world, x, y) === CELL.magma) see(y, x, x);
   }
+  return fresh;
 }

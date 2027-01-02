@@ -8,7 +8,7 @@ import { BURST_RULES, type BurstCue } from '../src/sim/augments/burst';
 import { baySize, damageRig, hitRig, maxFuel, maxHull, pastShield, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, listenerOf, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, DT, listenerOf, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 const [X, Y] = [20, 60];
 
@@ -80,8 +80,9 @@ describe('Burst', () => {
   it('counts like any other dig, but takes no fuel', () => {
     const g = burster(3);
     const { fuel } = g.rig;
+    const drill = counterFor(g, 'drill', 1);
     hit(g);
-    expect([g.stats.tilesDug, g.trip.tiles, g.trip.away, g.rig.fuel]).toEqual([8, 8, true, fuel]);
+    expect([g.stats.tilesDug, drill.count, g.trip.away, g.rig.fuel]).toEqual([8, 8, true, fuel]);
   });
 
   describe('and what is worth something', () => {
@@ -130,10 +131,11 @@ describe('Burst', () => {
     setCell(g.world, X - 1, Y, rockCell(0));
     setCell(g.world, X + 1, Y, rockCell(1));
     g.upgrades.drill = 2;
+    const drill = counterFor(g, 'drill', 3);
     const open = hit(g);
     expect(open).toContain('-1,0');
     expect(open).not.toContain('1,0');
-    expect(g.rocksCut[0]).toBe(1);
+    expect(drill.count).toBe(1);
   });
 
   it('leaves foundations alone, and stays inside the map', () => {

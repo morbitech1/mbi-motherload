@@ -7,8 +7,9 @@ import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ITEM_IDS } from '../src/data/items';
 import { cashIn, loadProfile, type Unlock } from '../src/sim/profile';
 import { saveGame, takeSave } from '../src/sim/save';
+import { idOf } from '../src/sim/jobs';
 import { createGame, wreck, type Game } from '../src/sim/state';
-import { finishGear, finishJob, hurtKeeper, putInCell } from './helpers';
+import { finishJob, gearJob, hurtKeeper, putInCell, setJobs, surveyJob } from './helpers';
 import { begin, button, currentGame, down, fitWindow, menuTitle, newGame, place, play, reload, tap, up } from './page';
 
 let game: Game;
@@ -287,7 +288,7 @@ describe('the banner', () => {
     finishJob(game, job);
     enter('jobs');
     expect(loadProfile(localStorage).achievements.job).toBeUndefined();
-    button(`job-${job.kind}`).click();
+    button(`job-${idOf(job)}`).click();
     expect(game.stats.jobsDone).toBe(1);
     expect(loadProfile(localStorage).achievements.job).toBeDefined();
     play(0.5);
@@ -298,9 +299,9 @@ describe('the banner', () => {
   });
 
   it('comes for the pay of an equipment job too, and the pause menu lists the jobs after the button for the board', () => {
-    finishGear(game, 'drill');
+    setJobs(game, gearJob('drill', { ready: true }), surveyJob([[4, 30], [30, 30]]), ...game.jobs.filter((job) => job.kind === 'gallery'));
     enter('jobs');
-    button('gear-drill').click();
+    button('job-drill').click();
     expect(loadProfile(localStorage).achievements.job).toBeDefined();
     tap('Escape');
     play(0.1);

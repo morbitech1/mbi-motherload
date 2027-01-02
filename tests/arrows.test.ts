@@ -17,7 +17,7 @@ import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { RadioPanel } from '../src/ui/hud';
 import { clamp } from '../src/util';
-import { plainGame, putInCell, run } from './helpers';
+import { deliveryJob, galleryJob, plainGame, putInCell, run, surveyJob } from './helpers';
 import { contextOf, makeContext, recordDrawing } from './recorder';
 
 recordDrawing();
@@ -43,7 +43,7 @@ describe('the arrows around the rig', () => {
     putInCell(g, 20, 300);
     for (const scale of [1, 2.4]) {
       for (const away of [2, 3, 4, 8]) {
-        g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: 20 + away, row: 300, reached: false }], pay: 1, accepted: true });
+        g.jobs.splice(0, g.jobs.length, surveyJob([[20 + away, 300]]));
         const ctx = makeContext(100, 100);
         drawPointers(ctx, g, scale);
         const [x] = ctx.calls.find((c) => c.name === 'translate')?.args ?? [];
@@ -70,7 +70,7 @@ describe('the arrows around the rig', () => {
   type Cell = readonly [x: number, row: number];
   /** A survey and nothing else. */
   const survey = (g: Game, ...cells: readonly Cell[]): void => {
-    g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: cells.map(([x, row]) => ({ x, row, reached: false })), pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, surveyJob(cells));
   };
   /** A target in a cell. */
   const inCell = ({ rig }: Game, [x, row]: Cell): Target => ({ key: `${x},${row}`, dx: x + 0.5 - rig.x, dy: row + 0.5 - rig.y, cell: [x, row], color: '#fff' });
@@ -122,7 +122,7 @@ describe('the arrows around the rig', () => {
     // In the dark, a gallery can be out of the light there.
     putInCell(g, 20, 500);
     Object.assign(g.rig, { x: 20.4, y: 500.5 });
-    g.jobs.splice(0, g.jobs.length, { kind: 'gallery', fromRow: 502, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, galleryJob(502));
     expect(drawnPointers(g, 1).map(({ arrow }) => Math.hypot(arrow.x, arrow.y) > 1.5)).toEqual([true]);
   });
 
@@ -148,13 +148,12 @@ describe('the arrows around the rig', () => {
       drawPointers(ctx, g, 1);
       return ctx.calls.filter((c) => c.name === 'fillText').map((c) => c.args[0]);
     };
-    const gallery = (fromRow: number): Job => ({ kind: 'gallery', fromRow, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
     g.outposts.push({ x: 20, row: 280 });
-    g.jobs.splice(0, g.jobs.length, gallery(310),
-      { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 330, side: null, found: [0, 0] }, pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, galleryJob(310),
+      deliveryJob({ place: { fromRow: 330, side: null } }));
     expect(labels()).toEqual(['Gallery 47 m', 'Outpost 101 m', 'Ore 147 m']);
     survey(g, [32, 300]);
-    g.jobs.push(gallery(260));
+    g.jobs.push(galleryJob(260));
     expect(labels()).toEqual(['60 m', 'Outpost 101 m', `Gallery ${Math.round((40.6 - GALLERY.rows) * 5)} m`]);
   });
 
@@ -163,7 +162,7 @@ describe('the arrows around the rig', () => {
     putInCell(g, 20, 100);
     const count = (fromRow: number, dug = 0): number => {
       const columns = Array.from({ length: dug }, (_, x) => x);
-      g.jobs.splice(0, g.jobs.length, { kind: 'gallery', fromRow, tiles: 9, dug, width: 9, columns, pay: 1, accepted: true });
+      g.jobs.splice(0, g.jobs.length, galleryJob(fromRow, { dug, columns }));
       return pointerTargets(g).length;
     };
     expect([count(120), count(120, 8), count(120, 9)]).toEqual([1, 1, 0]);
@@ -212,7 +211,7 @@ describe('the arrows around the rig', () => {
     putInCell(g, 20, 300);
     survey(g, [12, 290]);
     g.outposts.push({ x: 30, row: 280 });
-    g.jobs.push({ kind: 'gallery', fromRow: 315, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
+    g.jobs.push(galleryJob(315));
     const ctx = makeContext(100, 100);
     drawPointers(ctx, g, 1);
     const turns = ctx.calls.filter((c) => c.name === 'rotate').map((c) => Number(c.args[0]));
@@ -232,7 +231,7 @@ describe('the arrows around the rig', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
     survey(g, [21, 312]);
-    g.jobs.push({ kind: 'delivery', ore: 0, units: 5, place: { fromRow: 306, side: null, found: [0, 0] }, pay: 1, accepted: true });
+    g.jobs.push(deliveryJob({ place: { fromRow: 306, side: null } }));
     const ctx = makeContext(100, 100);
     drawPointers(ctx, g, 1, () => around({ left: -9, right: 9, top: -9, bottom: 1.4 }));
     const turns = ctx.calls.filter((c) => c.name === 'rotate').map((c) => Number(c.args[0]));
@@ -246,8 +245,8 @@ describe('the arrows around the rig', () => {
     const g = plainGame();
     putInCell(g, 20, 300);
     g.jobs.splice(0, g.jobs.length,
-      { kind: 'gallery', fromRow: 320, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
-      { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 340, side: null, found: [0, 0] }, pay: 1, accepted: true });
+      galleryJob(320),
+      deliveryJob({ place: { fromRow: 340, side: null } }));
     const ctx = makeContext(100, 100);
     drawPointers(ctx, g, 1, () => around({ left: -9, right: 9, top: -9, bottom: 1.2 }));
     expect(ctx.calls.filter((c) => c.name === 'rotate').map((c) => c.args[0])).toEqual([Math.PI / 2, Math.PI / 2]);
@@ -255,7 +254,7 @@ describe('the arrows around the rig', () => {
     expect([across[0], across[2]].map((x) => Math.abs(x ?? 0))).toEqual([expect.closeTo(1.9, 9), expect.closeTo(1.9, 9)]);
     // Ore on the right side of the map starts at its first column.
     putInCell(g, 2, 300);
-    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 0, units: 5, place: { fromRow: 0, side: 'right', found: [0, 0] }, pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, deliveryJob({ place: { fromRow: 0, side: 'right' } }));
     const [first] = columnsOf('right');
     expect(pointerTargets(g)).toEqual([expect.objectContaining({ dx: first - 2.5, dy: 0, columns: [first - 2.5, WORLD.width - 2.5] })]);
   });
@@ -341,7 +340,7 @@ describe('the arrows around the rig', () => {
     putInCell(g, 20, 300);
     survey(g, [32, 300]);
     g.outposts.push({ x: 20, row: 293 });
-    g.jobs.push({ kind: 'gallery', fromRow: 330, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true });
+    g.jobs.push(galleryJob(330));
     const ctx = makeContext(100, 100);
     const colors: unknown[] = [];
     Object.assign(ctx, { fill: () => { colors.push(ctx.fillStyle); } });
@@ -362,8 +361,8 @@ describe('the arrows around the rig', () => {
       g.rig.x = x;
       survey(g, a);
       g.jobs.push(
-        { kind: 'gallery', fromRow: b, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
-        { kind: 'delivery', ore: 0, units: 5, place: { fromRow: c, side: null, found: [0, 0] }, pay: 1, accepted: true },
+        galleryJob(b),
+        deliveryJob({ place: { fromRow: c, side: null } }),
       );
       const drawn = drawnPointers(g, 1.6, places);
       expect(drawn).toHaveLength(3);
@@ -887,9 +886,9 @@ function showPanels(...names: readonly PanelName[]): Box[] {
 
 /** Three jobs around a row. */
 const jobsAt = (row: number): Job[] => [
-  { kind: 'survey', markers: [[4, row + 5], [19, row - 6], [36, row]].map(([x = 0, y = 0]) => ({ x, row: y, reached: false })), pay: 1, accepted: true },
-  { kind: 'gallery', fromRow: row + 2, tiles: 9, dug: 0, width: 9, columns: [], pay: 1, accepted: true },
-  { kind: 'delivery', ore: 0, units: 5, place: { fromRow: row + 1, side: 'left', found: [0, 0] }, pay: 1, accepted: true },
+  surveyJob([[4, row + 5], [19, row - 6], [36, row]]),
+  galleryJob(row + 2),
+  deliveryJob({ place: { fromRow: row + 1, side: 'left' } }),
 ];
 const nameOf = (text: string): string => text.replace(/\d+ m$/, '');
 

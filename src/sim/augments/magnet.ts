@@ -1,8 +1,7 @@
 import type { ActiveLevel } from '../../data/augments';
-import { GEAR } from '../../data/gear';
 import { ORES } from '../../data/ores';
 import { pick } from '../../util';
-import { columnsOf, heldForDelivery, noteMined, noteThrown, takenJobs } from '../jobs';
+import { heldForDelivery, isWanted, noteMined, noteThrown } from '../jobs';
 import { hasRoom, type Controls, type Game } from '../state';
 import { CELL, oreCell, tileOf } from '../tiles';
 import { startTrip } from '../trip';
@@ -28,25 +27,9 @@ export type MagnetState = null;
 
 const valueOf = (ore: number): number => pick(ORES, ore).value;
 
-/** Units of an ore that stay in the bay, because a delivery needs them or because they finish the job for the bay. */
-function kept(g: Game, ore: number): number {
-  const { step, count, ready } = g.gear.bay;
-  const goal = GEAR.bay[step]?.goal;
-  const forBay = goal?.kind === 'kinds' && !ready && count >= goal.count ? goal.units : 0;
-  return Math.max(heldForDelivery(g, ore), forBay);
-}
-
-/** The ores in the bay that no job needs, the cheapest one first. */
+/** The ores in the bay that no delivery needs, the cheapest one first. */
 const spareIn = (g: Game): readonly number[] =>
-  [...g.cargo.keys()].filter((ore) => (g.cargo[ore] ?? 0) > kept(g, ore)).sort((a, b) => valueOf(a) - valueOf(b));
-
-/** Whether a delivery that the driver has taken still needs this ore, and counts it from this place. */
-const isWanted = (g: Game, ore: number, x: number, y: number): boolean => takenJobs(g).some((job) => {
-  if (job.kind !== 'delivery') return false;
-  const load = [job, job.second].find((one) => one?.ore === ore);
-  const [first, last] = columnsOf(job.place?.side ?? null);
-  return load !== undefined && heldForDelivery(g, ore) < load.units && y >= (job.place?.fromRow ?? 0) && x >= first && x <= last;
-});
+  [...g.cargo.keys()].filter((ore) => (g.cargo[ore] ?? 0) > heldForDelivery(g, ore)).sort((a, b) => valueOf(a) - valueOf(b));
 
 /**
  * The best ore in reach, and what a full bay gives for it. What a delivery needs is better than all other ore. If two are
@@ -94,7 +77,6 @@ function pull(g: Game, level: ActiveLevel, _: Controls, dt: number): void {
   setCell(g.world, x, y, out === null ? CELL.soil : oreCell(out));
   startTrip(g);
   g.cargo[ore] = (g.cargo[ore] ?? 0) + 1;
-  g.trip.mined[ore] = (g.trip.mined[ore] ?? 0) + 1;
   noteMined(g, ore, x, y);
   g.events.push({ kind: 'ore', index: ore, x: x + 0.5, y: y + 0.5 }, { kind: 'augment', id: 'magnet', cue: { x, y, ore, out } });
   onMined(g, x, y);

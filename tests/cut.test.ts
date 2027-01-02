@@ -14,7 +14,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { baySize, createGame, damageTaken, hitRig, maxFuel, maxHull, NO_INPUT, win, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, choirOf, DT, keeperOf, listenerOf, plainGame, putInCell, run, until } from './helpers';
+import { bossAt, choirOf, deliveryJob, DT, galleryJob, gearJob, keeperOf, listenerOf, plainGame, putInCell, run, setJobs, until } from './helpers';
 
 const [COLUMN, ROW] = [15, 200];
 
@@ -103,17 +103,17 @@ describe('a charge', () => {
     const tryOut = (go: (g: Game) => void): Game => {
       const g = ready(4);
       cells.forEach((cell, i) => setCell(g.world, COLUMN + 1 + i, ROW, cell));
-      const gallery = g.jobs.find((job) => job.kind === 'gallery');
-      if (gallery?.kind !== 'gallery') throw new Error('no gallery');
-      Object.assign(gallery, { accepted: true, fromRow: 10, width: 9, columns: [] });
+      g.jobTier = 3;
+      setJobs(g, galleryJob(ROW - 1), deliveryJob({ ore: 2 }), gearJob('drill'));
       go(g);
       return g;
     };
     const drilled = tryOut((g) => { until(g, () => g.stats.tilesDug === 4, { right: true }); });
     const charged = tryOut((g) => { cut(g); });
-    const seen = ({ cargo, relics, echoes, stats, trip, jobs, rocksCut, gear }: Game): unknown => structuredClone({ cargo, relics, echoes, stats, trip, jobs, rocksCut, gear });
+    const seen = ({ cargo, relics, echoes, stats, trip, jobs }: Game): unknown => structuredClone({ cargo, relics, echoes, stats, trip, jobs });
     expect(seen(charged)).toEqual(seen(drilled));
-    expect([charged.cargo[2], charged.relics[1], charged.stats.tilesDug, charged.rocksCut[0], charged.trip.tiles]).toEqual([1, 1, 4, 1, 4]);
+    expect([charged.cargo[2], charged.relics[1], charged.stats.tilesDug]).toEqual([1, 1, 4]);
+    expect(charged.jobs).toMatchObject([{ columns: [COLUMN + 1, COLUMN + 2, COLUMN + 3, COLUMN + 4] }, { found: [1, 0] }, { count: 1 }]);
     expect(charged.echoes).toBeGreaterThan(0);
   });
 

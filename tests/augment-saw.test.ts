@@ -6,7 +6,7 @@ import { askFlip } from '../src/sim/flip';
 import { baySize, maxFuel, type Controls, type Game } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, deliveryJob, plainGame, putInCell, run, setJobs, until, withAugment } from './helpers';
 
 const [X, Y] = [20, 60];
 
@@ -73,11 +73,12 @@ describe('the Saw', () => {
 
   it('brings home everything that it cuts, and it counts like any other dig', () => {
     const g = sawyer(6);
+    const drill = counterFor(g, 'drill', 1);
     setCell(g.world, X - 2, Y + 1, oreCell(0));
     setCell(g.world, X + 1, Y + 1, oreCell(1));
     setCell(g.world, X + 2, Y + 1, relicCell(0));
     dig(g, { down: true });
-    expect([g.cargo[0], g.cargo[1], g.relics[0], g.stats.tilesDug, g.trip.tiles]).toEqual([1, 1, 1, 5, 5]);
+    expect([g.cargo[0], g.cargo[1], g.relics[0], g.stats.tilesDug, drill.count]).toEqual([1, 1, 1, 5, 5]);
   });
 
   it('cuts ore that no longer fits in the bay too, so nothing stays behind in the shaft or the tunnel', () => {
@@ -89,9 +90,11 @@ describe('the Saw', () => {
       for (const [input, tiles] of [[{ down: true }, shaft], [{ right: true }, tunnel]] as const) {
         const g = sawyer(tier);
         g.cargo[0] = baySize(g);
+        const delivery = deliveryJob({ ore: 1 });
+        setJobs(g, delivery);
         for (let y = Y - 4; y <= Y + 1; y++) for (let x = X - 2; x <= X + 2; x++) if (y > Y || x > X) setCell(g.world, x, y, oreCell(1));
         expect(dig(g, input)).toEqual(tiles);
-        expect([g.cargo[0], g.cargo[1], g.trip.mined[1] ?? 0]).toEqual([baySize(g), 0, 0]);
+        expect([g.cargo[0], g.cargo[1], delivery.found[0]]).toEqual([baySize(g), 0, 0]);
       }
     }
   });
@@ -130,9 +133,10 @@ describe('the Saw', () => {
 
   it('cuts rock that the drill can take', () => {
     const g = sawyer(5);
+    const drill = counterFor(g, 'drill', 3);
     setCell(g.world, X + 1, Y + 1, rockCell(0));
     expect(dig(g, { down: true })).toContain('1,1');
-    expect(g.rocksCut[0]).toBe(1);
+    expect(drill.count).toBe(1);
   });
 
   it('stays inside the map', () => {

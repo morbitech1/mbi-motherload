@@ -9,8 +9,9 @@ import { radioOf, SHIELD_NEWS, type RadioMessage, type RadioTrigger } from '../d
 import type { Rock } from '../data/rocks';
 import { CEILING, isInArena } from './arena';
 import { levelOf } from './augments/level';
-import { isGearDone, openGear, stepGear } from './gear';
-import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
+import { isBoardDone } from './board';
+import { litFrom, noteLit, stepGear } from './gear';
+import { heldForDelivery, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
 import { followDeparture } from './departure';
@@ -22,7 +23,7 @@ import { bump, isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
 import { cargoUnits, hasWon, isThin, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
-import { standsInTown } from './trip';
+import { standsInTown, stepTrip } from './trip';
 import { getCell, openWaysHome, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
@@ -195,11 +196,10 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   g.playTime += dt;
-  const { trip } = g;
   const wasInTown = standsInTown(g);
   stepRig(g, input, dt);
-  followDeparture(g, trip, wasInTown);
-  look(g);
+  followDeparture(g, wasInTown);
+  noteLit(g, look(g, litFrom(g)));
   if (lampPower(g) < SIGHT.tellBelow && !inChamber(g)) sendRadio(g, (t) => t.kind === 'dark');
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');
   stepJobs(g);
@@ -225,10 +225,10 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   stepTremor(g, dt);
-  if (g.status.kind === 'active') { stepGear(g); stepPitch(g, dt); tellAboutAugments(g, dt); }
-  sendRadio(g, (t) => (t.kind === 'jobsDone' && isLineDone(g, t.job)) || (t.kind === 'gearDone' && isGearDone(g, t.part)));
+  if (g.status.kind === 'active') { stepTrip(g); stepGear(g); stepPitch(g, dt); tellAboutAugments(g, dt); }
+  if (isBoardDone(g)) sendRadio(g, (t) => t.kind === 'jobsDone');
   const row = rigRow(g);
-  noteDepth(g, row);
+  g.deepestRow = Math.max(g.deepestRow, row);
   sendRadio(g, (t) => t.kind === 'depth' && row >= t.row
     && (t.drill === undefined || (g.upgrades.drill >= t.drill && g.boss.mode !== 'fallen')));
 }
@@ -249,7 +249,6 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'refuel':
       if (rig.fuel >= maxFuel(g) - 0.5) return refuse('Tank is already full');
       rig.fuel = Math.min(maxFuel(g), rig.fuel + effect.liters);
-      g.trip.jerrycan = true;
       break;
     case 'repair':
       if (rig.hull >= maxHull(g)) return refuse('Hull is already sound');
@@ -266,7 +265,6 @@ export function useItem(g: Game, id: ItemId): boolean {
     case 'fling':
       if (atSurface) return refuse('You are already up top');
       placeRig(g, WORLD.spawnX + (g.rng() - 0.5) * 10, -7 - g.rng() * 6, (g.rng() - 0.5) * 10, 4);
-      g.trip.ride = true;
       break;
     case 'recall':
       if (atSurface) return refuse('You are already up top');
@@ -371,7 +369,6 @@ export function buyPart(g: Game, id: PartId): boolean {
   g.upgrades[id] += 1;
   if (id === 'hull') g.rig.hull = maxHull(g);
   if (id === 'tank') g.rig.fuel = maxFuel(g);
-  openGear(g, id);
   return true;
 }
 

@@ -16,7 +16,7 @@ import { look } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, isKnownCell, tileOf } from '../src/sim/tiles';
 import { generateWorld, getCell, oreValueAt, setCell } from '../src/sim/world';
-import { choirOf, DT, keeperOf, plainGame, putInCell, run, until } from './helpers';
+import { choirOf, DT, keeperOf, plainGame, putInCell, run, surveyJob, until } from './helpers';
 import { makeContext, recordDrawing } from './recorder';
 
 recordDrawing();
@@ -634,7 +634,7 @@ describe('the arrow of Perfect pitch', () => {
     expect(looks.map(([label]) => label)).toEqual(['Relic', 'Echo', ORES[BEST]!.name]);
     const others = (() => {
       const it = inMine();
-      it.jobs.splice(0, it.jobs.length, { kind: 'survey', markers: [{ x: 20, row: 330, reached: false }], pay: 1, accepted: true });
+      it.jobs.splice(0, it.jobs.length, surveyJob([[20, 330]]));
       it.outposts.push({ x: 20, row: 280 });
       return pointerTargets(it).map(({ color }) => color);
     })();
@@ -655,13 +655,13 @@ describe('the arrow of Perfect pitch', () => {
     expect(shapeOf(g)).toMatchObject({ arcs: 2, corners: 1 });
     expect(shapeOf(g).tip).toBeGreaterThan(0.3);
     const job = inMine();
-    job.jobs.splice(0, job.jobs.length, { kind: 'survey', markers: [{ x: 20, row: 330, reached: false }], pay: 1, accepted: true });
+    job.jobs.splice(0, job.jobs.length, surveyJob([[20, 330]]));
     expect(shapeOf(job)).toMatchObject({ arcs: 0, corners: 4 });
   });
 
   it('is drawn after the arrows to jobs, so it takes only the room that they leave', () => {
     const g = inMine();
-    g.jobs.splice(0, g.jobs.length, { kind: 'survey', markers: [{ x: 27, row: ROW - 1, reached: false }], pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, surveyJob([[27, ROW - 1]]));
     const placeOfJob = (): readonly unknown[] => {
       const ctx = makeContext(100, 100);
       drawPointers(ctx, g, 1);

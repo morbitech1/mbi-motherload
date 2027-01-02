@@ -13,7 +13,7 @@ import { loadGame, saveGame } from '../src/sim/save';
 import { baySize, cargoUnits, loadRatio, maxFuel, maxHull, NO_INPUT, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing, type Call } from './recorder';
 
 recordDrawing();
@@ -164,12 +164,13 @@ describe('a hard landing with Bottomless', () => {
 
   it('puts what was in the rows in the bay, counts them as dug, and burns no fuel for them', () => {
     const g = faller(6, 40);
+    const drill = counterFor(g, 'drill', 1);
     for (let y = Y + 1; y <= Y + 4; y++) setCell(g.world, X, y, oreCell(4));
     // Fuel only goes for the time that this takes.
     const idle = faller(3, 40);
     const seconds = until(g, () => g.rig.grounded);
     run(idle, seconds);
-    expect([g.cargo[4], g.stats.tilesDug, g.trip.tiles]).toEqual([4, 4, 4]);
+    expect([g.cargo[4], g.stats.tilesDug, drill.count]).toEqual([4, 4, 4]);
     expect(maxFuel(g) - g.rig.fuel).toBeCloseTo(maxFuel(idle) - idle.rig.fuel, 2);
   });
 

@@ -7,7 +7,7 @@ import { RIG, WORLD } from '../src/config';
 import { AUGMENT_IDS, OPENED_BY } from '../src/data/augments';
 import { BOSS_KINDS, strengthOf } from '../src/data/bosses';
 import { BUILDINGS } from '../src/data/buildings';
-import { JOB_DEPTH } from '../src/data/jobs';
+import { BOARD, fieldRows } from '../src/data/jobs';
 import { hasMove } from '../src/data/moves';
 import { PART_IDS } from '../src/data/parts';
 import { askFlip } from '../src/sim/flip';
@@ -97,7 +97,7 @@ describe('the script for test saves', () => {
     const { save, g } = await made();
     expect(g).toMatchObject({ seed: 1, bossNumber: 0, cash: 20, echoes: 0, deepestRow: 0 });
     expect(g.rig).toMatchObject({ x: WORLD.spawnX, y: -RIG.halfHeight, fuel: 12, hull: 20 });
-    expect(g.jobs).toHaveLength(3);
+    expect([g.jobTier, g.jobs.length]).toEqual([1, BOARD.offers]);
     expect(loadProfile(storeOf(save))).toMatchObject({ echoes: 0, bossesBeaten: 0 });
     expect((await made('--column', '3')).g.rig.x).toBe(3.5);
   });
@@ -262,15 +262,14 @@ describe('a rig that starts underground', () => {
   const jobRows = ({ jobs }: Game): readonly number[] =>
     jobs.flatMap((job) => (job.kind === 'survey' ? job.markers.map((m) => m.row) : job.kind === 'gallery' ? [job.fromRow] : []));
 
-  it.each(['1', '2', '3', '4'])('has jobs for its depth, unless its parts are too weak for that (seed %s)', async (seed) => {
+  it.each(['1', '2', '3', '4'])('has a job board for its parts, however deep it has been (seed %s)', async (seed) => {
     for (const row of [200, 517]) {
       const [strong, weak] = [await made('--seed', seed, '--row', String(row), '--tier', '5'), await made('--seed', seed, '--row', String(row))];
-      expect(strong.g.jobs.map((job) => job.kind)).toEqual(['delivery', 'survey', 'gallery']);
-      const rows = jobRows(strong.g);
-      expect(Math.min(...rows)).toBeGreaterThan(row * JOB_DEPTH.from[0] - 5);
-      expect(Math.max(...rows)).toBeLessThanOrEqual(row + 1);
-      // One small tank is not enough for anything deeper.
-      expect(Math.max(...jobRows(weak.g))).toBeLessThan(40);
+      for (const [{ g }, tier] of [[strong, 5], [weak, 1]] as const) {
+        expect([g.jobTier, g.jobs.length]).toEqual([tier, BOARD.offers]);
+        const [from, to] = fieldRows(tier);
+        for (const at of jobRows(g)) { expect(at).toBeGreaterThanOrEqual(from); expect(at).toBeLessThanOrEqual(to); }
+      }
     }
   });
 

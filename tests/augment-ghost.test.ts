@@ -14,7 +14,7 @@ import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { baySize, damageRig, hitRig, maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, isSolid, openWay, setCell } from '../src/sim/world';
-import { bossAt, DT, listenerOf, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, DT, listenerOf, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 const [X, Y] = [20, 60];
 
@@ -201,6 +201,7 @@ describe('Ghost', () => {
     it('opens rock that is too hard for the drill only if there is no other way, and it counts for nothing', () => {
       const g = hit(inShaft(5));
       g.upgrades.drill = 0;
+      const drill = counterFor(g, 'drill', 6);
       const ring: (readonly [number, number])[] = [];
       for (let y = Y - 6; y <= Y + 4; y++) for (let x = X - 14; x <= X - 2; x++) if (y === Y - 6 || y === Y + 4 || x === X - 14 || x === X - 2) ring.push([x, y]);
       for (const [x, y] of ring) setCell(g.world, x, y, rockCell(3));
@@ -209,7 +210,7 @@ describe('Ghost', () => {
       expect(g.rig.x).toBeLessThan(X - 3);
       expect(hasWayHome(g)).toBe(true);
       expect(ring.filter(([x, y]) => getCell(g.world, x, y) === CELL.empty)).toHaveLength(1);
-      expect(g.rocksCut[3] ?? 0).toBe(0);
+      expect(drill.count).toBe(0);
     });
 
     it('opens the way to an outpost if that is closer than the surface', () => {

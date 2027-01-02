@@ -96,7 +96,7 @@ function rollCell(row: number, rng: Rng): number {
   if (roll < edge) return oreCell(oreIndexAt(row, rng));
   edge += ramp(row, 45, 420, 0.04, 0.12);
   if (roll < edge) return rollRock(row, rng);
-  edge += ramp(row, 205, 500, 0.02, 0.09);
+  edge += ramp(row, WORLD.magmaRow, 500, 0.02, 0.09);
   if (roll < edge) return CELL.magma;
   edge += ramp(row, 262, 500, 0.02, 0.07);
   if (roll < edge) return CELL.gas;

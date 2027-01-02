@@ -11,7 +11,7 @@ import { baySize, damageRig, maxFuel, type Controls, type Game, type GameEvent }
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { slotTop, VISE, type Bite } from '../src/sim/vise';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, listenerOf, makeStore, plainGame, putInCell, run, until, viseOf, withAugment } from './helpers';
+import { bossAt, counterFor, DT, listenerOf, makeStore, plainGame, putInCell, run, until, viseOf, withAugment } from './helpers';
 
 const [X, Y] = [10, 90];
 
@@ -157,10 +157,12 @@ describe('how far the Rocket goes', () => {
   it('burns ground away at tier 6, which counts for no job of the drill', () => {
     const g = pilot(6);
     setCell(g.world, X, 60, rockCell(0));
-    const { trip: { tiles }, stats: { tilesDug } } = g;
+    g.upgrades.drill = 2;
+    const { tilesDug } = g.stats;
+    const drill = counterFor(g, 'drill', 3);
     launch(g);
     flyOn(g);
-    expect([g.rocksCut[0] ?? 0, g.trip.tiles, g.stats.tilesDug]).toEqual([0, tiles, tilesDug]);
+    expect([drill.count, g.stats.tilesDug]).toEqual([0, tilesDug]);
   });
 
   it('burns up magma and gas without harm', () => {
@@ -168,9 +170,11 @@ describe('how far the Rocket goes', () => {
     setCell(g.world, X, 60, CELL.magma);
     setCell(g.world, X, 50, CELL.gas);
     const { hull } = g.rig;
+    g.upgrades.cooling = 5;
+    const shield = counterFor(g, 'cooling', 6);
     launch(g);
     flyOn(g);
-    expect([g.rig.hull, g.trip.heat]).toEqual([hull, 0]);
+    expect([g.rig.hull, shield.count]).toEqual([hull, 0]);
     expect(g.rig.y).toBeLessThan(0);
   });
 
