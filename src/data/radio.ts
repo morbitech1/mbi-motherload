@@ -51,7 +51,7 @@ export interface RadioMessage {
 
 /** The first run of a driver, with the Keeper at the bottom. */
 const FIRST = [
-  { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. A lost rig ends the run for good.' },
+  { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. Lose the rig, and you wake up in town as if that trip had never happened.' },
   { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
   { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. A Carbide helix cuts them. Until you can pay for one, go around, or buy blast caps at Odds & Ends. The rock only gets harder further down.' },
   { id: 'dark', from: 'Bellwether', trigger: { kind: 'dark' }, text: 'Getting dark down there? Every lamp is made for a depth, and you are below yours. From here on it lights less and less. The Works in town sells lamps that reach deeper.' },
@@ -63,7 +63,7 @@ const FIRST = [
   { id: 'd320', from: 'Bellwether', trigger: { kind: 'depth', row: 320, drill: 3 }, bonus: 30_000, text: '1,600 meters, a company record. Head office wants you to keep going. They keep asking whether the rock is warm. Bonus sent.' },
   { id: 'd400', from: 'Quill', trigger: { kind: 'depth', row: 400, drill: 4 }, bonus: 120_000, text: 'You are close enough to feel it now. This moon has a heart, and the hum is its beat. I left my savings in a company account. The code still works. Put it into the shield. Whatever is down there hits hard, and behind a thin one that is a real fight.' },
   { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. The first one hurts it the most. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
-  { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once your rig is lost, or you scuttle it, you can trade your echoes for augments and for upgrades that last.' },
+  { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once you win this run, or scuttle the rig, you can trade your echoes for augments and for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
   { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
   { id: 'doneSurvey', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'survey' }, text: 'Every marker is read. The map of this moon is finished, apart from the part that moves.' },
@@ -89,7 +89,7 @@ const unknown = (text: string): Line => ({ from: 'Unknown signal', text });
 
 /** The run after Quill came home, with the Choir at the bottom. */
 const CHOIR: Readonly<Record<MessageId, Line>> = {
-  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground, and a lost rig still ends the run. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall in a deep shaft. Their ballast does the rest.'),
+  start: bellwether('Morning, driller. New claim, same rules. The tow truck still does not go underground. Lose the rig, and that trip never happened. Quill has the desk next to mine now. The chair squeaks. They say to press down while you fall in a deep shaft. Their ballast does the rest.'),
   d20: bellwether('100 meters. Here is the small bonus. Quill says hello, and to buy a better tank.'),
   d45: bellwether('Boulders start about here. A Carbide helix cuts them, and so do blast caps. Your ballast does it too, after a fall of 12 tiles, but that costs about 8 hull. Everything else goes around.'),
   dark: quill('You are below the depth of your lamp now, so it lights less and less from here. The Works sells lamps that reach deeper. I have had enough of the dark for both of us.'),

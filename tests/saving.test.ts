@@ -16,7 +16,6 @@ import { begin, button, currentGame, down, menuTitle, play, reload, tap, up } fr
 const FRAME = 1 / 60;
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
-const has = (key: string): boolean => document.querySelector(`#screen button[data-key="${key}"]`) !== null;
 const toasts = (): string => document.querySelector('#toast:not([hidden])')?.textContent ?? '';
 
 function saved(): Game {
@@ -330,7 +329,7 @@ describe('the ending of a run from when a win did not end it', () => {
   });
 });
 
-describe('a run from before a lost rig was gone for good', () => {
+describe('a run from when the game saved only in town', () => {
   function putOldSave(): void {
     const data = JSON.parse(serialize(game));
     data.rig = { x: 17.5, fuel: 5, hull: 12 };
@@ -342,7 +341,7 @@ describe('a run from before a lost rig was gone for good', () => {
     reload('kill');
     button('continue').click();
     expect(menuTitle()).toBe('New rule');
-    expect(text('.menu-body')).toMatch(/ends the run for good.*saves at every step/);
+    expect(text('.menu-body')).toMatch(/saves at every step.*lose the rig, you are back in town/);
     const { playTime } = currentGame();
     play(2);
     expect(currentGame().playTime).toBe(playTime);
@@ -363,7 +362,7 @@ describe('a run from before a lost rig was gone for good', () => {
   });
 });
 
-describe('a lost run', () => {
+describe('a lost rig', () => {
   it('is never saved', () => {
     saveGame(localStorage, game);
     game.cash = 9_999;
@@ -372,7 +371,7 @@ describe('a lost run', () => {
     expect(saved().cash).not.toBe(9_999);
   });
 
-  it('ends when a save of it turns up anyway', () => {
+  it('goes back to town when a save of it turns up anyway', () => {
     game.echoes = 4;
     game.rig.hull = 0;
     localStorage.setItem('gravelheart.save', serialize(game));
@@ -381,8 +380,11 @@ describe('a lost run', () => {
     button('continue').click();
     play(3);
     expect(menuTitle()).toBe('Rig lost');
-    expect(hasSave(localStorage)).toBe(false);
-    expect(loadProfile(localStorage).echoes).toBe(4);
+    button('continue').click();
+    play(1.1);
+    expect(menuTitle()).toBeNull();
+    expect(saved()).toMatchObject({ echoes: 4, rig: { x: WORLD.spawnX, hull: 1 }, status: { kind: 'active' } });
+    expect(loadProfile(localStorage)).toMatchObject({ echoes: 0, runsEnded: 0 });
   });
 });
 
@@ -432,7 +434,7 @@ describe('two tabs', () => {
 describe('random play with random reloads', () => {
   const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ArrowDown'];
 
-  it.each([1, 2, 3, 4])('goes on where it was, and a lost run never comes back (%i)', (seed) => {
+  it.each([1, 2, 3, 4])('goes on where it was, and a lost trip never comes back (%i)', (seed) => {
     const dice = makeRng(seed);
     game = createGame(seed);
     putInCell(game, 20, 300);
@@ -443,6 +445,7 @@ describe('random play with random reloads', () => {
     game.rig.fuel = 6;
     game.echoes = 3;
     begin(game);
+    const start = game.world.cells.slice();
     play(1.1);
     for (let turn = 0; turn < 200; turn++) {
       const key = KEYS[Math.floor(dice() * KEYS.length)] ?? 'ArrowDown';
@@ -471,10 +474,17 @@ describe('random play with random reloads', () => {
       if (menuTitle() === 'Paused') tap('Escape');
     }
     expect(game.status.kind, 'the run was long enough to lose the rig').toBe('wrecked');
+    const { playTime } = game;
     for (let i = 0; i < 3; i++) {
       reload(dice() < 0.5 ? 'close' : 'kill');
-      expect(has('continue')).toBe(false);
-      expect(loadProfile(localStorage)).toMatchObject({ echoes: game.echoes, runsEnded: 1 });
+      button('continue').click();
+      const back = currentGame();
+      expect(menuTitle()).toBeNull();
+      expect(back).toMatchObject({ echoes: 3, items: { breach: 5 }, stats: { tilesDug: 0 }, deepestRow: 301, rig: { x: WORLD.spawnX, action: { kind: 'free' } }, status: { kind: 'active' } });
+      layFoundations(Object.assign(createGame(seed).world, { cells: start })); // Every load lays them.
+      expect(back.world.cells).toEqual(start);
+      expect(back.playTime).toBeGreaterThanOrEqual(playTime);
+      expect(loadProfile(localStorage)).toMatchObject({ echoes: 0, runsEnded: 0 });
     }
   });
 });

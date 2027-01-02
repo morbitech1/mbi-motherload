@@ -4,10 +4,12 @@ import { canMove, levelOf, stateOf } from './augments/level';
 import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
 import { CEILING, FLOOR, isInArena, tooHigh } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
+import { comeHome } from './departure';
 import { fuelToTurnBack } from './home';
 import { cellAt, digFuel, fallDamage, finishDig, land, openHeat, type Landing } from './rig';
 import { damageRig, endFall, type Controls, type Game } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
+import { standsInTown } from './trip';
 import { getCell, isSolid, setCell } from './world';
 
 /** A fall from one floor to another is a whole number of tiles, and the sum of its steps misses that by a hair. */
@@ -84,14 +86,23 @@ function treasure(tile: Tile): string | null {
 }
 
 /** Breaks one tile, if that does not take the last fuel. What it held is lost, as in a blast. */
-function breakTile(g: Game, x: number, row: number, tile: Tile): boolean {
+function breakTile(g: Game, x: number, row: number, tile: Tile, isFirst: boolean): boolean {
   const liters = digFuel(g, row, tile);
   if (g.rig.fuel <= liters) return false;
+  if (isFirst) leaveTown(g);
   g.rig.fuel -= liters;
   setCell(g.world, x, row, CELL.empty);
   const what = treasure(tile);
   if (what) g.events.push({ kind: 'lost', what, x: x + 0.5, y: row + 0.5 });
   return true;
+}
+
+/**
+ * Call this before the weight breaks the first tile under the rig. In town, the rig has come home with that ground whole,
+ * although it never stands on it. Ground that holds is a landing like any other.
+ */
+function leaveTown(g: Game): void {
+  if (g.status.kind === 'active' && standsInTown(g)) g.departure = comeHome(g);
 }
 
 /** The first kind of rock that this drill does not cut, as an index. -1 if it cuts all of them. */
@@ -118,7 +129,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
   let why = '';
   const breakNext = (): boolean => {
     const row = first + pull * rows;
-    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile) ? null : 'Not enough fuel to break it');
+    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile, rows === 0) ? null : 'Not enough fuel to break it');
     if (end) { why = end; return false; }
     rows += 1;
     tile = tileOf(getCell(world, x, first + pull * rows));
@@ -198,6 +209,7 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
     return false;
   }
 
+  if (isFirst) leaveTown(g);
   rig.fuel -= liters;
   state.left -= 1;
   state.broken += 1;

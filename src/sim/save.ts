@@ -27,7 +27,7 @@ import type { Outpost } from './outposts';
 import { wholeTurn } from './flip';
 import { FIND_KINDS, newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
-import { createGame, maxFuel, maxHull, newFlip, wreck, type Charge, type Cut, type Feats, type Flip, type Game, type Pull, type RigAction } from './state';
+import { createGame, maxFuel, maxHull, newFlip, wreck, type Charge, type Cut, type Departure, type Feats, type Flip, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
 import { newTrip, standsInTown, type Trip } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
@@ -63,8 +63,9 @@ function mapText(cells: Uint8Array, toBytes: (rows: Uint8Array) => Uint8Array = 
   return last.parts.join('');
 }
 
-export function serialize(g: Game): string {
-  return JSON.stringify({
+/** Everything about a run but its two maps, and how it was when the rig left town. */
+export function runOf(g: Game): Readonly<Record<string, unknown>> {
+  return {
     version: VERSION,
     seed: g.seed,
     cash: g.cash,
@@ -102,6 +103,28 @@ export function serialize(g: Game): string {
     keeperX: g.boss.kind === 'keeper' ? g.boss.x : undefined,
     fight: g.boss.mode === 'fighting' ? { ...g.boss, ...(g.boss.kind === 'keeper' && { maxHp: KEEPER.maxHp }) } : undefined,
     endingDue: g.endingDue,
+  };
+}
+
+/**
+ * A trip changes only a few cells of the world, so this names those: how far each is from the one before, and what was there.
+ * A tremor changes hundreds, and small numbers pack much better than the places themselves, which keeps a link short.
+ */
+function storeDeparture({ run, cells, seen }: Departure, now: Uint8Array): object {
+  const changed: number[] = [];
+  let last = 0;
+  cells.forEach((cell, i) => {
+    if (cell === now[i]) return;
+    changed.push(i - last, cell);
+    last = i;
+  });
+  return { run, changed, seen: mapText(seen, packBits) };
+}
+
+export function serialize(g: Game): string {
+  return JSON.stringify({
+    ...runOf(g),
+    departure: g.departure ? storeDeparture(g.departure, g.world.cells) : undefined,
     world: mapText(g.world.cells),
     seen: mapText(g.seen, packBits),
   });
@@ -701,6 +724,22 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
   Object.assign(g.feats, parseFeats(data['feats']));
 }
 
+/** How the run was when the rig left town. `cells` is the world in the save. */
+function parseDeparture(value: Record<string, unknown>, cells: Uint8Array): Departure {
+  const changed = list(value, 'changed');
+  const before = cells.slice();
+  let at = 0;
+  for (let i = 0; i < changed.length; i += 2) {
+    const [gap, cell] = [changed[i], changed[i + 1]];
+    at += Number(gap);
+    if (!(at in before) || typeof cell !== 'number' || !isKnownCell(cell)) throw new SaveError('the world before the trip does not fit this version');
+    before[at] = cell;
+  }
+  const seen = readSeen(value['seen'], cells.length);
+  if (!seen) throw new SaveError('the explored map before the trip does not fit this version');
+  return { run: record(value, 'run'), cells: before, seen };
+}
+
 /** The explored map in a save, or null when it is missing or damaged. */
 function readSeen(value: unknown, cells: number): Uint8Array | null {
   if (typeof value !== 'string') return null;
@@ -716,8 +755,7 @@ function readSeen(value: unknown, cells: number): Uint8Array | null {
 const parseSeen = (value: unknown, { deepestRow, seen }: Game): Uint8Array =>
   readSeen(value, seen.length) ?? seen.slice().fill(1, 0, (Math.floor(deepestRow) + SIGHT.oldSaveRows + 1) * WORLD.width);
 
-function parse(text: string): { game: Game; oldRules: boolean } {
-  const data: unknown = JSON.parse(text);
+function parse(data: unknown): { game: Game; oldRules: boolean } {
   if (!isRecord(data)) throw new SaveError('save is not an object');
   if (data['version'] !== VERSION) throw new SaveError(`unknown save version ${String(data['version'])}`);
 
@@ -802,14 +840,25 @@ function parse(text: string): { game: Game; oldRules: boolean } {
     g.endingDue = data['endingDue'] === true;
   }
   if (data['rng'] !== undefined) g.rng.state = num(data, 'rng') >>> 0;
-  // The game never saves a lost rig. If such a save turns up anyway, the run ends at once.
+  // The game never saves a lost rig. If such a save turns up anyway, the rig is lost at once.
   if (g.rig.hull <= 0) wreck(g, 'fall');
+  // Without it, the next step takes the run as it is then.
+  g.departure = readOrNull(() => parseDeparture(record(data, 'departure'), cells));
   return { game: g, oldRules };
+}
+
+/** The run as it was when the rig left town, or null if this version cannot read it. */
+export function reopen({ run, cells, seen }: Departure): Game | null {
+  try {
+    return parse({ ...run, world: bytesToBase64(cells), seen: bytesToBase64(packBits(seen)) }).game;
+  } catch {
+    return null;
+  }
 }
 
 export type LoadResult =
   | { readonly kind: 'none' }
-  /** `oldRules` is true for a save from when a lost rig could still come back. */
+  /** `oldRules` is true for a save from when the game saved only in town. */
   | { readonly kind: 'loaded'; readonly game: Game; readonly oldRules: boolean }
   | { readonly kind: 'broken'; readonly reason: string };
 
@@ -817,13 +866,13 @@ export function loadGame(store: SaveStore): LoadResult {
   const text = store.getItem(KEY);
   if (text === null) return { kind: 'none' };
   try {
-    return { kind: 'loaded', ...parse(text) };
+    return { kind: 'loaded', ...parse(JSON.parse(text)) };
   } catch (error) {
     return { kind: 'broken', reason: error instanceof Error ? error.message : 'unreadable save' };
   }
 }
 
-/** Returns false for a lost run, or if the browser refused to store the save, for example when storage is full. */
+/** Returns false for a lost rig, or if the browser refused to store the save, for example when storage is full. */
 export function saveGame(store: SaveStore, g: Game): boolean {
   if (g.status.kind !== 'active') return false;
   try {

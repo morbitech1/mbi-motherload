@@ -98,7 +98,7 @@ afterEach(() => {
 });
 
 /** What the report adds after the end of a run. */
-const ABOUT_RUN = / The (save is from just before the last run ended|last run has ended, and it is not in the save)\.$/;
+const ABOUT_RUN = / The (save is from just before the (last run ended|rig was lost)|last run has ended, and it is not in the save)\.$/;
 
 describe('the button', () => {
   it('is on the title, in the pause menu, and on the screens after a lost and a won run, and each time the page leads back there', async () => {
@@ -141,9 +141,9 @@ describe('the button', () => {
     expect(server).not.toHaveBeenCalled();
   });
 
-  it('keeps the achievements on the screen after a lost run', async () => {
+  it('keeps the achievements on the screen after the end of a run', async () => {
     begin(Object.assign(createGame(15), { deepestRow: 60 }));
-    wreck(currentGame(), 'fall');
+    wreck(currentGame(), 'scuttle');
     play(3);
     const notices = text('.notices');
     expect(notices).not.toBe('');
@@ -227,12 +227,15 @@ A lot more.
   }
   const BEFORE_END = 'The save is from just before the last run ended.';
   const WITHOUT = 'The last run has ended, and it is not in the save.';
+  const OVER = 'Run over. You blew up the rig yourself. It was a clean job.';
   const LOST = 'Rig lost. The tank ran dry. The air pump stopped a minute later.';
+  const BEFORE_LOSS = 'The save is from just before the rig was lost.';
 
-  it('says whole which hit of the Vise ended the run', async () => {
+  it('says whole which hit of the Vise broke the rig', async () => {
     const hits = { vise: 'The jaws of the Vise closed on the rig.', tooth: 'A tooth that the Vise spat out went through the hull.', hinge: 'The hinge of the Vise burned through the hull.' } as const;
     for (const [i, cause] of (['vise', 'tooth', 'hinge'] as const).entries()) {
       begin(createGame(16 + i, undefined, bossAt('vise')));
+      play(1.2);
       wreck(currentGame(), cause);
       play(3);
       const page = text();
@@ -245,16 +248,16 @@ A lot more.
     }
   });
 
-  it('after a lost run has that run from just before its end, on every menu until another run begins', async () => {
+  it('after the end of a run has that run from just before its end, on every menu until another run begins', async () => {
     begin(Object.assign(createGame(11), { cash: 60, echoes: 5 }));
     play(1.2);
     currentGame().cash = 4_321;
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     const after = { ...localStorage };
     expect(loadGame(localStorage).kind).toBe('none');
-    for (const [menu, place] of [['Rig lost', LOST], ['Gravelheart', 'Title.']] as const) {
+    for (const [menu, place] of [['Run over', OVER], ['Gravelheart', 'Title.']] as const) {
       if (menuTitle() !== menu) button('title').click();
       await openPage();
       expect(text()).toContain(`your text, your save, `);
@@ -279,11 +282,42 @@ A lot more.
     expect(loadGame(storeOf(await saveIn(next)))).toMatchObject({ kind: 'loaded', game: { seed: currentGame().seed } });
   });
 
-  it.each([['the title', false], ['practice', true]])('from %s has the driver as they are now, once an upgrade is bought after a lost run', async (_, isPractice) => {
+  it('after a lost rig has the run from just before that, until the rig drives again', async () => {
+    begin(Object.assign(createGame(11), { cash: 60 }));
+    play(1.2);
+    currentGame().cash = 4_321;
+    play(1.2);
+    wreck(currentGame(), 'fuel');
+    play(3);
+    const stored = { ...localStorage };
+    await openPage();
+    expect(text()).toContain(` ${BEFORE_LOSS} `);
+    const it = await report();
+    expect(it.place).toBe(`${LOST} ${BEFORE_LOSS}`);
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 4_321, status: { kind: 'active' } } });
+    expect({ ...localStorage }).toEqual(stored);
+    button('continue').click();
+    tap('Escape');
+    await openPage();
+    expect((await report()).place).toBe('Pause menu.');
+  });
+
+  it('after a lost rig says nothing about the save if the browser never had one from before that', async () => {
+    begin(createGame(11));
+    localStorage.removeItem('gravelheart.save');
+    wreck(currentGame(), 'fuel');
+    play(3);
+    await openPage();
+    const it = await report();
+    expect(it.place).toBe(LOST);
+    expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
+  });
+
+  it.each([['the title', false], ['practice', true]])('from %s has the driver as they are now, once an upgrade is bought after the end of a run', async (_, isPractice) => {
     noteMeeting(localStorage, createGame(3));
     begin(Object.assign(createGame(11), { cash: 60, echoes: 5 }));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     button('perks').click();
     button('perk-armor').click();
@@ -300,15 +334,15 @@ A lot more.
     if (isPractice) button('leave').click();
   });
 
-  it('has the lost run on the menu of its end, whatever another tab does with the driver', async () => {
+  it('has the run on the menu of its end, whatever another tab does with the driver', async () => {
     begin(createGame(11));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     expect(buyPerk(localStorage, 'armor')).toBe(true);
     await openPage();
     const it = await report();
-    expect(it.place).toBe(`${LOST} ${BEFORE_END}`);
+    expect(it.place).toBe(`${OVER} ${BEFORE_END}`);
     expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
     button('title').click();
     await openPage();
@@ -322,7 +356,7 @@ A lot more.
   }
 
   it.each([
-    ['a lost', () => { wreck(currentGame(), 'fuel'); play(3); }],
+    ['a scuttled', () => { wreck(currentGame(), 'scuttle'); play(3); }],
     ['a won', () => { win(currentGame(), 20, 530); readStory(); }],
   ])('has %s run also if the browser stores its end only at the second try', async (_, end) => {
     begin(createGame(11));
@@ -339,10 +373,10 @@ A lot more.
     expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11 } });
   });
 
-  it('has the run that waits on the title, if another tab has begun one since the loss', async () => {
+  it('has the run that waits on the title, if another tab has begun one since the end', async () => {
     begin(createGame(11));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     saveGame(localStorage, createGame(16));
     button('title').click();
@@ -352,12 +386,12 @@ A lot more.
     expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 16 } });
   });
 
-  it('does not take a run for lost that goes on in another tab', async () => {
+  it('does not take a run for ended that goes on in another tab', async () => {
     begin(createGame(11));
     play(1.2);
     takeSave(localStorage, 'another tab');
     saveGame(localStorage, Object.assign(createGame(11), { cash: 9_999 }));
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     expect(menuTitle()).toBe('Open in another tab');
     button('title').click();
@@ -367,10 +401,10 @@ A lot more.
     expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 9_999 } });
   });
 
-  it('gives nobody a lost run back, because it opens only next to the real game', async () => {
+  it('gives nobody an ended run back, because it opens only next to the real game', async () => {
     begin(Object.assign(createGame(11), { cash: 60 }));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     await openPage();
     const { save: code } = await report();
@@ -390,10 +424,10 @@ A lot more.
     expect(refusalFor(localStorage, { ...again, isTest: false })).toBe('ended');
   });
 
-  it('says that the lost run is not there, if the page has loaded again or the browser never stored it', async () => {
+  it('says that the ended run is not there, if the page has loaded again or the browser never stored it', async () => {
     begin(createGame(11));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     reload('kill');
     expect(menuTitle()).toBe('Gravelheart');
@@ -406,18 +440,18 @@ A lot more.
     // The browser has another run, which is not the one that ends here.
     begin(createGame(12));
     saveGame(localStorage, createGame(13));
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     await openPage();
-    expect((await report()).place).toBe(`${LOST} ${WITHOUT}`);
+    expect((await report()).place).toBe(`${OVER} ${WITHOUT}`);
   });
 
-  it.each([['a run that waits', false], ['a lost run', true]])('from practice in the page of the real game names boss and strength, holds %s, and leads back', async (_, isLost) => {
+  it.each([['a run that waits', false], ['an ended run', true]])('from practice in the page of the real game names boss and strength, holds %s, and leads back', async (_, isOver) => {
     noteMeeting(localStorage, createGame(3));
     noteMeeting(localStorage, createGame(3, undefined, bossAt('choir', 1)));
     begin(Object.assign(createGame(11), { cash: 60 }));
     play(1.2);
-    if (isLost) { wreck(currentGame(), 'fuel'); play(3); } else tap('Escape');
+    if (isOver) { wreck(currentGame(), 'scuttle'); play(3); } else tap('Escape');
     button('title').click();
     const before = { ...localStorage };
     button('practice').click();
@@ -440,19 +474,19 @@ A lot more.
     await openPage();
     const over = await report();
     expect([menuTitle(), chosenMap()]).toEqual(['Practice', 'choir']);
-    const ending = isLost ? ` ${BEFORE_END}` : '';
+    const ending = isOver ? ` ${BEFORE_END}` : '';
     expect(paused.place).toBe(`Pause menu. Practice against the Choir, strength 2 of 4.${ending}`);
     expect(over.place).toMatch(/^Practice menu\. .+ Practice against the Choir, strength 2 of 4\./);
-    expect(over.place.endsWith(BEFORE_END)).toBe(isLost);
+    expect(over.place.endsWith(BEFORE_END)).toBe(isOver);
     for (const it of [paused, over]) expect(loadGame(storeOf(await saveIn(it)))).toMatchObject({ kind: 'loaded', game: { seed: 11, cash: 60 } });
     expect({ ...localStorage }).toEqual(before);
     button('leave').click();
   });
 
-  it('does not mix the lost run with a driver who has come from another device since', async () => {
+  it('does not mix the ended run with a driver who has come from another device since', async () => {
     begin(createGame(11));
     play(1.2);
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     play(3);
     button('title').click();
     const elsewhere = makeStore();

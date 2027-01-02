@@ -94,7 +94,7 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   allOutposts: { name: 'Express line', how: 'Set up every outpost that you can have in one run. Odds & Ends sells four kits.', goal: { kind: 'outposts', all: true } },
   echo: { name: 'What was that?', how: 'Drill out an echo, a violet crystal with two rings around it, from 500 m or deeper.', goal: { kind: 'echo' } },
   bigEcho: { name: 'Loud and clear', how: 'Get 60 echoes out of a single crystal. That takes the last drill, at 1,950 m or deeper.', goal: { kind: 'bigEcho', amount: 60 } },
-  runEnded: { name: 'Same moon, new rig', how: 'End a run, won or lost, with at least one echo.', goal: { kind: 'runEnded' } },
+  runEnded: { name: 'Same moon, new rig', how: 'End a run with at least one echo. Beat its boss, or scuttle the rig.', goal: { kind: 'runEnded' } },
   topPart: { name: 'Top shelf', how: 'Fit the last tier of any part.', goal: { kind: 'topPart' } },
   allParts: { name: 'No weak spots', how: 'Have every part of the rig at tier 3 or better.', goal: { kind: 'everyPart', tier: 2 } },
   fumes: { name: 'Running on fumes', how: 'Come back to town from 100 m or deeper with half a liter of fuel or less.', goal: { kind: 'lowFuel', row: 20, liters: TOWN_RESERVE.liters } },

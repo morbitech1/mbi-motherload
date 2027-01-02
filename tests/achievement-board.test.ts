@@ -460,17 +460,17 @@ describe('a win with a thin shield', () => {
   });
 });
 
-describe('a lost rig', () => {
-  const lose = (): string[] => {
-    wreck(game, 'fall');
+describe('the end of a run', () => {
+  const giveUp = (): string[] => {
+    wreck(game, 'scuttle');
     play(3);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     return [...document.querySelectorAll('.notices > div')].map((notice) => notice.textContent?.replace('Achievement', '') ?? '');
   };
 
   it('unlocks before the run ends, because an ended run unlocks nothing', () => {
     game.echoes = 4;
-    wreck(game, 'fall');
+    wreck(game, 'scuttle');
     play(1 / 60);
     const { runsEnded, achievements } = loadProfile(localStorage);
     expect(runsEnded).toBe(1);
@@ -484,7 +484,7 @@ describe('a lost rig', () => {
     expect(banner()).toBeNull();
     game.echoes = 4;
     game.deepestRow = 20;
-    expect(lose()).toEqual(['Still in one piece', 'What was that?', 'Same moon, new rig', 'Company property']);
+    expect(giveUp()).toEqual(['Still in one piece', 'What was that?', 'Same moon, new rig', 'Company property']);
     expect(document.querySelectorAll('.notices svg')).toHaveLength(4);
     window.dispatchEvent(new Event('resize')); // Draws the menu again.
     expect(document.querySelectorAll('.notices > div')).toHaveLength(4);
@@ -496,13 +496,13 @@ describe('a lost rig', () => {
     expect(banner()).toBeNull();
     expect(ring).not.toHaveBeenCalled();
     game.echoes = 1;
-    expect(lose()).toEqual([]);
+    expect(giveUp()).toEqual([]);
     expect(document.querySelector('.notices')).toBeNull();
   });
 
   it('has a menu that opens at the reason on a small phone, because the list comes after the buttons', () => {
     game.echoes = 4;
-    expect(lose()).toHaveLength(3);
+    expect(giveUp()).toHaveLength(3);
     const parts = [...find('.menu-body').children];
     // The browser scrolls to the button with the focus. Only these two are above it, and they fit on the screen with it.
     expect(document.activeElement).toBe(button('perks'));
@@ -510,9 +510,38 @@ describe('a lost rig', () => {
     expect(parts.at(-1)?.className).toBe('notices');
   });
 
-  it('is all that unlocks when the run had no echoes', () => {
-    expect(lose()).toEqual(['Company property']);
+  it('unlocks only one when the run had no echoes', () => {
+    expect(giveUp()).toEqual(['Company property']);
   });
+});
+
+it('a lost rig leaves what it unlocks to the banner, because the run goes on', () => {
+  wreck(game, 'fall');
+  play(1 / 60);
+  expect(loadProfile(localStorage).achievements.lost?.run?.number).toBe(1);
+  game.events.length = 0;
+  play(3);
+  expect(menuTitle()).toBe('Rig lost');
+  expect(document.querySelector('.notices')).toBeNull();
+  button('continue').click();
+  play(0.1);
+  expect(banner()).toBe('AchievementCompany property');
+});
+
+it('a lost rig with echoes does not count as the end of a run, and scuttling the same run does', () => {
+  const hasEnded = (): boolean => loadProfile(localStorage).achievements.runEnded !== undefined;
+  game.echoes = 4;
+  play(0.1);
+  wreck(game, 'fall');
+  play(3);
+  expect([menuTitle(), hasEnded()]).toEqual(['Rig lost', false]);
+  button('continue').click();
+  play(1.1);
+  expect(hasEnded()).toBe(false);
+  currentGame().echoes = 4;
+  wreck(currentGame(), 'scuttle');
+  play(3);
+  expect([menuTitle(), hasEnded()]).toEqual(['Run over', true]);
 });
 
 describe('a page that closes', () => {

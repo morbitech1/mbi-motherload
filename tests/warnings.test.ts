@@ -253,7 +253,7 @@ it('says what an empty tank means when the fuel gets low in town', () => {
   game.rig.fuel = 2.9;
   begin(game);
   play(FIRST_LOOK);
-  expect(toast()).toBe('Fuel is low. An empty tank below ground ends the run.');
+  expect(toast()).toBe('Fuel is low. With an empty tank below ground, you lose the rig.');
   play(3);
   expect(toast()).toBe('');
 });

@@ -37,7 +37,7 @@ export const MAGMA_SHARE = 0.7;
  * in PARTS and has done the step before it. So the first ones are open in a new game.
  *
  * The cash is a part of what the next tier costs, and the last steps pay about as much as the ones before
- * them. Damage and magma can end a run, so those steps pay more. The damage is at most half of a hull of the
+ * them. Damage and magma can cost the rig, so those steps pay more. The damage is at most half of a hull of the
  * same tier.
  */
 export const GEAR: Readonly<Record<PartId, readonly GearStep[]>> = {
