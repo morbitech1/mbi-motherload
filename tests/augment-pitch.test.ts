@@ -161,7 +161,7 @@ describe('the pointer that is always on', () => {
     run(g, 3 * DT);
     expect(g.pitch).toMatchObject({ find: null, left: 0 });
     putInCell(g, X, ROW);
-    run(g, PITCH.retry + DT);
+    run(g, PITCH.calm + PITCH.retry);
     expect(g.pitch.find).toMatchObject({ what: 'relic', x: X, y: DARK });
   });
 
@@ -170,9 +170,9 @@ describe('the pointer that is always on', () => {
     setCell(g.world, X, DARK, RELIC);
     const isLit = (lit: boolean, seconds: number): number => { putInCell(g, X, lit ? DARK - 4 : ROW); return listen(g, seconds).sounds; };
     expect(isLit(false, 2)).toBe(1);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       expect(isLit(true, 0.5)).toBe(0);
-      expect(isLit(false, 2)).toBe(0);
+      expect(isLit(false, PITCH.calm + 1)).toBe(0);
       expect(g.pitch.find).toMatchObject({ what: 'relic', x: X, y: DARK });
     }
     setCell(g.world, X, DARK, CELL.soil);
@@ -183,6 +183,59 @@ describe('the pointer that is always on', () => {
     expect(isLit(false, PITCH.every)).toBe(0);
     setCell(g.world, X, DARK, RELIC);
     expect(isLit(false, 2)).toBe(1);
+  });
+
+  describe('in known tunnels', () => {
+    /** How often it turns while the one good ore nearby is somewhere else every second. */
+    const turns = (isSeen: boolean, seconds: number): number => {
+      const g = listener(5);
+      if (isSeen) g.seen.fill(1);
+      let [count, last] = [0, ''];
+      for (let i = 0; i < seconds; i++) {
+        for (const at of [0, 1, 2]) setCell(g.world, X - 5 + 5 * at, DARK, at === i % 3 ? BEST : CELL.soil);
+        for (let t = 0; t < 1; t += DT) {
+          run(g, DT);
+          const now = g.pitch.left > 0 && g.pitch.find ? `${g.pitch.find.x},${g.pitch.find.y}` : '';
+          if (now && now !== last) count++;
+          last = now;
+        }
+      }
+      return count;
+    };
+
+    it('turns to what the driver has seen only every 6 seconds, and to new things at once', () => {
+      expect(turns(false, 60)).toBeGreaterThan(50);
+      expect(turns(true, 60)).toBeGreaterThanOrEqual(8);
+      expect(turns(true, 60)).toBeLessThanOrEqual(10);
+    });
+
+    it('still turns to something new right after something that the driver has seen', () => {
+      const g = listener(5);
+      g.seen.fill(1);
+      setCell(g.world, X - 5, DARK, BEST);
+      run(g, 2);
+      expect(g.pitch.find).toMatchObject({ x: X - 5 });
+      // The next one is as good, and the driver has seen it too.
+      setCell(g.world, X - 5, DARK, CELL.soil);
+      setCell(g.world, X + 5, DARK, BEST);
+      run(g, 2);
+      expect(g.pitch).toMatchObject({ find: null, left: 0 });
+      g.seen[DARK * WORLD.width + X + 5] = 0;
+      run(g, 1.1);
+      expect(g.pitch.find).toMatchObject({ x: X + 5 });
+    });
+
+    it('stays on something seen for as long as that is dark and in reach', () => {
+      const g = listener(5);
+      g.seen.fill(1);
+      setCell(g.world, X, DARK, RELIC);
+      run(g, 2);
+      for (let t = 0; t < 2 * PITCH.calm; t += DT) {
+        run(g, DT);
+        expect(g.pitch.find, `${t} s`).toMatchObject({ x: X, y: DARK });
+        expect(g.pitch.left, `${t} s`).toBeGreaterThan(0);
+      }
+    });
   });
 
   it('does not wait out the 20 seconds of an earlier level', () => {
@@ -206,7 +259,7 @@ describe('the pointer that is always on', () => {
     if (loaded.kind !== 'loaded') throw new Error(JSON.stringify(loaded));
     expect(loaded.game.pitch).toEqual(g.pitch);
     expect(loaded.game.augments).toEqual(g.augments);
-    expect(g.augments?.states.pitch).toEqual({ quiet: expect.closeTo(19, 0), gas: { x: X, y: ROW + 2 } });
+    expect(g.augments?.states.pitch).toEqual({ quiet: expect.closeTo(19, 0), calm: expect.closeTo(5, 0), gas: { x: X, y: ROW + 2 } });
   });
 });
 
@@ -293,6 +346,8 @@ describe('the warning of gas', () => {
 });
 
 it('Perfect pitch remembers nothing that could not be so', () => {
-  for (const state of [{ quiet: 0, gas: null }, { quiet: PITCH.every, gas: { x: 3, y: 7 } }]) expect(PITCH_RULES.read(state)).toEqual(state);
-  for (const damaged of [null, {}, { quiet: 0 }, { quiet: -1, gas: null }, { quiet: PITCH.every + 1, gas: null }, { quiet: 0, gas: { x: 3 } }, { quiet: 0, gas: { x: 0.5, y: 7 } }]) expect(() => PITCH_RULES.read(damaged), JSON.stringify(damaged)).toThrow();
+  for (const state of [{ quiet: 0, calm: 0, gas: null }, { quiet: PITCH.every, calm: PITCH.calm, gas: { x: 3, y: 7 } }]) expect(PITCH_RULES.read(state)).toEqual(state);
+  // Saves from before it was calm in known tunnels do not have that time.
+  expect(PITCH_RULES.read({ quiet: 3, gas: null })).toEqual({ quiet: 3, calm: 0, gas: null });
+  for (const damaged of [null, {}, { quiet: 0 }, { quiet: -1, gas: null }, { quiet: PITCH.every + 1, gas: null }, { quiet: 0, calm: -1, gas: null }, { quiet: 0, calm: PITCH.calm + 1, gas: null }, { quiet: 0, calm: null, gas: null }, { quiet: 0, gas: { x: 3 } }, { quiet: 0, gas: { x: 0.5, y: 7 } }]) expect(() => PITCH_RULES.read(damaged), JSON.stringify(damaged)).toThrow();
 });

@@ -25,6 +25,8 @@ export const PITCH = {
   echoInSight: 3,
   /** Once it is always on, it leaves a find for one that costs at most this share of it. With more, it would swing back and forth. */
   leaves: 0.5,
+  /** Once it is always on, it turns to something that the driver has seen only this many seconds after its last turn. In known tunnels, everything that was left behind is in the dark again, and the rig passes something every second or two. */
+  calm: 6,
   /** It marks gas this many tiles away, which is as far as magma glows. */
   gasReach: 5,
   /** A sound and a brighter mark come when gas is among so many tiles that the drill gets to next. */
@@ -151,10 +153,15 @@ export function nextFind(g: Game): Find | null {
 /**
  * What it points to while it is always on. It stays on a find for as long as that counts, but not if a relic comes in
  * reach or something much better does. It also points while good things are in sight, and the driver compares them.
+ * Soon after a turn, only something new gets it to turn again.
  */
 export function steadyFind(g: Game): Find | null {
   const { relics, others } = hiddenAround(g);
-  const offers = relics.length > 0 ? relics : others;
+  const light = lightOf(g);
+  const isCalm = stateOf(g, 'pitch').calm > 0;
+  const counts = ({ find }: Offer): boolean => !isCalm || isSame(find, g.pitch.find) || sightAt(g, find.x, find.y, light) === 'unseen';
+  const relicsNow = relics.filter(counts);
+  const offers = relicsNow.length > 0 ? relicsNow : others.filter(counts);
   const [best] = offers;
   if (!best) return null;
   const now = offers.find(({ find }) => isSame(find, g.pitch.find));
@@ -218,6 +225,7 @@ function stepSteady(g: Game, dt: number): void {
   const { pitch } = g;
   const state = stateOf(g, 'pitch');
   state.quiet = Math.max(0, state.quiet - dt);
+  state.calm = Math.max(0, state.calm - dt);
   // At tier 3, a wait is longer than here.
   pitch.wait = Math.min(pitch.wait, PITCH.retry) - dt;
   if (pitch.left > 0) pitch.left = pitch.find && isHidden(g, pitch.find) ? Math.max(PITCH.shows / 2, pitch.left - dt) : 0;
@@ -228,6 +236,7 @@ function stepSteady(g: Game, dt: number): void {
   if (find && pitch.left > 0 && isSame(find, pitch.find)) return;
   Object.assign(pitch, { find, left: find ? PITCH.shows : 0 });
   if (!find) return;
+  state.calm = PITCH.calm;
   // Deep down, a drill meets something new every few seconds, so only a relic always has its sound. One that the driver has
   // seen is a find again each time that the light leaves it, and has to wait like the others.
   const isNewRelic = find.what === 'relic' && sightAt(g, find.x, find.y) === 'unseen';
