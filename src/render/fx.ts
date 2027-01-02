@@ -306,7 +306,7 @@ export class Effects {
       this.addShake((0.25 + event.radius * 0.12) * nearness(Math.hypot(event.x - x, event.y - y)));
     } else if (event.kind === 'blastSeen' || event.kind === 'hitWasted' || event.kind === 'rockHeld') {
       const why = event.kind === 'blastSeen' ? `Too high. It ${g.boss.kind === 'listener' ? 'heard that fall' : 'saw that coming'}` : event.kind === 'hitWasted' ? event.why : `${event.rock.name} needs a breaching charge`;
-      // The charge itself can be far below, off the screen.
+      // The rig can be far from the charge by then, so the charge can be off the screen.
       this.say(g, why, '#ffd27a', 1.8);
       // Down is often still held after a slam. What the drill has to say about the same rock comes after this.
       this.hintWait = 1.6;

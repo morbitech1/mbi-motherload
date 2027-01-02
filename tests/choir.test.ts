@@ -631,11 +631,16 @@ describe('charges against the Choir', () => {
   });
 
   it('do not reach a bell that hangs from below, and shake it loose if they go off in the air close to its side', () => {
-    for (const [side, y, place] of [[0, CHOIR.hangY + 0.5, 'hang'], [CHOIR.spacing / 2, CHOIR.hangY - 1, 'shake'], [CHOIR.spacing / 2, CHOIR.hangY + 0.5, 'hang']] as const) {
+    const crown = CHOIR.hangY - CHOIR.height;
+    for (const [item, side, y, place] of [
+      ['breach', 0, CHOIR.hangY + 0.5, 'hang'], ['breach', CHOIR.spacing / 2, crown + 1.3, 'shake'], ['breach', CHOIR.spacing / 2, crown + 2.8, 'hang'],
+      ['cap', CHOIR.halfWidth + 1.5, crown, 'shake'], ['cap', CHOIR.halfWidth + 1.5, crown + 1.5, 'hang'], ['cap', CHOIR.halfWidth + 2.5, crown, 'hang'],
+    ] as const) {
       const g = endure(inFight());
       hold(g);
-      setFrom(g, bellAt(g, 1).x + side, y);
-      expect(choirOf(g).bells.map((bell) => bell.place.kind), `${side} to the side, from ${y}`).toEqual(['hang', place, 'hang']);
+      // The last bell has no other one on that side.
+      setFrom(g, bellAt(g, 2).x + side, y, item);
+      expect(choirOf(g).bells.map((bell) => bell.place.kind), `${item}, ${side} to the side, from ${y}`).toEqual(['hang', 'hang', place]);
       expect(bossHealth(g)).toEqual([1, 1, 1]);
     }
   });

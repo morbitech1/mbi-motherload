@@ -469,8 +469,9 @@ export function hear(g: Game, l: Listener, what: Noise, x: number, y: number, si
       // A blast, from a charge that a rig in the shaft had set before it left.
       if (!isInArena(g)) { l.act = comeTo(g); break; }
       if (act.of - act.left - since < LISTENER.settleSeconds) return;
+      // It goes for the rig and not for the noise. But after a charge or a blast, its throat stays shut here too.
       l.act = attack(g, l, (side) => spotOfRig(g, side), { seconds: LISTENER.minSign, blind: false });
-      return;
+      break;
     // It is deaf, it has made up its mind, or it is busy.
     case 'wake':
     case 'feint':

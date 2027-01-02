@@ -1209,6 +1209,29 @@ describe('a charge as bait', () => {
     expect(events.some((event) => event.kind === 'hitWasted' && event.why === 'A blast keeps its throat shut')).toBe(!waits);
   });
 
+  it.each([
+    ['a charge that goes off in the air', 4.5, 1, 0], ['a charge that lies there, when it comes from the side', 3, 1, 0.99],
+    ['a blast, because it was still deaf to the charge', 0, 0, 0],
+  ] as const)('keeps its throat shut while it listens too, after %s', (_, rows, listened, roll) => {
+    const comeFor = (what: 'charge' | 'slam'): string => {
+      const g = fixDice(inFight(), roll);
+      open(g, 15, 15, TOP - 1);
+      // Nothing that it hits may be the reason.
+      Object.assign(g.rig, { y: ON_FLOOR - rows, grounded: rows === 0, mercy: 1e9 });
+      // After two from above, the last side that it can take is the right.
+      Object.assign(act(g, { kind: 'listen', left: LISTENS - listened, of: LISTENS }), { sides: ['above', 'above'] });
+      if (what === 'charge') use(g, 'cap');
+      else { act(g, { kind: 'listen', left: LISTENS - 1, of: LISTENS }); makeNoise(g, what, 15.5, FLOOR_ROW); }
+      until(g, () => kindOf(g) === 'rise');
+      expect(['left', 'right'].includes(spotOf(g).side)).toBe(roll > 0);
+      until(g, () => kindOf(g) === 'burst');
+      until(g, () => kindOf(g) !== 'burst');
+      return kindOf(g);
+    };
+    expect(comeFor('charge')).toBe('sink');
+    expect(comeFor('slam')).toBe('gape');
+  });
+
   it('is not the only weight that counts: the ballast on its throat hits like one blast cap', () => {
     const g = inFight();
     g.bossesBeaten = 2;
