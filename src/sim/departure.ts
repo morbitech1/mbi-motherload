@@ -7,7 +7,7 @@ import { radioOf } from '../data/radio';
  * The run as it is now, but with the rig on the landing pad. `trip` is the last one that it came home from. Something is left of
  * the hull, also if this is a lost rig. The rig did not come home from anywhere, so no achievement may take it for one that did.
  */
-function depart(g: Game, trip: Trip = g.trip): Departure {
+export function depart(g: Game, trip: Trip = g.trip): Departure {
   const run: Record<string, unknown> = JSON.parse(JSON.stringify({
     ...runOf(g), trip, rig: { ...g.rig, ...parked(), hull: Math.max(1, g.rig.hull) }, flip: { ...g.flip, pull: 1, left: 0, due: null },
     feats: { ...g.feats, deepest: 0, leftEdge: 0, rightEdge: 0, flung: false },
@@ -18,12 +18,13 @@ function depart(g: Game, trip: Trip = g.trip): Departure {
 /**
  * Call this after each step of the rig. It keeps the run as it was when the rig left town, for as long as the rig is away.
  * A rig that is away without that, such as one from a save that is older than this, keeps the run as it is now. `trip` is
- * the one from before the step.
+ * the one from before the step, and `wasInTown` says whether the rig stood in town then.
  */
-export function followDeparture(g: Game, trip: Trip): void {
+export function followDeparture(g: Game, trip: Trip, wasInTown: boolean): void {
   // A lost rig still needs it, also one that broke on the ground of the town.
   if (g.status.kind !== 'active') return;
-  if (standsInTown(g) && g.rig.action.kind === 'free') g.departure = null;
+  // A rig can land and start to dig in the same step. It came home all the same, and the next step counts as the start of a new trip.
+  if (standsInTown(g) && (!wasInTown || g.rig.action.kind === 'free')) g.departure = null;
   else g.departure ??= depart(g, trip);
 }
 

@@ -8,7 +8,7 @@ import { isJobReady } from './jobs';
 import { kitPrice } from './outposts';
 import { loadProfile, saveProfile, withUnlocks } from './profile';
 import { holdsSave, type SaveStore } from './save';
-import { keptEchoes, maxHull, rigRow, type Feats, type Game } from './state';
+import { isRunOver, keptEchoes, maxHull, rigRow, type Feats, type Game } from './state';
 
 /** Copies from the profile, so a frame without news never reads the browser's storage. What a run has to remember is in `Game.feats`. */
 export interface Watch {
@@ -58,7 +58,7 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
     // Echoes get into the profile only when a run ends. Before the first win, each run ended with a wrecked rig, and each echo came from the ground.
     case 'echo': return g.echoes > 0 || (w.keptEchoes && !w.hasWon);
     case 'rigLost': return g.status.kind === 'wrecked' || (w.runsEnded > 0 && !w.hasWon);
-    case 'runEnded': return (g.status.kind !== 'active' && keptEchoes(g) > 0) || w.keptEchoes;
+    case 'runEnded': return (isRunOver(g) && keptEchoes(g) > 0) || w.keptEchoes;
     case 'bigEcho': return news.bestEcho >= goal.amount;
     case 'topPart': return PART_IDS.some((id) => g.upgrades[id] === PARTS[id].tiers.length - 1);
     case 'everyPart': return PART_IDS.every((id) => g.upgrades[id] >= goal.tier);

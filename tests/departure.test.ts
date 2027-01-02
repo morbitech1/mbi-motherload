@@ -80,6 +80,38 @@ describe('the point that a lost rig goes back to', () => {
   });
 });
 
+describe('a rig that lands in town and starts to dig in the same step', () => {
+  /** Digs on one trip, and comes down on other open ground with the key held. */
+  function landDigging(): Game {
+    const g = inTown();
+    g.rig.x = OPEN + 0.5;
+    until(g, () => g.stats.tilesDug === 2, { down: true });
+    g.trip.tiles = 30; // Enough for the first job of the drill.
+    Object.assign(g, { cash: 1_500, echoes: 7 });
+    Object.assign(g.rig, { x: OPEN + 1.5, y: -2, vx: 0, vy: 0, grounded: false, action: { kind: 'free' } });
+    until(g, () => g.rig.grounded, { down: true });
+    expect([g.rig.action.kind, g.trip.away, g.gear.drill.ready]).toEqual(['digging', false, true]);
+    return g;
+  }
+
+  it('has come home, so a loss on the next trip undoes only that one', () => {
+    const g = landDigging();
+    until(g, () => g.stats.tilesDug === 4, { down: true });
+    Object.assign(g, { cash: 9_999, echoes: 20 });
+    wreck(g, 'gas');
+    const back = respawn(g);
+    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, gear: { drill: { ready: true } } });
+    expect([getCell(back.world, OPEN, 1), getCell(back.world, OPEN + 1, 0)]).toEqual([CELL.empty, CELL.soil]);
+  });
+
+  it('has come home also if the page closes right then', () => {
+    const g = reload(landDigging());
+    until(g, () => g.stats.tilesDug === 3, { down: true });
+    wreck(g, 'gas');
+    expect(respawn(g)).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, gear: { drill: { ready: true } } });
+  });
+});
+
 describe('a lost rig', () => {
   it('is back on the landing pad, whole enough to drive, and nothing of the trip is left', () => {
     const g = inTown();
@@ -94,7 +126,7 @@ describe('a lost rig', () => {
     setCell(g.world, 3, 3, CELL.empty);
     Object.assign(g, { echoes: 9, cash: 4_000, deepestRow: 77 });
     g.cargo[0] = 5;
-    g.relics.push(0);
+    g.relics[0] = 1;
     expect(useItem(g, 'jerrycan')).toBe(true);
     damageRig(g, 1_000, 'gas');
     expect(g.status).toEqual({ kind: 'wrecked', cause: 'gas' });
@@ -179,19 +211,24 @@ describe('a lost rig', () => {
     expect(getCell(back.world, 10, 41)).toBe(CELL.soil);
   });
 
-  it('that rode down to an outpost is back in town', () => {
+  it('that rode down to an outpost is back in town, with the numbers of the trip before', () => {
     const g = inTown();
     putInCell(g, 30, 50);
     buildOutpost(g);
     run(g, DT);
+    g.trip.tiles = 9; // The job board says how many tiles the last trip had.
     rideHome(g);
     until(g, () => g.departure === null);
+    const before = contents(g);
+    expect(g.trip).toMatchObject({ away: false, tiles: 9 });
     const [outpost] = g.outposts;
     expect(outpost && travel(g, outpost)).toBe(true);
     run(g, 0.5);
     g.echoes = 50;
     wreck(g, 'gas');
-    expect(respawn(g)).toMatchObject({ echoes: 3, outposts: [{ x: 30, row: 50 }], rig: { x: WORLD.spawnX, grounded: true } });
+    const back = respawn(g);
+    expect(back).toMatchObject({ echoes: 3, outposts: [{ x: 30, row: 50 }], rig: { x: WORLD.spawnX, grounded: true }, trip: { tiles: 9 } });
+    expect(contents(back)).toEqual(before);
   });
 
   it('leaves the boss asleep and whole again', () => {

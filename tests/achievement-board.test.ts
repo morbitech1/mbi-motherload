@@ -528,6 +528,22 @@ it('a lost rig leaves what it unlocks to the banner, because the run goes on', (
   expect(banner()).toBe('AchievementCompany property');
 });
 
+it('a lost rig with echoes does not count as the end of a run, and scuttling the same run does', () => {
+  const hasEnded = (): boolean => loadProfile(localStorage).achievements.runEnded !== undefined;
+  game.echoes = 4;
+  play(0.1);
+  wreck(game, 'fall');
+  play(3);
+  expect([menuTitle(), hasEnded()]).toEqual(['Rig lost', false]);
+  button('continue').click();
+  play(1.1);
+  expect(hasEnded()).toBe(false);
+  currentGame().echoes = 4;
+  wreck(currentGame(), 'scuttle');
+  play(3);
+  expect([menuTitle(), hasEnded()]).toEqual(['Run over', true]);
+});
+
 describe('a page that closes', () => {
   it('right after a slingshot, before the next frame, still knows about it', () => {
     game.items.slingshot = 1;

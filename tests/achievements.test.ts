@@ -14,6 +14,7 @@ import { CHOIR, hurtBell } from '../src/sim/choir';
 import { hurtListener, LISTENER } from '../src/sim/listener';
 import { hurtUnderstudy } from '../src/sim/understudy';
 import { hurtJaw, VISE } from '../src/sim/vise';
+import { respawn } from '../src/sim/departure';
 import { sellAll, step, useItem } from '../src/sim/game';
 import { collectGear } from '../src/sim/gear';
 import { acceptJob, collectJob, columnsOf, isJobReady, isLineDone, refreshBoard, type Job } from '../src/sim/jobs';
@@ -24,7 +25,7 @@ import { createGame, damageRig, depthMeters, NO_INPUT, wreck, type Controls, typ
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { formatInt, makeRng } from '../src/util';
-import { DT, finishGear, finishJob, makeStore, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, understudyOf, viseOf, hurtKeeper } from './helpers';
+import { DT, finishGear, finishJob, makeStore, oldWin, plainGame, putInCell, type TestStore, choirOf, keeperOf, listenerOf, understudyOf, viseOf, hurtKeeper } from './helpers';
 
 const PROFILE = 'gravelheart.profile';
 const TOWN = -RIG.halfHeight - 0.02;
@@ -1059,11 +1060,27 @@ describe('the end of a run', () => {
     const d = new Driver();
     d.g.echoes = 1;
     d.look();
-    wreck(d.g, 'fall');
+    wreck(d.g, 'scuttle');
     d.look();
     cashIn(d.store, d.g);
     expect(d.got).toEqual(['echo', 'runEnded', 'lost']);
     expect(loadProfile(d.store).achievements.runEnded?.run?.number).toBe(1);
+  });
+
+  it.each<[string, () => Game]>([
+    ['echoes on board', () => Object.assign(plainGame(), { echoes: 5 })],
+    ['the echoes of an old win to come', () => oldWin(plainGame())],
+  ])('is not the loss of a rig with %s, because that run goes on', (_, game) => {
+    const d = new Driver(makeStore(), game());
+    wreck(d.g, 'fall');
+    d.look();
+    expect([d.has('lost'), d.has('runEnded')]).toEqual([true, false]);
+    const back = new Driver(d.store, respawn(d.g));
+    back.drive(0.1);
+    expect(back.has('runEnded')).toBe(false);
+    wreck(back.g, 'scuttle');
+    back.look();
+    expect(back.has('runEnded')).toBe(true);
   });
 });
 
@@ -1325,7 +1342,7 @@ describe('a new achievement', () => {
     d.visit(10, 40);
     sellOre(d, 2);
     d.g.relics[1] = 1;
-    wreck(d.g, 'fall');
+    wreck(d.g, 'scuttle');
     d.look();
     const first = loadProfile(d.store);
     expect(cashIn(d.store, d.g)).toBe(true);

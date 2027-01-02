@@ -54,6 +54,8 @@ describe('a lost rig', () => {
     play(3);
     expect(menuTitle()).toBe('Rig lost');
     expect(text()).toContain('You are back in town, and the run is as it was when you last left.');
+    expect(text()).toContain('Your run waits for you');
+    expect(text()).not.toContain('Not saved');
     expect(has('new')).toBe(false);
     goOn();
     expect(menuTitle()).toBeNull();
@@ -122,6 +124,8 @@ describe('a lost rig', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     wreck(lost, 'fall');
     play(3);
+    expect(text()).toContain('Not saved. The browser refused to store your run.');
+    expect(text()).not.toContain('Your run waits for you'); // The one in the browser is from before the loss.
     button('continue').click();
     play(0.5);
     expect(currentGame()).toMatchObject({ cash: 500, status: { kind: 'active' } });

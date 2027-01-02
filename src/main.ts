@@ -97,6 +97,8 @@ const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   low: 'Fuel is low. With an empty tank below ground, you lose the rig.',
 };
 
+const NOT_SAVED = 'Not saved. The browser refused to store your run. Check that this site may keep data.';
+
 /** After a win the rig still drives, but nothing counts anymore. `wrecked` is also the menu after that, until the rig drives again. */
 type Phase = 'title' | 'playing' | 'won' | 'wrecked';
 
@@ -639,7 +641,7 @@ function showPause(): void {
       news && h('p', {}, h('strong', {}, news.from), ' ', news.text),
       h('p', { class: saved ? 'dim' : 'bad' }, saved
         ? isTest ? `Saved just now. ${TEST_TEXT}` : 'Saved just now. You can close the page and go on from here later.'
-        : 'Not saved. The browser refused to store your run. Check that this site may keep data.'),
+        : NOT_SAVED),
       // Only a run from when a win did not end it can be here with a fallen boss.
       bossEchoes(game) > 0 ? h('p', { class: 'good' }, `You have beaten the ${bossName(game.bossNumber, game.bossKinds)}. When this run ends, in any way, you get ${formatEchoes(bossEchoes(game))} for it.`) : null,
       h('button', { class: 'wide primary', key: 'resume', onClick: goOn }, 'Resume'),
@@ -719,14 +721,17 @@ function showLoss(cause: WreckCause, lost: Game): void {
     else begin(game);
   };
   phase = 'wrecked'; // The driver can also come back to this menu from practice.
+  const saved = isTaken() || storeRun();
   openMenu(() => ({
     title: 'Rig lost', onClose: goOn,
     body: [
       h('p', {}, `${WRECK_TEXT[cause]}${shieldText(lost, cause)}`),
       h('p', {}, 'You are back in town, and the run is as it was when you last left. All that you dug, found, used, and did for jobs since then is undone.'),
+      saved ? null : h('p', { class: 'bad' }, NOT_SAVED),
       h('button', { class: 'wide primary', key: 'continue', onClick: goOn }, 'Go on'),
       lost.boss.mode === 'fighting' ? practiceButton(lost, true, () => showLoss(cause, lost)) : null,
-      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Back to the title'), h('span', { class: 'dim' }, 'Your run waits for you')),
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, saved ? 'Back to the title' : 'Quit without saving'),
+        saved ? h('span', { class: 'dim' }, 'Your run waits for you') : null),
       feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showLoss(cause, lost), lastEnded !== null),
     ],
   }));

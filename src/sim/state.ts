@@ -527,6 +527,8 @@ export function hitRig(g: Game, by: BossHit, damage: number, pushX: number, push
 
 /** Asks for the status as it is now. A step can change it halfway. */
 export const hasWon = (g: Pick<Game, 'status'>): boolean => g.status.kind === 'won';
+/** Whether the run is over. A lost rig does not end it, unless the driver blew that up. */
+export const isRunOver = ({ status }: Pick<Game, 'status'>): boolean => status.kind === 'won' || (status.kind === 'wrecked' && status.cause === 'scuttle');
 
 export function wreck(g: Game, cause: WreckCause): void {
   if (g.status.kind !== 'active' || (cause !== 'scuttle' && onWreck(g, cause))) return;

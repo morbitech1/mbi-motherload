@@ -106,10 +106,18 @@ export function runOf(g: Game): Readonly<Record<string, unknown>> {
   };
 }
 
-/** A trip changes only a few cells of the world, so this names those, each followed by what was there before. */
+/**
+ * A trip changes only a few cells of the world, so this names those: how far each is from the one before, and what was there.
+ * A tremor changes hundreds, and small numbers pack much better than the places themselves, which keeps a link short.
+ */
 function storeDeparture({ run, cells, seen }: Departure, now: Uint8Array): object {
   const changed: number[] = [];
-  cells.forEach((cell, i) => { if (cell !== now[i]) changed.push(i, cell); });
+  let last = 0;
+  cells.forEach((cell, i) => {
+    if (cell === now[i]) return;
+    changed.push(i - last, cell);
+    last = i;
+  });
   return { run, changed, seen: mapText(seen, packBits) };
 }
 
@@ -720,10 +728,12 @@ function resumeTrip(g: Game, data: Record<string, unknown>): void {
 function parseDeparture(value: Record<string, unknown>, cells: Uint8Array): Departure {
   const changed = list(value, 'changed');
   const before = cells.slice();
+  let at = 0;
   for (let i = 0; i < changed.length; i += 2) {
-    const [at, cell] = [changed[i], changed[i + 1]];
-    if (!Number.isInteger(at) || !(Number(at) in before) || typeof cell !== 'number' || !isKnownCell(cell)) throw new SaveError('the world before the trip does not fit this version');
-    before[Number(at)] = cell;
+    const [gap, cell] = [changed[i], changed[i + 1]];
+    at += Number(gap);
+    if (!(at in before) || typeof cell !== 'number' || !isKnownCell(cell)) throw new SaveError('the world before the trip does not fit this version');
+    before[at] = cell;
   }
   const seen = readSeen(value['seen'], cells.length);
   if (!seen) throw new SaveError('the explored map before the trip does not fit this version');

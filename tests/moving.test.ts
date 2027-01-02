@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { PERK_IDS, PERKS } from '../src/data/perks';
+import { tremor } from '../src/sim/game';
 import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile, type BossRecord } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
@@ -11,7 +13,7 @@ import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { linkTo, LONGEST_LINK, openPage, slotFor } from '../src/ui/slot';
 import { formatTime, makeRng } from '../src/util';
-import { makeStore, oldWin, putInCell } from './helpers';
+import { makeStore, oldWin, putInCell, run } from './helpers';
 
 // jsdom cannot go to another page.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
@@ -272,8 +274,26 @@ describe('the menu that exports', () => {
     const link = linkTo(await sealSave(collectSave(store, false)));
     expect(link.length).toBeGreaterThan(25_000);
     expect(link.length).toBeLessThan(LONGEST_LINK - 500); // The game can have a long address.
+    run(g, 0.3, { up: true }); // On a trip, the save also says how it was when the rig left.
+    expect(g.departure).not.toBeNull();
+    saveGame(store, g);
+    expect(linkTo(await sealSave(collectSave(store, false))).length).toBeLessThan(LONGEST_LINK - 500);
     // A command line of Windows takes no more, with the path of the browser in front of the link.
     expect(LONGEST_LINK).toBeLessThan(32_767 - 260);
+  });
+
+  it('has a link also on a trip on which tremors changed thousands of tiles', async () => {
+    const store = makeStore();
+    const g = Object.assign(createGame(5), { deepestRow: 500 });
+    const rng = makeRng(1);
+    g.world.cells.forEach((_, i, cells) => { if (i >= WORLD.width && i < 500 * WORLD.width && rng() < 0.5) cells[i] = CELL.empty; });
+    run(g, 0.3, { up: true });
+    for (let i = 0; i < 10; i++) tremor(g);
+    expect(g.departure?.cells.filter((cell, i) => cell !== g.world.cells[i]).length).toBeGreaterThan(5_000);
+    saveGame(store, g);
+    expect(linkTo(await sealSave(collectSave(store, false))).length).toBeLessThan(25_000);
+    const result = loadGame(store);
+    expect(result.kind === 'loaded' && result.game.departure).toEqual(g.departure);
   });
 
   it('holds the run as it is on the screen when it opens from the pause menu, and goes back there', async () => {
