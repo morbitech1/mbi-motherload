@@ -1,6 +1,7 @@
 import { RIG, WORLD } from '../config';
 import { OUTPOST } from '../data/outposts';
 import { inKit } from '../data/perks';
+import { depart } from './departure';
 import { placeRig, rideHome } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
@@ -68,6 +69,7 @@ export function travel(g: Game, outpost: Outpost): boolean {
   const gate = gateAt(g);
   if (!gate || !g.outposts.includes(outpost)) return false;
   if (gate.kind === 'pad') {
+    g.departure = depart(g); // The next step would be too late for the numbers of the last trip.
     placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
     g.trip = newTrip(true, true);
   } else {

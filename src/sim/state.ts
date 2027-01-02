@@ -283,6 +283,16 @@ export type GameEvent =
   | { readonly kind: 'bossFell'; readonly x: number; readonly y: number }
   | { readonly kind: 'wrecked'; readonly cause: WreckCause };
 
+/** The run as it was when the rig last left town, see `departure.ts`. */
+export interface Departure {
+  /** All but the two maps, as in a save. */
+  readonly run: Readonly<Record<string, unknown>>;
+  /** The cells of the world. */
+  readonly cells: Uint8Array;
+  /** Which of them the driver had seen. */
+  readonly seen: Uint8Array;
+}
+
 export interface Game extends Terms {
   readonly seed: number;
   readonly world: World;
@@ -335,6 +345,8 @@ export interface Game extends Terms {
   status: Status;
   /** The trip the rig is on, or the last one while it is in town. */
   trip: Trip;
+  /** Where the run goes on if the rig is lost. Null while it stands in town. */
+  departure: Departure | null;
   cash: number;
   /** Found in this run, and not cashed in yet. */
   echoes: number;
@@ -379,6 +391,13 @@ export const depthMeters = (g: Game): number =>
 
 export const newFlip = (): Flip => ({ pull: 1, left: 0, by: 'driver', wait: 0, asked: 0, due: null });
 
+/** A rig that stands on the landing pad and does nothing. */
+export const parked = (): Omit<Rig, 'fuel' | 'hull'> => ({
+  x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
+  grounded: true, onBoss: false, thrusting: false, driving: false, action: { kind: 'free' }, mercy: 0,
+  fallFrom: -RIG.halfHeight, press: 'none', again: 0, blink: 0, slamming: false,
+});
+
 /** Without terms, the run gets those from when the bosses came in turn. */
 export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumber = 0, bossKinds: number = BOSS_KINDS.length, terms: Terms = termsInTurn(bossNumber, bossKinds)): Game {
   const world = generateWorld(seed);
@@ -388,12 +407,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     seed,
     world,
     seen: new Uint8Array(world.cells.length),
-    rig: {
-      x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, facing: 1,
-      grounded: true, onBoss: false, thrusting: false, driving: false,
-      action: { kind: 'free' }, fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1, mercy: 0,
-      fallFrom: -RIG.halfHeight, press: 'none', again: 0, blink: 0, slamming: false,
-    },
+    rig: { ...parked(), fuel: PARTS.tank.tiers[0]?.value ?? 1, hull: PARTS.hull.tiers[0]?.value ?? 1 },
     upgrades: { drill: 0, hull: 0, engine: 0, tank: 0, cooling: 0, bay: 0, lamp: 0 },
     items: { jerrycan: 0, foam: 0, cap: 0, breach: 0, slingshot: inKit(perks, 'slingshot'), recall: inKit(perks, 'recall'), outpost: inKit(perks, 'outpost'), fork: 0 },
     cargo: ORES.map(() => 0),
@@ -425,6 +439,7 @@ export function createGame(seed: number, perks: PerkLevels = NO_PERKS, bossNumbe
     events: [],
     status: { kind: 'active' },
     trip: newTrip(),
+    departure: null,
     cash: 20,
     echoes: 0,
     deepestRow: 0,
@@ -447,7 +462,7 @@ export const pastShield = (g: Pick<Game, 'upgrades'>): number => 1 - partValue(g
 
 /** The numbers of the bosses say what a hit costs with this tier of the shield, counted from 0. A rig on its way to the chamber has about that. */
 const USUAL_SHIELD = 4;
-/** No hit costs more, so one never ends a run with the fourth hull if that is whole. */
+/** No hit costs more, so one never breaks the fourth hull if that is whole. */
 const HIT_LIMIT = 100;
 /** What the hardest hit of each boss costs with that tier. The Works shows it, because a share alone does not say how many hits a hull takes. */
 export const HARDEST_HITS = { keeper: 30, choir: 32, listener: 30, vise: 50, understudy: 50 } as const satisfies Readonly<Record<BossKind, number>>;
@@ -512,6 +527,8 @@ export function hitRig(g: Game, by: BossHit, damage: number, pushX: number, push
 
 /** Asks for the status as it is now. A step can change it halfway. */
 export const hasWon = (g: Pick<Game, 'status'>): boolean => g.status.kind === 'won';
+/** Whether the run is over. A lost rig does not end it, unless the driver blew that up. */
+export const isRunOver = ({ status }: Pick<Game, 'status'>): boolean => status.kind === 'won' || (status.kind === 'wrecked' && status.cause === 'scuttle');
 
 export function wreck(g: Game, cause: WreckCause): void {
   if (g.status.kind !== 'active' || (cause !== 'scuttle' && onWreck(g, cause))) return;

@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORLD } from '../src/config';
 import { ACHIEVEMENT_IDS } from '../src/data/achievements';
 import { PERK_IDS, PERKS } from '../src/data/perks';
+import { tremor } from '../src/sim/game';
 import { beatenInTurn, buyPerk, cashIn, dropEndedSave, loadProfile, saveProfile, type BossRecord } from '../src/sim/profile';
 import { hasSave, holdsSave, loadGame, saveGame, takeSave, type SaveStore } from '../src/sim/save';
 import { seal } from '../src/sim/seal';
-import { createGame, damageRig, keptEchoes, type Game } from '../src/sim/state';
+import { createGame, damageRig, keptEchoes, wreck, type Game } from '../src/sim/state';
 import { collectSave, leaveRun, placeSave, readSave, refusalFor, sealSave, storeOf, type Save } from '../src/sim/transfer';
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { linkTo, LONGEST_LINK, openPage, slotFor } from '../src/ui/slot';
 import { formatTime, makeRng } from '../src/util';
-import { makeStore, oldWin, putInCell } from './helpers';
+import { makeStore, oldWin, putInCell, run } from './helpers';
 
 // jsdom cannot go to another page.
 vi.mock('../src/ui/slot', async (original) => ({ ...await original<typeof import('../src/ui/slot')>(), openPage: vi.fn() }));
@@ -272,8 +274,26 @@ describe('the menu that exports', () => {
     const link = linkTo(await sealSave(collectSave(store, false)));
     expect(link.length).toBeGreaterThan(25_000);
     expect(link.length).toBeLessThan(LONGEST_LINK - 500); // The game can have a long address.
+    run(g, 0.3, { up: true }); // On a trip, the save also says how it was when the rig left.
+    expect(g.departure).not.toBeNull();
+    saveGame(store, g);
+    expect(linkTo(await sealSave(collectSave(store, false))).length).toBeLessThan(LONGEST_LINK - 500);
     // A command line of Windows takes no more, with the path of the browser in front of the link.
     expect(LONGEST_LINK).toBeLessThan(32_767 - 260);
+  });
+
+  it('has a link also on a trip on which tremors changed thousands of tiles', async () => {
+    const store = makeStore();
+    const g = Object.assign(createGame(5), { deepestRow: 500 });
+    const rng = makeRng(1);
+    g.world.cells.forEach((_, i, cells) => { if (i >= WORLD.width && i < 500 * WORLD.width && rng() < 0.5) cells[i] = CELL.empty; });
+    run(g, 0.3, { up: true });
+    for (let i = 0; i < 10; i++) tremor(g);
+    expect(g.departure?.cells.filter((cell, i) => cell !== g.world.cells[i]).length).toBeGreaterThan(5_000);
+    saveGame(store, g);
+    expect(linkTo(await sealSave(collectSave(store, false))).length).toBeLessThan(25_000);
+    const result = loadGame(store);
+    expect(result.kind === 'loaded' && result.game.departure).toEqual(g.departure);
   });
 
   it('holds the run as it is on the screen when it opens from the pause menu, and goes back there', async () => {
@@ -731,7 +751,7 @@ describe('the menu that opens a save', () => {
     read.mockRestore();
   });
 
-  it('never opens a run again after it was lost here', async () => {
+  it('never opens a run again after it ended here', async () => {
     button('continue').click();
     play(0.1);
     tap('Escape');
@@ -741,9 +761,9 @@ describe('the menu that opens a save', () => {
     await vi.waitFor(() => { expect(copied).toHaveBeenCalled(); });
     tap('Escape');
     tap('Escape');
-    damageRig(currentGame(), 1_000, 'gas');
+    wreck(currentGame(), 'scuttle');
     play(3);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     button('title').click();
     const before = stored();
     await paste(copied.mock.calls[0]?.[0] ?? '');
@@ -864,7 +884,9 @@ describe('a link with a save', () => {
   });
 
   it.each([
-    ['ended', () => { damageRig(currentGame(), 1_000, 'gas'); play(3); expect(menuTitle()).toBe('Rig lost'); }, 'The run in this save has already ended. A run ends once.'],
+    ['ended', () => { wreck(currentGame(), 'scuttle'); play(3); expect(menuTitle()).toBe('Run over'); }, 'The run in this save has already ended. A run ends once.'],
+    // A lost rig takes the run back to town, but never its clock. So a copy from before the loss is an old one.
+    ['lost its rig', () => { play(2); damageRig(currentGame(), 1_000, 'gas'); play(3); expect(menuTitle()).toBe('Rig lost'); }, 'This device has been further in the same run. A save is for going on later, not for going back.'],
     ['went on', () => { play(2); }, 'This device has been further in the same run. A save is for going on later, not for going back.'],
   ])('does not open an old copy of a run that has %s since', async (_, go, says) => {
     const link = await makeLink();
@@ -1076,7 +1098,7 @@ describe('a link with a save', () => {
     await askUnstored(elsewhere(21));
     button('back').click();
     button('resume').click();
-    damageRig(currentGame(), 1_000, 'gas');
+    wreck(currentGame(), 'scuttle');
     play(0.1);
     follow(await sealSave(elsewhere(21)));
     button('look').click();
@@ -1164,13 +1186,10 @@ describe('a link with a save', () => {
 
   it('does not drop the end of a run either, but one that is stored needs no question', async () => {
     const code = await sealSave(elsewhere(21));
-    const lose = (): void => {
-      button('continue').click();
-      play(0.1);
-      currentGame().echoes = 7;
-      damageRig(currentGame(), 1_000, 'gas');
-    };
-    lose();
+    button('continue').click();
+    play(0.1);
+    currentGame().echoes = 7;
+    wreck(currentGame(), 'scuttle');
     refuse();
     play(0.1);
     follow(code);
@@ -1190,10 +1209,41 @@ describe('a link with a save', () => {
     expect(document.querySelector('#screen .menu')).toBe(menu);
     vi.restoreAllMocks();
     button('retry').click();
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     expect(loadProfile(localStorage).echoes).toBe(34 + 7);
     follow(code);
     await until('Open this save?');
+  });
+
+  it('asks nothing while the rig falls apart, because the run is stored in town already, unless the browser refused that', async () => {
+    const code = await sealSave(elsewhere(21));
+    const lose = (): void => {
+      button('continue').click();
+      currentGame().rig.grounded = false;
+      play(0.1);
+      wreck(currentGame(), 'gas');
+    };
+    lose();
+    play(0.1);
+    follow(code);
+    await until('Open this save?');
+    expect(rowOf('Time')).not.toMatch(/No run$/);
+    button('back').click();
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 11, status: { kind: 'active' } } });
+    lose();
+    refuse();
+    play(0.1);
+    follow(code);
+    expect(menuTitle()).toBe('Your run is not stored');
+    button('look').click();
+    await until('Open this save?');
+    expect(rowOf('Time')).not.toMatch(/No run$/); // The run goes on, and this knows it.
+    button('back').click();
+    expect(menuTitle()).toBe('Rig lost');
+    vi.restoreAllMocks();
+    button('continue').click();
+    play(1.1);
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 11, status: { kind: 'active' } } });
   });
 
   it('leaves the story of a win to come in a run that goes on', async () => {
@@ -1281,9 +1331,9 @@ describe('two devices', () => {
     button('place').click();
     button('continue').click();
     expect(currentGame()).toMatchObject({ seed: 11, cash: 9_000 });
-    damageRig(currentGame(), 1_000, 'gas');
+    wreck(currentGame(), 'scuttle');
     play(3);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     expect(placeSave(other, await send(localStorage), 'other')).toBeNull();
     expect(hasSave(other)).toBe(false);
   });

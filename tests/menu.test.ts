@@ -318,12 +318,12 @@ describe('keys and menus', () => {
     wreck(game, 'fall');
     play(2);
     expect(menuTitle()).toBe('Rig lost');
-    place('new', 0, 0, 400);
+    place('continue', 0, 0, 400);
     place('title', 0, 50, 400);
     for (let i = 0; i < 20; i++) down(code, true);
     up(code);
     expect(menuTitle()).toBe('Rig lost');
-    expect(document.activeElement).toBe(button('new'));
+    expect(document.activeElement).toBe(button('continue'));
   });
 
   it('let go of everything when the window loses the focus', () => {

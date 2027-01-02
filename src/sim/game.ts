@@ -13,6 +13,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
+import { followDeparture } from './departure';
 import { pullOn } from './flip';
 import { dropKeeper, READ_HALF, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
@@ -21,6 +22,7 @@ import { bump, isInGround, landing, placeRig, rideHome, stepRig } from './rig';
 import { inChamber, lampPower, lightOf, look, sightAt } from './sight';
 import { cargoUnits, hasWon, isThin, maxFuel, maxHull, rigRow, type Charge, type Controls, type Game } from './state';
 import { CELL, tileOf } from './tiles';
+import { standsInTown } from './trip';
 import { getCell, openWaysHome, setCell } from './world';
 
 // ---- Radio -----------------------------------------------------------------
@@ -193,7 +195,10 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   g.playTime += dt;
+  const { trip } = g;
+  const wasInTown = standsInTown(g);
   stepRig(g, input, dt);
+  followDeparture(g, trip, wasInTown);
   look(g);
   if (lampPower(g) < SIGHT.tellBelow && !inChamber(g)) sendRadio(g, (t) => t.kind === 'dark');
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');

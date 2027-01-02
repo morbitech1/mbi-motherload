@@ -1484,16 +1484,16 @@ describe('achievements and presses on the game', () => {
     expect(game.rig.vx).toBeLessThan(-1);
   });
 
-  it('do not mix: a lost rig lets go at once, and its menu lists what is new', () => {
+  it('do not mix: a scuttled rig lets go at once, and its menu lists what is new', () => {
     game.echoes = 4;
     press(3, -3);
     pass(0.3);
-    wreck(game, 'fall');
+    wreck(game, 'scuttle');
     pass(0.02);
     expect(isShown('.steer-mark') || isShown('.steer-arrow')).toBe(false);
     slide(-3, -3);
     pass(2);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     expect(find('.notices').textContent).toContain(ACHIEVEMENTS.lost.name);
     clock += 1000;
     mouseClick('new');
@@ -1632,12 +1632,12 @@ describe('the mouse', () => {
 describe('a press when a run ends, starts, or goes on', () => {
   beforeEach(start);
 
-  it('lets go when the rig is lost, and does not steer the rig of the next run', () => {
+  it('lets go when the rig blows up, and does not steer the rig of the next run', () => {
     onTop();
     press(3, 0);
     pass(0.4);
     expect(isShown('.steer-mark')).toBe(true);
-    wreck(game, 'fall');
+    wreck(game, 'scuttle');
     pass(0.05);
     expect(isShown('.steer-mark')).toBe(false);
     expect(isShown('.steer-arrow')).toBe(false);
@@ -1645,7 +1645,7 @@ describe('a press when a run ends, starts, or goes on', () => {
     slide(4, 0);
     press(-3, 0, { ...FINGER, pointerId: 21 });
     pass(2);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     expect(isShown('.steer-mark')).toBe(false);
     mouseClick('new');
     clock += 1000;
@@ -2009,7 +2009,7 @@ describe('the joypad steps back', () => {
     pass(2);
     game.rig.fuel = 0.2;
     pass(0.3);
-    const warning = 'Fuel is low. An empty tank below ground ends the run.';
+    const warning = 'Fuel is low. With an empty tank below ground, you lose the rig.';
     expect(find('#toast').textContent).toBe(warning);
     steer(1);
     expect(joypadIsAway()).toBe(true);
@@ -2041,7 +2041,7 @@ describe('the joypad steps back', () => {
     tap('Escape');
   });
 
-  it('and stays away while the game saves, the rig is lost, and the page opens again', () => {
+  it('and stays away while the game saves, the run ends, and the page opens again', () => {
     steer(3);
     expect(stored()).toBe('game');
     localStorage.setItem('gravelheart.joypad', 'left');
@@ -2059,9 +2059,9 @@ describe('the joypad steps back', () => {
     reload();
     expect(reopen()).toEqual(['away', 'left']);
     mouseClick('continue');
-    wreck(currentGame(), 'fuel');
+    wreck(currentGame(), 'scuttle');
     pass(2);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe('Run over');
     expect(reopen()).toEqual(['away', 'left']);
     clock += 1000;
     mouseClick('new');
