@@ -769,7 +769,7 @@ describe('the scene', () => {
     expect(clear).toHaveBeenCalledOnce();
   });
 
-  it('gives magma a glow, but only once it has been seen', () => {
+  it('gives magma a glow, but only in the light', () => {
     const glows = (x: number): number => {
       const canvas = document.createElement('canvas');
       const scene = new Scene(canvas);
@@ -795,7 +795,7 @@ describe('the scene', () => {
       ['an outpost', (g, _, row) => { g.outposts.push({ x: 22, row }); }],
       ['a charge', (g) => { g.charges.push({ x: 18, y: g.rig.y + 2, vy: 0, radius: 2, bossDamage: 0, maxRock: 1, fuse: 1, on: null, seenBelow: 1e3 }); }],
       ['particles', (_, fx, row) => { fx.burst(20, row, 12, ['#fff'], 3); }],
-      ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); g.seen.fill(1); }],
+      ['magma', (g, _, row) => { setCell(g.world, 21, row, CELL.magma); }],
       ['shards of the Keeper', (g) => { keeperOf(g).shards.push({ x: 20, y: WORLD.soilRows + 6, vx: 1, vy: 0, left: 1 }); }],
     ];
 

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PITCH_SOUND } from '../src/audio/augments/pitch';
+import { WORLD } from '../src/config';
 import { ORES } from '../src/data/ores';
 import { CEILING } from '../src/sim/arena';
 import { PITCH_RULES } from '../src/sim/augments/pitch';
 import { askFlip } from '../src/sim/flip';
 import { gasAround, nextFind, PITCH, showsGlow } from '../src/sim/pitch';
 import { loadGame, saveGame } from '../src/sim/save';
+import { sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, type Game } from '../src/sim/state';
 import { CELL, oreCell, relicCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
@@ -59,6 +61,15 @@ describe('the levels of Perfect pitch', () => {
     const g = listener(tier);
     setCell(g.world, X, DARK, RELIC);
     expect(listen(g, 42)).toEqual({ shown: expect.closeTo(41, 0), sounds: 1 });
+  });
+
+  it.each([[3, 6, 2], [4, 6, 2], [5, 41, 1], [6, 41, 1]])('show something that is dark again for just as long at tier %i', (tier, shown, sounds) => {
+    const g = listener(tier);
+    setCell(g.world, X, DARK, RELIC);
+    g.seen[DARK * WORLD.width + X] = 1;
+    expect(sightAt(g, X, DARK)).toBe('remembered');
+    expect(listen(g, 42)).toEqual({ shown: expect.closeTo(shown, 0), sounds });
+    expect(g.pitch.find).toEqual({ what: 'relic', x: X, y: DARK });
   });
 
   it('do nothing in a run without augments', () => {
