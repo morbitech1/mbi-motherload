@@ -3,10 +3,11 @@ import { AUGMENT_IDS, PART_OF, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
 import { ITEM_IDS } from '../data/items';
 import { BOARD, SURVEY_SHAPES } from '../data/jobs';
+import { OLD_GEAR_ITEMS, OLD_GEAR_PAY } from '../data/oldJobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
-import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
+import { NO_PERKS, PERK_IDS, PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { radioOf } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { readStates } from './augments';
@@ -16,7 +17,7 @@ import type { Augments } from './augments/level';
 import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
-import { boardTierFor, jobsLeft, jobsPaid, openBoard } from './board';
+import { boardTierFor, jobsLeft, jobsPaid, openBoard, roundPay } from './board';
 import { idOf, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side as BackSide } from './keeper';
 import { LISTENER, listenerHealth, SIDES as BURST_SIDES, type Act, type Listener, type Side as BurstSide, type Spot } from './listener';
@@ -258,6 +259,49 @@ function readOrNull<T>(read: () => T): T | null {
   } catch (error) {
     if (error instanceof SaveError) return null;
     throw error;
+  }
+}
+
+/** Whether a job on a board from before the tiers is done. The ore of a delivery leaves the bay then. */
+function takeOldJob(g: Game, job: Record<string, unknown>): boolean {
+  if (job['accepted'] !== true) return false;
+  switch (job['kind']) {
+    case 'survey': {
+      const markers = list(job, 'markers').map(parseMarker);
+      return markers.length > 0 && markers.every(({ reached }) => reached);
+    }
+    // The first galleries did not count columns.
+    case 'gallery': return num(job, 'dug') >= num(job, 'tiles') && (job['width'] === undefined || new Set(list(job, 'columns')).size >= num(job, 'width'));
+    case 'delivery': {
+      const loads = [parseLoad(job), ...(isRecord(job['second']) ? [parseLoad(job['second'])] : [])];
+      const found = isRecord(job['place']) ? list(job['place'], 'found') : null;
+      const isThere = loads.every(({ ore, units }, i) => (g.cargo[ore] ?? 0) >= units && (!found || count(found[i]) >= units));
+      if (isThere) for (const { ore, units } of loads) g.cargo[ore] = (g.cargo[ore] ?? 0) - units;
+      return isThere;
+    }
+    default: return false;
+  }
+}
+
+/** Pays for what a run from before the tiers has done and not collected. Its jobs do not go on the new board, so nobody could collect it later. */
+function payOldJobs(g: Game, data: Record<string, unknown>): void {
+  const pay = (cash: number): void => {
+    g.cash += cash;
+    g.stats.jobsDone += 1;
+    g.stats.jobPay += cash;
+  };
+  for (const job of readOrNull(() => list(data, 'jobs')) ?? []) {
+    const cash = readOrNull(() => (isRecord(job) ? num(job, 'pay') : 0)) ?? 0;
+    if (isRecord(job) && cash > 0 && readOrNull(() => takeOldJob(g, job))) pay(cash);
+  }
+  for (const part of PART_IDS) {
+    const line = readOrNull(() => record(record(data, 'gear'), part));
+    const step = count(line?.['step']);
+    const cash = OLD_GEAR_PAY[part][step];
+    if (line?.['ready'] !== true || cash === undefined || g.upgrades[part] < step) continue;
+    pay(roundPay(cash * (1 + perkValue(g.perks, 'jobs'))));
+    const item = OLD_GEAR_ITEMS[part][step];
+    if (item) g.items[item] += 1;
   }
 }
 
@@ -763,6 +807,7 @@ function parse(data: unknown): { game: Game; oldRules: boolean } {
   g.stats.jobsDone = stats['jobsDone'] === undefined ? 0 : num(stats, 'jobsDone');
   g.stats.jobPay = stats['jobPay'] === undefined ? 0 : num(stats, 'jobPay');
   // No run is lost over its jobs. A damaged board comes back with other offers, and one from before the jobs had tiers gets the tier that fits the rig.
+  if (data['jobTier'] === undefined) payOldJobs(g, data);
   if (!readOrNull(() => parseBoard(g, data))) openBoard(g, readOrNull(() => num(data, 'jobTier')) ?? boardTierFor(g));
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());

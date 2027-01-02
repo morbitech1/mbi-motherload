@@ -4,10 +4,10 @@ import { BUILDINGS } from '../src/data/buildings';
 import { BOARD, DELIVERY, FIELD_KINDS, fieldRows, GALLERY, JOB_PAY, type JobId } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
-import { NO_PERKS } from '../src/data/perks';
+import { NO_PERKS, PERKS } from '../src/data/perks';
 import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
-import { acceptJob, boardTierFor, collectJob, dropJob, isBoardDone, jobsLeft, jobsPaid, openBoard, refreshBoard } from '../src/sim/board';
+import { acceptJob, boardTierFor, collectJob, dropJob, isBoardDone, jobsLeft, jobsPaid, openBoard, refreshBoard, roundPay } from '../src/sim/board';
 import { dropOre, sellAll } from '../src/sim/game';
 import { partNeeded } from '../src/sim/gear';
 import { columnsOf, describeJob, describeProgress, heldForDelivery, idOf, isJobReady, jobProgress, loadsOf, type Delivery, type Job, type OrePlace } from '../src/sim/jobs';
@@ -670,6 +670,48 @@ describe('the board in a save', () => {
       expect(old.jobs.every((job) => !job.accepted)).toBe(true);
       expect(boardTierFor(g)).toBe(tier);
     }
+  });
+
+  it('pays what a run from before the tiers has done and not collected, and nothing else', () => {
+    const load = (jobs: readonly object[], gear: object, perks = NO_PERKS): Game => {
+      const g = createGame(4, perks);
+      for (const id of PART_IDS) g.upgrades[id] = 4;
+      Object.assign(g, { cash: 1_000 });
+      g.cargo[0] = 9;
+      g.cargo[1] = 4;
+      return reload(g, (data) => {
+        delete data['jobTier'];
+        Object.assign(data, { jobs, gear });
+      });
+    };
+    const markers = (...reached: boolean[]): object[] => reached.map((is, i) => ({ x: i, row: 20, reached: is }));
+    const survey = { kind: 'survey', pay: 500, accepted: true, markers: markers(true, true) };
+    const gallery = { kind: 'gallery', pay: 700, accepted: true, fromRow: 20, tiles: 4, dug: 5, width: 2, columns: [3, 4] };
+    const delivery = { kind: 'delivery', pay: 900, accepted: true, ore: 0, units: 6 };
+
+    const done = load([survey, gallery, { ...delivery, second: { ore: 1, units: 4 }, place: { fromRow: 10, side: null, found: [6, 4] } }], {
+      hull: { step: 4, count: 80, ready: true }, drill: { step: 0, count: 25, ready: true }, tank: { step: 1, count: 12, ready: false },
+    });
+    expect(done.cash).toBe(1_000 + 500 + 700 + 900 + 110_000 + 80);
+    expect(done.stats).toMatchObject({ jobsDone: 5, jobPay: 500 + 700 + 900 + 110_000 + 80 });
+    expect(done.cargo.slice(0, 2)).toEqual([3, 0]);
+    expect(done.items.cap).toBe(createGame(4).items.cap + 1);
+    expect(done.jobs).toHaveLength(BOARD.offers);
+    // From then on it is a run with tiers, so nothing pays twice.
+    expect(reload(done).cash).toBe(done.cash);
+
+    // From before galleries had columns.
+    expect(load([{ kind: 'gallery', pay: 700, accepted: true, fromRow: 20, tiles: 4, dug: 4 }], {}).cash).toBe(1_700);
+    for (const job of [
+      { ...survey, markers: markers(true, false) }, { ...survey, markers: [] }, { ...survey, accepted: false }, { ...survey, pay: 'a lot' },
+      { ...gallery, dug: 3 }, { ...gallery, columns: [3, 3] },
+      { ...delivery, units: 10 }, { ...delivery, second: { ore: 1, units: 5 } }, { ...delivery, place: { fromRow: 10, side: null, found: [5, 0] } },
+      { ...delivery, kind: 'mystery' }, 7, null,
+    ]) expect(load([Object(job)], {}), JSON.stringify(job)).toMatchObject({ cash: 1_000, stats: { jobsDone: 0 } });
+    // No driver could have done these.
+    for (const line of [{ step: 5, count: 0, ready: true }, { step: 6, count: 0, ready: true }, 7]) expect(load([], { hull: line }).cash).toBe(1_000);
+    const paid = load([survey], { bay: { step: 2, count: 1, ready: true } }, { ...NO_PERKS, jobs: PERKS.jobs.levels.length });
+    expect(paid.cash).toBe(1_500 + roundPay(3_000 * (1 + (PERKS.jobs.levels.at(-1)?.value ?? 0))));
   });
 
   it('is new in a save from before there was a board', () => {

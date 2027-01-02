@@ -4,10 +4,10 @@ import { ITEMS } from '../data/items';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { ROCKS } from '../data/rocks';
-import { formatInt, formatMeters, pick } from '../util';
+import { clamp, formatInt, formatMeters, pick } from '../util';
 import type { Job } from './jobs';
 import { climbSpeed } from './rig';
-import { cargoUnits, cargoWeight, maxFuel, maxHull, rigRow, type Game } from './state';
+import { baySize, cargoUnits, cargoWeight, maxFuel, maxHull, rigRow, type Game } from './state';
 import { isDiggable, type Tile } from './tiles';
 
 export type GearJob = Extract<Job, { kind: 'gear' }>;
@@ -56,19 +56,19 @@ export function goalAmount(goal: GearGoal): number {
 
 // ---- Counting -----------------------------------------------------------------
 
-/** What the hull or the tank lacks, or what the bay holds, for a goal that goes by one of these. */
-function gaugeFor(g: Game, { kind }: GearGoal): number | null {
+/** What the hull or the tank lacks, or what the bay holds, and the most that this part can lack or hold. Null for a goal that goes by something else. */
+function gaugeFor(g: Game, { kind }: GearGoal): { readonly now: number; readonly most: number } | null {
   switch (kind) {
-    case 'damage': return maxHull(g) - g.rig.hull;
-    case 'fuel': return maxFuel(g) - g.rig.fuel;
-    case 'units': return cargoUnits(g);
+    case 'damage': return { now: maxHull(g) - g.rig.hull, most: maxHull(g) };
+    case 'fuel': return { now: maxFuel(g) - g.rig.fuel, most: maxFuel(g) };
+    case 'units': return { now: cargoUnits(g), most: baySize(g) };
     default: return null;
   }
 }
 
 /** Starts to count for a job that the driver takes now. */
 export function startGear(g: Game, job: GearJob): void {
-  Object.assign(job, { count: 0, ready: false, from: gaugeFor(g, gearGoal(g, job.part)) ?? rigRow(g), times: [] });
+  Object.assign(job, { count: 0, ready: false, from: gaugeFor(g, gearGoal(g, job.part))?.now ?? rigRow(g), times: [] });
 }
 
 /** The job for a part while it counts, with its goal. */
@@ -144,11 +144,23 @@ export function noteLit(g: Game, tiles: number): void {
   if (light) add(g, light.job, light.goal, tiles);
 }
 
-/** Counts what a gauge shows on top of what it did when the driver took the job. A repair, fuel, or a sale takes from that first. */
-function followGauge(g: Game, job: GearJob, goal: GearGoal, now: number): void {
-  job.from = Math.min(job.from, now);
-  job.count = now - job.from;
+/**
+ * Counts how far a gauge has gone since the driver took the job. A repair, fuel, or a sale takes that back. It never counts
+ * more than the part can lack or hold. An augment can give something back on the way, or find room where the bay has none,
+ * and without this a weaker part would do for the job.
+ */
+function followGauge(g: Game, job: GearJob, goal: GearGoal): void {
+  const gauge = gaugeFor(g, goal);
+  if (!gauge) return;
+  job.count = clamp(job.count + gauge.now - job.from, 0, gauge.most);
+  job.from = gauge.now;
   if (rigRow(g) > 0) check(g, job, goal);
+}
+
+/** An augment gives back so much hull or fuel by itself. The driver cannot help that, so it takes nothing back from a job. */
+export function noteGiven(g: Game, part: 'hull' | 'tank', amount: number): void {
+  const open = openGear(g, part, part === 'hull' ? 'damage' : 'fuel');
+  if (open) open.job.from -= amount;
 }
 
 /** Counts the rows that the rig flies up, as far as the town. It starts over when the rig drops, is too light, or did not fly up on its own. */
@@ -171,7 +183,7 @@ export function stepGear(g: Game): void {
     switch (goal.kind) {
       case 'damage':
       case 'fuel':
-      case 'units': followGauge(g, job, goal, gaugeFor(g, goal) ?? 0); break;
+      case 'units': followGauge(g, job, goal); break;
       case 'depth':
         if (g.upgrades[job.part] < (goal.tier ?? 0)) break;
         job.count = Math.max(job.count, rigRow(g));

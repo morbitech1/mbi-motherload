@@ -13,7 +13,7 @@ import { describeGear, describeGearProgress, gearGoal, partNeeded, type GearJob 
 import { findJob } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { baySize, cargoUnits, createGame, damageRig, maxFuel, maxHull, wreck, type Game, type GameEvent } from '../src/sim/state';
-import { CELL, rockCell, tileOf } from '../src/sim/tiles';
+import { CELL, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { DT, finishJob, gearJob, offerOf, plainGame, putInCell, run, setJobs, takeJob, withAugment } from './helpers';
 
@@ -280,6 +280,77 @@ describe('help that does not count', () => {
       withAugment(right.g, 'lens', level);
       dig(right.g, right.job, 20, CELL.soil, 60);
       expect(right.job.ready, `Lens ${level}`).toBe(true);
+    }
+  });
+
+  it('takes nothing back for the fuel of the Pipeline, and a weaker tank is still not enough', () => {
+    const { g, job } = onJob('tank', 6);
+    withAugment(g, 'pipeline', 6);
+    g.outposts.push({ x: 20, row: 200 });
+    putInCell(g, 20, 300);
+    for (let i = 0; i < 90; i++) { g.rig.fuel -= 1; run(g, DT / 2); }
+    expect(job.ready).toBe(false);
+    expect(job.count).toBeGreaterThan(89);
+    putInCell(g, 20, 205);
+    run(g, 5);
+    expect(g.rig.fuel).toBeCloseTo(maxFuel(g), 1);
+    expect(job.count).toBeGreaterThan(89);
+    for (let i = 0; i < 10; i++) { g.rig.fuel -= 1; run(g, DT / 2); }
+    expect(job.ready).toBe(true);
+
+    for (const tier of TIERS.slice(1)) {
+      const weak = onJob('tank', tier, tier - 1, ALL_PERKS);
+      withAugment(weak.g, 'pipeline', 6);
+      weak.g.upgrades.tank = tier - 2;
+      putInCell(weak.g, 20, 8);
+      for (let i = 0; i < 400; i++) { weak.g.rig.fuel = Math.max(1, weak.g.rig.fuel - 1); run(weak.g, DT); }
+      expect(weak.job.ready, `tank ${tier}`).toBe(false);
+    }
+  });
+
+  it('takes nothing back for what the Living hull repairs, and a weaker hull is still not enough', () => {
+    const mine = (g: Game): void => {
+      const ty = Math.floor(g.rig.y) + 1;
+      setCell(g.world, 20, ty, oreCell(0));
+      const { hull } = g.rig;
+      for (let i = 0; i < 200 && g.rig.hull === hull; i++) { g.rig.fuel = maxFuel(g); run(g, DT, { down: true }); }
+      expect(g.rig.hull).toBeGreaterThan(hull);
+      g.cargo[0] = 0;
+    };
+    const { g, job } = onJob('hull', 6);
+    withAugment(g, 'living', 6);
+    putInCell(g, 20, 395);
+    damageRig(g, 170, 'fall');
+    run(g, DT);
+    expect(job.count).toBeCloseTo(170);
+    mine(g);
+    expect(job.count).toBeCloseTo(170);
+    damageRig(g, 6, 'fall');
+    run(g, DT);
+    expect(job.ready).toBe(true);
+
+    const weak = onJob('hull', 4, 3);
+    withAugment(weak.g, 'living', 5);
+    weak.g.upgrades.hull = 2;
+    putInCell(weak.g, 20, 155);
+    // That is much more damage than the job asks for, and the ore repairs all of it.
+    for (let i = 0; i < 90; i++) {
+      damageRig(weak.g, 1, 'fall');
+      mine(weak.g);
+    }
+    expect(weak.job.count).toBe(maxHull(weak.g));
+    expect(weak.job.ready).toBe(false);
+  });
+
+  it('does not count what the Bottomless bay holds on top of its size', () => {
+    for (const tier of TIERS.slice(1)) {
+      const { g, job } = onJob('bay', tier, tier - 1, ALL_PERKS);
+      withAugment(g, 'bottomless', 6);
+      g.upgrades.bay = tier - 2;
+      g.cargo[0] = 300;
+      visit(g, 20);
+      expect(job.count, `bay ${tier}`).toBe(baySize(g));
+      expect(job.ready, `bay ${tier}`).toBe(false);
     }
   });
 

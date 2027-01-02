@@ -48,7 +48,7 @@ function shuffled<T>(dice: Rng, list: readonly T[]): T[] {
 // ---- Pay ------------------------------------------------------------------------
 
 /** Rounds a pay, so the board shows clean numbers. */
-function roundPay(value: number): number {
+export function roundPay(value: number): number {
   const step = value < 1_000 ? 10 : value < 10_000 ? 50 : 500;
   return Math.round(value / step) * step;
 }

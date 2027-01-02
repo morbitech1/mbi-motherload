@@ -1,4 +1,5 @@
 import type { ActiveLevel } from '../../data/augments';
+import { noteGiven } from '../gear';
 import { maxFuel, maxHull, type Game } from '../state';
 import { stateOf } from './level';
 import type { AugmentRules } from './rules';
@@ -29,6 +30,7 @@ function heal(g: Game, level: ActiveLevel): void {
   const hull = Math.min(REPAIRS[level], maxHull(g) - rig.hull);
   if (hull <= 0) return;
   rig.hull += hull;
+  noteGiven(g, 'hull', hull);
   // A blast can bring many ores at once, and saying it once is enough.
   for (const event of g.events) {
     if (event.kind !== 'augment' || event.id !== 'living' || event.cue.kind !== 'healed') continue;
@@ -44,7 +46,10 @@ function escape(g: Game, level: ActiveLevel): boolean {
   const state = stateOf(g, 'living');
   if (level < 3 || state.escaped || !trip.away) return false;
   state.escaped = true;
-  Object.assign(rig, { hull: Math.max(rig.hull, maxHull(g) * LEFT_OVER), fuel: Math.max(rig.fuel, maxFuel(g) * LEFT_OVER) });
+  const [hull, fuel] = [Math.max(rig.hull, maxHull(g) * LEFT_OVER), Math.max(rig.fuel, maxFuel(g) * LEFT_OVER)];
+  noteGiven(g, 'hull', hull - rig.hull);
+  noteGiven(g, 'tank', fuel - rig.fuel);
+  Object.assign(rig, { hull, fuel });
   g.events.push({ kind: 'augment', id: 'living', cue: { kind: 'escaped', x: rig.x, y: rig.y } });
   return true;
 }
