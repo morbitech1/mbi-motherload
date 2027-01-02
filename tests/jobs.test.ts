@@ -9,6 +9,7 @@ import { radioFor } from '../src/data/radio';
 import { pointerTargets } from '../src/render/pointers';
 import { acceptJob, boardTierFor, collectJob, dropJob, isBoardDone, jobsLeft, jobsPaid, openBoard, refreshBoard } from '../src/sim/board';
 import { dropOre, sellAll } from '../src/sim/game';
+import { partNeeded } from '../src/sim/gear';
 import { columnsOf, describeJob, describeProgress, heldForDelivery, idOf, isJobReady, jobProgress, loadsOf, type Delivery, type Job, type OrePlace } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
@@ -55,6 +56,17 @@ describe('the board', () => {
   it('has other jobs in another run, and at the next tier', () => {
     const boards = Array.from({ length: 12 }, (_, seed) => ids(at(1, seed + 1)).join());
     expect(new Set(boards).size).toBeGreaterThan(8);
+  });
+
+  it('has work for the equipment on every board, from the parts that a new rig has to the ones of tier 6', () => {
+    for (const tier of TIERS) for (let seed = 1; seed <= 20; seed++) {
+      const gear = at(tier, seed).jobs.filter((job) => job.kind === 'gear');
+      expect(gear.length, `tier ${tier}, seed ${seed}`).toBeGreaterThanOrEqual(BOARD.most);
+    }
+    // A new rig can do all of them at the first tier, and each tier after that is one of the parts.
+    const g = createGame(1);
+    expect(PART_IDS.map((id) => partNeeded(g, id))).toEqual(PART_IDS.map(() => null));
+    for (const id of PART_IDS) expect(PARTS[id].tiers.length, id).toBeGreaterThanOrEqual(BOARD.tiers);
   });
 
   it('offers jobs for the equipment to every rig', () => {
