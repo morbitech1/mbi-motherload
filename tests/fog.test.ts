@@ -401,6 +401,32 @@ describe('the scene', () => {
     expect(clips(WORLD.soilRows - 1, 'fighting')).toBe(clips(WORLD.soilRows + 5, 'fighting'));
   });
 
+  it('fades out ore and the glow of magma as they leave the light, and then shows nothing of them', () => {
+    const canvas = document.createElement('canvas');
+    const scene = new Scene(canvas);
+    const g = gameAt(20, 30);
+    setCell(g.world, 15, 30, oreCell(0));
+    setCell(g.world, 15, 32, CELL.magma);
+    scene.snapTo(g);
+    const ctx = contextOf(canvas);
+    /** How many pictures a frame has of the ore, and how many of the glow. */
+    const shown = (): readonly number[] => {
+      ctx.calls.length = 0;
+      frame(scene, g);
+      const { left, top, tile } = scene.corner();
+      // Smaller tiles come from slabs, which hold the ground in the dark too. There the fog hides it.
+      expect(tile).toBeGreaterThan(48);
+      return [picturesOn(ctx, 15 * tile - left, 30 * tile - top, tile).length, ctx.calls.filter((c) => c.name === 'drawImage' && c.args.at(-1) === tile * 2.8).length];
+    };
+    expect(shown()).toEqual([2, 1]);
+    putInCell(g, 23, 30);
+    run(g, 0.02);
+    expect([sightAt(g, 15, 30), sightAt(g, 15, 32)]).toEqual(['remembered', 'remembered']);
+    expect(shown()).toEqual([2, 1]);
+    for (let i = 0; i < 60; i++) frame(scene, g);
+    expect(shown()).toEqual([0, 0]);
+  });
+
   describe('draws a charge', () => {
     const drawn = (y: number, vy: number, x = 14.3, g = gameAt(10, 60)) => {
       const canvas = document.createElement('canvas');
