@@ -34,7 +34,7 @@ const heaviestAt = (row: number): number => ORES.findLastIndex(({ rows: [first, 
  *
  * As a rule, this takes it that the Magnet finds the heaviest ore everywhere. In a shaft that it has emptied, that is more
  * than twice too much. But until the driver reacts, a rig falls on and pulls in more, and without this, the warning would come too
- * late for that. With `isExact`, only the ore that is there counts.
+ * late for that. With `isExact`, only the ore that is there counts. Then the way is a launch, and its first spot is where the rig lands.
  */
 function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean, isExact = false): number {
   const cargo = [...g.cargo];
@@ -68,6 +68,9 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean, isExact = f
     take(find.ore, find.x, find.y);
     return true;
   };
+  const pullAll = (): void => {
+    while (pulled >= 1) pulled = pullIn() ? pulled - 1 : pulled % 1;
+  };
   /** Burns the fuel for one cell, and returns how many seconds that takes. */
   const go = (down: number): number => {
     const isUpright = down !== 0;
@@ -95,7 +98,11 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean, isExact = f
       if (line?.isToTown && line.fills(x + 0.5, y + 0.5)) return liters + line.tiles * litersPerRow(loaded);
       const tile = tileOf(getCell(world, x, y));
       if (tile.kind === 'ore') take(tile.index, x, y);
-      while (pulled >= 1) pulled = pullIn() ? pulled - 1 : pulled % 1;
+      pullAll();
+    }
+    if (isExact && spot === way[0]) {
+      pulled += pulls * LAUNCH_WAIT;
+      pullAll();
     }
   }
   return liters;
@@ -125,7 +132,7 @@ interface WayHome {
  * not follow an open way to town. It launches from the ground, so for a rig in the air, the launch counts from down there. If the
  * open way from here takes less than that, this is for the way up by hand. During a launch, it is what is left after a stop.
  */
-function wayHome(g: Game): WayHome {
+function wayHome(g: Game, slack = LAUNCH_SLACK): WayHome {
   const { rig, world } = g;
   const { x, y } = rig;
   if (y <= 0 || lineOf(g)?.fills(x, y)) return { liters: 0, news: 'turnBack' };
@@ -153,10 +160,9 @@ function wayHome(g: Game): WayHome {
   // a launch follows the open way. A long drop makes that longer, but the Rocket loses nothing in bends, so it can also take less.
   const wayBelow = through ?? openFrom(x, below.rig.y) ?? [];
   const fromBelow = through ? byRocket : launchAlong(wayBelow);
-  const isEnough = (liters: number): boolean => rig.fuel >= liters * saved * LAUNCH_SLACK;
-  // The launch begins where the rig lands, however late the driver reacts. So here, only the ore counts that the Magnet really finds.
-  // That never takes more, so there is no need to go along the way again if the fuel is enough anyway.
-  const hasToFlyUp = byHand < fromBelow && !isEnough(fromBelow) && !isEnough(launchAlong(wayBelow, true));
+  // The rig falls no further than to the ground, however late the driver reacts. So the word also needs the count with the ore that is
+  // really there. That count costs time, so it comes last.
+  const hasToFlyUp = byHand < fromBelow && rig.fuel < fromBelow * saved * LAUNCH_SLACK && rig.fuel < launchAlong(wayBelow, true) * saved * slack;
   // With enough fuel for both, the word at tier 6 is to launch. From the ground, the fuel may be too low to fly up by hand.
   return { liters: byHand * saved, news: hasToFlyUp ? 'flyUp' : through ? 'launch' : 'turnBack' };
 }
@@ -184,9 +190,19 @@ export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'flyUp' | 'flyOn' | '
 
 /**
  * A launch burns at most this many times its count, give or take a tenth of a liter. With the Magnet and many bends, it can be
- * up to 1.18 times, because the Rocket is slower there and the Magnet has more time.
+ * up to 1.18 times, because the Rocket is slower there and the Magnet has more time. That is for a launch right after the landing. A
+ * driver who stands among a lot of ore for 2 seconds first can burn 1.34 times the count.
  */
 const LAUNCH_SLACK = 1.1;
+
+/**
+ * The same for a driver who has heard to fly up. From one look to the next, the count finds a unit of ore more or less, and with the
+ * same number, the words would take turns many times in one fall.
+ */
+const FLY_UP_SLACK = 1.15;
+
+/** Seconds that a driver may stand on the ground before a launch. The Magnet goes on pulling in ore meanwhile. */
+const LAUNCH_WAIT = 2;
 
 /** Liters that the rest of a launch to town takes, or Infinity if none is on. */
 function launchHome(g: Game): number {
@@ -209,7 +225,7 @@ export class FuelWatch {
   look(g: Game): FuelNews | null {
     const { way: before, at } = this;
     const { x, y } = g.rig;
-    const { liters, news: back } = wayHome(g);
+    const { liters, news: back } = wayHome(g, this.told === 'flyUp' ? FLY_UP_SLACK : LAUNCH_SLACK);
     this.way = liters;
     this.at = { x, y };
     // Who heard not to stop hears nothing else until the launch is over. The start of one burns a bit more than its share, and that would

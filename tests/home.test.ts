@@ -192,8 +192,8 @@ describe('the fuel for the way home', () => {
 });
 
 /** Presses Up twice on the ground. */
-function launch(g: Game): void {
-  run(g, 0.4);
+function launch(g: Game, wait = 0.4): void {
+  run(g, wait);
   for (const up of [true, false, true, false]) run(g, 0.07, { up });
   expect(stateOf(g, 'rocket').flight).not.toBeNull();
 }
@@ -439,9 +439,9 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     g.rig.grounded = false;
     return g;
   }
-  function fallAndLaunch(g: Game): void {
+  function fallAndLaunch(g: Game, wait?: number): void {
     until(g, () => g.rig.grounded);
-    launch(g);
+    launch(g, wait);
     until(g, () => stateOf(g, 'rocket').flight === null);
   }
 
@@ -477,6 +477,38 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     const full = at(maxFuel(g));
     fallAndLaunch(full);
     expect(fuel).toBeLessThan((maxFuel(full) - full.rig.fuel) * 1.15);
+  });
+
+  it.each([[5, 'turnBack', 262], [6, 'launch', 230]])('leaves enough for a launch at tier %i after 2 seconds on the ground, where a Magnet goes on pulling', (tier, then, row) => {
+    const at = (fuel: number): Game => {
+      const g = withAugment(inBends(tier, 75, 14, row), 'magnet', 6);
+      // All of the ore that is left is next to where the rig lands.
+      for (let y = 292; y < 300; y++) for (let x = 16; x < 20; x++) setCell(g.world, x, y, oreCell(9));
+      g.rig.fuel = fuel;
+      return g;
+    };
+    const heard = (fuel: number): ReturnType<FuelWatch['look']> => new FuelWatch().look(at(fuel));
+    let fuel = 6;
+    while (heard(fuel) === 'flyUp') fuel += 0.1;
+    expect(heard(fuel)).toBe(then);
+    const g = at(fuel);
+    fallAndLaunch(g, 2);
+    expectHomeWithoutReserve(g);
+  });
+
+  it('does not take turns between the word to fly up and the opposite when a Magnet finds a unit more or less', () => {
+    const g = withAugment(inTheAir(5, 100), 'magnet', 5);
+    g.tremorIn = 1e9;
+    for (let y = 270; y < 300; y += 2) for (const x of [8, 12]) setCell(g.world, x, y, oreCell(9));
+    g.rig.fuel = 15.8;
+    const watch = new FuelWatch();
+    const heard: (ReturnType<FuelWatch['look']>)[] = [];
+    while (!g.rig.grounded) {
+      const news = watch.look(g);
+      if (news && news !== heard.at(-1)) heard.push(news);
+      run(g, 0.25);
+    }
+    expect(heard).toEqual(['low', 'flyUp', 'turnBack']);
   });
 
   it('counts what a Magnet pulls in during the fall when the way up is closed', () => {
