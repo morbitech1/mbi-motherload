@@ -579,14 +579,15 @@ describe('buttons on a touchscreen', () => {
   });
 
   it.each([
-    ['button of a shop', () => lift(find('.enter'))],
-    ['middle of the joypad', () => tapMiddle()],
-  ] as const)('do not let a double tap on the %s buy something in the shop', (_, enter) => {
+    ['button of a shop', () => lift(find('.enter')), { x: 50, y: 20 }],
+    ['middle of the joypad', () => tapMiddle(), { x: 80, y: 80 }],
+  ] as const)('do not let a double tap on the %s buy something in the shop', (_, enter, { x, y }) => {
     game.cash = 1e6;
     parkAt('works');
     enter();
     expect(menuTitle()).toBe('The Works');
-    lift(button('buy-drill'), { after: 150 });
+    clock += 150;
+    mouseClick('buy-drill', x + 10, y + 10); // A finger never lands on exactly the same spot.
     expect(game.upgrades.drill).toBe(0);
     lift(button('buy-drill'));
     expect(game.upgrades.drill).toBe(1);
