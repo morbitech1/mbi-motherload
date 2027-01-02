@@ -4,7 +4,7 @@ import { ITEMS } from '../data/items';
 import { PARTS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { ROCKS } from '../data/rocks';
-import { clamp, formatInt, formatMeters, pick } from '../util';
+import { formatInt, formatMeters, pick } from '../util';
 import type { Job } from './jobs';
 import { climbSpeed } from './rig';
 import { baySize, cargoUnits, cargoWeight, maxFuel, maxHull, rigRow, type Game } from './state';
@@ -145,15 +145,18 @@ export function noteLit(g: Game, tiles: number): void {
 }
 
 /**
- * Counts how far a gauge has gone since the driver took the job. A repair, fuel, or a sale takes that back. It never counts
- * more than the part can lack or hold. An augment can give something back on the way, or find room where the bay has none,
- * and without this a weaker part would do for the job.
+ * Counts what a gauge shows on top of what it did when the driver took the job. A repair, fuel, or a sale takes what was there
+ * before first, and only then what counts. It never counts more than the part can lack or hold. An augment can give something
+ * back on the way, or find room where the bay has none, and without this a weaker part would do for the job.
  */
 function followGauge(g: Game, job: GearJob, goal: GearGoal): void {
   const gauge = gaugeFor(g, goal);
   if (!gauge) return;
-  job.count = clamp(job.count + gauge.now - job.from, 0, gauge.most);
-  job.from = gauge.now;
+  const { now, most } = gauge;
+  const more = Math.max(0, now - job.from - job.count);
+  const given = Math.max(0, -job.from);
+  job.count = Math.min(job.count + more, now + given, most);
+  job.from = now - job.count;
   if (rigRow(g) > 0) check(g, job, goal);
 }
 

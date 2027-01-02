@@ -306,6 +306,37 @@ describe('help that does not count', () => {
     }
   });
 
+  it('lets what was there before go first, with a sale, a repair, or fuel', () => {
+    const bay = onJob('bay', 1);
+    bay.job.accepted = false;
+    bay.g.cargo[0] = 2;
+    acceptJob(bay.g, 'bay');
+    bay.g.cargo[1] = 6;
+    visit(bay.g, 20);
+    expect(bay.job.count).toBe(6);
+    bay.g.cargo[0] = 0;
+    visit(bay.g, 20);
+    expect(bay.job.count).toBe(6);
+    bay.g.cargo[1] = 5;
+    visit(bay.g, 20);
+    expect(bay.job.count).toBe(5);
+    bay.g.cargo[1] = 7;
+    visit(bay.g, 20);
+    expect(bay.job.ready).toBe(true);
+
+    const { g, job } = onJob('hull', 2);
+    job.accepted = false;
+    g.rig.hull = maxHull(g) - 12;
+    acceptJob(g, 'hull');
+    // 20 of damage, of which a kit repairs 10 and then another 10.
+    for (const [change, count] of [[-20, 20], [10, 20], [10, 12], [-11, 23], [-1, 24]] as const) {
+      g.rig.hull += change;
+      visit(g, 40);
+      expect(job.count, `after ${change}`).toBeCloseTo(count);
+    }
+    expect(job.ready).toBe(true);
+  });
+
   it('takes nothing back for the fuel of the Pipeline, and a weaker tank is still not enough', () => {
     const { g, job } = onJob('tank', 6);
     withAugment(g, 'pipeline', 6);

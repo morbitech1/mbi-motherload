@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD } from '../src/config';
 import { BUILDINGS } from '../src/data/buildings';
+import { GEAR } from '../src/data/gear';
 import { BOARD, DELIVERY, FIELD_KINDS, fieldRows, GALLERY, JOB_PAY, type JobId } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { PART_IDS, PARTS } from '../src/data/parts';
@@ -223,6 +224,44 @@ describe('field work', () => {
 
   it('fits into the bay of the tier before', () => {
     DELIVERY.units.forEach((units, i) => expect(units).toBeLessThan((PARTS.bay.tiers[Math.max(0, i - 1)]?.value ?? 0)));
+  });
+
+  it('has the job for the lamp only while there is enough ground left that the driver has not seen', () => {
+    for (const tier of TIERS) {
+      const { goal } = GEAR.lamp[tier - 1] ?? {};
+      if (goal?.kind !== 'light') throw new Error('no light');
+      for (let seed = 1; seed <= 12; seed++) {
+        const g = createGame(seed);
+        g.seen.fill(1);
+        at(tier, seed, tier, g);
+        expect(g.jobs).toHaveLength(BOARD.offers);
+        expect(new Set(ids(g)).size).toBe(BOARD.offers);
+        expect(ids(g), `tier ${tier}`).not.toContain('lamp');
+      }
+      const g = at(tier);
+      const show = (dark: number): void => { g.seen.fill(1); g.seen.fill(0, 400, 400 + dark); };
+      // It went up, and then the driver has seen nearly everything.
+      const put = (accepted: boolean): void => { setJobs(g, gearJob('lamp', { accepted }), ...fillers('lamp')); };
+      put(false);
+      show(goal.count);
+      refreshBoard(g);
+      expect(ids(g)).toContain('lamp');
+      show(goal.count - 1);
+      refreshBoard(g);
+      expect(ids(g)).not.toContain('lamp');
+      expect(new Set(ids(g)).size).toBe(BOARD.offers);
+      // A driver who has it can give it back, and gets something else.
+      put(true);
+      refreshBoard(g);
+      expect(ids(g)).toContain('lamp');
+      dropJob(g, 'lamp');
+      expect(ids(g)).not.toContain('lamp');
+      expect(new Set(ids(g)).size).toBe(BOARD.offers);
+      put(true);
+      show(goal.count * 2);
+      dropJob(g, 'lamp');
+      expect(ids(g)).toContain('lamp');
+    }
   });
 
   it('never asks for more ore than the bay of the driver holds, however old that is', () => {

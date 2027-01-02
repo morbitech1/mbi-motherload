@@ -1,10 +1,10 @@
-import { WORLD } from '../config';
+import { SIGHT, WORLD } from '../config';
 import {
   atTier, BOARD, DELIVERY, FIELD_KINDS, fieldRows, GALLERY, JOB_PAY, SURVEY, SURVEY_SHAPES, type FieldKind, type JobId, type SurveyShape,
 } from '../data/jobs';
 import { GEAR } from '../data/gear';
 import { ORES } from '../data/ores';
-import { PART_IDS, type PartId } from '../data/parts';
+import { LAMP_ROWS, PART_IDS, type PartId } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { clamp, lerp, makeRng, pick, type Rng } from '../util';
 import { startGear } from './gear';
@@ -203,7 +203,21 @@ function offerField(g: Game, dice: Rng, kind: FieldKind, reachable: ReadonlySet<
   }
 }
 
-/** Whether a rig can still do some field work that nobody has taken. The driver has dug on since it went up. */
+/** Tiles that the driver has never seen, as far down as the lamp of this tier is bright. */
+function darkTiles(g: Game): number {
+  const { bright } = pick(LAMP_ROWS, g.jobTier - 1);
+  let dark = 0;
+  for (let i = SIGHT.openRows * WORLD.width; i < Math.min(bright, WORLD.soilRows) * WORLD.width; i++) if (g.seen[i] === 0) dark += 1;
+  return dark;
+}
+
+/** Whether the map has so many times what the job for a part asks for. Only ground for a lamp can run out. */
+function hasWork(g: Game, part: PartId, times: number): boolean {
+  const { goal } = pick(GEAR[part], g.jobTier - 1);
+  return goal.kind !== 'light' || darkTiles(g) >= goal.count * times;
+}
+
+/** Whether a rig can still do a job that nobody has taken. The driver has dug on since it went up. */
 function isPossible(g: Game, job: Job, reachable: ReadonlySet<number>): boolean {
   switch (job.kind) {
     case 'delivery': {
@@ -215,7 +229,7 @@ function isPossible(g: Game, job: Job, reachable: ReadonlySet<number>): boolean 
       const left = groundLeft(g, job.fromRow, reachable);
       return left.length >= job.tiles && new Set(left).size >= job.width;
     }
-    case 'gear': return true;
+    case 'gear': return hasWork(g, job.part, 1);
     default: {
       const _exhaustive: never = job;
       return _exhaustive;
@@ -240,7 +254,7 @@ function rollBoard(g: Game): void {
   const reachable = groundFor(g);
   const field = shuffled(dice, FIELD_KINDS).flatMap((kind) => offerField(g, dice, kind, reachable) ?? []);
   const sure = field.slice(0, BOARD.leastField);
-  const others = shuffled(dice, [...field.slice(BOARD.leastField), ...PART_IDS.map((part) => gearJob(g, part))]);
+  const others = shuffled(dice, [...field.slice(BOARD.leastField), ...PART_IDS.filter((part) => hasWork(g, part, 2)).map((part) => gearJob(g, part))]);
   g.jobs.splice(0, g.jobs.length, ...inOrder([...sure, ...others.slice(0, BOARD.offers - sure.length)]));
 }
 
@@ -251,13 +265,14 @@ function otherJob(g: Game, dice: Rng, reachable: ReadonlySet<number>): Job {
     const job = offerField(g, dice, kind, reachable);
     if (job) return job;
   }
-  return gearJob(g, pickRandom(dice, PART_IDS.filter(isFree)) ?? 'drill');
+  return gearJob(g, pickRandom(dice, PART_IDS.filter((part) => isFree(part) && hasWork(g, part, 2))) ?? 'drill');
 }
 
 /** Puts another offer in the place of one. It is about the same, unless the ground has no more room for that. */
 function replaceJob(g: Game, job: Job, reachable: ReadonlySet<number>): void {
   const dice = newDice(g);
-  const next = job.kind === 'gear' ? gearJob(g, job.part) : offerField(g, dice, job.kind, reachable) ?? otherJob(g, dice, reachable);
+  const same = job.kind !== 'gear' ? offerField(g, dice, job.kind, reachable) : hasWork(g, job.part, 2) ? gearJob(g, job.part) : null;
+  const next = same ?? otherJob(g, dice, reachable);
   g.jobs.splice(0, g.jobs.length, ...inOrder(g.jobs.map((one) => (one === job ? next : one))));
 }
 

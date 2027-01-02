@@ -49,7 +49,7 @@ export type Job =
     readonly kind: 'gear'; readonly part: PartId; count: number; ready: boolean;
     /** When each of the last tiles or rows was done, for a goal that is about speed. */
     times: number[];
-    /** Where the rig was in the last step, or what the gauge showed that the job goes by. */
+    /** Where the rig was in the last step. For a job that goes by a gauge, how much of what that shows does not count. Below 0, more counts than it shows. */
     from: number;
   });
 
