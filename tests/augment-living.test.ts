@@ -7,8 +7,8 @@ import { fuelHome } from '../src/sim/home';
 import { loadGame, SAVE_KEY, serialize } from '../src/sim/save';
 import { baySize, damageRig, maxFuel, maxHull, wreck, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
-import { setCell } from '../src/sim/world';
-import { comeHome, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { layFoundations, setCell } from '../src/sim/world';
+import { bossAt, comeHome, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 const [X, Y] = [20, 60];
 
@@ -130,6 +130,19 @@ describe('Living hull', () => {
       const g = grower(6);
       Object.assign(g.rig, { x: X + 0.5, y: -10, fallFrom: -10, vy: 0, hull: 1, grounded: false });
       const events = run(g, 4);
+      expect([g.status.kind, g.trip.away, g.rig.hull]).toEqual(['active', false, maxHull(g) * LEFT_OVER]);
+      expect(cuesOf(events).map(({ kind }) => kind)).toEqual(['escaped', 'grown']);
+    });
+
+    it.each(['choir', 'understudy'] as const)('does it in a slam onto ground in town that holds too, in the run against the %s, which lends the slam', (boss) => {
+      const g = withAugment(plainGame(1, bossAt(boss)), 'living', 6);
+      layFoundations(g.world);
+      putInCell(g, X, Y);
+      run(g, 2 * DT);
+      Object.assign(g.rig, { x: WORLD.spawnX, y: -14, fallFrom: -14, vy: 0, hull: 1, grounded: false });
+      run(g, 0.1);
+      const events = run(g, 3, { down: true });
+      expect(events.some(({ kind }) => kind === 'slamReady')).toBe(true);
       expect([g.status.kind, g.trip.away, g.rig.hull]).toEqual(['active', false, maxHull(g) * LEFT_OVER]);
       expect(cuesOf(events).map(({ kind }) => kind)).toEqual(['escaped', 'grown']);
     });

@@ -146,6 +146,8 @@ describe.each<[string, () => Game]>([
     g.rig.hull = 1;
     until(g, () => g.status.kind === 'wrecked', { down: true });
     expect(g.rig.y).toBeLessThan(0);
+    // So the board does not call the job done either, just before the loss undoes it.
+    expect([g.trip.away, g.gear.drill.ready]).toEqual([true, false]);
     expect(respawn(g)).toMatchObject({ cash: 900, echoes: 3, stats: { tilesDug: 0 }, gear: { drill: { ready: false } } });
   });
 });

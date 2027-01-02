@@ -241,7 +241,7 @@ A run from before augments has none. Until it ends, it keeps the moves that its 
 You can take your run, echoes, upgrades, and achievements to another device, browser, or address of the game. Your wins over bosses come along, with the augments, maps, and strengths they opened. The settings for zoom and steering stay behind.
 
 1. On the first device, select **Transfer progress** on the title or in the pause menu.
-2. Select **Download a file**, **Copy a link**, or **Copy a code**. All three hold the same text, about 12,500 to 17,500 characters with a run in it, and up to about 20,000 on a long trip with many tremors.
+2. Select **Download a file**, **Copy a link**, or **Copy a code**. All three hold the same text, about 12,500 to 17,500 characters with a run in it, and up to about 23,500 on a long trip with many tremors.
 3. On the other device, open the link. For a file or a code, select **Transfer progress** on the title there, then **Load from another device** if the menu shows it, and choose the file or paste the code. The field for the code takes a link too.
 4. The game shows what is in the save and what is on the device, and says what you would lose.
 5. Select **Replace it**, or **Open the save** if the device has nothing on it yet. Until then, nothing changes. To keep what is on the device, select **Copy what is here first**.

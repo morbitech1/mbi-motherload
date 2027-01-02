@@ -86,14 +86,23 @@ function treasure(tile: Tile): string | null {
 }
 
 /** Breaks one tile, if that does not take the last fuel. What it held is lost, as in a blast. */
-function breakTile(g: Game, x: number, row: number, tile: Tile): boolean {
+function breakTile(g: Game, x: number, row: number, tile: Tile, isFirst: boolean): boolean {
   const liters = digFuel(g, row, tile);
   if (g.rig.fuel <= liters) return false;
+  if (isFirst) leaveTown(g);
   g.rig.fuel -= liters;
   setCell(g.world, x, row, CELL.empty);
   const what = treasure(tile);
   if (what) g.events.push({ kind: 'lost', what, x: x + 0.5, y: row + 0.5 });
   return true;
+}
+
+/**
+ * Call this before the weight breaks the first tile under the rig. In town, the rig has come home with that ground whole,
+ * although it never stands on it. Ground that holds is a landing like any other.
+ */
+function leaveTown(g: Game): void {
+  if (g.status.kind === 'active' && standsInTown(g)) g.departure = comeHome(g);
 }
 
 /** The first kind of rock that this drill does not cut, as an index. -1 if it cuts all of them. */
@@ -120,7 +129,7 @@ function slamGround(g: Game, edge: number, speed: number): void {
   let why = '';
   const breakNext = (): boolean => {
     const row = first + pull * rows;
-    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile) ? null : 'Not enough fuel to break it');
+    const end = tooHigh(g, row) ?? (breakTile(g, x, row, tile, rows === 0) ? null : 'Not enough fuel to break it');
     if (end) { why = end; return false; }
     rows += 1;
     tile = tileOf(getCell(world, x, first + pull * rows));
@@ -200,6 +209,7 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
     return false;
   }
 
+  if (isFirst) leaveTown(g);
   rig.fuel -= liters;
   state.left -= 1;
   state.broken += 1;
@@ -225,20 +235,11 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
   return !isOver;
 }
 
-/** Does what the weight does to what is at this place. Returns whether it is still down after that. */
-function hit(g: Game, at: Landing, speed: number): boolean {
+/** Hits the ground or a boss with the weight down. */
+export function slam(g: Game, at: Landing, speed: number): void {
   if (at.onBoss) slamBoss(g, at.row);
   else if (isOverGlass(g)) land(g, speed);
   else if (levelOf(g, 'slam') <= 1) slamGround(g, at.row, speed);
-  else return slamOn(g, at.row, speed);
-  return false;
-}
-
-/** Hits the ground or a boss with the weight down. */
-export function slam(g: Game, at: Landing, speed: number): void {
-  // The weight can break the ground of the town before the rig stands on it. The rig came home all the same, with that ground whole.
-  const home = g.status.kind === 'active' && standsInTown(g) ? comeHome(g) : null;
-  const isDown = hit(g, at, speed);
-  if (home && !g.rig.grounded) g.departure = home;
-  if (!isDown) endFall(g.rig);
+  else if (slamOn(g, at.row, speed)) return; // The weight is still down.
+  endFall(g.rig);
 }
