@@ -2185,6 +2185,21 @@ describe('entering without the joypad', () => {
     }
   });
 
+  it('fills the tank with a click that comes soon after the one on the rig', () => {
+    for (const who of [FINGER, MOUSE]) {
+      parkAtDepot();
+      game.rig.fuel = 1;
+      game.cash = 1000;
+      const { clientX = 0, clientY = 0 } = resting(0, 0);
+      shortTap(0, 0, 0.08, who);
+      clock += 120;
+      mouseClick('fill', clientX, clientY + 100);
+      expect(game.cash).toBeLessThan(1000);
+      clock += 1000;
+      tap('Escape');
+    }
+  });
+
   it('buys nothing with the second half of a double-click on the rig', () => {
     onTop((BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5);
     game.cash = 1e6;

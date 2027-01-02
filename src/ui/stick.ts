@@ -71,7 +71,7 @@ export class Stick {
       this.follow(e); // A quick flick can end without a move.
       const tapped = this.tapFrom !== null && performance.now() - this.tapFrom.at <= MAX_TAP;
       this.release();
-      if (tapped) this.knob.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      if (tapped) this.knob.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: e.clientX, clientY: e.clientY }));
     });
     // A tap is one half of a pinch when another finger moves during it.
     for (const kind of ['pointerdown', 'pointermove', 'pointerup'] as const) {

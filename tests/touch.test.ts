@@ -18,7 +18,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, panelsOnScreen, usesTouch } from '../src/ui/touch';
 import { finishGear, finishJob, listenerOf, plainGame, putInCell } from './helpers';
-import { begin, button, css, down, fitWindow, holdPhone, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, fitWindow, holdPhone, menuTitle, mouseClick, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
@@ -435,10 +435,27 @@ describe('the middle of the joypad', () => {
     game.rig.fuel = 1;
     game.cash = 1000;
     tapMiddle();
-    lift(button('fill'), { after: 200 });
+    clock += 200;
+    mouseClick('fill', 80 + 10, 80 + 10); // The joypad is there.
     expect(game.cash).toBe(1000);
-    lift(button('fill'), { after: 600 });
+    clock += 600;
+    mouseClick('fill', 80 + 10, 80 + 10);
     expect(game.cash).toBeLessThan(1000);
+  });
+
+  it('fills the tank with the first tap, however soon that comes after the one that entered', () => {
+    for (const after of [0, 50, 200, 450]) {
+      parkAt('depot');
+      game.rig.fuel = 1;
+      game.cash = 1000;
+      tapMiddle();
+      clock += after;
+      mouseClick('fill', 80, 80 - 200);
+      expect(game.cash, `after ${after} ms`).toBeLessThan(1000);
+      clock += 1000;
+      lift(button('close'));
+      play(0.1);
+    }
   });
 
   it('does not enter again with the finger that closed the menu', () => {

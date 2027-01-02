@@ -187,7 +187,7 @@ const steer = new Steer(canvas, {
   isJoypadAway: joypadIsAway,
   isSecondClick: () => menu.isSecondClick(),
   canEnter: () => corner.canEnter,
-  onTapRig: () => corner.press(),
+  onTapRig: (at) => corner.press(at),
   onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
 });
 byId('hud').prepend(...steer.marks);
@@ -937,6 +937,7 @@ function dock(): boolean {
   };
   const open = (): void => openMenu(() => shopView(building.id, hooks));
   open();
+  menu.ignoreSecondClick('here'); // A quick click on a button of the shop is meant, unless it is where the player clicked to enter.
   save(); // After the menu, because reading the job board can post new jobs.
   return true;
 }
