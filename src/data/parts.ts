@@ -32,7 +32,7 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   },
   hull: {
     label: 'Hull',
-    blurb: 'Takes more damage before the rig breaks up.',
+    blurb: 'Takes more damage before the rig breaks up. A new hull comes undamaged.',
     describe: (v) => `${v} hull`,
     tiers: [
       { name: 'Patched tin', price: 0, value: 20 },
@@ -58,7 +58,7 @@ export const PARTS: Readonly<Record<PartId, Part>> = {
   },
   tank: {
     label: 'Fuel tank',
-    blurb: 'Holds more fuel. Running dry loses the rig.',
+    blurb: 'Holds more fuel. Running dry loses the rig. A new tank comes full.',
     describe: (v) => `${v} L`,
     tiers: [
       { name: 'Paint can', price: 0, value: 12 },
