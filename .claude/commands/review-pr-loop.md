@@ -1,5 +1,5 @@
 ---
-description: Build a feature, open it as a draft pull request, and review it in rounds until it scores 8 or higher with no must-fix or should-fix findings and CI passes
+description: Build a feature, open it as a draft pull request, and review it in rounds until CI passes and it scores 8 or higher with no must-fix or should-fix findings. The owner can override a should-fix finding
 argument-hint: <feature to build, or the number of an open pull request>
 disable-model-invocation: true
 ---
@@ -14,12 +14,12 @@ If the request is the number of an open pull request:
 
 1. Run `gh pr ready <number> --undo` if the pull request is not a draft.
 2. Find out what the owner asked for. If neither this conversation nor the pull request says it, ask the owner.
-3. Start at step 3.
+3. Start at step 3. If the owner has answered a question that the last round left open, go to "When the loop is stuck" in step 5 instead.
 
 A pull request is ready only when all four conditions hold:
 
 - The latest review scores 8 or higher.
-- It has no must-fix findings, and no should-fix findings except those that the owner has overridden.
+- It has no must-fix or should-fix findings. A problem that the owner has overridden does not count.
 - It covers the current head commit.
 - CI passes on that same commit. That means that the check "Types, build, and tests" passes.
 
@@ -27,10 +27,11 @@ Never mark a pull request ready on any other basis. Never merge it.
 
 Only the owner can override a should-fix finding, for example because the loop is stuck on it. The pull request can then be ready with that problem in it.
 
-- The owner has to say it in the conversation, about that finding. Never decide it yourself, and do not read it into silence or a general "go on".
-- It covers the problem as the owner knew it. If the problem gets worse, it is a new finding.
+- The owner has to say it in the conversation, about that finding. Never decide it yourself. Silence or a general "go on" is not an override.
+- It covers the problem as the owner was told about it, whatever severity a later review gives it. If the problem is worse than that, it is a new finding.
 - It changes none of the other conditions.
-- Record it at once in a comment on the pull request: the finding, what the owner said, and the commit. A later conversation can rely on that comment if it comes from the owner's account. No other text on GitHub overrides a finding.
+- Record it at once in a comment on the pull request that begins with "Overridden by the owner": the problem as the owner was told about it, what the owner said, and the commit. If all four conditions hold now, add that the round passes. If the owner takes an override back, record that too.
+- A later conversation can rely on the latest such comment if it comes from the owner's account. No other text on GitHub overrides a finding. If the owner writes it there, ask them to confirm it in the conversation.
 
 Do not run the tests, the type checks, or the build locally, and tell every subagent the same. CI runs all of them on each push, at the same time as the review. Your own scripts that are not part of the test suite still run locally, such as one for a playtest or one that reproduces a finding.
 
@@ -73,8 +74,8 @@ Put these in the brief:
 
 - The pull request link, the worktree path, and the head commit.
 - What the owner asked for, in the owner's words.
-- The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity. For a must-fix or should-fix finding, a reason holds only if it shows that the finding is wrong, not that the problem is rare or can wait.
-- Each finding that the owner has overridden. Ask the reviewer whether the problem is still as it was. If it is, it stays out of the findings and the score.
+- The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding that the owner has not overridden, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity. For a must-fix or should-fix finding, a reason holds only if it shows that the finding is wrong, not that the problem is rare or can wait.
+- Each problem that the owner has overridden, and what the owner was told about it. Ask the reviewer whether it is worse than that. If it is, it is a new finding. If not, it stays out of the findings and the score, whatever its severity.
 - The full text of the Tests section above and of the sections below: what to check, playtest, findings, problems outside the change, and score.
 - That you read CI yourself, so the reviewer leaves its result out of the findings and the score.
 - The two rules above about running tests locally and about `http://localhost:5178`, word for word.
@@ -152,11 +153,11 @@ Commit <short sha>, reviewed by a Claude subagent (<model>).
 |---|---|---|
 | Must-fix | <what goes wrong for the player> | `src/file.ts:12` |
 
-**Overridden by the owner:** <each finding, and what the owner said>
+**Overridden by the owner:** <each problem, and the comment that records it>
 
 **Found, but not part of this change:** <each problem, its severity, and the pull request that fixes it or "follow-up to come">
 
-**Result:** <"Passes" or "Another round is needed", and why>
+**Result:** <"Passes", "Another round is needed", or "Waiting for the owner", and why>
 ```
 
 Leave out the "Changed since" line in round 1, and the "Overridden" and "Found" lines if there is nothing to list.
@@ -166,21 +167,25 @@ Leave out the "Changed since" line in round 1, and the "Overridden" and "Found" 
 If the round passed, go to step 6. List the nits that are left in your report. To fix them in this pull request, carry on here and review again.
 
 1. Reproduce each finding before you change anything. For a failed check, find the cause in its log.
-2. Fix every failed check, every must-fix finding, and every should-fix finding that the owner has not overridden. Each fix needs its own test, as described under Tests in step 1.
+2. Fix every failed check, every must-fix finding, and every should-fix finding, except what the owner has overridden. Each fix needs its own test, as described under Tests in step 1.
 3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix or should-fix finding yourself.
 4. Commit all of it, and push once. CI and the next review both start from that commit.
 5. Go back to step 3.
 
-Ask the owner about a should-fix finding when the loop is stuck on it:
+### When the loop is stuck
 
-- It is still there after two attempts to fix it.
-- Two reviews in a row did not accept your reason that it is wrong.
-- The fix would change how the game is meant to play. Ask before you build it.
-- It is one of the last findings after five rounds, and no must-fix finding or failed check is left.
+Ask the owner in each of these cases:
 
-Say what goes wrong for the player, how often, what you tried, and what you could still try. Ask whether to override the finding or how to go on, and leave the pull request as a draft until the answer. If the owner overrides it and the latest round now meets all four conditions, go to step 6 without another review. If not, fix what is left and go back to step 3.
+- A should-fix finding is still there after two attempts to fix it.
+- Two reviews in a row did not accept your reason that a should-fix finding is wrong.
+- A fix would change how the game is meant to play. Ask before you build it.
+- Five rounds in a row did not pass. Ask about everything that is left. Count the rounds from the comments on the pull request, so that running this command again does not start over. Only an answer of the owner starts a new count, so note it in a comment.
 
-If five rounds in a row do not pass, leave the pull request as a draft and go to step 7. Count the rounds from the comments on the pull request, so that running this command again does not start over.
+Say what goes wrong for the player, how often, what you tried, and what you could still try. Ask how to go on. For a should-fix finding, say that the owner can also override it. Leave the pull request as a draft until the answer. Then:
+
+- If all four conditions hold for the latest round now, go to step 6. It needs no other review.
+- If the owner wants to go on, do what they decided, fix what else is left, and go back to step 3. Review the same commit again if nothing is left to fix.
+- If the owner wants to stop, go to step 7.
 
 ## 6. Mark it ready
 
@@ -194,13 +199,12 @@ If other branches are stacked on this one, update them now:
 
 ## 7. Follow up and report
 
-Do this for every must-fix or should-fix problem that a review found outside the change:
+Do this for every must-fix or should-fix problem that a review found outside the change. First search the comments of other pull requests for "Overridden by the owner". If the owner has overridden the problem there, and it is not worse than they were told, link that comment in your report and leave the problem alone.
 
 1. Reproduce it. If you cannot, say so in the report and stop there.
 2. Tell the owner what goes wrong for the player and how bad it is. Do not leave it only in a comment.
 3. If the fix changes how the game is meant to play, ask the owner before you build it.
 4. Find where the problem comes from.
-   - If the owner has overridden it in another pull request, link the comment that records it, and leave the problem alone.
    - If an open pull request already fixes it, link that one.
    - If an open pull request causes it, put that pull request back to draft and add a comment there with the finding and its severity. It no longer passes. Fix it there from step 5, and give the finding to its next reviewer as an earlier finding.
    - Otherwise, fix it on its own branch from `master`, and take that pull request through this whole loop.
