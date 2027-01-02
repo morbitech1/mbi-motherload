@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUT, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../src/config';
+import { CUT, FUSE_FALL, FUSE_SECONDS, RIG, SIGHT, WORLD } from '../src/config';
 import { bossStrength } from '../src/data/bosses';
 import { CAP_DAMAGE, ITEMS, type ItemId } from '../src/data/items';
 import { PARTS } from '../src/data/parts';
@@ -9,7 +9,7 @@ import { BLAST_FADE } from '../src/sim/blasts';
 import { bossHealth, dangerAt, makeNoise } from '../src/sim/boss';
 import { askCut } from '../src/sim/cut';
 import { step, useItem } from '../src/sim/game';
-import { boxOf, hurtListener, isRumbling, LISTENER, listenerHealth, listenerPlatforms, neckOf, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
+import { boxOf, hurtListener, isBait, isRumbling, LISTENER, listenerHealth, listenerPlatforms, neckOf, throatOf, type Act, type Listener, type Noise, type Side, type Spot } from '../src/sim/listener';
 import { loadGame, serialize } from '../src/sim/save';
 import { driveSpeed } from '../src/sim/rig';
 import { lightOf, look, sightAt } from '../src/sim/sight';
@@ -1178,16 +1178,60 @@ describe('a charge as bait', () => {
     expect(top({ kind: 'sink', left: 1, spot: spot(15) })).toEqual([]);
   });
 
-  it('does nothing if it falls in from the shaft, and the Listener says why', () => {
+  it.each([['lies in a hollow close below it, and the Listener says why', CEILING + 2, true], ['goes off in the air far above the floor', FLOOR_ROW, false]])('does nothing if it falls in from the shaft and %s', (_, floor, lies) => {
     const g = inFight();
-    open(g, 15, 15, CEILING - 3, TOP);
+    open(g, 15, 15, CEILING - 3, floor - 1);
     Object.assign(g.rig, { x: 15.5, y: CEILING - 0.6, grounded: false });
-    act(g, { kind: 'rise', left: 1, spot: spot(15), blind: false });
+    act(g, { kind: 'rise', left: 1, spot: spot(15, floor), blind: false });
     use(g, 'breach');
     const { hp } = listenerOf(g);
-    const events = run(g, 1.2, { up: true });
-    expect(kinds(events)).toContain('blastSeen');
+    const events = kinds(run(g, 1.2, { up: true }));
+    expect([events.includes('blastSeen'), events.includes('explosion')]).toEqual([lies, !lies]);
     expect(listenerOf(g).hp).toBe(hp);
+  });
+
+  it.each([[3, true], [4.5, false]])('waits for the Listener only once it lies there: set %d rows above the floor, %s', (rows, waits) => {
+    // It answers at once, from below.
+    const g = fixDice(inFight(), 0);
+    open(g, 15, 15, TOP - 1);
+    Object.assign(g.rig, { y: ON_FLOOR - rows, grounded: false });
+    use(g, 'cap');
+    const [charge] = g.charges;
+    if (!charge) throw new Error('no charge');
+    expect([kindOf(g), isBait(listenerOf(g), charge)]).toEqual(['come', true]);
+    Object.assign(g.rig, { x: 8.5 });
+    const events = run(g, FUSE_SECONDS + 0.05);
+    expect(charge.y).toBeCloseTo(ON_FLOOR - (waits ? 0 : rows - FUSE_FALL), 1);
+    expect([g.charges.length, kinds(events).includes('explosion')]).toEqual(waits ? [1, false] : [0, true]);
+    until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) === 'burst'; });
+    until(g, () => { events.push(...g.events.splice(0)); return kindOf(g) !== 'burst'; });
+    expect(kinds(events).includes('swallowed')).toBe(waits);
+    // Its throat stays shut either way, for the charge or for the blast.
+    expect(kindOf(g)).toBe('sink');
+    expect(events.some((event) => event.kind === 'hitWasted' && event.why === 'A blast keeps its throat shut')).toBe(!waits);
+  });
+
+  it.each([
+    ['a charge that goes off in the air', 4.5, 1, 0], ['a charge that lies there, when it comes from the side', 3, 1, 0.99],
+    ['a blast, because it was still deaf to the charge', 0, 0, 0],
+  ] as const)('keeps its throat shut while it listens too, after %s', (_, rows, listened, roll) => {
+    const comeFor = (what: 'charge' | 'slam'): string => {
+      const g = fixDice(inFight(), roll);
+      open(g, 15, 15, TOP - 1);
+      // Nothing that it hits may be the reason.
+      Object.assign(g.rig, { y: ON_FLOOR - rows, grounded: rows === 0, mercy: 1e9 });
+      // After two from above, the last side that it can take is the right.
+      Object.assign(act(g, { kind: 'listen', left: LISTENS - listened, of: LISTENS }), { sides: ['above', 'above'] });
+      if (what === 'charge') use(g, 'cap');
+      else { act(g, { kind: 'listen', left: LISTENS - 1, of: LISTENS }); makeNoise(g, what, 15.5, FLOOR_ROW); }
+      until(g, () => kindOf(g) === 'rise');
+      expect(['left', 'right'].includes(spotOf(g).side)).toBe(roll > 0);
+      until(g, () => kindOf(g) === 'burst');
+      until(g, () => kindOf(g) !== 'burst');
+      return kindOf(g);
+    };
+    expect(comeFor('charge')).toBe('sink');
+    expect(comeFor('slam')).toBe('gape');
   });
 
   it('is not the only weight that counts: the ballast on its throat hits like one blast cap', () => {

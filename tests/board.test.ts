@@ -8,9 +8,9 @@ import { Effects } from '../src/render/fx';
 import { collectJob, openBoard } from '../src/sim/board';
 import { idOf, jobProgress, takenJobs, type Job, type OrePlace } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
-import { formatMeters } from '../src/util';
+import { formatCash, formatMeters } from '../src/util';
 import { deliveryJob, finishJob, galleryJob, gearJob, offerOf, setJobs, surveyJob } from './helpers';
-import { begin, button, css, menuTitle, mouseClick, play, tap } from './page';
+import { begin, button, css, currentGame, fitWindow, menuTitle, mouseClick, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -202,6 +202,71 @@ describe('the job board', () => {
     expect(text('.menu-body')).toContain(`You have done all ${BOARD.tiers} tiers. There is no more work here in this run.`);
     tap('Escape');
     expect(menuTitle()).toBeNull();
+  });
+});
+
+describe('the button that collects everything', () => {
+  const shown = (): string[] => [...button('collect-all').children].map((part) => part.textContent);
+  /** Two jobs that are done, and a third one that is not. */
+  const twoDone = (): void => setJobs(game, surveyJob([[4, 12], [9, 12]]), gearJob('drill', { ready: true, pay: 130 }), gearJob('bay', { ready: true, pay: 120 }), ...others('survey', 'drill', 'bay'));
+
+  it('shows the total of all that is done, and pays it with one tap', () => {
+    twoDone();
+    const { cash } = game;
+    open('jobs');
+    expect(shown()).toEqual(['Collect all', '$250']);
+    expect(document.activeElement).toBe(button('collect-all'));
+    button('collect-all').click();
+    expect(game.cash).toBe(cash + 250);
+    expect(text('.balance')).toBe(`You have ${formatCash(game.cash)}`);
+    expect(menuTitle()).toBe('Job board');
+    expect([...document.querySelectorAll('#screen .offer button:not(.ghost)')].map((b) => b.textContent)).toEqual(['Drop', 'Take job', 'Take job', 'Take job']);
+  });
+
+  it('counts down as you collect one job after the other, and stays in its place when nothing is left', () => {
+    twoDone();
+    open('jobs');
+    button('job-drill').click();
+    expect(shown()).toEqual(['Collect all', '$120']);
+    expect(button('collect-all').disabled).toBe(false);
+    button('job-bay').click();
+    expect(shown()).toEqual(['Collect all', '$0']);
+    expect(button('collect-all').disabled).toBe(true);
+  });
+
+  it('brings up the next tier with the third job, and takes nothing from it with a second click', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(30_000);
+    for (const job of game.jobs.slice(0, BOARD.most)) finishJob(game, job);
+    open('jobs');
+    clock.mockReturnValue(32_000);
+    mouseClick('collect-all');
+    expect([game.jobTier, game.stats.jobsDone]).toEqual([2, BOARD.most]);
+    clock.mockReturnValue(32_200);
+    for (const job of game.jobs) mouseClick(`job-${idOf(job)}`);
+    expect(takenJobs(game)).toEqual([]);
+    expect(shown()).toEqual(['Collect all', '$0']);
+    clock.mockRestore();
+  });
+
+  // With more cash, the text before the button gets longer. In a narrow window, that must not push the button to another line.
+  it.each([[320, true], [500, true], [590, true], [639, true], [640, false], [1366, false]])('has a line of its own in a narrow window, whatever the cash: %i px', (width, isAlone) => {
+    fitWindow(width, 800);
+    open('jobs');
+    const cash = document.querySelector('.shop-top > .balance');
+    if (!cash) throw new Error('no cash');
+    expect(getComputedStyle(cash).flexBasis === '100%').toBe(isAlone);
+  });
+
+  it('saves the pay at once, so it is there after the page reloads', () => {
+    twoDone();
+    open('jobs');
+    button('collect-all').click();
+    const { cash } = game;
+    reload('kill');
+    button('continue').click();
+    expect(currentGame()).not.toBe(game);
+    expect(currentGame().cash).toBe(cash);
+    expect(currentGame().jobs.filter(({ paid }) => paid)).toHaveLength(2);
   });
 });
 

@@ -93,8 +93,10 @@ export const FLIP = {
   outSpeed: 9,
 } as const;
 
-/** A charge goes off this long after it was set, or later, when it lands. */
+/** A charge goes off this long after it was set, also in the air. Only one that lies on something can wait longer, for a boss. */
 export const FUSE_SECONDS = 0.7;
+/** How many tiles a charge falls in that time. With more room than this below it, it goes off in the air. */
+export const FUSE_FALL = (RIG.gravity * FUSE_SECONDS ** 2) / 2;
 
 /** Liters per second. */
 export const BURN = { idle: 0.035, drive: 0.12, thrust: 0.26, dig: 0.3 } as const;

@@ -127,7 +127,7 @@ export interface Charge {
   readonly bossDamage: number;
   /** Index of the hardest rock the charge breaks. */
   readonly maxRock: number;
-  /** Seconds left. At 0 it goes off as soon as it lies on something. */
+  /** Seconds left. At 0 it goes off, also in the air. */
   fuse: number;
   /** Which way it fell to where it lies. It stays there when gravity turns over. Null while it is in the air. */
   on: Pull | null;

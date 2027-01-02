@@ -16,6 +16,7 @@ import { acceptJob, collectJob, dropJob, isBoardDone, jobsLeft, jobsPaid, refres
 import { partNeeded } from '../sim/gear';
 import { describeJob, describeProgress, findJob, idOf, isJobReady, jobLabel, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
+import { collectAll, payReady } from '../sim/pay';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
   isOffered, itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
@@ -147,6 +148,16 @@ const NOT_TAKEN = 'Not taken';
 const DONE = 'Done. Collect your pay.';
 const PAID = 'Done and paid';
 
+/** Pays for work that is done. */
+function collect(k: ShopHooks, pay: () => number): void {
+  const { jobTier } = k.game;
+  pay();
+  k.sound.sell();
+  // Other offers take the place of these, and nobody should take one of them with the same click.
+  if (k.game.jobTier !== jobTier) k.ignoreSecondClick();
+  k.refresh();
+}
+
 /** What the driver can do with a job right now. */
 function jobButton(k: ShopHooks, job: Job): HTMLElement {
   const { game: g } = k;
@@ -155,13 +166,7 @@ function jobButton(k: ShopHooks, job: Job): HTMLElement {
   const act = (run: () => void): void => { run(); k.refresh(); };
   if (job.paid) return h('button', { class: 'ghost', disabled: true }, 'Collect');
   if (isJobReady(g, job)) {
-    return h('button', { class: 'primary', key, onClick: () => act(() => {
-      const { jobTier } = g;
-      collectJob(g, id);
-      k.sound.sell();
-      // Other offers take the place of these, and nobody should take one of them with the same click.
-      if (g.jobTier !== jobTier) k.ignoreSecondClick();
-    }) }, 'Collect');
+    return h('button', { class: 'primary', key, onClick: () => collect(k, () => collectJob(g, id)) }, 'Collect');
   }
   if (job.accepted) return h('button', { key, onClick: () => act(() => { dropping = id; k.sound.click(); }) }, 'Drop');
   return h('button', { key, disabled: jobsLeft(g) === 0, onClick: () => act(() => { acceptJob(g, id); k.sound.click(); }) }, 'Take job');
@@ -200,10 +205,14 @@ function jobBoard(k: ShopHooks): MenuView {
   if (leaving?.accepted) return confirmDrop(k, leaving);
   const head = { title: 'Job board', className: 'job-board', onClose: k.close };
   if (isBoardDone(g)) return { ...head, body: [purse(g), h('p', {}, `You have done all ${BOARD.tiers} tiers. There is no more work here in this run.`)] };
+  const total = payReady(g);
   return {
     ...head,
     body: [
-      purse(g),
+      h('div', { class: 'shop-top' }, purse(g),
+        // It stays while there is nothing to collect, so the board keeps its size.
+        h('button', { class: 'wide primary', key: 'collect-all', disabled: total === 0, onClick: () => collect(k, () => collectAll(g)) },
+          h('span', {}, 'Collect all'), h('span', { class: 'price' }, formatCash(total)))),
       h('div', { class: 'tier-head' },
         h('h3', {}, `Tier ${g.jobTier} of ${BOARD.tiers}`),
         h('span', { class: 'pips' }, ...Array.from({ length: BOARD.most }, (_, i) => h('span', { class: i < jobsPaid(g) ? 'pip done' : 'pip' }))),
@@ -402,7 +411,7 @@ function works(k: ShopHooks): MenuView {
     // Also for when the button with the focus turns gray or goes away. Enter never buys anything there.
     startsOn: `augment-${place.last}`,
     body: [
-      h('div', { class: 'works-top' }, purse(g),
+      h('div', { class: 'shop-top' }, purse(g),
         h('button', { class: 'wide', key: 'repair', disabled: repair.amount < 0.05, onClick: () => { buyRepair(g); k.sound.buy(); k.refresh(); } },
           h('span', {}, `Repair hull (${formatInt(Math.ceil(g.rig.hull))} of ${maxHull(g)})`),
           h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost)))),

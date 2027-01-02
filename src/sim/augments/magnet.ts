@@ -5,7 +5,7 @@ import { heldForDelivery, isWanted, noteMined, noteThrown } from '../jobs';
 import { hasRoom, type Controls, type Game } from '../state';
 import { CELL, oreCell, tileOf } from '../tiles';
 import { startTrip } from '../trip';
-import { getCell, setCell } from '../world';
+import { getCell, setCell, type World } from '../world';
 import { onMined } from './index';
 import { levelOf } from './level';
 import { NO_STATE, type AugmentRules } from './rules';
@@ -56,6 +56,27 @@ function bestInReach(g: Game, reach: number): MagnetCue | null {
     }
   }
   return best;
+}
+
+/**
+ * The best ore in reach of a tile, and the closest one if two are the same, or null. This leaves out the jobs. The fuel for the
+ * way home asks for it hundreds of times in one look, so it only compares the codes of the cells. Better ore has a higher one.
+ */
+export function bestOreFrom({ cells, width, height }: World, level: ActiveLevel, fromX: number, fromY: number): Pick<MagnetCue, 'x' | 'y' | 'ore'> | null {
+  const reach = REACH[level];
+  const end = oreCell(ORES.length);
+  let [best, away, at] = [oreCell(0), Infinity, -1];
+  for (let y = Math.max(0, fromY - reach); y <= Math.min(height - 1, fromY + reach); y++) {
+    const side = Math.floor(Math.sqrt((reach + 0.5) ** 2 - (y - fromY) ** 2));
+    const last = y * width + Math.min(width - 1, fromX + side);
+    for (let i = y * width + Math.max(0, fromX - side); i <= last; i++) {
+      const code = cells[i] ?? 0;
+      if (code < best || code >= end) continue;
+      const far = (i - y * width - fromX) ** 2 + (y - fromY) ** 2;
+      if (code > best || far < away) [best, away, at] = [code, far, i];
+    }
+  }
+  return at < 0 ? null : { x: at % width, y: Math.floor(at / width), ore: best - oreCell(0) };
 }
 
 /**
