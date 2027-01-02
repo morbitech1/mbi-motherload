@@ -1,3 +1,4 @@
+import { stepGear } from './gear';
 import { reopen, runOf } from './save';
 import { parked, type Departure, type Game } from './state';
 import { standsInTown, type Trip } from './trip';
@@ -13,6 +14,15 @@ export function depart(g: Game, trip: Trip = g.trip): Departure {
     feats: { ...g.feats, deepest: 0, leftEdge: 0, rightEdge: 0, flung: false },
   }));
   return { run, cells: g.world.cells.slice(), seen: g.seen.slice() };
+}
+
+/**
+ * Ends the trip of a rig that touches the ground of the town and goes on through it in the same step. Returns how the run is
+ * in between, because a loss on the next trip goes back to that.
+ */
+export function comeHome(g: Game): Departure {
+  stepGear(g);
+  return depart(g);
 }
 
 /**

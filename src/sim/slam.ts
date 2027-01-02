@@ -4,10 +4,12 @@ import { canMove, levelOf, stateOf } from './augments/level';
 import { atRest, canSmash, firstRows, isCrusher, slamRows } from './augments/slam';
 import { CEILING, FLOOR, isInArena, tooHigh } from './arena';
 import { isOverGlass, makeNoise, slamBoss } from './boss';
+import { comeHome } from './departure';
 import { fuelToTurnBack } from './home';
 import { cellAt, digFuel, fallDamage, finishDig, land, openHeat, type Landing } from './rig';
 import { damageRig, endFall, type Controls, type Game } from './state';
 import { CELL, isDiggable, tileOf, type Tile } from './tiles';
+import { standsInTown } from './trip';
 import { getCell, isSolid, setCell } from './world';
 
 /** A fall from one floor to another is a whole number of tiles, and the sum of its steps misses that by a hair. */
@@ -223,11 +225,20 @@ function slamOn(g: Game, edge: number, speed: number): boolean {
   return !isOver;
 }
 
-/** Hits the ground or a boss with the weight down. */
-export function slam(g: Game, at: Landing, speed: number): void {
+/** Does what the weight does to what is at this place. Returns whether it is still down after that. */
+function hit(g: Game, at: Landing, speed: number): boolean {
   if (at.onBoss) slamBoss(g, at.row);
   else if (isOverGlass(g)) land(g, speed);
   else if (levelOf(g, 'slam') <= 1) slamGround(g, at.row, speed);
-  else if (slamOn(g, at.row, speed)) return; // The weight is still down.
-  endFall(g.rig);
+  else return slamOn(g, at.row, speed);
+  return false;
+}
+
+/** Hits the ground or a boss with the weight down. */
+export function slam(g: Game, at: Landing, speed: number): void {
+  // The weight can break the ground of the town before the rig stands on it. The rig came home all the same, with that ground whole.
+  const home = g.status.kind === 'active' && standsInTown(g) ? comeHome(g) : null;
+  const isDown = hit(g, at, speed);
+  if (home && !g.rig.grounded) g.departure = home;
+  if (!isDown) endFall(g.rig);
 }

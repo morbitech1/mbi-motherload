@@ -5,10 +5,10 @@ import { respawn } from '../src/sim/departure';
 import { step, useItem } from '../src/sim/game';
 import { buildOutpost, travel } from '../src/sim/outposts';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
-import { damageRig, NO_INPUT, wreck, type Game } from '../src/sim/state';
+import { damageRig, maxHull, NO_INPUT, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, layFoundations, setCell } from '../src/sim/world';
-import { bossAt, comeHome, DT, makeStore, plainGame, putInCell, run, until } from './helpers';
+import { bossAt, comeHome, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
 
 /** A run in town with a past. Every load lays the foundations, so without them a loaded world would differ. */
 function inTown(seed = 1, bossNumber = 0): Game {
@@ -109,6 +109,44 @@ describe('a rig that lands in town and starts to dig in the same step', () => {
     until(g, () => g.stats.tilesDug === 3, { down: true });
     wreck(g, 'gas');
     expect(respawn(g)).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, gear: { drill: { ready: true } } });
+  });
+});
+
+describe.each<[string, () => Game]>([
+  ['in a run from before augments', () => inTown(1, bossAt('choir'))], // The win over the Keeper brought the slam.
+  ...[3, 5, 6].map((tier): [string, () => Game] => [`with Dead weight at tier ${tier}`, () => withAugment(inTown(), 'slam', tier)]),
+])('a rig that slams into the ground of the town %s', (_, start) => {
+  /** Digs on one trip, and presses Down in a fall over the town. */
+  function slamAt(x: number, from: number): Game {
+    const g = start();
+    g.rig.hull = maxHull(g);
+    g.rig.x = OPEN + 0.5;
+    until(g, () => g.stats.tilesDug === 2, { down: true });
+    g.trip.tiles = 30; // Enough for the first job of the drill.
+    Object.assign(g, { cash: 1_500, echoes: 7 });
+    Object.assign(g.rig, { x, y: -from, vx: 0, vy: 0, fallFrom: -from, grounded: false, action: { kind: 'free' } });
+    run(g, 0.1);
+    return g;
+  }
+
+  it('has come home, although it never stands there', () => {
+    const g = slamAt(OPEN + 1.5, 6);
+    let hasStood = false;
+    until(g, () => { hasStood ||= g.rig.grounded && g.rig.y < 0; return g.rig.y > 0.5; }, { down: true });
+    expect([hasStood, getCell(g.world, OPEN + 1, 0), g.gear.drill.ready]).toEqual([false, CELL.empty, true]);
+    Object.assign(g, { cash: 9_999, echoes: 20 });
+    wreck(g, 'gas');
+    const back = respawn(g);
+    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, trip: { away: false, tiles: 30 }, gear: { drill: { ready: true } } });
+    expect([getCell(back.world, OPEN, 1), getCell(back.world, OPEN + 1, 0)]).toEqual([CELL.empty, CELL.soil]);
+  });
+
+  it('has not if it breaks there, as in any other bad landing', () => {
+    const g = slamAt(WORLD.spawnX, 15); // The landing pad holds.
+    g.rig.hull = 1;
+    until(g, () => g.status.kind === 'wrecked', { down: true });
+    expect(g.rig.y).toBeLessThan(0);
+    expect(respawn(g)).toMatchObject({ cash: 900, echoes: 3, stats: { tilesDug: 0 }, gear: { drill: { ready: false } } });
   });
 });
 
