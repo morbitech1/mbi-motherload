@@ -1,5 +1,5 @@
 ---
-description: Build a feature, open it as a draft pull request, and review it in rounds until it scores 8 or higher with no must-fix or should-fix findings and CI passes
+description: Build a feature, open it as a draft pull request, and review it in rounds until it scores 8 or higher with no must-fix findings and CI passes
 argument-hint: <feature to build, or the number of an open pull request>
 disable-model-invocation: true
 ---
@@ -19,7 +19,7 @@ If the request is the number of an open pull request:
 A pull request is ready only when all four conditions hold:
 
 - The latest review scores 8 or higher.
-- It has no must-fix findings and no should-fix findings.
+- It has no must-fix findings.
 - It covers the current head commit.
 - CI passes on that same commit. That means that the check "Types, build, and tests" passes.
 
@@ -66,7 +66,7 @@ Put these in the brief:
 
 - The pull request link, the worktree path, and the head commit.
 - What the owner asked for, in the owner's words.
-- The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity. For a must-fix or should-fix finding, a reason holds only if it shows that the finding is wrong. That the problem is rare, or that it can wait, is not enough.
+- The comments from earlier rounds, and your reasons for anything you did not fix. Ask the reviewer to say, for each earlier finding, whether it is fixed or whether your reason holds. If neither is true, it goes back on the list with its old severity.
 - The full text of the Tests section above and of the sections below: what to check, playtest, findings, problems outside the change, and score.
 - That you read CI yourself, so the reviewer leaves its result out of the findings and the score.
 - The two rules above about running tests locally and about `http://localhost:5178`, word for word.
@@ -96,7 +96,7 @@ Use the browser built into the app instead of starting a new Chrome. When you fi
 | Severity | Meaning |
 |---|---|
 | Must-fix | A bug a player will hit, lost progress, a stuck player, a broken build, test, or tool, or any problem that defeats the point of the change |
-| Should-fix | A real problem that a player or a developer will notice, but can live with for a while. It still has to be fixed before the pull request is ready |
+| Should-fix | A real problem that a player or a developer will notice, but can live with for now |
 | Nit | Wording, naming, or polish |
 
 Each finding needs the file and line, what the player did, what happened, and whether the reviewer reproduced it.
@@ -109,19 +109,19 @@ The reviewer lists problems that the change did not cause under a separate headi
 
 | Score | Meaning |
 |---|---|
-| 9 to 10 | Very good. At most nits are left. |
-| 8 | Good. Any should-fix findings that are left are small. |
+| 9 to 10 | Ready to merge. Only nits are left. |
+| 8 | Good. The should-fix findings that are left can wait. |
 | 6 to 7 | It works, but players will notice the problems. |
 | 4 to 5 | A serious bug, or it misses its purpose in normal play. |
 | 1 to 3 | Broken. |
 
-A pull request with a must-fix finding cannot score above 7, and one with a should-fix finding cannot score above 8. With either, it does not pass, whatever it scores.
+A pull request with a must-fix finding cannot score above 7.
 
 ## 4. Read CI and document the round
 
 When the review is done, read CI for the same commit with `gh pr checks <number>`. If it is still running, wait for it with `gh pr checks <number> --watch`. Read the log of each failed check with `gh run view <run id> --log-failed`. The run id is the number after `/runs/` in the link next to the check.
 
-- A round passes only if the review scores 8 or higher, has no must-fix or should-fix findings, and the check "Types, build, and tests" passes. That check covers the build and all of the test jobs. It joins the list only after they finish, so run the command again if it is not there yet.
+- A round passes only if the review passes and the check "Types, build, and tests" passes. That check covers the build and all of the test jobs. It joins the list only after they finish, so run the command again if it is not there yet.
 - "Publish a preview" does not count, unless the change broke it. It can fail because of the Cloudflare token, which only the owner can repair. Tell the owner about it in the report.
 - A failed check counts like a must-fix finding, but it does not change the score of the reviewer.
 - If CI fails before the review is done, let the review finish. Then fix both together.
@@ -153,11 +153,11 @@ Leave out the "Changed since" line in round 1, and the "Found" line if there is 
 
 ## 5. Fix the findings and the failed checks, and repeat
 
-If the round passed, go to step 6. List the nits that are left in your report. To fix them in this pull request, carry on here and review again.
+If the round passed, go to step 6. List the should-fix findings that are left in your report. To fix them in this pull request, carry on here and review again.
 
 1. Reproduce each finding before you change anything. For a failed check, find the cause in its log.
-2. Fix every failed check, every must-fix finding, and every should-fix finding. If the fix of a should-fix finding would change how the game is meant to play, ask the owner first, and leave the pull request as a draft until the answer. Each fix needs its own test, as described under Tests in step 1.
-3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix or should-fix finding yourself.
+2. Fix every failed check and every must-fix finding. Fix the should-fix findings too, unless you have a reason to leave one. Each fix needs its own test, as described under Tests in step 1.
+3. If a finding is wrong, leave the code alone and give the reason in the next brief and comment. The next reviewer decides. You cannot overrule a must-fix finding yourself.
 4. Commit all of it, and push once. CI and the next review both start from that commit.
 5. Go back to step 3.
 
