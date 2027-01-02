@@ -7,6 +7,7 @@ import { ROCKS } from '../src/data/rocks';
 import { newAugments, rulesOf } from '../src/sim/augments';
 import { createGame, type Game } from '../src/sim/state';
 import { augmentIcon, howToOpen } from '../src/ui/augments';
+import { partIcon } from '../src/ui/icons';
 import { formatCash } from '../src/util';
 import { begin, button, menuTitle, openPart, partRow, tap } from './page';
 
@@ -50,6 +51,13 @@ describe('the row of a part', () => {
     expect(part(id, 'effect')).not.toContain('Next');
     // The other parts are as they were.
     for (const other of PART_IDS) if (other !== id) expect(part(other, 'tier'), other).toBe('Tier 1');
+  });
+
+  it('shows the icon of its part, which no other part has', () => {
+    openWorks();
+    const icons = PART_IDS.map((id) => partRow(id).querySelector('.part-face > .icon')?.innerHTML);
+    expect(icons).toEqual(PART_IDS.map((id) => partIcon(id).innerHTML));
+    expect(new Set(icons).size).toBe(PART_IDS.length);
   });
 
   it('says what the part does now and with the next tier, and which rock a drill cuts then', () => {

@@ -25,7 +25,7 @@ import { baySize, cargoUnits, hardestHit, maxFuel, maxHull, type Game } from '..
 import { formatCash, formatInt, formatMeters, formatTime, pick } from '../util';
 import { augmentIcon, howToOpen, levelText } from './augments';
 import { byId, h } from './dom';
-import { itemIcon, oreIcon, relicIcon } from './icons';
+import { itemIcon, oreIcon, partIcon, relicIcon } from './icons';
 import type { MenuView } from './menu';
 import { usesTouch } from './touch';
 
@@ -447,7 +447,7 @@ function partRow(k: ShopHooks, place: WorksPlace, id: PartId): HTMLElement {
   };
   return h('div', { class: isOpen ? 'part open' : 'part' },
     h('div', { class: 'part-row' },
-      h('span', { class: 'part-tier' }, h('small', {}, 'Tier '), String(tier + 1)),
+      h('div', { class: 'part-face' }, partIcon(id), h('span', { class: 'part-tier' }, h('small', {}, 'Tier '), String(tier + 1))),
       h('span', { class: 'part-name' }, label, ' ', h('span', { class: 'dim' }, pick(tiers, tier).name)),
       partEffect(g, id),
       detailsButton(k, place, id),

@@ -1,5 +1,6 @@
 import type { ItemId } from '../data/items';
 import { ORES, RELICS } from '../data/ores';
+import type { PartId } from '../data/parts';
 import { paintOreIcon, paintRelic } from '../render/ores';
 import { pick } from '../util';
 import { h } from './dom';
@@ -32,6 +33,17 @@ const ITEM_PATHS: Readonly<Record<ItemId, string>> = {
   recall: '<path d="M12 22V6M6 11l6-7 6 7" fill="none" stroke="#4fd1b5" stroke-width="3"/><path d="M4 22h16M4 2h16" fill="none"/>',
 };
 
+/** The hull, the tank, and the cargo bay have the color of their gauge. */
+const PART_PATHS: Readonly<Record<PartId, string>> = {
+  drill: '<path d="M7 1.8h10v4.4H7z" fill="#3fae9f"/><path d="M5 6.2h14L12 22.5z" fill="#c4c9d4"/><path d="M6.8 10.6 16.6 8M8.7 14.9l6-1.7M10.4 18.8l3-.9" fill="none" stroke="#5d6273" stroke-width="1.6"/>',
+  hull: '<path d="M1.8 19.5C1.3 9 5.5 3.5 12 3.5s10.7 5.5 10.2 16z" fill="#4fd1b5"/><circle cx="12" cy="10.3" r="3.3" fill="#ffe3a1"/><path d="M2.2 15.5h19.6M12 15.5v4M7 15.5v4M17 15.5v4" fill="none"/>',
+  engine: '<path d="M7 7.5V5h8v2.5h2.5L20 10h2.2v8.5H20L17.5 21h-9l-3-3H4v-3H1.8v-3.5H4v-4z" fill="#ef6a5b"/><path d="M11 5V2.8M8 2.8h6" fill="none" stroke-width="2"/><path d="M12.5 10 9.8 14h4l-2.3 3.6" fill="none" stroke-width="1.8"/>',
+  tank: '<path d="M8 4.5V2h8v2.5" fill="#f2e6cf"/><rect x="3.5" y="4.5" width="17" height="17.5" rx="4" fill="#f2b14a"/><path d="M12 8c2.8 3.3 4 5 4 7a4 4 0 0 1-8 0c0-2 1.2-3.7 4-7z" fill="#a8532f"/>',
+  cooling: '<path d="M12 1.8 21 5v6.5c0 5.2-3.6 8.7-9 10.8-5.4-2.1-9-5.6-9-10.8V5z" fill="#7fd6e6"/><path d="M12 5v14c-3.6-1.6-6-4-6-7.6V7.1z" fill="#f2fbff" fill-opacity="0.55" stroke="none"/>',
+  bay: '<path d="M7 2.5l3.5 4.5L7 12 3.5 7zM16 2l4 4.8L16 12l-4-5.2z" fill="#9a6bf0"/><path d="M1.8 10h20.4L19.5 21h-15z" fill="#9cc4ff"/><path d="M8.3 10l.9 11M15.7 10l-.9 11" fill="none"/>',
+  lamp: '<path d="M12 1.8a7.2 7.2 0 0 0-4.2 13V17h8.4v-2.2a7.2 7.2 0 0 0-4.2-13z" fill="#ffd98a"/><path d="M8.3 19.7h7.4M10 22.3h4M12 17v-5.5M9.8 9.3l2.2 2.2 2.2-2.2" fill="none" stroke-width="1.7"/>',
+};
+
 const CONTROL_PATHS = {
   cargo: '<path d="M12 2.5 21 7v10l-9 4.5L3 17V7z" fill="#9cc4ff" fill-opacity="0.35"/><path d="M3 7l9 4.5L21 7M12 11.5v10" fill="none"/>',
   pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/><rect x="14" y="4" width="4" height="16" rx="1" fill="#f2e6cf"/>',
@@ -52,4 +64,5 @@ function drawing(paths: string): HTMLElement {
 }
 
 export const itemIcon = (id: ItemId): HTMLElement => drawing(ITEM_PATHS[id]);
+export const partIcon = (id: PartId): HTMLElement => drawing(PART_PATHS[id]);
 export const controlIcon = (name: ControlIcon): HTMLElement => drawing(CONTROL_PATHS[name]);
