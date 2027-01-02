@@ -2,15 +2,16 @@ import { BURN, FLIP, LOW_FRACTION, RIG, TURN_BACK } from '../config';
 import { ORES } from '../data/ores';
 import { perkValue } from '../data/perks';
 import { isInArena } from './arena';
-import { pullsPerSecond } from './augments/magnet';
+import { levelOf } from './augments/level';
+import { bestOreFrom, pullsPerSecond } from './augments/magnet';
 import { lineOf } from './augments/pipeline';
 import { fliesToTown, launchSpeed, launchToTown, wayThroughGround, type Spot } from './augments/rocket';
 import { isOwnTurn, turnLeft } from './flip';
 import { isOutpostCell } from './outposts';
 import { climbGain, climbSpeed, driveSpeed, soilSeconds } from './rig';
 import { hasRoom, maxFuel, type Game } from './state';
-import { tileOf } from './tiles';
-import { getCell, isSolid, openWay } from './world';
+import { CELL, tileOf } from './tiles';
+import { getCell, isSolid, openWay, setCell, type World } from './world';
 
 const litersPerRow = (g: Game): number => (BURN.idle + BURN.thrust) / climbSpeed(g);
 
@@ -30,12 +31,18 @@ const heaviestAt = (row: number): number => ORES.findLastIndex(({ rows: [first, 
  * Liters that a way burns, by hand or with the Rocket. Ore on the way and what the Magnet pulls in make the rig heavier. Where
  * a line begins that fills the tank from there up to town, the way is over, but as many rows as it reaches still count. The line
  * of an outpost that the rig only passes may not fill enough, so it ends nothing.
+ *
+ * As a rule, this takes it that the Magnet finds the heaviest ore everywhere. In a shaft that it has emptied, that is more
+ * than twice too much. But until the driver reacts, a rig falls on and pulls in more, and without this, the warning would come too
+ * late for that. With `isExact`, only the ore that is there counts.
  */
-function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
+function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean, isExact = false): number {
   const cargo = [...g.cargo];
   const loaded: Game = { ...g, cargo };
   const line = lineOf(g);
-  const pulls = pullsPerSecond(g);
+  const [magnet, pulls] = [levelOf(g, 'magnet'), pullsPerSecond(g)];
+  /** A copy of the map, because the Magnet finds each unit only once. */
+  const world: World = { ...g.world, cells: g.world.cells.slice() };
   let speeds = speedsOf(loaded);
   let [x, y] = [Math.floor(g.rig.x), Math.floor(g.rig.y)];
   let [liters, pulled] = [0, 0];
@@ -43,17 +50,23 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
   let run = 0;
   let isInShaft = true;
 
-  const take = (ore: number): void => {
-    if (ore < 0 || !hasRoom(loaded)) return;
+  const take = (ore: number, fromX: number, fromY: number): void => {
+    if (!hasRoom(loaded)) return;
+    setCell(world, fromX, fromY, CELL.soil);
     cargo[ore] = (cargo[ore] ?? 0) + 1;
     speeds = speedsOf(loaded);
   };
-  /** The Magnet swaps the cheapest ore in a full bay for a better one. Better ore is also heavier. */
-  const pullIn = (ore: number): void => {
+  /**
+   * Pulls in one unit with the Magnet, and returns whether it found one. It swaps the cheapest ore in a full bay for a better one,
+   * and never wants that back. Better ore is also heavier, so a job that wants cheap ore only makes the rig lighter than this.
+   */
+  const pullIn = (): boolean => {
+    const find = isExact && magnet !== 0 ? bestOreFrom(world, magnet, x, y) : { x, y, ore: heaviestAt(y) };
     const cheapest = hasRoom(loaded) ? -1 : cargo.findIndex((units) => units > 0);
-    if (cheapest >= ore) return;
+    if (!find || cheapest >= find.ore) return false;
     if (cheapest >= 0) cargo[cheapest] = (cargo[cheapest] ?? 0) - 1;
-    take(ore);
+    take(find.ore, find.x, find.y);
+    return true;
   };
   /** Burns the fuel for one cell, and returns how many seconds that takes. */
   const go = (down: number): number => {
@@ -80,9 +93,9 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
       else y += down;
       if (y < 0) return liters;
       if (line?.isToTown && line.fills(x + 0.5, y + 0.5)) return liters + line.tiles * litersPerRow(loaded);
-      const tile = tileOf(getCell(g.world, x, y));
-      if (tile.kind === 'ore') take(tile.index);
-      for (; pulled >= 1; pulled -= 1) pullIn(heaviestAt(y));
+      const tile = tileOf(getCell(world, x, y));
+      if (tile.kind === 'ore') take(tile.index, x, y);
+      while (pulled >= 1) pulled = pullIn() ? pulled - 1 : pulled % 1;
     }
   }
   return liters;
@@ -127,7 +140,7 @@ function wayHome(g: Game): WayHome {
   const from = below ?? g;
   const through = wayThroughGround(from);
   /** What a launch burns that goes this way from where the rig lands. In the fall before it, the Magnet already pulls in ore. */
-  const launchAlong = (way: readonly Spot[]): number => fuelAlong(g, [[x, from.rig.y], ...way], true);
+  const launchAlong = (way: readonly Spot[], isExact = false): number => fuelAlong(g, [[x, from.rig.y], ...way], true, isExact);
   const byRocket = through ? launchAlong(through) : Infinity;
   if (through && (!open || (isToTown && !below) || byRocket < byHand)) return { liters: byRocket * saved, news: 'launch' };
   if (!fliesToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
@@ -138,9 +151,13 @@ function wayHome(g: Game): WayHome {
   if (!below || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
   // A driver who waits for the ground launches there. Through ground, that always takes more than flying up from here. Below tier 6,
   // a launch follows the open way. A long drop makes that longer, but the Rocket loses nothing in bends, so it can also take less.
-  const fromBelow = (through ? byRocket : launchAlong(openFrom(x, below.rig.y) ?? [])) * saved;
-  const hasToFlyUp = byHand * saved < fromBelow && rig.fuel < fromBelow * LAUNCH_SLACK;
-  // If the fuel is enough for both, only the launch through ground still is when the rig has landed.
+  const wayBelow = through ?? openFrom(x, below.rig.y) ?? [];
+  const fromBelow = through ? byRocket : launchAlong(wayBelow);
+  const isEnough = (liters: number): boolean => rig.fuel >= liters * saved * LAUNCH_SLACK;
+  // The launch begins where the rig lands, however late the driver reacts. So here, only the ore counts that the Magnet really finds.
+  // That never takes more, so there is no need to go along the way again if the fuel is enough anyway.
+  const hasToFlyUp = byHand < fromBelow && !isEnough(fromBelow) && !isEnough(launchAlong(wayBelow, true));
+  // With enough fuel for both, the word at tier 6 is to launch. From the ground, the fuel may be too low to fly up by hand.
   return { liters: byHand * saved, news: hasToFlyUp ? 'flyUp' : through ? 'launch' : 'turnBack' };
 }
 

@@ -7,7 +7,7 @@ import { ORES } from '../src/data/ores';
 import { MAGNET_LOOK } from '../src/render/augments/magnet';
 import { Effects } from '../src/render/fx';
 import { CEILING } from '../src/sim/arena';
-import { MAGNET_RULES, REACH, type MagnetCue } from '../src/sim/augments/magnet';
+import { bestOreFrom, MAGNET_RULES, REACH, type MagnetCue } from '../src/sim/augments/magnet';
 import { columnsOf, type OrePlace } from '../src/sim/jobs';
 import { baySize, cargoUnits, createGame, maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, tileOf } from '../src/sim/tiles';
@@ -48,6 +48,25 @@ describe('the Magnet', () => {
     expect(inside.map(([x, y]) => at(g, x, y))).toEqual(inside.map(() => CELL.soil));
     expect(outside.map(([x, y]) => at(g, x, y))).toEqual(outside.map(() => oreCell(RUST)));
     expect(g.cargo[RUST]).toBe(inside.length);
+  });
+
+  it.each(TIERS)('at tier %i pulls in the ore that the fuel for the way home counts with', (tier, level) => {
+    const g = withAugment(createGame(2), 'magnet', tier);
+    for (const [x, y] of [[1, 12], [38, 40], [20, 90], [12, 200], [30, 330], [20, 470]] as const) {
+      setCell(g.world, x, y + 1, CELL.soil);
+      putInCell(g, x, y);
+      g.rig.fuel = maxFuel(g);
+      const best = bestOreFrom(g.world, level, x, y);
+      expect(pulls(run(g, 0.35))[0], `column ${x}, row ${y}`).toEqual({ ...best, out: null });
+    }
+  });
+
+  it.each(TIERS)('at tier %i counts with no ore out of its reach, and with nothing that is not ore', (tier, level) => {
+    const g = driver(tier);
+    const reach = REACH[level];
+    for (const [x, y] of [[X + reach + 1, Y], [X, Y - reach - 1], [X + reach, Y + reach], [X - reach, Y - reach]] as const) ore(g, x, y, MILK);
+    [CELL.magma, CELL.gas, CELL.foundation, relicCell(0)].forEach((code, i) => setCell(g.world, X - 1 + i, Y + 1, code));
+    expect(bestOreFrom(g.world, level, X, Y)).toBeNull();
   });
 
   it('leaves soil and no hole, so the rig stays where it is and no tile counts as dug', () => {

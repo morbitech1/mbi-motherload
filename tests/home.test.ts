@@ -158,6 +158,23 @@ describe('the fuel for the way home', () => {
     expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.8);
   });
 
+  it('leaves a driver who falls on for 2 seconds enough fuel for what a Magnet still pulls in meanwhile', () => {
+    const g = plainGame();
+    Object.assign(g.upgrades, { engine: 4, tank: 5 });
+    withAugment(g, 'magnet', 6);
+    open(g, 20, 0, 20, 400);
+    // There is little ore left. For the way from where the word comes, half of the fuel would do, but the rig gets heavier until it turns.
+    for (let y = 2; y < 400; y += 4) setCell(g.world, 22, y, oreCell(9));
+    putInCell(g, 20, 20);
+    Object.assign(g.rig, { grounded: false, fuel: 8 });
+    g.tremorIn = 1e9;
+    const watch = new FuelWatch();
+    while (watch.look(g) !== 'turnBack') run(g, 0.25);
+    run(g, 2);
+    until(g, () => g.rig.y <= 0 || g.status.kind !== 'active', { up: true }, 120);
+    expectHomeWithoutReserve(g);
+  });
+
   it.each([5, 6])('is nothing in an outpost, also with a Rocket of tier %i that flies past it', (tier) => {
     const g = withAugment(inShaft(), 'rocket', tier);
     g.outposts.push({ x: 10, row: 59 });
@@ -435,6 +452,31 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expect(news(g)).toBe(then);
     fallAndLaunch(g);
     expectHomeWithoutReserve(g);
+  });
+
+  it.each([
+    ['there is only a bit of ore left for a Magnet', 5, 'turnBack', 230, 9, 6, 0],
+    ['there is only a bit of ore left for a Magnet', 6, 'launch', 230, 9, 6, 0],
+    ['a Magnet still finds some better ore for the cheap one in a full bay', 5, 'turnBack', 262, 9, 30, 1],
+  ])('is no longer a word to fly up once the fuel is enough for a launch from the ground below, when %s, at tier %i', (_, tier, then, row, kind, units, load) => {
+    const at = (fuel: number): Game => {
+      const g = withAugment(inBends(tier, 75, 14, row), 'magnet', 6);
+      // Two columns beside the shaft, from the row above its end.
+      for (let i = 0; i < units; i++) setCell(g.world, 16 + (i % 2), 298 - Math.floor(i / 2), oreCell(kind));
+      g.cargo[0] = load * baySize(g);
+      g.rig.fuel = fuel;
+      return g;
+    };
+    const heard = (fuel: number): ReturnType<FuelWatch['look']> => new FuelWatch().look(at(fuel));
+    let fuel = 5;
+    while (heard(fuel) === 'flyUp') fuel += 0.1;
+    expect(heard(fuel)).toBe(then);
+    const g = at(fuel);
+    fallAndLaunch(g);
+    expectHomeWithoutReserve(g);
+    const full = at(maxFuel(g));
+    fallAndLaunch(full);
+    expect(fuel).toBeLessThan((maxFuel(full) - full.rig.fuel) * 1.15);
   });
 
   it('counts what a Magnet pulls in during the fall when the way up is closed', () => {
