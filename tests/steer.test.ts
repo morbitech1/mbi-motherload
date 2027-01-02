@@ -2185,6 +2185,42 @@ describe('entering without the joypad', () => {
     }
   });
 
+  it('counts a click on a button away from the rig, also soon after the one on the rig', () => {
+    for (const who of [FINGER, MOUSE]) {
+      onTop((BUILDINGS.find((b) => b.id === 'supply')?.x ?? 0) + 1.5);
+      game.cash = 1000;
+      const { clientX = 0, clientY = 0 } = resting(0, 0);
+      shortTap(0, 0, 0.08, who);
+      clock += 120;
+      mouseClick('item-foam', clientX, clientY + 100);
+      expect(game.cash).toBeLessThan(1000);
+      clock += 1000;
+      tap('Escape');
+    }
+  });
+
+  it('buys fuel and sells with a quick click in the same spot, because on a phone these buttons open right there', () => {
+    for (const who of [FINGER, MOUSE]) {
+      for (const [id, key, cash] of [['depot', 'fill', 1000], ['depot', 'five', 1000], ['depot', 'charity', 0], ['assay', 'sell', 1000]] as const) {
+        onTop((BUILDINGS.find((b) => b.id === id)?.x ?? 0) + 1.5);
+        game.rig.fuel = 1;
+        game.cash = cash;
+        game.cargo.fill(0);
+        if (id === 'assay') game.cargo[0] = 5;
+        const has = (): readonly number[] => [game.cash, game.rig.fuel];
+        const { clientX, clientY } = resting(0, 0);
+        shortTap(0, 0, 0.08, who);
+        const before = has();
+        expect(before[0]).toBe(cash);
+        clock += 120;
+        mouseClick(key, clientX, clientY);
+        expect(has(), key).not.toEqual(before);
+        clock += 1000;
+        tap('Escape');
+      }
+    }
+  });
+
   it('buys nothing with the second half of a double-click on the rig', () => {
     onTop((BUILDINGS.find((b) => b.id === 'works')?.x ?? 0) + 1.5);
     game.cash = 1e6;

@@ -11,6 +11,8 @@ interface Props {
   readonly waits?: Waiting | null;
   /** For a button that is one of several to choose from: whether it is the chosen one. */
   readonly pressed?: boolean;
+  /** Whether a click counts even if it can be the second one of a double-click. Only for what the player came for, and loses little with by accident. */
+  readonly always?: boolean;
   /** For a button that opens and closes something: whether that is open. */
   readonly expanded?: boolean;
   readonly onClick?: () => void;
@@ -39,6 +41,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   if (props.style) el.setAttribute('style', props.style);
   if (props.title) el.title = props.title;
   if (props.key) el.dataset['key'] = props.key;
+  if (props.always) el.dataset['always'] = '';
   if (props.pressed !== undefined) el.setAttribute('aria-pressed', String(props.pressed));
   if (props.expanded !== undefined) el.setAttribute('aria-expanded', String(props.expanded));
   if (el instanceof HTMLButtonElement) {

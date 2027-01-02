@@ -187,7 +187,7 @@ const steer = new Steer(canvas, {
   isJoypadAway: joypadIsAway,
   isSecondClick: () => menu.isSecondClick(),
   canEnter: () => corner.canEnter,
-  onTapRig: () => corner.press(),
+  onTapRig: (at) => corner.press(at),
   onHabit: () => { if (usesTouch() && !joypadIsAway()) useJoypad(false); },
 });
 byId('hud').prepend(...steer.marks);
@@ -895,7 +895,7 @@ function gateView(): MenuView {
   return {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
-      h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
+      h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, always: true, onClick: () => { closeMenu(); travelTo(o); } },
         h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${layerAt(game.boss.kind, o.row).name}, ${outpostSide(o)}`))),
   };
 }
@@ -904,7 +904,10 @@ function useGate(gate: Gate): void {
   if (gate.kind === 'outpost') { travelTo(gate.outpost); return; }
   const [only, ...others] = game.outposts;
   if (only && others.length === 0) travelTo(only);
-  else openMenu(gateView);
+  else {
+    openMenu(gateView);
+    menu.ignoreSecondClick('here'); // As for a shop.
+  }
 }
 
 function gateEntry(gate: Gate): Entry {
@@ -941,6 +944,7 @@ function dock(): boolean {
   };
   const open = (): void => openMenu(() => shopView(building.id, hooks));
   open();
+  menu.ignoreSecondClick('here'); // A quick click on a button of the shop is meant, unless it is where the player clicked to enter.
   save(); // After the menu, because reading the job board can post new jobs.
   return true;
 }

@@ -25,8 +25,8 @@ export class Corner {
 
   get canEnter(): boolean { return this.shown !== null; }
 
-  /** Does what a tap on the button does, also while another control shows instead of it. */
-  press(): void {
-    this.enter.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  /** Does what a tap on the button does, also while another control shows instead of it. `at` is where the player pressed. */
+  press({ x, y }: { readonly x: number; readonly y: number }): void {
+    this.enter.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: y }));
   }
 }
