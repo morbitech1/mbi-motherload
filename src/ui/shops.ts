@@ -16,6 +16,7 @@ import { levelOf } from '../sim/augments/level';
 import { bayFor, collectGear, describeGear, describeGearProgress, gearLabel, gearPay, gearStep, tierNeeded } from '../sim/gear';
 import { acceptJob, collectJob, describeJob, describeProgress, dropJob, isJobReady, isLineDone, jobLabel, opensAtMeters, refreshBoard, type Job } from '../sim/jobs';
 import { outpostMeters } from '../sim/outposts';
+import { collectAll, payReady } from '../sim/pay';
 import {
   buyFuel, buyItem, buyPart, buyRepair, canTakeCharity, cargoValue, needsCharity, dropOre,
   isOffered, itemPrice, orePrice, quoteFuel, quoteRepair, saleValue, sellAll, takeCharity,
@@ -269,10 +270,14 @@ function jobBoard(k: ShopHooks): MenuView {
   refreshBoard(g);
   const leaving = g.jobs.find((job) => job.kind === dropping && job.accepted);
   if (leaving) return confirmDrop(k, leaving);
+  const total = payReady(g);
   return {
     title: 'Job board', className: 'job-board', onClose: k.close,
     body: [
-      purse(g),
+      h('div', { class: 'shop-top' }, purse(g),
+        // It stays while there is nothing to collect, so the board keeps its size.
+        h('button', { class: 'wide primary', key: 'collect-all', disabled: total === 0, onClick: () => { collectAll(g); k.sound.sell(); k.refresh(); } },
+          h('span', {}, 'Collect all'), h('span', { class: 'price' }, formatCash(total)))),
       h('div', { class: 'offers' }, ...JOB_KINDS.map((kind) => jobRow(k, kind))),
       h('p', { class: 'dim' }, roomy('', line(isAllDone ? ALL_DONE : HOW_JOBS_WORK), [line(HOW_JOBS_WORK)])),
       h('div', { class: 'gear-head' },
@@ -471,7 +476,7 @@ function works(k: ShopHooks): MenuView {
     // Also for when the button with the focus turns gray or goes away. Enter never buys anything there.
     startsOn: `augment-${place.last}`,
     body: [
-      h('div', { class: 'works-top' }, purse(g),
+      h('div', { class: 'shop-top' }, purse(g),
         h('button', { class: 'wide', key: 'repair', disabled: repair.amount < 0.05, onClick: () => { buyRepair(g); k.sound.buy(); k.refresh(); } },
           h('span', {}, `Repair hull (${formatInt(Math.ceil(g.rig.hull))} of ${maxHull(g)})`),
           h('span', { class: 'price' }, repair.amount < 0.05 ? (g.rig.hull >= maxHull(g) ? 'No damage' : 'No cash') : formatCash(repair.cost)))),

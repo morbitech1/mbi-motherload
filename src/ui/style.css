@@ -179,12 +179,14 @@ small { display: block; font-size: 14px; color: var(--dim); }
 .tier button { min-width: 104px; }
 .grow { flex: 1; min-width: 0; }
 
+/* The cash and the main button of a shop, side by side where both fit. */
+.shop-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.shop-top .balance { margin: 0; }
+#screen .shop-top button { flex: 1 1 300px; width: auto; margin: 0; }
+
 /* The Works has a row for each part. The details of one part open below its row.
    Its top edge stays in place meanwhile, so the button under the pointer does too. */
 .menu.works { --top: max(0px, 50vh - 450px); width: min(1002px, 100%); align-self: start; margin-top: var(--top); }
-.works-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
-.works-top .balance { margin: 0; }
-#screen .works-top button { flex: 1 1 300px; width: auto; margin: 0; }
 .parts { display: grid; gap: 4px; margin-top: 8px; }
 .part { padding: 5px 10px; background: var(--panel-raised); border-radius: 5px; }
 .part.open { box-shadow: inset 4px 0 0 var(--cream); }

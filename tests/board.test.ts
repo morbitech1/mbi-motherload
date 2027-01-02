@@ -7,9 +7,9 @@ import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
 import { Effects } from '../src/render/fx';
 import { acceptJob, jobProgress, opensAtMeters, type Job, type OrePlace } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
-import { formatMeters } from '../src/util';
+import { formatCash, formatMeters } from '../src/util';
 import { finishGear, finishJob, putInCell } from './helpers';
-import { begin, button, css, menuTitle, mouseClick, play, tap } from './page';
+import { begin, button, css, currentGame, menuTitle, mouseClick, play, reload, tap } from './page';
 
 let game: Game;
 const text = (selector: string): string => document.querySelector(selector)?.textContent ?? '';
@@ -135,6 +135,51 @@ describe('the job board', () => {
     expect(game.stats.jobsDone).toBe(1);
     tap('Enter', 5);
     expect(jobProgress(game, survey).done).toBe(2);
+  });
+});
+
+describe('the button that collects everything', () => {
+  const shown = (): string[] => [...button('collect-all').children].map((part) => part.textContent);
+
+  it('shows the total of both lists, and pays it with one tap', () => {
+    const survey = find('survey');
+    finishJob(game, survey);
+    finishGear(game, 'drill');
+    finishGear(game, 'bay');
+    const { cash } = game;
+    open('jobs');
+    expect(shown()).toEqual(['Collect all', formatCash(survey.pay + 200)]);
+    expect(document.activeElement).toBe(button('collect-all'));
+    button('collect-all').click();
+    expect(game.cash).toBe(cash + survey.pay + 200);
+    expect(text('.balance')).toBe(`You have ${formatCash(game.cash)}`);
+    expect(menuTitle()).toBe('Job board');
+    expect([...document.querySelectorAll('#screen .offer button:not(.ghost)')].map((b) => b.textContent)).toEqual(['Take job', 'Take job', 'Take job']);
+  });
+
+  it('counts down as you collect one job after the other, and stays in its place when nothing is left', () => {
+    finishGear(game, 'drill');
+    finishGear(game, 'bay');
+    open('jobs');
+    expect(shown()).toEqual(['Collect all', '$200']);
+    button('gear-drill').click();
+    expect(shown()).toEqual(['Collect all', '$120']);
+    expect(button('collect-all').disabled).toBe(false);
+    button('gear-bay').click();
+    expect(shown()).toEqual(['Collect all', '$0']);
+    expect(button('collect-all').disabled).toBe(true);
+  });
+
+  it('saves the pay at once, so it is there after the page reloads', () => {
+    finishGear(game, 'drill');
+    open('jobs');
+    button('collect-all').click();
+    const { cash } = game;
+    reload('kill');
+    button('continue').click();
+    expect(currentGame()).not.toBe(game);
+    expect(currentGame().cash).toBe(cash);
+    expect(currentGame().gear.drill.step).toBe(1);
   });
 });
 
