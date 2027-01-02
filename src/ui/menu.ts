@@ -65,7 +65,7 @@ export class MenuHost {
 
   get isOpen(): boolean { return this.render !== null; }
 
-  /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything. */
+  /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything but a button with `always`. */
   isSecondClick(): boolean {
     return this.isNew !== false && performance.now() - this.pressedAt < DOUBLE_CLICK;
   }

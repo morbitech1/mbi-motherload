@@ -506,19 +506,34 @@ describe('the middle of the joypad', () => {
     expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
   });
 
-  it('goes to an outpost with a quick tap on its button, but not with a double tap on the joypad', () => {
+  it('goes to an outpost with a quick tap in the same spot, because on a phone one opens right there, and not back with a third', () => {
+    game = begin(plainGame());
+    game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
+    setCell(game.world, 4, 60, CELL.empty);
+    play(0.5);
+    tapMiddle();
+    clock += 100;
+    mouseClick('outpost-4-60', 80 + 10, 80 + 10);
+    expect(menuTitle()).toBeNull();
+    expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
+    play(0.1);
+    tapMiddle({ after: 100 });
+    expect(game.rig.y).toBeGreaterThan(50);
+    tapMiddle({ after: 600 });
+    expect(game.rig.y).toBeLessThan(0);
+  });
+
+  it('closes the list of outposts with a quick tap on Close, but not with a double tap on the joypad', () => {
     game = begin(plainGame());
     game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
     play(0.5);
     tapMiddle();
     clock += 100;
-    mouseClick('outpost-4-60', 80 + 10, 80 + 10);
+    mouseClick('close', 80 + 10, 80 + 10);
     expect(menuTitle()).toBe('Outposts');
-    expect(game.rig.y).toBeLessThan(0);
     clock += 100;
-    mouseClick('outpost-4-60', 80, 80 - 200);
+    mouseClick('close', 80, 80 - 200);
     expect(menuTitle()).toBeNull();
-    expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
   });
 });
 

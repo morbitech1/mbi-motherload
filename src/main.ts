@@ -891,7 +891,7 @@ function gateView(): MenuView {
   return {
     title: 'Outposts', onClose: closeMenu,
     body: [...game.outposts].sort((a, b) => b.row - a.row).map((o, i) =>
-      h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, onClick: () => { closeMenu(); travelTo(o); } },
+      h('button', { class: i === 0 ? 'wide primary' : 'wide', key: `outpost-${o.x}-${o.row}`, always: true, onClick: () => { closeMenu(); travelTo(o); } },
         h('span', {}, `Outpost at ${formatMeters(outpostMeters(o))}`), h('span', { class: 'dim' }, `${layerAt(game.boss.kind, o.row).name}, ${outpostSide(o)}`))),
   };
 }

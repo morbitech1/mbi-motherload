@@ -11,7 +11,7 @@ interface Props {
   readonly waits?: Waiting | null;
   /** For a button that is one of several to choose from: whether it is the chosen one. */
   readonly pressed?: boolean;
-  /** Whether a click counts even if it can be the second one of a double-click. Only for what the player came for, and loses nothing with. */
+  /** Whether a click counts even if it can be the second one of a double-click. Only for what the player came for, and loses little with by accident. */
   readonly always?: boolean;
   /** For a button that opens and closes something: whether that is open. */
   readonly expanded?: boolean;
