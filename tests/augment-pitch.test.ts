@@ -141,7 +141,7 @@ describe('the pointer that is always on', () => {
     expect(g.pitch).toMatchObject({ find: null, left: 0 });
   });
 
-  it('does not point to what the driver has seen', () => {
+  it('does not point to what the lamp shows, and points to it again in the dark', () => {
     const g = listener(5);
     setCell(g.world, X, DARK, RELIC);
     run(g, 2);
@@ -149,6 +149,29 @@ describe('the pointer that is always on', () => {
     putInCell(g, X, DARK - 4);
     run(g, 3 * DT);
     expect(g.pitch).toMatchObject({ find: null, left: 0 });
+    putInCell(g, X, ROW);
+    run(g, PITCH.retry + DT);
+    expect(g.pitch.find).toMatchObject({ what: 'relic', x: X, y: DARK });
+  });
+
+  it('sounds at once for a new relic, but not each time that the light leaves the same one', () => {
+    const g = listener(5);
+    setCell(g.world, X, DARK, RELIC);
+    const isLit = (lit: boolean, seconds: number): number => { putInCell(g, X, lit ? DARK - 4 : ROW); return listen(g, seconds).sounds; };
+    expect(isLit(false, 2)).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      expect(isLit(true, 0.5)).toBe(0);
+      expect(isLit(false, 2)).toBe(0);
+      expect(g.pitch.find).toMatchObject({ what: 'relic', x: X, y: DARK });
+    }
+    setCell(g.world, X, DARK, CELL.soil);
+    setCell(g.world, X, ROW - 13, RELIC);
+    expect(isLit(false, 2)).toBe(1);
+    // After 20 seconds, the old one has its sound again too.
+    setCell(g.world, X, ROW - 13, CELL.soil);
+    expect(isLit(false, PITCH.every)).toBe(0);
+    setCell(g.world, X, DARK, RELIC);
+    expect(isLit(false, 2)).toBe(1);
   });
 
   it('does not wait out the 20 seconds of an earlier level', () => {

@@ -4,7 +4,7 @@ import type { AugmentRules } from './rules';
 /** What happens that the player can see or hear: the drill is on its way into gas. The game tells of a find with an event of its own. */
 export type PitchCue = 'gas';
 export interface PitchState {
-  /** Seconds until the next find that is no relic has a sound again. */
+  /** Seconds until the next find has a sound again, unless it is a relic that the driver has never seen. */
   quiet: number;
   /** The last gas that it has warned of with a sound. */
   gas: { readonly x: number; readonly y: number } | null;

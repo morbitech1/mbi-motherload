@@ -96,7 +96,7 @@ export const STYLES = {
 
 type Cell = readonly [x: number, y: number];
 const keyOf = (x: number, y: number): number => y * WORLD.width + x;
-/** What the lamp or the open throat has shown so far. A driver knows no more than that. */
+/** What the lamp or the open throat has shown so far. The screen does not keep it, so this driver remembers all of it. */
 const isKnown = (g: Game, x: number, y: number): boolean => g.seen[keyOf(x, y)] === 1;
 const isOpen = (g: Game, x: number, y: number): boolean => x >= 0 && x < WORLD.width && y > CEILING - 8 && y < FLOOR && isKnown(g, x, y) && !isSolid(g.world, x, y);
 

@@ -12,7 +12,7 @@ import { step } from '../src/sim/game';
 import { KEEPER, type Attack, type Keeper, type Shard } from '../src/sim/keeper';
 import { isRich, newPitch, nextFind, PITCH, type Find } from '../src/sim/pitch';
 import { loadGame, serialize } from '../src/sim/save';
-import { look } from '../src/sim/sight';
+import { look, sightAt } from '../src/sim/sight';
 import { maxFuel, maxHull, NO_INPUT, type Game } from '../src/sim/state';
 import { CELL, isKnownCell, tileOf } from '../src/sim/tiles';
 import { generateWorld, getCell, oreValueAt, setCell } from '../src/sim/world';
@@ -49,6 +49,8 @@ const load = (text: string): Game => {
   if (loaded.kind !== 'loaded') throw new Error(`the save did not load: ${JSON.stringify(loaded)}`);
   return loaded.game;
 };
+/** The light of an outpost reaches 3 tiles, also where the lamp does not. */
+const light = (g: Game, x: number, row: number): void => { g.outposts.push({ x, row }); };
 const isShowing = (g: Game): boolean => pitchTarget(g).length > 0;
 
 describe('what Perfect pitch finds', () => {
@@ -172,21 +174,21 @@ describe('what Perfect pitch finds', () => {
   });
 
   it('waits while something good is in sight nearby, but not with a relic', () => {
-    const seenAt = (dx: number, dy: number, ...what: Parameters<typeof cellOf>): Game => {
+    const litAt = (dx: number, dy: number, ...what: Parameters<typeof cellOf>): Game => {
       const g = inMine();
       put(g, 28, ROW, 'echo');
       put(g, 20 + dx, ROW + dy, ...what);
-      g.seen[(ROW + dy) * WORLD.width + 20 + dx] = 1;
+      light(g, 20 + dx, ROW + dy);
       return g;
     };
-    expect(nextFind(seenAt(2, 1, 'ore', COMMON + 1))).toBeNull();
-    expect(nextFind(seenAt(5, 2, 'echo'))).toBeNull();
-    expect(nextFind(seenAt(9, 4, 'relic'))).toBeNull();
+    expect(nextFind(litAt(2, 1, 'ore', COMMON + 1))).toBeNull();
+    expect(nextFind(litAt(5, 2, 'echo'))).toBeNull();
+    expect(nextFind(litAt(9, 4, 'relic'))).toBeNull();
     // Too far away for what it is worth, or already behind the rig.
-    for (const g of [seenAt(9, 4, 'ore', COMMON + 1), seenAt(4, 0, 'ore', CHEAP), seenAt(8, 8, 'echo'), seenAt(2, -3, 'ore', COMMON + 1), seenAt(9, -4, 'relic')]) {
+    for (const g of [litAt(9, 4, 'ore', COMMON + 1), litAt(4, 0, 'ore', CHEAP), litAt(8, 8, 'echo'), litAt(2, -3, 'ore', COMMON + 1), litAt(9, -4, 'relic')]) {
       expect(nextFind(g)).toMatchObject({ what: 'echo', x: 28 });
     }
-    const g = seenAt(2, 1, 'ore', COMMON + 1);
+    const g = litAt(2, 1, 'ore', COMMON + 1);
     put(g, 30, ROW, 'relic');
     expect(nextFind(g)).toMatchObject({ what: 'relic', x: 30 });
     // It looks again right after the ore is gone.
@@ -195,6 +197,18 @@ describe('what Perfect pitch finds', () => {
     expect(isShowing(g)).toBe(false);
     setCell(g.world, 22, ROW + 1, CELL.empty);
     expect(until(g, () => isShowing(g))).toBeLessThanOrEqual(1 + DT);
+  });
+
+  it('does not wait for something good that is dark again, although the driver has seen it', () => {
+    const g = inMine();
+    put(g, 28, ROW, 'echo');
+    // One ore is no rich place, so this one is never a find itself.
+    put(g, 23, ROW + 1, 'ore', COMMON + 1);
+    g.seen[(ROW + 1) * WORLD.width + 23] = 1;
+    expect(sightAt(g, 23, ROW + 1)).toBe('remembered');
+    expect(nextFind(g)).toMatchObject({ what: 'echo', x: 28 });
+    light(g, 23, ROW + 1);
+    expect(nextFind(g)).toBeNull();
   });
 
   it('is something else the next time, if there is anything else', () => {
@@ -211,12 +225,14 @@ describe('what Perfect pitch finds', () => {
     expect(nextFind(g)).toEqual(first);
   });
 
-  it('is never something that the driver has seen', () => {
+  it('is never something in the light, but anything that is dark again', () => {
     const half = inMine();
     vein(half, 28, ROW + 2, COMMON + 1);
     expect(nextFind(half)?.what).toBe('ore');
-    // Most of the ore is on the map already, so what is left is not much.
-    for (let y = ROW + 1; y <= ROW + 3; y++) for (const x of [27, 28]) half.seen[y * WORLD.width + x] = 1;
+    half.seen.fill(1);
+    expect(nextFind(half)?.what).toBe('ore');
+    // Most of the ore has light now, so what is left is not much.
+    light(half, 26, ROW + 2);
     expect(nextFind(half)).toBeNull();
     const g = inMine();
     put(g, 21, ROW, 'relic');
@@ -224,10 +240,9 @@ describe('what Perfect pitch finds', () => {
     put(g, 30, ROW, 'relic');
     putInCell(g, 30, ROW - 1);
     look(g);
+    expect(nextFind(g)).toMatchObject({ x: 21 });
     putInCell(g, 20, ROW);
-    // It is dark there again, but it stays on the map.
-    expect(nextFind(g)).toBeNull();
-    g.seen.fill(0);
+    expect(sightAt(g, 30, ROW)).toBe('remembered');
     expect(nextFind(g)).toMatchObject({ x: 30 });
   });
 });
@@ -276,7 +291,7 @@ describe('the time of Perfect pitch', () => {
   });
 
   it('ends at once when the lamp shows the find, or the find is gone', () => {
-    for (const end of [(g: Game) => { g.seen[ROW * WORLD.width + 28] = 1; }, (g: Game) => { setCell(g.world, 28, ROW, CELL.empty); }]) {
+    for (const end of [(g: Game) => light(g, 28, ROW), (g: Game) => { setCell(g.world, 28, ROW, CELL.empty); }]) {
       const g = inMine();
       put(g, 28, ROW, 'relic');
       until(g, () => isShowing(g));

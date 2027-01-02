@@ -1,5 +1,4 @@
 import { WORLD } from '../config';
-import { lightOf, sightAt } from '../sim/sight';
 import type { Game } from '../sim/state';
 import { CELL, tileOf } from '../sim/tiles';
 import { getCell, isSolid, type World } from '../sim/world';
@@ -27,12 +26,6 @@ interface Area {
 /** Whether nothing of a cell shows. */
 type Hides = (x: number, y: number) => boolean;
 
-/** Hides everything that has no light. */
-function hidesDark(g: Game): Hides {
-  const light = lightOf(g);
-  return (x, y) => sightAt(g, x, y, light) !== 'lit';
-}
-
 /** Faint bubbles are the only warning of gas. */
 export const GAS = 'rgba(216,255,170,0.3)';
 
@@ -59,7 +52,7 @@ export class Terrain {
   /** In the order in which they were last on the screen, so the ones away longest come first. */
   private readonly slabs = new Map<string, Slab>();
 
-  draw(ctx: Ctx, g: Game, corner: Corner, sprites: GroundSprites, time: number, hides = hidesDark(g)): void {
+  draw(ctx: Ctx, g: Game, corner: Corner, sprites: GroundSprites, time: number, hides: Hides): void {
     const { left, top, tile } = corner;
     const seen: Area = {
       x0: Math.floor(left / tile), x1: Math.floor((left + ctx.canvas.width) / tile),

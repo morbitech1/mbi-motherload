@@ -55,9 +55,10 @@ describe('how dark the ground is', () => {
     g.upgrades.lamp = lamp;
     g.seen.fill(1);
     putInCell(g, 20, 30);
-    for (let x = 0; x < WORLD.width; x++) {
-      if (Math.abs(x - 20) <= tiles) expect(shadeAt(g, x, 30), `column ${x}`).toBeLessThan(0.8);
-      else expect(shadeAt(g, x, 30), `column ${x}`).toBe(1);
+    for (let y = 10; y <= 50; y++) for (let x = 0; x < WORLD.width; x++) {
+      const isNear = Math.hypot((x + 0.5 - g.rig.x) / (tiles + 0.5), (y + 0.5 - g.rig.y) / Math.max(6.5, 5 + tiles / 4)) <= 1;
+      if (isNear) expect(shadeAt(g, x, y), `${x}, ${y}`).toBeLessThan(0.8);
+      else expect(shadeAt(g, x, y), `${x}, ${y}`).toBe(1);
     }
   });
 
@@ -217,6 +218,8 @@ describe('the fog on the screen', () => {
 describe('the ground on the screen', () => {
   const TILE = 60;
   const corner = { left: 10 * TILE, top: 20 * TILE, tile: TILE };
+  /** What a frame hides that has nothing to fade out. */
+  const hidesAll = (g: Game) => (x: number, y: number): boolean => new Fog().hides(g, x, y);
 
   it('draws nothing of an unseen cell', () => {
     const g = gameAt(20, 30);
@@ -225,7 +228,7 @@ describe('the ground on the screen', () => {
     for (const cell of [CELL.echo, CELL.gas, CELL.magma, CELL.empty]) {
       setCell(g.world, 12, 31, cell);
       const ctx = makeContext(20 * TILE, 20 * TILE);
-      new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0);
+      new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0, hidesAll(g));
       expect(picturesOn(ctx, 2 * TILE, 10 * TILE, TILE)).toHaveLength(0);
       expect(picturesOn(ctx, 2 * TILE, 11 * TILE, TILE)).toHaveLength(0);
       expect(ctx.calls.filter((c) => c.name === 'arc')).toHaveLength(0);
@@ -239,12 +242,12 @@ describe('the ground on the screen', () => {
     setCell(g.world, 15, 31, CELL.gas);
     putInCell(g, 35, 30);
     expect(sightAt(g, 15, 30)).toBe('remembered');
-    const drawn = (hides?: (x: number, y: number) => boolean): readonly number[] => {
+    const drawn = (hides: (x: number, y: number) => boolean): readonly number[] => {
       const ctx = makeContext(20 * TILE, 20 * TILE);
       new Terrain().draw(ctx, g, corner, buildGroundSprites(TILE), 0, hides);
       return [picturesOn(ctx, 5 * TILE, 10 * TILE, TILE).length, ctx.calls.filter((c) => c.name === 'arc').length];
     };
-    expect(drawn()).toEqual([0, 0]);
+    expect(drawn(hidesAll(g))).toEqual([0, 0]);
     expect(drawn(() => false)).toEqual([2, 3]);
   });
 
@@ -280,7 +283,7 @@ describe('the ground on the screen', () => {
       /** Draws a frame, and counts what has gone into the slabs on the screen since they exist. */
       const painted = (): number => {
         const ctx = makeContext(20 * SMALL, 20 * SMALL);
-        terrain.draw(ctx, g, near, small, 0);
+        terrain.draw(ctx, g, near, small, 0, () => false);
         return ctx.calls.filter((c) => c.name === 'drawImage').reduce((sum, c) => {
           const [canvas] = c.args;
           return sum + (canvas instanceof HTMLCanvasElement ? contextOf(canvas).calls.length : 0);
@@ -366,7 +369,7 @@ describe('the ground on the screen', () => {
       const sharp = buildGroundSprites(24);
       for (let i = 0; i < 4; i++) frame(terrain, g, moved, sharp);
       const ctx = makeContext(400, 400);
-      terrain.draw(ctx, g, moved, sharp, 0);
+      terrain.draw(ctx, g, moved, sharp, 0, () => false);
       const sizes = ctx.calls.filter((c) => c.name === 'drawImage').map((c) => (c.args[0] instanceof HTMLCanvasElement ? c.args[0].width : 0));
       expect(new Set(sizes)).toEqual(new Set([240]));
     });
