@@ -13,7 +13,7 @@ import { askFlip } from '../src/sim/flip';
 import { maxFuel, maxHull, type Controls, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, rockCell } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, DT, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing, type Call } from './recorder';
 
 recordDrawing();
@@ -288,8 +288,9 @@ describe('the Burning lens', () => {
 
   it('counts what it melts as dug, and says once which tiles that were', () => {
     const g = burner(6);
-    const events = run(g, 1);
-    expect([g.stats.tilesDug, g.trip.tiles]).toEqual([AROUND.length, AROUND.length]);
+    const drill = counterFor(g, 'drill', 1);
+    const events = run(g, 1).filter((event) => event.kind !== 'job');
+    expect([g.stats.tilesDug, drill.count]).toEqual([AROUND.length, AROUND.length]);
     const cues = events.filter(({ kind }) => kind === 'augment' || kind === 'dug');
     expect(cues).toHaveLength(1);
     expect(cues[0]).toMatchObject({ id: 'lens', cue: { tiles: expect.arrayContaining([[X + 2, Y], [X, Y - 2]]) } });

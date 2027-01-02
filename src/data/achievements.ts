@@ -24,10 +24,9 @@ export type Goal =
   | { readonly kind: 'tiles'; readonly count: number }
   | { readonly kind: 'everyOre' }
   | { readonly kind: 'everyRelic' }
-  /** Every kind of job counts here, also the ones for the equipment. */
   | { readonly kind: 'jobs'; readonly count: number }
-  /** One of each kind that the driver takes. Jobs for the equipment do not matter. */
-  | { readonly kind: 'everyJobReady' }
+  /** All that the driver can have at the same time. */
+  | { readonly kind: 'threeJobsReady' }
   | { readonly kind: 'outposts'; readonly all: boolean }
   | { readonly kind: 'echo' }
   | { readonly kind: 'bigEcho'; readonly amount: number }
@@ -87,9 +86,9 @@ export const ACHIEVEMENTS: Readonly<Record<AchievementId, Achievement>> = {
   ores: { name: 'One of everything', how: 'Sell each of the ten ores at the assay office at least once. Several runs add up.', goal: { kind: 'everyOre' } },
   relics: { name: 'Lost and found', how: 'Dig up all four kinds of relic. Several runs add up.', goal: { kind: 'everyRelic' } },
   job: { name: 'Odd job', how: 'Finish a job from the board and collect the pay.', goal: { kind: 'jobs', count: 1 } },
-  // It asked for ten before the equipment had jobs. Whoever got it then keeps it.
-  tenJobs: { name: 'Model employee', how: 'Collect the pay for twenty jobs in one run.', goal: { kind: 'jobs', count: 20 } },
-  payday: { name: 'Payday', how: 'Have the pay for the delivery, the survey, and the gallery waiting at the same time.', goal: { kind: 'everyJobReady' } },
+  // It asked for twenty while a run had 72 jobs. Now it has 18, and ten of them take a driver into the fourth tier.
+  tenJobs: { name: 'Model employee', how: 'Collect the pay for ten jobs in one run.', goal: { kind: 'jobs', count: 10 } },
+  payday: { name: 'Payday', how: 'Have the pay for three jobs waiting at the same time.', goal: { kind: 'threeJobsReady' } },
   outpost: { name: 'Home away from home', how: 'Set up an outpost.', goal: { kind: 'outposts', all: false } },
   allOutposts: { name: 'Express line', how: 'Set up every outpost that you can have in one run. Odds & Ends sells four kits.', goal: { kind: 'outposts', all: true } },
   echo: { name: 'What was that?', how: 'Drill out an echo, a violet crystal with two rings around it, from 500 m or deeper.', goal: { kind: 'echo' } },

@@ -1,10 +1,9 @@
 import { BURN, DIG, FLIP, RIG, TOWN_RESERVE, WORLD } from '../config';
 import { betterEchoes, echoesAt } from '../data/echoes';
-import { MAGMA_SHARE } from '../data/gear';
-import { PARTS, type Tier } from '../data/parts';
 import { perkValue } from '../data/perks';
 import { ROCK_SLOWDOWN, type Rock } from '../data/rocks';
 import { approach, clamp, lerp, pick } from '../util';
+import { noteDrill, noteDug, noteMagma } from './gear';
 import { noteDrilled, noteMined } from './jobs';
 import { CEILING, type Mouth, type Platform } from './arena';
 import { canPass, onDug, onLanding, onMined, onStep } from './augments';
@@ -225,9 +224,8 @@ function heatDamage(g: Game, base: number): number {
 
 const magmaDamage = (g: Game): number => heatDamage(g, 46);
 
-/** The first hull that some tiles of magma leave enough of, with the shield and the upgrades of the driver. */
-export const hullForMagma = (g: Game, tiles: number): Tier | null =>
-  PARTS.hull.tiers.find(({ value }) => value * MAGMA_SHARE >= tiles * damageTaken(g, magmaDamage(g))) ?? null;
+/** What a tile of magma takes from the hull. */
+export const magmaCost = (g: Game): number => damageTaken(g, magmaDamage(g));
 
 /** Magma or gas gets to the rig, because the ground around it is open now. */
 export function openHeat(g: Game, kind: 'magma' | 'gas', tx: number, ty: number): void {
@@ -241,8 +239,8 @@ export function finishDig(g: Game, tx: number, ty: number, isQuiet = false): voi
   setCell(g.world, tx, ty, CELL.empty);
   g.stats.tilesDug += 1;
   startTrip(g);
-  g.trip.tiles += 1;
   noteDrilled(g, tx, ty);
+  noteDug(g, tile);
   const at = { x: tx + 0.5, y: ty + 0.5 };
   if (!isQuiet) g.events.push({ kind: 'dug', ...at });
   switch (tile.kind) {
@@ -252,7 +250,6 @@ export function finishDig(g: Game, tx: number, ty: number, isQuiet = false): voi
         if (!g.events.some(({ kind }) => kind === 'bayFull')) g.events.push({ kind: 'bayFull', ...at });
       } else {
         g.cargo[tile.index] = (g.cargo[tile.index] ?? 0) + 1;
-        g.trip.mined[tile.index] = (g.trip.mined[tile.index] ?? 0) + 1;
         noteMined(g, tile.index, tx, ty);
         g.events.push({ kind: 'ore', index: tile.index, ...at });
         onMined(g, tx, ty);
@@ -269,15 +266,13 @@ export function finishDig(g: Game, tx: number, ty: number, isQuiet = false): voi
       return;
     }
     case 'magma':
-      g.trip.heat += 1;
+      noteMagma(g, magmaCost(g));
       openHeat(g, 'magma', tx, ty);
       return;
     case 'gas':
       openHeat(g, 'gas', tx, ty);
       return;
     case 'rock':
-      g.rocksCut[tile.index] = (g.rocksCut[tile.index] ?? 0) + 1;
-      return;
     case 'soil':
     case 'loose':
     case 'empty':
@@ -303,6 +298,7 @@ function stepDig(g: Game, dt: number): void {
   if (t >= 1) {
     const { next = [] } = action;
     rig.action = { kind: 'free' };
+    noteDrill(g, action.ty, action.duration);
     finishDig(g, action.tx, action.ty);
     if (g.status.kind === 'active') onDug(g, action);
     // As if the driver pressed the keys now. If a move does not work here, it says why.
@@ -400,8 +396,5 @@ export function placeRig(g: Game, x: number, y: number, vx = 0, vy = 0): void {
   forgetPresses(g);
 }
 
-/** Sets the rig down in town without a flight. Some equipment jobs do not allow that. */
-export function rideHome(g: Game): void {
-  placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02);
-  g.trip.ride = true;
-}
+/** Sets the rig down in town without a flight. */
+export const rideHome = (g: Game): void => { placeRig(g, WORLD.spawnX, -RIG.halfHeight - 0.02); };

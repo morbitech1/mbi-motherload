@@ -1,5 +1,7 @@
 import type { ActiveLevel } from '../../data/augments';
 import { ORES } from '../../data/ores';
+import { noteMagma } from '../gear';
+import { magmaCost } from '../rig';
 import { isInShaft, lampDistance, lightOf } from '../sight';
 import type { Controls, Game } from '../state';
 import { CELL, oreCell } from '../tiles';
@@ -82,7 +84,7 @@ function countMagma(g: Game, tx: number, ty: number): void {
   const others = state.magma.filter((cell) => cell !== ty * g.world.width + tx);
   if (others.length === state.magma.length) return;
   state.magma = others;
-  g.trip.heat += 1;
+  noteMagma(g, magmaCost(g));
 }
 
 function readCells(value: unknown): readonly number[] {

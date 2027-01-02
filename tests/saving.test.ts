@@ -2,15 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
+import { BOARD } from '../src/data/jobs';
 import { PART_IDS } from '../src/data/parts';
 import { tremor } from '../src/sim/game';
+import { idOf } from '../src/sim/jobs';
 import { loadProfile } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, takeSave } from '../src/sim/save';
 import { createGame, damageRig, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { layFoundations, setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
-import { oldWin, plainGame, putInCell } from './helpers';
+import { counterFor, oldWin, plainGame, putInCell, setJobs, surveyJob } from './helpers';
 import { begin, button, currentGame, down, menuTitle, play, reload, tap, up } from './page';
 
 const FRAME = 1 / 60;
@@ -49,7 +51,6 @@ beforeEach(() => {
   game.radioLog.push('d20', 'd45', 'd60');
   putInCell(game, 10, 50);
   game.deepestRow = 51;
-  for (const id of PART_IDS) game.gear[id].step = 1; // They wait for a better part, so they say nothing. A message saves.
   begin(game);
 });
 afterEach(() => {
@@ -70,7 +71,7 @@ describe('the run is saved right after', () => {
       tremor(game);
     }, (g) => g.world.cells.subarray(20 * WORLD.width, 21 * WORLD.width).includes(CELL.soil)],
     ['a marker of a survey', () => {
-      game.jobs.splice(0, 3, { kind: 'survey', markers: [{ x: 10, row: 50, reached: false }, { x: 1, row: 9, reached: false }], pay: 1, accepted: true });
+      setJobs(game, surveyJob([[10, 50], [1, 9]]), ...game.jobs.filter((job) => job.kind !== 'survey').slice(0, BOARD.offers - 1));
     }, (g) => g.jobs.some((job) => job.kind === 'survey' && job.markers.some((m) => m.reached))],
     ['a bonus over the radio', () => { game.radioLog.splice(0); game.cash = 0; }, (g) => g.cash >= 250],
   ];
@@ -108,9 +109,9 @@ describe('the run is saved right after', () => {
   it('taking a job, and reading what the board offers', () => {
     game.jobs.splice(0);
     enter('jobs');
-    expect(saved().jobs).toHaveLength(3);
-    button('job-survey').click();
-    expect(saved().jobs.find((job) => job.kind === 'survey')?.accepted).toBe(true);
+    expect(saved().jobs).toHaveLength(BOARD.offers);
+    button(`job-${idOf(game.jobs[1]!)}`).click();
+    expect(saved().jobs.map(({ accepted }) => accepted)).toEqual([false, true, false, false, false, false]);
   });
 
   it('dropping ore from the cargo bay', () => {
@@ -294,21 +295,20 @@ describe('a browser that refuses to store the run', () => {
 });
 
 describe('the ending of a run from when a win did not end it', () => {
-  it('is no flight home for the jobs of the engine and the tank', () => {
+  it('is no climb for a job for the engine', () => {
     for (const id of PART_IDS) Object.assign(game.upgrades, { [id]: 5 });
-    for (const id of ['engine', 'tank'] as const) game.gear[id].step = 5;
+    const engine = counterFor(game, 'engine', 6);
     game.rig.fuel = 100;
-    game.cargo[0] = 70;
-    for (const row of [385, 430]) { putInCell(game, 10, row); play(0.1); }
-    expect(game.gear.engine.count).toBe(70);
-    expect(game.gear.tank.count).toBeGreaterThanOrEqual(420);
+    game.cargo[0] = 90;
+    putInCell(game, 10, 430);
+    play(0.1);
     begin(oldWin(game));
     play(8);
     while (menuTitle() !== null) tap('Enter');
     play(1);
     expect(game.rig.y).toBeLessThan(0);
     expect(game.trip.away).toBe(false);
-    for (const id of ['engine', 'tank'] as const) expect(game.gear[id]).toMatchObject({ step: 5, ready: false });
+    expect(engine.ready).toBe(false);
   });
 
   it('still comes when the page closed right after the Keeper fell', () => {

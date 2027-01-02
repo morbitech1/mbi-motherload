@@ -5,7 +5,7 @@ import { depart } from './departure';
 import { placeRig, rideHome } from './rig';
 import type { Game } from './state';
 import { CELL, tileOf } from './tiles';
-import { newTrip } from './trip';
+import { startTrip } from './trip';
 import { canDigOnFrom, getCell, setCell } from './world';
 
 /** The cell an outpost stands in. The cell under it can never be dug. */
@@ -69,9 +69,9 @@ export function travel(g: Game, outpost: Outpost): boolean {
   const gate = gateAt(g);
   if (!gate || !g.outposts.includes(outpost)) return false;
   if (gate.kind === 'pad') {
-    g.departure = depart(g); // The next step would be too late for the numbers of the last trip.
+    g.departure = depart(g);
     placeRig(g, outpost.x + 0.5, outpost.row + 1 - RIG.halfHeight - 0.02);
-    g.trip = newTrip(true, true);
+    startTrip(g);
   } else {
     rideHome(g);
   }

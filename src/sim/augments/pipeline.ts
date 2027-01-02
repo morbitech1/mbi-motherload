@@ -1,4 +1,5 @@
 import type { ActiveLevel } from '../../data/augments';
+import { noteGiven } from '../gear';
 import { maxFuel, type Game } from '../state';
 import { levelOf, stateOf } from './level';
 import type { AugmentRules } from './rules';
@@ -87,7 +88,9 @@ function step(g: Game, level: ActiveLevel, _input: unknown, dt: number): void {
   const full = maxFuel(g);
   if (rig.fuel < full * PIPELINE.low) s.wasLow = true;
   if (!isLinked) return;
-  rig.fuel = Math.min(full, rig.fuel + full * PIPELINE.fill * dt);
+  const liters = Math.min(full - rig.fuel, full * PIPELINE.fill * dt);
+  rig.fuel += liters;
+  noteGiven(g, 'tank', liters);
   if (rig.fuel < full || !s.wasLow) return;
   s.wasLow = false;
   g.events.push({ kind: 'augment', id: 'pipeline', cue: { kind: 'full' } });

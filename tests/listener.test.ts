@@ -907,6 +907,8 @@ describe('when the rumble stops', () => {
     fixDice(g, 0);
     run(g, 0.5);
     expect([kindOf(g), g.rig.action.kind, listenerOf(g).heard]).toEqual(['roam', 'digging', null]);
+    // It roams until the dig is over, however long it meant to.
+    Object.assign(listenerOf(g).act, { left: 10 });
     until(g, () => g.rig.action.kind !== 'digging', {}, 6);
     startDig(g, { right: true });
     run(g, DT);

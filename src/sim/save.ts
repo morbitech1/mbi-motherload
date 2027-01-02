@@ -1,24 +1,24 @@
 import { CUT, DIG, FLIP, FUSE_SECONDS, RIG, SIGHT, SLAM, WORLD } from '../config';
 import { AUGMENT_IDS, PART_OF, type AugmentId } from '../data/augments';
 import { BOSS_KINDS, bossKind, bossPay, fallenBefore, isKnownBoss, KINDS_BEFORE_MAPS, numberOf, OLD_BOSS_KINDS, ROUNDS, strengthOf, termsInTurn } from '../data/bosses';
-import { GEAR } from '../data/gear';
 import { ITEM_IDS } from '../data/items';
-import { JOB_KINDS, JOB_LEVEL, SURVEY_SHAPES } from '../data/jobs';
+import { BOARD, SURVEY_SHAPES } from '../data/jobs';
+import { OLD_GEAR_ITEMS, OLD_GEAR_PAY } from '../data/oldJobs';
 import { ORES, RELICS } from '../data/ores';
 import { OUTPOST } from '../data/outposts';
 import { PART_IDS, PARTS, type PartId } from '../data/parts';
-import { NO_PERKS, PERK_IDS, PERKS, type PerkLevels } from '../data/perks';
+import { NO_PERKS, PERK_IDS, PERKS, perkValue, type PerkLevels } from '../data/perks';
 import { radioOf } from '../data/radio';
 import { base64ToBytes, bytesToBase64, clamp, packBits, unpackBits } from '../util';
 import { readStates } from './augments';
 import { canCutDown, cutTiles, cutWait } from './augments/cut';
 import { flipRest } from './augments/flip';
 import type { Augments } from './augments/level';
-import { loseTrip, newGearLine, tierNeeded, type GearLine } from './gear';
 import { BRACE_SECONDS, CEILING, FLOOR, type BossState } from './arena';
 import type { Boss } from './boss';
 import { bellHealth, CHOIR, type Bell, type BellPlace, type Choir, type Turn } from './choir';
-import { isLineDone, lookOf, NO_LOOK, refreshBoard, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
+import { boardTierFor, jobsLeft, jobsPaid, openBoard, roundPay } from './board';
+import { idOf, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
 import { BACK_MOVES, KEEPER, keeperHealth, keeperRow, READ_HALF, type Attack, type Keeper, type Side as BackSide } from './keeper';
 import { LISTENER, listenerHealth, SIDES as BURST_SIDES, type Act, type Listener, type Side as BurstSide, type Spot } from './listener';
 import { UNDERSTUDY, understudyHealth, type Act as Doing, type Guard, type Habit, type Trick, type Understudy } from './understudy';
@@ -29,7 +29,7 @@ import { FIND_KINDS, newPitch, PITCH, type Pitch } from './pitch';
 import { isInGround } from './rig';
 import { createGame, maxFuel, maxHull, newFlip, wreck, type Charge, type Cut, type Departure, type Feats, type Flip, type Game, type Pull, type RigAction } from './state';
 import { isDiggable, isKnownCell, tileOf } from './tiles';
-import { newTrip, standsInTown, type Trip } from './trip';
+import { standsInTown } from './trip';
 import { getCell, layFoundations, scatterEchoes } from './world';
 
 const VERSION = 1;
@@ -80,14 +80,9 @@ export function runOf(g: Game): Readonly<Record<string, unknown>> {
     tremorIn: g.tremorIn,
     radioLog: g.radioLog,
     jobs: g.jobs,
-    jobLevels: g.jobLevels,
-    jobLooks: g.jobLooks,
-    dropShares: g.dropShares,
-    gear: g.gear,
-    rocksCut: g.rocksCut,
+    jobTier: g.jobTier,
     trip: g.trip,
     outposts: g.outposts,
-    jobsTrip: g.jobsTrip,
     echoes: g.echoes,
     perks: g.perks,
     stats: g.stats,
@@ -192,14 +187,6 @@ function fillCounts(target: number[], source: readonly unknown[]): void {
   for (let i = 0; i < target.length; i++) target[i] = count(source[i]);
 }
 
-/** Copies amounts that do not have to be whole. */
-function fillAmounts(target: number[], source: readonly unknown[]): void {
-  for (let i = 0; i < target.length; i++) {
-    const v = source[i];
-    target[i] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
-  }
-}
-
 function parseMarker(value: unknown): Marker {
   if (!isRecord(value)) throw new SaveError('job marker is not an object');
   return {
@@ -216,62 +203,53 @@ function parseLoad(source: Record<string, unknown>): OreLoad {
 function parsePlace(source: Record<string, unknown>): OrePlace {
   const { side } = source;
   if (side !== null && side !== 'left' && side !== 'right') throw new SaveError('unknown side of the map');
-  const found = [0, 0];
-  fillCounts(found, list(source, 'found'));
-  return { fromRow: Math.floor(num(source, 'fromRow', 0, WORLD.soilRows - 1)), side, found };
+  return { fromRow: Math.floor(num(source, 'fromRow', 0, WORLD.soilRows - 1)), side };
 }
 
-function parseShape(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'survey' }>, 'shape'> {
-  if (source['shape'] === undefined) return {};
-  const shape = SURVEY_SHAPES.find((s) => s === source['shape']);
-  if (!shape) throw new SaveError('unknown survey shape');
-  return { shape };
-}
-
-function parseColumns(source: Record<string, unknown>): Pick<Extract<Job, { kind: 'gallery' }>, 'width' | 'columns'> {
-  if (source['width'] === undefined) return { width: 0, columns: [] };
-  const columns = list(source, 'columns').filter((x): x is number => Number.isInteger(x) && Number(x) >= 0 && Number(x) < WORLD.width);
-  return { width: Math.floor(num(source, 'width', 0, WORLD.width)), columns: [...new Set(columns)] };
-}
-
-/** Jobs from before job levels have no share, no second ore, no place, no shape, and no columns. */
 function parseJob(value: unknown): Job {
   if (!isRecord(value)) throw new SaveError('job is not an object');
-  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true, ...(value['share'] !== undefined && { share: num(value, 'share') }) };
+  const base = { pay: num(value, 'pay'), accepted: value['accepted'] === true, paid: value['paid'] === true };
   switch (value['kind']) {
-    case 'delivery':
+    case 'delivery': {
+      const found = [0, 0];
+      fillCounts(found, list(value, 'found'));
       return {
-        ...base, kind: 'delivery', ...parseLoad(value), ...(value['second'] !== undefined && { second: parseLoad(record(value, 'second')) }),
-        ...(value['place'] !== undefined && { place: parsePlace(record(value, 'place')) }),
+        ...base, kind: 'delivery', ...parseLoad(value), found,
+        second: value['second'] === null ? null : parseLoad(record(value, 'second')), place: value['place'] === null ? null : parsePlace(record(value, 'place')),
       };
-    case 'survey':
-      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), ...parseShape(value) };
-    case 'gallery':
+    }
+    case 'survey': {
+      const shape = SURVEY_SHAPES.find((s) => s === value['shape']);
+      if (!shape) throw new SaveError('unknown survey shape');
+      return { ...base, kind: 'survey', markers: list(value, 'markers').map(parseMarker), shape };
+    }
+    case 'gallery': {
+      const columns = list(value, 'columns').filter((x): x is number => Number.isInteger(x) && Number(x) >= 0 && Number(x) < WORLD.width);
       return {
         ...base, kind: 'gallery', fromRow: Math.floor(num(value, 'fromRow')), tiles: Math.floor(num(value, 'tiles')), dug: Math.floor(num(value, 'dug')),
-        ...parseColumns(value),
+        width: Math.floor(num(value, 'width', 0, WORLD.width)), columns: [...new Set(columns)],
       };
+    }
+    case 'gear': {
+      const part = PART_IDS.find((id) => id === value['part']);
+      if (!part) throw new SaveError('a job for an unknown part');
+      const times = list(value, 'times').filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
+      return { ...base, kind: 'gear', part, count: num(value, 'count'), ready: value['ready'] === true, times, from: signed(value, 'from') };
+    }
     default:
       throw new SaveError(`unknown job kind ${String(value['kind'])}`);
   }
 }
 
-/** A save from before job levels starts at level 1 of each kind and keeps the jobs on its board. */
-function parseJobLevels(g: Game, data: Record<string, unknown>): void {
-  for (const kind of JOB_KINDS) {
-    if (data['jobLevels'] !== undefined) g.jobLevels[kind] = Math.floor(num(record(data, 'jobLevels'), kind, 1, JOB_LEVEL.max + 1));
-    if (data['dropShares'] !== undefined) g.dropShares[kind] = num(record(data, 'dropShares'), kind);
-    const job = g.jobs.find((j) => j.kind === kind);
-    if (job && isLineDone(g, kind)) throw new SaveError(`the ${kind} jobs are finished`);
-    if (data['jobLooks'] !== undefined) g.jobLooks[kind] = Math.floor(num(record(data, 'jobLooks'), kind, NO_LOOK));
-    else g.jobLooks[kind] = job ? lookOf(job) : NO_LOOK;
-  }
-}
-
-function parseGearLine(source: Record<string, unknown>, id: PartId): GearLine {
-  const line = record(source, id);
-  const step = Math.floor(num(line, 'step', 0, GEAR[id].length));
-  return { step, count: num(line, 'count'), ready: line['ready'] === true && step < GEAR[id].length };
+/** Takes the board of a save, if it is one that the game can have put up. */
+function parseBoard(g: Game, data: Record<string, unknown>): true {
+  const tier = Math.floor(num(data, 'jobTier', 1, BOARD.tiers + 1));
+  const jobs = list(data, 'jobs').map(parseJob);
+  const isWhole = jobs.length === (tier > BOARD.tiers ? 0 : BOARD.offers) && new Set(jobs.map(idOf)).size === jobs.length;
+  if (!isWhole || jobsLeft({ jobs }) < 0 || jobsPaid({ jobs }) >= BOARD.most) throw new SaveError('jobs do not fit this version');
+  g.jobTier = tier;
+  g.jobs.splice(0, g.jobs.length, ...jobs);
+  return true;
 }
 
 /** Reads something that the run can go on without. Returns null if it is missing or damaged. */
@@ -284,36 +262,47 @@ function readOrNull<T>(read: () => T): T | null {
   }
 }
 
-/**
- * A save from before equipment jobs starts at the first job of each line. A line that is damaged does too,
- * and the run goes on.
- */
-function parseGear(g: Game, data: Record<string, unknown>): void {
-  for (const id of PART_IDS) {
-    const line = readOrNull(() => parseGearLine(record(data, 'gear'), id)) ?? newGearLine();
-    g.gear[id] = line.ready && g.upgrades[id] < line.step ? newGearLine() : line;
-    // In an older save, a job can have a count that waits for a better hull now.
-    if (tierNeeded(g, id) !== null) g.gear[id].count = 0;
+/** Whether a job on a board from before the tiers is done. The ore of a delivery leaves the bay then. */
+function takeOldJob(g: Game, job: Record<string, unknown>): boolean {
+  if (job['accepted'] !== true) return false;
+  switch (job['kind']) {
+    case 'survey': {
+      const markers = list(job, 'markers').map(parseMarker);
+      return markers.length > 0 && markers.every(({ reached }) => reached);
+    }
+    // The first galleries did not count columns.
+    case 'gallery': return num(job, 'dug') >= num(job, 'tiles') && (job['width'] === undefined || new Set(list(job, 'columns')).size >= num(job, 'width'));
+    case 'delivery': {
+      const loads = [parseLoad(job), ...(isRecord(job['second']) ? [parseLoad(job['second'])] : [])];
+      const found = isRecord(job['place']) ? list(job['place'], 'found') : null;
+      const isThere = loads.every(({ ore, units }, i) => (g.cargo[ore] ?? 0) >= units && (!found || count(found[i]) >= units));
+      if (isThere) for (const { ore, units } of loads) g.cargo[ore] = (g.cargo[ore] ?? 0) - units;
+      return isThere;
+    }
+    default: return false;
   }
-  fillCounts(g.rocksCut, readOrNull(() => list(data, 'rocksCut')) ?? []);
-  const trip = readOrNull(() => parseTrip(record(data, 'trip')));
-  if (!trip) loseTrip(g);
-  // Nobody knows if this trip had help, so what is left of it counts as one that had.
-  g.trip = trip ?? newTrip(!standsInTown(g), true);
 }
 
-function parseTrip(source: Record<string, unknown>): Trip {
-  const trip = newTrip(source['away'] === true, source['ride'] === true);
-  trip.deepest = num(source, 'deepest');
-  trip.tiles = num(source, 'tiles');
-  trip.heat = num(source, 'heat');
-  trip.jerrycan = source['jerrycan'] === true;
-  fillCounts(trip.mined, list(source, 'mined'));
-  fillAmounts(trip.damage, list(source, 'damage'));
-  fillCounts(trip.carried, list(source, 'carried'));
-  const told = source['told'] === undefined ? [] : list(source, 'told');
-  trip.told.push(...told.flatMap((value) => PART_IDS.filter((id) => id === value)));
-  return trip;
+/** Pays for what a run from before the tiers has done and not collected. Its jobs do not go on the new board, so nobody could collect it later. */
+function payOldJobs(g: Game, data: Record<string, unknown>): void {
+  const pay = (cash: number): void => {
+    g.cash += cash;
+    g.stats.jobsDone += 1;
+    g.stats.jobPay += cash;
+  };
+  for (const job of readOrNull(() => list(data, 'jobs')) ?? []) {
+    const cash = readOrNull(() => (isRecord(job) ? num(job, 'pay') : 0)) ?? 0;
+    if (isRecord(job) && cash > 0 && readOrNull(() => takeOldJob(g, job))) pay(cash);
+  }
+  for (const part of PART_IDS) {
+    const line = readOrNull(() => record(record(data, 'gear'), part));
+    const step = count(line?.['step']);
+    const cash = OLD_GEAR_PAY[part][step];
+    if (line?.['ready'] !== true || cash === undefined || g.upgrades[part] < step) continue;
+    pay(roundPay(cash * (1 + perkValue(g.perks, 'jobs'))));
+    const item = OLD_GEAR_ITEMS[part][step];
+    if (item) g.items[item] += 1;
+  }
 }
 
 function parseOutpost(value: unknown): Outpost {
@@ -814,26 +803,18 @@ function parse(data: unknown): { game: Game; oldRules: boolean } {
   g.stats.oreSold = num(stats, 'oreSold');
   g.stats.earned = num(stats, 'earned');
   g.stats.trips = num(stats, 'trips');
-  if (data['jobs'] === undefined) {
-    // A save from before the job board. Its offers must fit the depth this driver has reached.
-    g.jobs.length = 0;
-    refreshBoard(g);
-  } else {
-    const jobs = list(data, 'jobs').map(parseJob);
-    if (new Set(jobs.map((job) => job.kind)).size !== jobs.length) throw new SaveError('jobs do not fit this version');
-    g.jobs.splice(0, g.jobs.length, ...jobs);
-    g.jobsTrip = num(data, 'jobsTrip');
-    g.stats.jobsDone = num(stats, 'jobsDone');
-    g.stats.jobPay = num(stats, 'jobPay');
-    parseJobLevels(g, data);
-  }
-  parseGear(g, data);
+  // Saves from before the job board do not count jobs.
+  g.stats.jobsDone = stats['jobsDone'] === undefined ? 0 : num(stats, 'jobsDone');
+  g.stats.jobPay = stats['jobPay'] === undefined ? 0 : num(stats, 'jobPay');
+  // No run is lost over its jobs. A damaged board comes back with other offers, and one from before the jobs had tiers gets the tier that fits the rig.
+  if (data['jobTier'] === undefined) payOldJobs(g, data);
+  if (!readOrNull(() => parseBoard(g, data))) openBoard(g, readOrNull(() => num(data, 'jobTier')) ?? boardTierFor(g));
   // A run from before the move gets it as a new one does.
   Object.assign(g.pitch, readOrNull(() => parsePitch(record(data, 'pitch'))) ?? newPitch());
   Object.assign(g.cut, parseCut(g, data));
   g.flip.wait = parseFlip(g, data).wait;
-  // The save was damaged, or from when a reload put the rig in town. Neither must count as a way home.
-  if (g.trip.away && standsInTown(g)) loseTrip(g);
+  // A rig in town is not on a trip, and one from a save that does not say so may be.
+  g.trip.away = !standsInTown(g) && readOrNull(() => record(data, 'trip'))?.['away'] !== false;
   if (data['keeperFallen'] === true) {
     g.boss.mode = 'fallen';
     if (g.boss.kind === 'keeper') g.boss.x = num(data, 'keeperX', 3, WORLD.width - 3);

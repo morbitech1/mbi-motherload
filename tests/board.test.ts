@@ -2,13 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { GEAR } from '../src/data/gear';
-import { JOB_KINDS, JOB_OPENS } from '../src/data/jobs';
-import { PART_IDS, PARTS, type PartId } from '../src/data/parts';
+import { BOARD, type JobId } from '../src/data/jobs';
+import { PART_IDS, PARTS } from '../src/data/parts';
 import { Effects } from '../src/render/fx';
-import { acceptJob, jobProgress, opensAtMeters, type Job, type OrePlace } from '../src/sim/jobs';
+import { collectJob, openBoard } from '../src/sim/board';
+import { idOf, jobProgress, takenJobs, type Job, type OrePlace } from '../src/sim/jobs';
 import { createGame, type Game } from '../src/sim/state';
 import { formatCash, formatMeters } from '../src/util';
-import { finishGear, finishJob, putInCell } from './helpers';
+import { deliveryJob, finishJob, galleryJob, gearJob, offerOf, setJobs, surveyJob } from './helpers';
 import { begin, button, css, currentGame, fitWindow, menuTitle, mouseClick, play, reload, tap } from './page';
 
 let game: Game;
@@ -22,36 +23,43 @@ function open(id: BuildingId): void {
   tap('KeyE');
 }
 
-function find(kind: Job['kind']): Job {
-  const job = game.jobs.find((j) => j.kind === kind);
-  if (!job) throw new Error(`no ${kind}`);
+/** Offers for the places on the board that a test does not care about. */
+const others = (...ids: readonly JobId[]): Job[] =>
+  PART_IDS.filter((id) => !ids.includes(id)).slice(0, BOARD.offers - ids.length).map((id) => gearJob(id, { accepted: false }));
+
+/** A board where the driver has taken a survey and reached two of its three markers. */
+function startSurvey(): Job {
+  const job = surveyJob([[4, 12], [14, 12], [30, 12]]);
+  job.markers.slice(0, 2).forEach((m) => { m.reached = true; });
+  setJobs(game, job, ...others('survey'));
   return job;
 }
 
-/** Accepts the survey and reaches two of its three markers. */
-function startSurvey(): Job {
-  const job = find('survey');
-  acceptJob(game, 'survey');
-  if (job.kind === 'survey') job.markers.slice(0, 2).forEach((m) => { m.reached = true; });
-  return job;
+/** Two jobs of this tier are paid, and the third one is done. */
+function finishTierButOne(): void {
+  const jobs = game.jobs.slice(0, BOARD.most);
+  for (const job of jobs) finishJob(game, job);
+  for (const job of jobs.slice(1)) collectJob(game, idOf(job));
 }
+
+const cards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offers .offer')];
+/** What a card says to the player, without the hidden texts that hold its place. */
+const says = (card: HTMLElement | undefined, part: string): string => card?.querySelector(`.${part} > :not(.ghost)`)?.textContent ?? 'nothing';
 
 beforeEach(() => { game = begin(createGame(1)); });
 
 describe('the job board', () => {
   it('takes a job, shows it on the screen, and pays when it is done', () => {
+    setJobs(game, galleryJob(9, { accepted: false }), ...others('gallery'));
     open('jobs');
     expect(menuTitle()).toBe('Job board');
     button('job-gallery').click();
-    const job = find('gallery');
+    const job = offerOf(game, 'gallery');
     expect(job.accepted).toBe(true);
     tap('Escape');
     play(0.1);
-    expect(text('.jobs')).toContain(`0 of ${jobProgress(game, job).goal}`);
-    if (job.kind === 'gallery') {
-      job.dug = job.tiles;
-      job.columns.push(...Array(job.width).keys());
-    }
+    expect(text('.jobs')).toContain('0 of 9 tiles');
+    finishJob(game, job);
     const { cash } = game;
     open('jobs');
     tap('Enter');
@@ -59,8 +67,7 @@ describe('the job board', () => {
   });
 
   it('shows on the screen where the ore of a delivery has to come from', () => {
-    const at = game.jobs.findIndex((job) => job.kind === 'delivery');
-    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: true };
+    setJobs(game, deliveryJob({ units: 6, place: { fromRow: 20, side: 'left' } }));
     play(0.1);
     expect(text('.jobs')).toContain('0 of 6, left side, 100\u00a0m or deeper');
   });
@@ -75,11 +82,12 @@ describe('the job board', () => {
     expect(menuTitle()).toBe('Job board');
     expect(jobProgress(game, job).done).toBe(2);
     button('job-survey').click();
-    expect(text('.menu-body')).toContain('The board then offers the same level in another place. It is never a better deal than this one, and it only pays more if you have gone deeper or bought parts since.');
+    expect(text('.menu-body')).toContain('You lose this progress. The board then offers the same kind of work in another place, for the same pay.');
     button('drop').click();
-    expect(find('survey')).not.toBe(job);
-    expect(find('survey').accepted).toBe(false);
-    expect(jobProgress(game, find('survey')).done).toBe(0);
+    const next = offerOf(game, 'survey');
+    expect(next).not.toBe(job);
+    expect(next.accepted).toBe(false);
+    expect(jobProgress(game, next).done).toBe(0);
     expect(menuTitle()).toBe('Job board');
   });
 
@@ -109,65 +117,135 @@ describe('the job board', () => {
     clock.mockReturnValue(12_600);
     mouseClick('drop');
     expect(menuTitle()).toBe('Job board');
-    expect(find('survey').accepted).toBe(false);
+    expect(offerOf(game, 'survey').accepted).toBe(false);
     clock.mockRestore();
   });
 
   it('does not drop a job when you double-click to take it', () => {
+    startSurvey().accepted = false;
     open('jobs');
     button('job-survey').click();
     button('job-survey').click();
-    expect(find('survey').accepted).toBe(true);
+    expect(offerOf(game, 'survey').accepted).toBe(true);
     tap('Escape');
     expect(menuTitle()).toBe('Job board');
     tap('Escape');
     expect(menuTitle()).toBeNull();
   });
 
-  it('keeps progress however often you tap Enter after collecting a delivery', () => {
+  it('keeps progress however often you tap Enter after collecting a job', () => {
     const survey = startSurvey();
-    const delivery = find('delivery');
-    acceptJob(game, 'delivery');
-    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units;
-    game.cargo[3] = (game.cargo[3] ?? 0) + 1;
+    setJobs(game, deliveryJob({ units: 2, found: [2, 0] }), survey, ...others('delivery', 'survey'));
+    Object.assign(game.cargo, [2, 0, 0, 1]);
     open('jobs');
     tap('Enter');
     expect(game.stats.jobsDone).toBe(1);
     tap('Enter', 5);
     expect(jobProgress(game, survey).done).toBe(2);
   });
+
+  it('gives out three jobs, and the others wait', () => {
+    open('jobs');
+    expect(cards()).toHaveLength(BOARD.offers);
+    expect(text('.tier-head')).toBe(`Tier 1 of ${BOARD.tiers}Take up to three of these.`);
+    for (const job of game.jobs.slice(0, 2)) button(`job-${idOf(job)}`).click();
+    expect(text('.tier-head')).toContain('Take one more of these.');
+    button(`job-${idOf(game.jobs[2]!)}`).click();
+    expect(text('.tier-head')).toContain('You have all the jobs that you can take. Finish all three for the next tier.');
+    expect(cards().map((card) => [card.querySelector('button')?.textContent, card.querySelector('button')?.disabled])).toEqual([
+      ...Array.from({ length: 3 }, () => ['Drop', false]), ...Array.from({ length: 3 }, () => ['Take job', true]),
+    ]);
+  });
+
+  it('keeps a paid job in its place until the third one brings up the next tier', () => {
+    const before = [...game.jobs];
+    for (const job of before.slice(0, 3)) finishJob(game, job);
+    open('jobs');
+    const first = before[0]!;
+    button(`job-${idOf(first)}`).click();
+    expect(game.jobs).toEqual(before);
+    expect(says(cards()[0], 'offer-progress')).toBe('Done and paid');
+    expect(cards()[0]?.querySelector('button:not(.ghost)')).toBeNull();
+    expect(text('.tier-head')).toContain('Finish both for the next tier.');
+    button(`job-${idOf(before[1]!)}`).click();
+    expect(text('.tier-head')).toContain('Finish the last one for the next tier.');
+    expect(document.querySelectorAll('.pip.done')).toHaveLength(2);
+    button(`job-${idOf(before[2]!)}`).click();
+    expect(text('.tier-head')).toBe(`Tier 2 of ${BOARD.tiers}Take up to three of these.`);
+    expect(document.querySelectorAll('.pip.done')).toHaveLength(0);
+    expect(cards().every((card) => card.querySelector('button')?.textContent === 'Take job')).toBe(true);
+  });
+
+  it('takes no job of the next tier with the second click of the one that brought it up', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(20_000);
+    finishTierButOne();
+    open('jobs');
+    clock.mockReturnValue(22_000);
+    const last = game.jobs.find((job) => job.accepted)!;
+    mouseClick(`job-${idOf(last)}`);
+    expect(game.jobTier).toBe(2);
+    clock.mockReturnValue(22_200);
+    for (const job of game.jobs) mouseClick(`job-${idOf(job)}`);
+    expect(game.jobs.some((job) => job.accepted)).toBe(false);
+    clock.mockReturnValue(23_000);
+    mouseClick(`job-${idOf(game.jobs[0]!)}`);
+    expect(game.jobs[0]?.accepted).toBe(true);
+    clock.mockRestore();
+  });
+
+  it('says that there is no more work after the last tier', () => {
+    openBoard(game, BOARD.tiers);
+    finishTierButOne();
+    open('jobs');
+    button(`job-${idOf(game.jobs.find((job) => job.accepted)!)}`).click();
+    expect(cards()).toEqual([]);
+    expect(text('.menu-body')).toContain(`You have done all ${BOARD.tiers} tiers. There is no more work here in this run.`);
+    tap('Escape');
+    expect(menuTitle()).toBeNull();
+  });
 });
 
 describe('the button that collects everything', () => {
   const shown = (): string[] => [...button('collect-all').children].map((part) => part.textContent);
+  /** Two jobs that are done, and a third one that is not. */
+  const twoDone = (): void => setJobs(game, surveyJob([[4, 12], [9, 12]]), gearJob('drill', { ready: true, pay: 130 }), gearJob('bay', { ready: true, pay: 120 }), ...others('survey', 'drill', 'bay'));
 
-  it('shows the total of both lists, and pays it with one tap', () => {
-    const survey = find('survey');
-    finishJob(game, survey);
-    finishGear(game, 'drill');
-    finishGear(game, 'bay');
+  it('shows the total of all that is done, and pays it with one tap', () => {
+    twoDone();
     const { cash } = game;
     open('jobs');
-    expect(shown()).toEqual(['Collect all', formatCash(survey.pay + 200)]);
+    expect(shown()).toEqual(['Collect all', '$250']);
     expect(document.activeElement).toBe(button('collect-all'));
     button('collect-all').click();
-    expect(game.cash).toBe(cash + survey.pay + 200);
+    expect(game.cash).toBe(cash + 250);
     expect(text('.balance')).toBe(`You have ${formatCash(game.cash)}`);
     expect(menuTitle()).toBe('Job board');
-    expect([...document.querySelectorAll('#screen .offer button:not(.ghost)')].map((b) => b.textContent)).toEqual(['Take job', 'Take job', 'Take job']);
+    expect([...document.querySelectorAll('#screen .offer button:not(.ghost)')].map((b) => b.textContent)).toEqual(['Drop', 'Take job', 'Take job', 'Take job']);
   });
 
   it('counts down as you collect one job after the other, and stays in its place when nothing is left', () => {
-    finishGear(game, 'drill');
-    finishGear(game, 'bay');
+    twoDone();
     open('jobs');
-    expect(shown()).toEqual(['Collect all', '$200']);
-    button('gear-drill').click();
+    button('job-drill').click();
     expect(shown()).toEqual(['Collect all', '$120']);
     expect(button('collect-all').disabled).toBe(false);
-    button('gear-bay').click();
+    button('job-bay').click();
     expect(shown()).toEqual(['Collect all', '$0']);
     expect(button('collect-all').disabled).toBe(true);
+  });
+
+  it('brings up the next tier with the third job, and takes nothing from it with a second click', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(30_000);
+    for (const job of game.jobs.slice(0, BOARD.most)) finishJob(game, job);
+    open('jobs');
+    clock.mockReturnValue(32_000);
+    mouseClick('collect-all');
+    expect([game.jobTier, game.stats.jobsDone]).toEqual([2, BOARD.most]);
+    clock.mockReturnValue(32_200);
+    for (const job of game.jobs) mouseClick(`job-${idOf(job)}`);
+    expect(takenJobs(game)).toEqual([]);
+    expect(shown()).toEqual(['Collect all', '$0']);
+    clock.mockRestore();
   });
 
   // With more cash, the text before the button gets longer. In a narrow window, that must not push the button to another line.
@@ -180,7 +258,7 @@ describe('the button that collects everything', () => {
   });
 
   it('saves the pay at once, so it is there after the page reloads', () => {
-    finishGear(game, 'drill');
+    twoDone();
     open('jobs');
     button('collect-all').click();
     const { cash } = game;
@@ -188,7 +266,7 @@ describe('the button that collects everything', () => {
     button('continue').click();
     expect(currentGame()).not.toBe(game);
     expect(currentGame().cash).toBe(cash);
-    expect(currentGame().gear.drill.step).toBe(1);
+    expect(currentGame().jobs.filter(({ paid }) => paid)).toHaveLength(2);
   });
 });
 
@@ -197,52 +275,37 @@ describe('a depth in a shop', () => {
   const depths = (): number => text('#screen').match(/\d\u00a0m(?![a-z])/g)?.length ?? 0;
   const loose = (): string[] => text('#screen').match(/.{0,20}\d m(?![a-z])/g) ?? [];
 
-  it('never leaves its unit alone on the next line: job board', () => {
-    const base = { pay: 100, accepted: false };
-    const markers = [{ x: 5, row: 30, reached: false }, { x: 9, row: 250, reached: false }];
-    const place: OrePlace = { fromRow: 231, side: 'left', found: [0, 0] };
-    const delivery = { ...base, kind: 'delivery', ore: 0, units: 6 } as const;
+  it('never leaves its unit alone on the next line: job board, and the pause menu', () => {
+    const markers = [[5, 30], [9, 250]] as const;
+    const place: OrePlace = { fromRow: 231, side: 'left' };
     const jobs: Job[] = [
-      ...(['line', 'slope', 'zigzag', 'sides'] as const).map((shape): Job => ({ ...base, kind: 'survey', shape, markers })),
-      { ...base, kind: 'survey', markers },
-      { ...delivery, place },
-      { ...delivery, place: { ...place, side: null } },
-      { ...delivery, second: { ore: 3, units: 2 } },
-      { ...base, kind: 'gallery', fromRow: 40, tiles: 9, dug: 0, width: 9, columns: [] },
+      ...(['line', 'slope', 'zigzag', 'sides'] as const).map((shape) => surveyJob(markers, { shape })),
+      deliveryJob({ place }), deliveryJob({ place: { ...place, side: null } }), deliveryJob({ second: { ore: 3, units: 2 } }), galleryJob(40),
     ];
     for (const job of jobs) {
-      const at = game.jobs.findIndex((j) => j.kind === job.kind);
-      game.jobs[at] = job;
+      setJobs(game, job, ...others(idOf(job)));
       open('jobs');
       expect(loose(), JSON.stringify(job)).toEqual([]);
       expect(depths(), JSON.stringify(job)).toBeGreaterThan(0);
       tap('Escape');
+      tap('Escape');
+      expect(menuTitle()).toBe('Paused');
+      expect(loose(), JSON.stringify(job)).toEqual([]);
+      tap('Escape');
     }
-    game.jobs.splice(0);
-    game.deepestRow = 5;
-    for (const kind of JOB_KINDS) game.jobLevels[kind] = 9;
-    open('jobs');
-    expect(text('#screen')).toContain('Opens at');
-    expect(loose()).toEqual([]);
   });
 
-  it('never leaves its unit alone on the next line: jobs for the equipment, on the board and in the pause menu', () => {
-    open('jobs');
-    // The board holds a place for every job of a line, so all of them are on it.
-    const gear = [...document.querySelectorAll('.gear .offer')].map((row) => row.textContent).join(' ');
-    const goals = PART_IDS.flatMap((id) => GEAR[id].map(({ goal }) => goal));
-    for (const goal of goals) {
-      const row = goal.kind === 'depth' ? goal.row : 'fromRow' in goal ? goal.fromRow : null;
-      if (row !== null) expect(gear).toContain(formatMeters(row * 5));
+  it('never leaves its unit alone on the next line: jobs for the equipment', () => {
+    for (let tier = 1; tier <= BOARD.tiers; tier++) for (const part of PART_IDS) {
+      game.jobTier = tier;
+      setJobs(game, gearJob(part), ...others(part));
+      open('jobs');
+      const { goal } = GEAR[part][tier - 1]!;
+      const row = goal.kind === 'depth' || goal.kind === 'damage' ? goal.row : goal.kind === 'speed' ? goal.fromRow : null;
+      if (row !== null) expect(text('.offers')).toContain(formatMeters(row * 5));
+      expect(loose()).toEqual([]);
+      tap('Escape');
     }
-    expect(loose()).toEqual([]);
-    tap('Escape');
-    putInCell(game, 20, 15);
-    play(0.1);
-    tap('Escape');
-    expect(menuTitle()).toBe('Paused');
-    expect(depths()).toBeGreaterThan(3);
-    expect(loose()).toEqual([]);
   });
 
   it.each([['supply', 1], ['bunk', 3]] as const)('never leaves its unit alone on the next line: %s', (id, least) => {
@@ -263,12 +326,6 @@ describe('a depth in a shop', () => {
     }
   });
 });
-
-/** What a row says to the player, without the hidden texts that hold its place. */
-const says = (row: HTMLElement | undefined, part: string): string =>
-  row?.querySelector(part === 'offer-progress' ? '.offer-progress > :not(.ghost)' : `.offer-work > :not(.ghost) .${part}`)?.textContent ?? 'nothing';
-const heldBy = (row: HTMLElement): string[] =>
-  [...row.querySelectorAll('.ghost :is(.offer-title, .offer-detail), .offer-progress .ghost, button.ghost')].map((ghost) => ghost.textContent);
 
 describe('the text of a job at the rig', () => {
   it.each([
@@ -291,100 +348,82 @@ describe('the text of a job at the rig', () => {
 });
 
 describe('the list of jobs on the screen', () => {
-  it('keeps the order of the board when you collect one', () => {
-    const list = (): string[] => [...document.querySelectorAll('.job > :first-child')].map((job) => job.textContent.replace(/\d+/g, '#'));
+  it('has the jobs that the driver has taken, in the order of the board', () => {
+    const list = (): string[] => [...document.querySelectorAll('.job > :first-child')].map((job) => job.textContent);
     play(0.1);
     expect(list()).toEqual([]);
-    for (const kind of JOB_KINDS) acceptJob(game, kind);
+    const jobs = [deliveryJob(), surveyJob([[5, 10], [9, 10]]), gearJob('tank')] as const;
+    setJobs(game, ...jobs, ...others('delivery', 'survey', 'tank'));
     play(0.1);
-    const before = list();
-    expect(before).toEqual(['Deliver # Rustbloom', 'Survey # markers', 'Dig a gallery of # tiles']);
-    finishJob(game, find('delivery'));
+    expect(list()).toEqual(['Deliver 5 Rustbloom', 'Survey 2 markers', 'Burn 7\u00a0L on one tank']);
+    finishJob(game, jobs[1]);
     open('jobs');
-    button('job-delivery').click();
-    button('job-delivery').click();
+    button('job-survey').click();
     play(0.1);
-    expect(game.jobLevels.delivery).toBe(2);
-    expect(list()).toEqual(before);
+    expect(list()).toEqual(['Deliver 5 Rustbloom', 'Burn 7\u00a0L on one tank']);
+  });
+
+  it('says that there is something to collect', () => {
+    setJobs(game, gearJob('drill', { ready: true, pay: 130 }), ...others('drill'));
+    play(0.1);
+    expect(text('.jobs')).toContain('Dig 25 tilesCollect $130 at the job board');
+  });
+
+  it('says more about each of them in the pause menu, after every button', () => {
+    setJobs(game, gearJob('drill', { count: 12 }), gearJob('bay', { ready: true }), ...others('drill', 'bay'));
+    tap('Escape');
+    expect(menuTitle()).toBe('Paused');
+    const goals = [...document.querySelectorAll('#screen .goals > *')].map((goal) => [...goal.children].map((part) => part.textContent));
+    expect(goals).toEqual([
+      ['Dig 25 tiles', '12 of 25 tiles', 'Any kind of ground counts. Also pays one blast cap.'],
+      ['Dig up 7 units of ore at once', 'Done. Collect your pay at the job board.', 'They all have to be in the bay together.'],
+    ]);
+    const body = [...document.querySelectorAll('#screen .menu-body > *')];
+    expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);
+    tap('Escape');
+    setJobs(game, ...others());
+    tap('Escape');
+    expect(document.querySelector('#screen .goals')).toBeNull();
   });
 });
 
 describe('the place of things on the board', () => {
-  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .offers:not(.gear) .offer')];
-  const shown = (row: number, part: string): string => says(rows()[row], part);
-  const held = (): string[][] => rows().map(heldBy);
   const body = (): Element => document.querySelector('.menu-body') ?? document.body;
 
   it('says how a job is going in the same place before, while, and after you do it', () => {
+    setJobs(game, surveyJob([[5, 10], [9, 10]], { accepted: false }), gearJob('hull', { accepted: false }), ...others('survey', 'hull'));
     open('jobs');
+    const held = (): string[][] => cards().map((card) => [...card.querySelectorAll('.offer-progress .ghost')].map((ghost) => ghost.textContent));
     const places = held();
-    expect(rows().map((_, i) => shown(i, 'offer-progress'))).toEqual(['Not taken', 'Not taken', 'Not taken']);
+    const shown = (at: number): string => says(cards()[at], 'offer-progress');
+    expect(cards().map((_, i) => shown(i))).toEqual(Array.from({ length: BOARD.offers }, () => 'Not taken'));
     button('job-survey').click();
-    expect(shown(1, 'offer-progress')).toBe('0 of 3 markers');
-    expect(held()).toEqual(places);
-    button('job-gallery').click();
-    expect(shown(2, 'offer-progress')).toMatch(/^0 of \d+ tiles, 0 of \d+ columns$/);
-    const survey = find('survey');
-    if (survey.kind === 'survey') for (const m of survey.markers) m.reached = true;
+    button('job-hull').click();
+    expect([shown(0), shown(1)]).toEqual(['0 of 2 markers', '0 of 6 hull']);
+    for (const job of takenJobs(game)) finishJob(game, job);
     open('jobs');
-    expect(shown(1, 'offer-progress')).toBe('Done. Collect your pay.');
+    expect([shown(0), shown(1)]).toEqual(['Done. Collect your pay.', 'Done. Collect your pay.']);
     button('job-survey').click();
-    expect(rows()[1]?.textContent).toContain('Survey, 2 of 10');
-    expect(shown(1, 'offer-progress')).toBe('Not taken');
+    expect([shown(0), shown(1)]).toEqual(['Done and paid', 'Done. Collect your pay.']);
     expect(held()).toEqual(places);
   });
 
-  it('says before you take a delivery from one part of the map that ore from before does not count', () => {
+  it('says which part a job is made for, to a driver who does not have it yet', () => {
+    game.jobTier = 3;
+    setJobs(game, gearJob('drill', { accepted: false }), gearJob('bay', { accepted: false }), ...others('drill', 'bay'));
+    game.upgrades.bay = 2;
     open('jobs');
-    const places = held();
-    expect(places[0]).toContain('Not taken. Only new ore counts.');
-    const at = game.jobs.indexOf(find('delivery'));
-    game.jobs[at] = { kind: 'delivery', ore: 0, units: 6, place: { fromRow: 20, side: 'left', found: [0, 0] }, pay: 500, accepted: false };
+    const need = (at: number): string | undefined => cards()[at]?.querySelector('.offer-need')?.textContent;
+    expect(need(0)).toBe(`Made for the ${PARTS.drill.tiers[2]?.name}. What you have is too weak.`);
+    expect(need(1)).toBeUndefined();
+    expect(button('job-drill').disabled).toBe(false);
+    finishJob(game, offerOf(game, 'drill'));
     open('jobs');
-    expect(shown(0, 'offer-progress')).toBe('Not taken. Only new ore counts.');
-    expect(held()).toEqual(places);
-    button('job-delivery').click();
-    expect(shown(0, 'offer-progress')).toBe('0 of 6');
-  });
-
-  it('keeps the place of a delivery while there is none', () => {
-    open('jobs');
-    const [places] = held();
-    const delivery = find('delivery');
-    acceptJob(game, 'delivery');
-    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units + 1;
-    open('jobs');
-    button('job-delivery').click();
-    expect(shown(0, 'offer-title')).toBe('No delivery job right now');
-    expect(rows()[0]?.querySelector('button')?.disabled).toBe(true);
-    expect(held()[0]?.filter((text) => text !== 'Take job')).toEqual(places);
-  });
-
-  it('has room for every text that a job can show', () => {
-    open('jobs');
-    for (const [seed, tier, deepest, level] of [[1, 2, 110, 5], [2, 4, 330, 8], [3, 5, 500, 10], [4, 5, 500, 10]] as const) {
-      game = begin(createGame(seed));
-      for (const id of ['drill', 'tank', 'bay', 'engine'] as const) game.upgrades[id] = tier;
-      game.deepestRow = deepest;
-      Object.assign(game.jobLevels, { delivery: level, survey: level, gallery: level });
-      for (let i = 0; i < 15; i++) {
-        game.stats.trips += 1;
-        open('jobs');
-        rows().forEach((row, at) => {
-          const [title, detail] = [shown(at, 'offer-title'), shown(at, 'offer-detail')];
-          // One place has to be long enough for the title and the text together.
-          const isRoomy = [...row.querySelectorAll('.offer-work > .ghost')].some((ghost) => {
-            const [first, second] = [...ghost.children].map((part) => part.textContent.length);
-            return (first ?? 0) >= title.length && (second ?? 0) >= detail.length;
-          });
-          expect(isRoomy, `${title}. ${detail}`).toBe(true);
-        });
-        tap('Escape');
-      }
-    }
+    expect(need(0)).toBeUndefined();
   });
 
   it('keeps the scroll position and the button when you take, keep, and drop a job', () => {
+    startSurvey().accepted = false;
     open('jobs');
     const onSurvey = (what: string): void => {
       expect(menuTitle()).toBe('Job board');
@@ -421,7 +460,6 @@ describe('the place of things on the board', () => {
     expect(hits.filter((selector) => !selector.includes('.menu'))).toEqual([]);
     const width = (menu: string): number => Number(new RegExp(`^\\.menu\\.${menu} \\{ width: min\\((\\d+)px, 100%\\); \\}`, 'm').exec(css)?.[1]);
     expect(width('job-board')).toBeGreaterThan(width('large') * 1.5);
-    expect(css).toMatch(/@media \(min-width: 760px\) \{\s+\.offers:not\(\.gear\) \{ grid-template-columns: repeat\(3, 1fr\); \}/);
     // Everything that scrolls.
     const scrolls = [...css.matchAll(/^([^\n{]+) \{[^}]*overflow(?:-y)?: auto/gm)].map((rule) => rule[1]);
     expect(scrolls).toContain('.menu-body');
@@ -429,78 +467,24 @@ describe('the place of things on the board', () => {
     expect(styled).toEqual(expect.arrayContaining(scrolls));
   });
 
-  it('says that jobs grow, and how many there are', () => {
+  it('says how the board works', () => {
     open('jobs');
-    expect(text('.menu-body')).toContain('Each kind has 10 levels that grow with your depth, and each pays once.');
-  });
-
-  it('shows where the next level opens, in the place of its last job', () => {
-    for (const [at, kind] of JOB_KINDS.entries()) {
-      game = begin(createGame(1));
-      game.jobLevels[kind] = 4;
-      game.deepestRow = 90;
-      open('jobs');
-      const places = held()[at]?.filter((text) => text !== 'Take job');
-      finishJob(game, find(kind));
-      open('jobs');
-      game.jobLevels[kind] = 6;
-      button(`job-${kind}`).click();
-      const meters = opensAtMeters(game, kind) ?? 0;
-      expect(rows()[at]?.textContent).toContain('7 of 10');
-      expect(shown(at, 'offer-title')).toBe(`Opens at ${meters}\u00a0m`);
-      expect(held()[at]).toContain('Opens at ' + Math.max(...JOB_OPENS[kind].map((row) => row * 5)).toLocaleString('en-US') + '\u00a0m');
-      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
-      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
-    }
-  });
-
-  it('shows a finished line in the place of its last job', () => {
-    for (const [at, kind] of JOB_KINDS.entries()) {
-      game = begin(createGame(1));
-      game.jobLevels[kind] = 10;
-      game.deepestRow = 500;
-      open('jobs');
-      const places = held()[at]?.filter((text) => text !== 'Take job');
-      expect(rows()[at]?.textContent).toContain('10 of 10');
-      finishJob(game, find(kind));
-      open('jobs');
-      button(`job-${kind}`).click();
-      expect(rows()[at]?.textContent).toContain('finished');
-      expect(shown(at, 'offer-title')).toBe('All 10 jobs done');
-      expect(held()[at]).toEqual(expect.arrayContaining(['All 10 jobs done', shown(at, 'offer-detail')]));
-      expect(rows()[at]?.querySelector('button')?.disabled).toBe(true);
-      expect(held()[at]?.filter((text) => text !== 'Take job')).toEqual(places);
-    }
-  });
-
-  it('says that nothing more comes once all jobs are done, in the place of the text about jobs', () => {
-    const how = 'levels that grow with your depth';
-    for (const kind of JOB_KINDS) {
-      open('jobs');
-      expect(text('.menu-body')).toContain(how);
-      expect(text('.menu-body')).not.toContain('all 30 of these jobs');
-      game.jobLevels[kind] = 11;
-      game.jobs.splice(0, game.jobs.length, ...game.jobs.filter((job) => job.kind !== kind));
-    }
-    open('jobs');
-    const [last] = [...document.querySelectorAll('.menu-body .dim .roomy')].slice(-1);
-    expect(last?.firstElementChild?.textContent).toBe('You have done all 30 of these jobs. Nothing more goes up here in this run.');
-    expect(last?.children[1]?.textContent).toContain(how);
-    expect(last?.children[1]?.getAttribute('aria-hidden')).toBe('true');
+    expect(text('.menu-body')).toContain('Only what you do after you take a job counts.');
+    expect(text('.menu-body')).toContain('After three jobs, the whole board goes up a tier');
   });
 });
 
 describe('free fuel', () => {
   it('says why a driver who holds delivery ore does not get any', () => {
-    const delivery = find('delivery');
-    acceptJob(game, 'delivery');
-    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = 1;
+    const delivery = deliveryJob({ units: 3, found: [1, 0] });
+    setJobs(game, delivery);
+    game.cargo[0] = 1;
     game.cash = 0;
     game.rig.fuel = 1;
     open('depot');
     expect(text('.menu-body')).toContain('Free fuel is only for a rig with an empty bay');
     expect(text('.menu-body')).toContain('Drop the delivery job');
-    if (delivery.kind === 'delivery') game.cargo[delivery.ore] = delivery.units;
+    finishJob(game, delivery);
     open('depot');
     expect(text('.menu-body')).toContain('Collect the pay for your delivery');
     expect(text('.menu-body')).not.toContain('Drop the delivery job');
@@ -508,161 +492,5 @@ describe('free fuel', () => {
     open('depot');
     expect(button('charity').disabled).toBe(false);
     expect(text('.menu-body')).not.toContain('empty bay');
-  });
-});
-
-describe('the equipment jobs on the board', () => {
-  const rows = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#screen .gear .offer')];
-  const row = (id: PartId): HTMLElement | undefined => rows()[PART_IDS.indexOf(id)];
-
-  it('come after the three other jobs, one for each part, with nothing to take', () => {
-    open('jobs');
-    expect(rows().map((r) => r.querySelector('.offer-level')?.textContent)).toEqual(PART_IDS.map((id) => `${PARTS[id].label}, 1 of 6`));
-    expect([...document.querySelectorAll('#screen .offer')].slice(3)).toEqual(rows());
-    expect(rows().every((r) => r.querySelector('button')?.disabled)).toBe(true);
-    expect(says(row('drill'), 'offer-title')).toBe('Dig 25 tiles in one trip');
-    expect(says(row('drill'), 'offer-progress')).toBe('0 of 25 tiles');
-  });
-
-  it('say how the last trip went, and which part the next one needs', () => {
-    game.gear.drill.count = 12;
-    game.gear.hull.step = 1;
-    open('jobs');
-    expect(says(row('drill'), 'offer-progress')).toBe('Last trip: 12 of 25 tiles');
-    expect(row('drill')?.querySelector('button')?.disabled).toBe(true);
-    expect(says(row('hull'), 'offer-progress')).toBe('Needs the Riveted steel');
-    expect(row('hull')?.classList.contains('taken')).toBe(false);
-    game.upgrades.hull = 1;
-    open('jobs');
-    expect(says(row('hull'), 'offer-progress')).toBe('0 of 14 damage');
-    expect(row('hull')?.classList.contains('taken')).toBe(true);
-  });
-
-  it('say that the engine needs a larger bay, and are not open then', () => {
-    game.gear.engine.step = 3;
-    game.upgrades.engine = 3;
-    game.upgrades.bay = 2;
-    open('jobs');
-    expect(says(row('engine'), 'offer-title')).toBe('Fly 28 units up from 750\u00a0m');
-    expect(says(row('engine'), 'offer-progress')).toBe('Needs the Double hopper');
-    expect(row('engine')?.classList.contains('taken')).toBe(false);
-    game.upgrades.bay = 3;
-    open('jobs');
-    expect(says(row('engine'), 'offer-progress')).toBe('0 of 28 units');
-    expect(row('engine')?.classList.contains('taken')).toBe(true);
-  });
-
-  it('say which hull the magma needs, and are not open then', () => {
-    game.gear.cooling.step = 3;
-    Object.assign(game.upgrades, { cooling: 3, hull: 2 });
-    open('jobs');
-    expect(says(row('cooling'), 'offer-title')).toBe('Drill 3 tiles of magma');
-    expect(says(row('cooling'), 'offer-progress')).toBe('Needs the Ceramic laminate');
-    expect(row('cooling')?.classList.contains('taken')).toBe(false);
-    game.upgrades.hull = 3;
-    open('jobs');
-    expect(says(row('cooling'), 'offer-progress')).toBe('0 of 3 tiles');
-    expect(row('cooling')?.classList.contains('taken')).toBe(true);
-  });
-
-  it('pay with one tap, and nothing on the board changes its place', () => {
-    for (const id of PART_IDS) {
-      for (let step = 0; step < GEAR[id].length; step++) {
-        game = begin(createGame(1));
-        game.upgrades[id] = step;
-        game.gear[id].step = step;
-        open('jobs');
-        // The place of each button is as wide as the button that comes there.
-        const places = rows().map(heldBy);
-        expect(places.every((held) => held.includes('Collect') && !held.includes('Take job'))).toBe(true);
-        finishGear(game, id);
-        open('jobs');
-        expect(row(id)?.querySelector('button')?.textContent).toBe('Collect');
-        expect(says(row(id), 'offer-progress')).toBe('Done. Collect your pay.');
-        const { cash } = game;
-        button(`gear-${id}`).click();
-        expect(game.cash).toBeGreaterThan(cash);
-        expect(rows().map(heldBy)).toEqual(places);
-        expect(row(id)?.textContent).toContain(step === 5 ? 'All 6 jobs done' : `${step + 2} of 6`);
-        expect(document.querySelector(`#screen button[data-key="gear-${id}"]`)).toBeNull();
-      }
-    }
-  });
-
-  it('have room for every text of their line', () => {
-    for (const id of PART_IDS) {
-      game = begin(createGame(1));
-      open('jobs');
-      const held = heldBy(row(id) ?? document.body);
-      expect(held).toEqual(expect.arrayContaining(['All 6 jobs done', 'There is no more work of this kind in this run.']));
-      // The last tier of the shield has no job.
-      for (const [step, { name }] of PARTS[id].tiers.slice(0, GEAR[id].length).entries()) {
-        game = begin(createGame(1));
-        game.gear[id].step = step;
-        open('jobs');
-        expect(held).toContain(says(row(id), 'offer-title'));
-        expect(held).toContain(says(row(id), 'offer-detail'));
-        if (step > 0) expect(held).toContain(`Needs the ${name}`);
-        if (step > 0 && id === 'engine') expect(held).toContain(`Needs the ${PARTS.bay.tiers[step]?.name}`);
-        game.upgrades[id] = step;
-        if (id === 'engine') game.upgrades.bay = step;
-        game.gear[id].count = 1e9;
-        for (const hull of id === 'cooling' ? PARTS.hull.tiers.keys() : []) {
-          game.upgrades.hull = hull;
-          open('jobs');
-          expect(held).toContain(says(row(id), 'offer-progress'));
-        }
-        open('jobs');
-        expect(held).toContain(says(row(id), 'offer-progress'));
-      }
-    }
-  });
-
-  it('show below ground what only needs the way home, and list the others in the pause menu', () => {
-    // Below ground, a goal that is met stays on the screen until the rig is home.
-    putInCell(game, 20, 15);
-    play(0.1);
-    expect(text('.jobs')).toBe('Fuel tank jobGet home to finish it');
-    game.trip.tiles = 25;
-    play(0.1);
-    expect(text('.jobs')).toBe('2 equipment jobsGet home to finish them');
-    tap('Escape');
-    expect(menuTitle()).toBe('Paused');
-    const goals = [...document.querySelectorAll('#screen .goals > *')].map((goal) => [...goal.children].map((part) => part.textContent));
-    expect(goals).toHaveLength(7);
-    expect(goals[0]).toEqual(['Dig 25 tiles in one trip', '25 of 25 tiles']);
-    expect(goals[3]).toEqual(['Go to 75\u00a0m and back on one tank', '75 of 75\u00a0m']);
-    // It comes after every button, so it pushes none of them away.
-    const body = [...document.querySelectorAll('#screen .menu-body > *')];
-    expect(body.findIndex((part) => part.matches('.goals'))).toBe(body.length - 1);
-    expect(document.querySelector('#screen .menu')?.textContent).toContain('Jobs for your equipment');
-    tap('Escape');
-    for (const id of PART_IDS) game.gear[id].step = 6;
-    tap('Escape');
-    expect(menuTitle()).toBe('Paused');
-    expect(document.querySelector('#screen .menu')?.textContent).not.toContain('Jobs for your equipment');
-  });
-
-  it('all have a line on the game screen of a computer', () => {
-    for (const job of game.jobs) job.accepted = true;
-    finishGear(game, 'hull');
-    putInCell(game, 20, 15);
-    play(0.1);
-    expect(document.querySelectorAll('.job')).toHaveLength(5);
-    expect(text('.jobs')).toContain('Fuel tank jobGet home to finish itHull job done');
-  });
-
-  it('show on the game screen that there is something to collect', () => {
-    const sign = (): string => { tap('Escape'); play(0.1); return text('.jobs'); };
-    game.gear.drill.count = 12;
-    expect(sign()).toBe('');
-    finishGear(game, 'drill');
-    expect(sign()).toContain('Drill job doneCollect $80 at the job board');
-    finishGear(game, 'bay');
-    expect(sign()).toContain('2 equipment jobs doneCollect $200 at the job board');
-    open('jobs');
-    button('gear-drill').click();
-    button('gear-bay').click();
-    expect(sign()).toBe('');
   });
 });

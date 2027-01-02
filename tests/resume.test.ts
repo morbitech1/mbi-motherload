@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { RIG, WORLD } from '../src/config';
 import { ITEM_IDS } from '../src/data/items';
-import { GEAR } from '../src/data/gear';
-import { JOB_KINDS } from '../src/data/jobs';
+import { BOARD, FIELD_KINDS, type JobId } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
-import { PART_IDS } from '../src/data/parts';
+import { PART_IDS, type PartId } from '../src/data/parts';
 import { step, tremor, useItem } from '../src/sim/game';
-import { collectGear } from '../src/sim/gear';
-import { acceptJob, dropJob, jobProgress } from '../src/sim/jobs';
+import { acceptJob, collectJob, dropJob, refreshBoard } from '../src/sim/board';
+import { jobProgress } from '../src/sim/jobs';
 import { buildOutpost } from '../src/sim/outposts';
 import { isInGround } from '../src/sim/rig';
 import { loadGame, saveGame, serialize } from '../src/sim/save';
@@ -15,7 +14,7 @@ import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from
 import { CELL, oreCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
 import { bytesToBase64, makeRng } from '../src/util';
-import { DT, keeperOf, oldWin, plainGame, putInCell, run } from './helpers';
+import { deliveryJob, DT, galleryJob, gearJob, keeperOf, oldWin, plainGame, putInCell, run, setJobs, surveyJob } from './helpers';
 
 /** Loads a game from the text of a save, after an edit that a test may want. */
 function reload(g: Game, edit: (data: Record<string, unknown>) => void = () => {}): Game {
@@ -53,17 +52,24 @@ function takeJobsNear(g: Game): void {
     if (tile.kind === 'ore') near[tile.index] = (near[tile.index] ?? 0) + 1;
   }
   const [ore = 0, other = 1] = [...near.keys()].sort((a, b) => (near[b] ?? 0) - (near[a] ?? 0));
-  const base = { pay: 100, share: 0.7, accepted: true };
-  g.jobs.splice(0, g.jobs.length,
-    { ...base, kind: 'delivery', ore, units: 20, second: { ore: other, units: 20 }, place: { fromRow: row + 1, side: x < 20 ? 'left' : null, found: [0, 0] } },
-    { ...base, kind: 'survey', shape: 'line', markers: [0, 2, 4, 6].map((d) => ({ x: x + d - 3, row: row + d, reached: false })) },
-    { ...base, kind: 'gallery', fromRow: row, tiles: 30, dug: 0, width: 25, columns: [] });
+  const offers = ['drill', 'bay', 'lamp'] as const;
+  setJobs(g,
+    deliveryJob({ ore, units: 20, second: { ore: other, units: 20 }, place: { fromRow: row + 1, side: x < 20 ? 'left' : null } }),
+    surveyJob([0, 2, 4, 6].map((d) => [x + d - 3, row + d])), galleryJob(row, { tiles: 30, width: 25 }),
+    ...offers.map((part) => gearJob(part, { accepted: false })));
 }
 
-/** Puts every equipment job at the step for the part the rig has, so that a trip counts in many ways. */
-function openGearJobs(g: Game): void {
-  for (const id of PART_IDS) g.gear[id].step = Math.min(g.upgrades[id], GEAR[id].length - 1);
+/** Takes three jobs for the equipment of this tier. */
+function takeGearJobs(g: Game, tier: number, parts: readonly PartId[]): Game {
+  g.jobTier = tier;
+  setJobs(g, ...parts.map((part) => gearJob(part)), deliveryJob({ accepted: false }), surveyJob([[5, 9]], { accepted: false }), galleryJob(9, { accepted: false }));
+  return g;
 }
+
+/** What is on the board next to the three jobs that `takeJobsNear` takes. */
+const OFFERS = Array.from({ length: BOARD.offers - BOARD.most }, () => ({ kind: 'gear', count: 0, accepted: false }));
+
+const JOBS: readonly JobId[] = [...FIELD_KINDS, ...PART_IDS];
 
 /** Starts for random play, each with something else going on. */
 const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
@@ -72,8 +78,8 @@ const SCENES: readonly [name: string, make: (seed: number) => Game][] = [
   ['among magma and gas', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; return g; }],
   ['with three jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; takeJobsNear(g); return g; }],
   ['with three jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 12, 90); g.deepestRow = 110; takeJobsNear(g); return g; }],
-  ['with equipment jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; return g; }],
-  ['with equipment jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; openGearJobs(g); return g; }],
+  ['with equipment jobs near town', (seed) => { const g = equipped(seed); g.rig.x = 16.5; return takeGearJobs(g, 1, ['drill', 'engine', 'lamp']); }],
+  ['with equipment jobs further down', (seed) => { const g = equipped(seed); putInCell(g, 25, 420); g.deepestRow = 420; return takeGearJobs(g, 5, ['drill', 'tank', 'bay']); }],
   ['with a tremor about to come', (seed) => { const g = equipped(seed); putInCell(g, 20, 150); g.deepestRow = 300; g.tremorIn = 5; return g; }],
   ['with the Keeper', (seed) => { const g = equipped(seed); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
   ['with the Choir', (seed) => { const g = equipped(seed, 1); Object.assign(g.rig, { x: 14, y: WORLD.soilRows + 5 }); g.deepestRow = WORLD.soilRows; return g; }],
@@ -99,15 +105,14 @@ describe('a reload at any moment', () => {
           // The two that go home would end the trip early.
           if (item && item !== 'recall' && item !== 'slingshot') for (const g of [straight, reloaded]) useItem(g, item);
         }
-        // The page only lets a driver drop a job in town, but here it rolls the dice for the next one.
+        // The page only lets a driver do that in town, but here it rolls the dice for the next one.
         const roll = Math.floor(dice() * 2_000);
-        const kind = JOB_KINDS[roll];
-        if (kind) for (const g of [straight, reloaded]) { dropJob(g, kind); acceptJob(g, kind); }
-        const part = PART_IDS[roll - 10];
-        if (part) for (const g of [straight, reloaded]) collectGear(g, part);
+        const id = JOBS[roll];
+        if (id) for (const g of [straight, reloaded]) { refreshBoard(g); if (roll % 2) dropJob(g, id); acceptJob(g, id); }
+        const done = JOBS[roll - 20];
+        if (done) for (const g of [straight, reloaded]) collectJob(g, done);
         for (const g of [straight, reloaded]) step(g, controls, DT);
-        for (const id of PART_IDS) if (straight.gear[id].count > 0) counted.add(id);
-        for (const job of straight.jobs) if (jobProgress(straight, job).done > 0) worked.add(job.kind);
+        for (const job of straight.jobs) if (job.accepted && jobProgress(straight, job).done > 0) (job.kind === 'gear' ? counted.add(job.part) : worked.add(job.kind));
         if (reloadIn-- > 0 || reloaded.status.kind !== 'active') continue;
         reloadIn = dice() * 120;
         reloads += 1;
@@ -120,10 +125,10 @@ describe('a reload at any moment', () => {
       expect(reloads).toBeGreaterThan(3);
       expect(reloaded.status, `seed ${seed}`).toEqual(straight.status);
       expect(contents(reloaded), `seed ${seed}`).toEqual(contents(straight));
-      for (const key of ['gear', 'trip', 'rocksCut'] as const) expect(reloaded[key], `seed ${seed}`).toEqual(straight[key]);
+      for (const key of ['jobs', 'jobTier', 'trip'] as const) expect(reloaded[key], `seed ${seed}`).toEqual(straight[key]);
     }
-    if (name.includes('three jobs')) expect(worked).toEqual(new Set(JOB_KINDS));
-    if (name.includes('equipment jobs')) expect(counted.size).toBeGreaterThan(3);
+    if (name.includes('three jobs')) expect(worked).toEqual(new Set(FIELD_KINDS));
+    if (name.includes('equipment jobs')) expect(counted.size).toBeGreaterThan(1);
   });
 
   /** Plays on from the same moment twice, once after a reload. */
@@ -159,7 +164,7 @@ describe('a reload at any moment', () => {
     run(g, 0.2, { down: true });
     expect(g.rig.action.kind).toBe('digging');
     for (const after of bothWays(g, 3)) {
-      expect(after.jobs).toMatchObject([{ place: { found: [1, 0] } }, { kind: 'survey' }, { dug: 1, columns: [10] }]);
+      expect(after.jobs).toMatchObject([{ found: [1, 0] }, { kind: 'survey' }, { dug: 1, columns: [10] }, ...OFFERS]);
       expect(after.cargo[delivery.ore]).toBe(1);
     }
   });
@@ -174,10 +179,10 @@ describe('a reload at any moment', () => {
     g.rig.fuel = 0.05;
     for (const after of bothWays(g, 3, { down: true })) {
       expect(getCell(after.world, 10, 4)).toBe(oreCell(delivery.ore));
-      expect(after.jobs).toMatchObject([{ place: { found: [0, 0] } }, { kind: 'survey' }, { dug: 0, columns: [] }]);
+      expect(after.jobs).toMatchObject([{ found: [0, 0] }, { kind: 'survey' }, { dug: 0, columns: [] }, ...OFFERS]);
     }
     g.rig.fuel = 5;
-    for (const after of bothWays(g, 1, { down: true })) expect(after.jobs).toMatchObject([{ place: { found: [1, 0] } }, { kind: 'survey' }, { columns: [10] }]);
+    for (const after of bothWays(g, 1, { down: true })) expect(after.jobs).toMatchObject([{ found: [1, 0] }, { kind: 'survey' }, { columns: [10] }, ...OFFERS]);
   });
 
   it('adds no fuel to a tank that is almost empty', () => {

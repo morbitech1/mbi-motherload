@@ -4,17 +4,17 @@ import { FOR_ECHOES } from '../src/data/augments';
 import { BOSS_KINDS, bossPay, ROUNDS } from '../src/data/bosses';
 import { betterEchoes, ECHO, echoesAt } from '../src/data/echoes';
 import { OUTPOST } from '../src/data/outposts';
-import { JOB_KINDS, JOB_PAY } from '../src/data/jobs';
 import { ORES } from '../src/data/ores';
 import { NO_PERKS, PERK_IDS, PERKS, type PerkId } from '../src/data/perks';
 import { buyItem, cargoValue, itemPrice, orePrice, sellAll, tremor, useItem } from '../src/sim/game';
-import { rollJob } from '../src/sim/jobs';
+import { openBoard } from '../src/sim/board';
+import { findJob, idOf, loadsOf } from '../src/sim/jobs';
 import { buyPerk, cashIn, dropEndedSave, loadProfile, perkPrice } from '../src/sim/profile';
 import { hasSave, loadGame, saveGame, serialize, type SaveStore } from '../src/sim/save';
 import { baySize, createGame, damageRig, type Controls, type Game } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { getCell, scatterEchoes, setCell } from '../src/sim/world';
-import { makeStore, plainGame, putInCell, run } from './helpers';
+import { deliveryJob, makeStore, plainGame, putInCell, run, setJobs } from './helpers';
 
 /** Ends a run that found some echoes. */
 function endRun(store: SaveStore, seed: number, echoes: number): Game {
@@ -25,10 +25,15 @@ function endRun(store: SaveStore, seed: number, echoes: number): Game {
   return g;
 }
 
-/** A row of Saltglass, so there is something to deliver. */
-const withOre = (g: Game): Game => {
-  for (let x = 0; x < g.world.width; x++) setCell(g.world, x, 10, oreCell(1));
-  return g;
+/** A new board over rows of ore for tier 1 and tier 4, so there is something to deliver. It has the same offers each time. */
+const withBoard = (g: Game, tier = 1): Game => {
+  for (let x = 0; x < g.world.width; x++) for (const [row, ore] of [[10, 1], [200, 5], [201, 6]] as const) setCell(g.world, x, row, oreCell(ore));
+  for (let state = 1; state <= 20; state++) {
+    g.rng.state = state;
+    openBoard(g, tier);
+    if (findJob(g, 'delivery')) return g;
+  }
+  throw new Error('no delivery on twenty boards');
 };
 
 const withPerk = (id: PerkId, level: number, seed = 1): Game => {
@@ -283,22 +288,26 @@ describe('permanent upgrades', () => {
   });
 
   it('raise what every kind of job pays', () => {
-    for (const kind of JOB_KINDS) {
-      const [plain, better] = [0, 5].map((level) => rollJob(withOre(withPerk('jobs', level)), kind).pay);
-      expect((better ?? 0) / (plain ?? 1), kind).toBeCloseTo(2, 1);
-    }
+    // The board rounds what it pays, and that hardly matters at a higher tier.
+    const [plain, better] = [withBoard(withPerk('jobs', 0), 4), withBoard(withPerk('jobs', 5), 4)];
+    expect(better.jobs.map(idOf)).toEqual(plain.jobs.map(idOf));
+    plain.jobs.forEach((job, i) => {
+      // What the ore itself is worth stays the same.
+      const ore = job.kind === 'delivery' ? job.units * orePrice(plain, job.ore) + (job.second ? job.second.units * orePrice(plain, job.second.ore) : 0) : 0;
+      expect(((better.jobs[i]?.pay ?? 0) - ore) / (job.pay - ore), idOf(job)).toBeCloseTo(2, 1);
+    });
   });
 
   it('raise the pay for a delivery with the price of its ore', () => {
-    const [plain, better] = [0, 5].map((level) => rollJob(withOre(withPerk('price', level)), 'delivery'));
-    if (plain?.kind !== 'delivery' || better?.kind !== 'delivery') throw new Error('rolled another job');
-    const { value } = ORES[plain.ore] ?? { value: 0 };
-    expect((better.pay - plain.pay) / (value * plain.units * JOB_PAY.delivery.priceFactor)).toBeCloseTo(0.4, 1);
+    const [plain, better] = [0, 5].map((level) => findJob(withBoard(withPerk('price', level)), 'delivery'));
+    if (plain?.kind !== 'delivery' || better?.kind !== 'delivery') throw new Error('there is no delivery');
+    const value = loadsOf(plain).reduce((sum, { ore, units }) => sum + units * (ORES[ore]?.value ?? 0), 0);
+    expect((better.pay - plain.pay) / value).toBeCloseTo(0.4, 1);
   });
 
   it('count for the ore you sell while a delivery holds some back', () => {
     const g = withPerk('price', 5);
-    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: 3, units: 2, pay: 100, accepted: true });
+    setJobs(g, deliveryJob({ ore: 3, units: 2, found: [2, 0] }));
     g.cargo[3] = 5;
     expect(sellAll(g)).toBe(orePrice(g, 3) * 3);
     expect(g.cargo[3]).toBe(2);

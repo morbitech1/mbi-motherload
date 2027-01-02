@@ -1,10 +1,8 @@
 import { LOW_FRACTION } from '../config';
 import { ITEM_IDS, ITEMS, type ItemId } from '../data/items';
 import { bossName, bossTitle } from '../data/bosses';
-import { PART_IDS } from '../data/parts';
 import type { RadioMessage } from '../data/radio';
 import { layerAt, MAPS } from '../data/maps';
-import { gearName, gearPay, gearToBringHome } from '../sim/gear';
 import { describeJob, describePlace, describeProgress, describeShort, isJobReady, takenJobs } from '../sim/jobs';
 import { bossHealth, isOverGlass, wouldWasteCharge } from '../sim/boss';
 import { baySize, bossEchoes, cargoUnits, depthMeters, hasRoom, hasWon, keptEchoes, loadRatio, maxFuel, maxHull, type Game } from '../sim/state';
@@ -33,9 +31,6 @@ interface Slot {
 const KEEP_PLACE = 1.5;
 /** Seconds without an answer after the items did move, for a tap that was already on its way. */
 const SETTLE = 0.4;
-
-/** Lines of jobs that a phone has room for: the three that the board offers, and one for the equipment. */
-const PHONE_LINES = 4;
 
 interface JobLine {
   readonly ready: boolean;
@@ -205,13 +200,12 @@ export class Hud {
 
   private updateJobs(g: Game): void {
     if (this.isPractice || hasWon(g)) { this.jobs.hidden = true; this.jobsShown = ''; return; }
-    const jobs = takenJobs(g).map((job): JobLine => {
+    const rows = takenJobs(g).map((job): JobLine => {
       const ready = isJobReady(g, job);
       if (usesTouch()) return { ready, ...describeShort(g, job) };
       const place = job.kind === 'delivery' && job.place && !ready ? `, ${describePlace(job.place)}` : '';
-      return { ready, title: describeJob(job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
+      return { ready, title: describeJob(g, job).title, note: ready ? `Collect ${formatCash(job.pay)} at the job board` : describeProgress(g, job) + place };
     });
-    const rows = [...jobs, ...gearLines(g)].slice(0, usesTouch() ? PHONE_LINES : undefined);
     const next = JSON.stringify(rows);
     if (next === this.jobsShown) return;
     this.jobsShown = next;
@@ -219,21 +213,6 @@ export class Hud {
     this.jobs.replaceChildren(...rows.map((row) =>
       h('div', { class: row.ready ? 'job ready' : 'job' }, h('span', {}, row.title), h('span', { class: 'job-note' }, row.note))));
   }
-}
-
-/** One line for the equipment jobs that only need the way home, and then one for those to collect, which can wait. */
-function gearLines(g: Game): readonly JobLine[] {
-  const met = gearToBringHome(g);
-  const done = PART_IDS.filter((id) => g.gear[id].ready);
-  const collect = `Collect ${formatCash(done.reduce((sum, id) => sum + gearPay(g, id), 0))}`;
-  const finish = met.length === 1 ? 'Get home to finish it' : `Get home to finish${usesTouch() ? '' : ' them'}`;
-  return [
-    ...(met.length > 0 ? [{ ready: true, title: gearName(met), note: finish }] : []),
-    ...(done.length > 0 ? [{
-      ready: true,
-      ...(usesTouch() ? { title: gearName(done), note: collect } : { title: `${gearName(done)} done`, note: `${collect} at the job board` }),
-    }] : []),
-  ];
 }
 
 function setText(el: HTMLElement, text: string): void {

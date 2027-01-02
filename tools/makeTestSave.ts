@@ -9,8 +9,8 @@ import { PART_IDS, PARTS } from '../src/data/parts';
 import { NO_PERKS, PERK_IDS, PERKS } from '../src/data/perks';
 import { radioOf } from '../src/data/radio';
 import { newAugments } from '../src/sim/augments';
+import { boardTierFor, openBoard } from '../src/sim/board';
 import { fuelHome } from '../src/sim/home';
-import { refreshBoard } from '../src/sim/jobs';
 import { beatenInTurn, loadProfile, newRun, saveProfile } from '../src/sim/profile';
 import { loadGame, saveGame, type SaveStore } from '../src/sim/save';
 import { look } from '../src/sim/sight';
@@ -176,9 +176,8 @@ export async function makeTestSave(o: Options): Promise<TestSave> {
   else if (column !== null) g.rig.x = column + 0.5;
   g.rig.fuel = number('fuel', 1, maxFuel(g)) ?? maxFuel(g);
   g.rig.hull = number('health', 1, maxHull(g)) ?? maxHull(g);
-  // The board has to fit the depth and the parts. And the radio would tell about the whole way down at once, with a bonus each time.
-  g.jobs.length = 0;
-  refreshBoard(g);
+  // The board has to fit the parts. And the radio would tell about the whole way down at once, with a bonus each time.
+  openBoard(g, boardTierFor(g));
   for (const { id, trigger } of radioOf(g)) {
     if (trigger.kind === 'start' || trigger.kind === 'shield' || (trigger.kind === 'depth' && trigger.row <= g.deepestRow) || (trigger.kind === 'echo' && g.echoes > 0)) g.radioLog.push(id);
   }

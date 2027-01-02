@@ -1,11 +1,14 @@
 import { RIG, WORLD } from '../src/config';
 import { PART_OF, type AugmentId } from '../src/data/augments';
 import { BOSS_KINDS, type BossKind } from '../src/data/bosses';
+import { BOARD, fieldRows, type FieldKind, type JobId } from '../src/data/jobs';
 import type { PartId } from '../src/data/parts';
 import { newAugments } from '../src/sim/augments';
+import { acceptJob, collectJob, jobsPaid } from '../src/sim/board';
 import type { Choir } from '../src/sim/choir';
 import { step } from '../src/sim/game';
-import type { Job } from '../src/sim/jobs';
+import type { GearJob } from '../src/sim/gear';
+import { findJob, idOf, loadsOf, type Job } from '../src/sim/jobs';
 import { hurtKeeper as hurt, type Keeper } from '../src/sim/keeper';
 import type { Listener } from '../src/sim/listener';
 import type { SaveStore } from '../src/sim/save';
@@ -42,9 +45,18 @@ export function until(g: Game, isSo: () => boolean, input: Partial<Controls> = {
   return t;
 }
 
+/**
+ * Rolls the dice of a new run as far as its first board once did. That one made ten rolls, and now it makes one. So the bosses
+ * in these tests go on with the fights that the tests were written for.
+ */
+export function rollOn(g: Game): Game {
+  for (let i = 1; i < 10; i++) g.rng();
+  return g;
+}
+
 /** A game whose ground is plain soil, so tests control every special cell. */
 export function plainGame(seed = 1, bossNumber = 0): Game {
-  const g = createGame(seed, undefined, bossNumber);
+  const g = rollOn(createGame(seed, undefined, bossNumber));
   for (let y = 0; y < g.world.soilRows; y++) {
     for (let x = 0; x < g.world.width; x++) setCell(g.world, x, y, CELL.soil);
   }
@@ -69,13 +81,64 @@ export function makeStore(): TestStore {
   };
 }
 
+type JobOf<K extends Job['kind']> = Extract<Job, { kind: K }>;
+const TAKEN = { pay: 100, accepted: true, paid: false } as const;
+
+/** A job that the driver has taken. */
+export const deliveryJob = (job: Partial<JobOf<'delivery'>> = {}): JobOf<'delivery'> =>
+  ({ ...TAKEN, kind: 'delivery', ore: 0, units: 5, second: null, place: null, found: [0, 0], ...job });
+export const surveyJob = (at: readonly (readonly [x: number, row: number])[], job: Partial<JobOf<'survey'>> = {}): JobOf<'survey'> =>
+  ({ ...TAKEN, kind: 'survey', shape: 'line', markers: at.map(([x, row]) => ({ x, row, reached: false })), ...job });
+export const galleryJob = (fromRow: number, job: Partial<JobOf<'gallery'>> = {}): JobOf<'gallery'> =>
+  ({ ...TAKEN, kind: 'gallery', fromRow, tiles: 9, dug: 0, width: 9, columns: [], ...job });
+export const gearJob = (part: PartId, job: Partial<GearJob> = {}): GearJob =>
+  ({ ...TAKEN, kind: 'gear', part, count: 0, ready: false, times: [], from: 0, ...job });
+
+/** Puts these jobs on the board, and nothing else. */
+export function setJobs(g: Game, ...jobs: readonly Job[]): void { g.jobs.splice(0, g.jobs.length, ...jobs); }
+
+/** A job for a part, for a test that wants to know what counts for it. The other jobs stay. */
+export function counterFor(g: Game, part: PartId, tier: number): GearJob {
+  g.jobTier = tier;
+  const job = gearJob(part);
+  g.jobs.push(job);
+  return job;
+}
+
+/** The offer of some kind, or for some part of the rig. Without one, it takes the place of an offer that nobody has taken. */
+export function offerOf<K extends FieldKind>(g: Game, id: K): JobOf<K>;
+export function offerOf(g: Game, id: PartId): GearJob;
+export function offerOf(g: Game, id: JobId): Job;
+export function offerOf(g: Game, id: JobId): Job {
+  const job = findJob(g, id);
+  if (job) return job;
+  const open = { accepted: false };
+  const row = fieldRows(g.jobTier)[0];
+  const made = id === 'delivery' ? deliveryJob({ ...open, units: 2 }) : id === 'survey' ? surveyJob([[4, row], [14, row], [30, row]], open)
+    : id === 'gallery' ? galleryJob(row, { ...open, tiles: 16, width: 8 }) : gearJob(id, open);
+  const at = g.jobs.findIndex((one) => !one.accepted && !one.paid);
+  if (at < 0) g.jobs.push(made);
+  else g.jobs[at] = made;
+  return made;
+}
+
+/** Takes an offer, as the board does. */
+export function takeJob<K extends FieldKind>(g: Game, id: K): JobOf<K>;
+export function takeJob(g: Game, id: PartId): GearJob;
+export function takeJob(g: Game, id: JobId): Job;
+export function takeJob(g: Game, id: JobId): Job {
+  const job = offerOf(g, id);
+  if (!acceptJob(g, id)) throw new Error(`the board does not give out ${id}`);
+  return job;
+}
+
 /** Takes a job and does everything it asks for, without the work. */
 export function finishJob(g: Game, job: Job): void {
   job.accepted = true;
   switch (job.kind) {
     case 'delivery':
-      for (const load of job.second ? [job, job.second] : [job]) g.cargo[load.ore] = (g.cargo[load.ore] ?? 0) + load.units;
-      job.place?.found.splice(0, 2, job.units, job.second?.units ?? 0);
+      for (const load of loadsOf(job)) g.cargo[load.ore] = (g.cargo[load.ore] ?? 0) + load.units;
+      job.found.splice(0, 2, job.units, job.second?.units ?? 0);
       return;
     case 'survey':
       for (const marker of job.markers) marker.reached = true;
@@ -84,10 +147,21 @@ export function finishJob(g: Game, job: Job): void {
       job.dug = job.tiles;
       job.columns.push(...Array(job.width).keys());
       return;
+    case 'gear':
+      job.ready = true;
+      return;
     default: {
       const _exhaustive: never = job;
       return _exhaustive;
     }
+  }
+}
+
+/** Finishes three jobs of this tier and collects the pay, so the board goes up to the next one. */
+export function finishTier(g: Game): void {
+  for (const job of g.jobs.filter((one) => !one.paid).slice(0, BOARD.most - jobsPaid(g))) {
+    finishJob(g, job);
+    collectJob(g, idOf(job));
   }
 }
 
@@ -103,11 +177,6 @@ export function oldWin(g: Game): Game {
 export function comeHome(g: Game): GameEvent[] {
   Object.assign(g.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vx: 0, vy: 0, grounded: true, action: { kind: 'free' } });
   return run(g, DT / 2);
-}
-
-/** Finishes the open equipment job of a part, without the work. */
-export function finishGear(g: Game, id: PartId): void {
-  Object.assign(g.gear[id], { count: 1e9, ready: true });
 }
 
 export function keeperOf({ boss }: Game): Keeper {

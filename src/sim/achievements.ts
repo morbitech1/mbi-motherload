@@ -1,6 +1,6 @@
 import { WORLD } from '../config';
 import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId, type Goal } from '../data/achievements';
-import { JOB_KINDS } from '../data/jobs';
+import { BOARD } from '../data/jobs';
 import { ORES, RELICS } from '../data/ores';
 import { PART_IDS, PARTS } from '../data/parts';
 import { PERK_IDS } from '../data/perks';
@@ -53,7 +53,7 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
     case 'everyOre': return w.oresSold.size === ORES.length;
     case 'everyRelic': return w.relicsFound.size === RELICS.length;
     case 'jobs': return g.stats.jobsDone >= goal.count;
-    case 'everyJobReady': return JOB_KINDS.every((kind) => g.jobs.some((job) => job.kind === kind && isJobReady(g, job)));
+    case 'threeJobsReady': return g.jobs.filter((job) => isJobReady(g, job)).length >= BOARD.most;
     case 'outposts': return g.outposts.length > 0 && (!goal.all || (g.items.outpost === 0 && kitPrice(g) === null));
     // Echoes get into the profile only when a run ends. Before the first win, each run ended with a wrecked rig, and each echo came from the ground.
     case 'echo': return g.echoes > 0 || (w.keptEchoes && !w.hasWon);

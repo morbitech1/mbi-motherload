@@ -1,8 +1,6 @@
 import type { ActiveLevel, AugmentId } from './augments';
 import { bossKind, isReturn, winsToday, type BossKind } from './bosses';
-import type { JobKind } from './jobs';
 import { hasMove, type MoveId } from './moves';
-import type { PartId } from './parts';
 
 /** The attacks of the Keeper that Quill has a word about. The whole spines are in the message when it wakes up. */
 const KEEPER_SIGN_IDS = ['half', 'leap', 'rubble', 'slam'] as const;
@@ -28,9 +26,8 @@ export type RadioTrigger =
   | { readonly kind: 'dark' }
   | { readonly kind: 'tremor' }
   | { readonly kind: 'echo' }
-  /** Every job of a kind, or for a part of the rig, is done and paid. */
-  | { readonly kind: 'jobsDone'; readonly job: JobKind }
-  | { readonly kind: 'gearDone'; readonly part: PartId }
+  /** Every tier of the job board is done and paid. */
+  | { readonly kind: 'jobsDone' }
   | { readonly kind: 'bossWakes' }
   /** The Keeper is about to do this for the first time in a run. */
   | { readonly kind: 'bossSign'; readonly sign: KeeperSign }
@@ -51,7 +48,7 @@ export interface RadioMessage {
 
 /** The first run of a driver, with the Keeper at the bottom. */
 const FIRST = [
-  { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. The job board pays well for work close to the surface. The tow truck does not go underground. Lose the rig, and you wake up in town as if that trip had never happened.' },
+  { id: 'start', from: 'Bellwether', trigger: { kind: 'start' }, text: 'Morning, driller. Bellwether here, Tallow & Finch dispatch. Dig up ore, sell it at the assay office, and watch your fuel gauge. Take three jobs from the board, and after those it has better ones. The tow truck does not go underground. Lose the rig, and you wake up in town as if that trip had never happened.' },
   { id: 'd20', from: 'Bellwether', trigger: { kind: 'depth', row: 20 }, bonus: 250, text: '100 meters, and the rig is still in one piece. I have wired you a small bonus. Buy a better tank before you get ideas.' },
   { id: 'd45', from: 'Bellwether', trigger: { kind: 'depth', row: 45 }, text: 'You will start hitting boulders about now. A Carbide helix cuts them. Until you can pay for one, go around, or buy blast caps at Odds & Ends. The rock only gets harder further down.' },
   { id: 'dark', from: 'Bellwether', trigger: { kind: 'dark' }, text: 'Getting dark down there? Every lamp is made for a depth, and you are below yours. From here on it lights less and less. The Works in town sells lamps that reach deeper.' },
@@ -65,16 +62,7 @@ const FIRST = [
   { id: 'd470', from: 'Quill', trigger: { kind: 'depth', row: 470 }, text: 'Something is down there, right below you. I went to look at it. I do not remember coming back up. Bring charges, and set them one at a time from close up. The first one hurts it the most. If you beat it, this run is over and only your echoes come with you. It is worth a lot of them, so spend your cash first.' },
   { id: 'echo', from: 'Unknown signal', trigger: { kind: 'echo' }, text: '...you took one out. That is an echo. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. Once you win this run, or scuttle the rig, you can trade your echoes for augments and for upgrades that last.' },
   { id: 'tremor', from: 'Bellwether', trigger: { kind: 'tremor' }, text: 'Did you feel that? Tremors shake old tunnels shut. One way up should hold, but do not count on the side tunnels.' },
-  { id: 'doneDelivery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'delivery' }, text: 'That was the last delivery on my list. The buyers have stopped calling. I miss the noise.' },
-  { id: 'doneSurvey', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'survey' }, text: 'Every marker is read. The map of this moon is finished, apart from the part that moves.' },
-  { id: 'doneGallery', from: 'Bellwether', trigger: { kind: 'jobsDone', job: 'gallery' }, text: 'No more galleries. The surveyors say you have a steady hand. They have never seen you land.' },
-  { id: 'doneDrill', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'drill' }, text: 'The drill jobs are done. The Works wants your worn bits for the window.' },
-  { id: 'doneHull', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'hull' }, text: 'That was the last hull test. Head office asked how you feel. I told them you signed a form.' },
-  { id: 'doneEngine', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'engine' }, text: 'The engine tests are done. The numbers are good. The complaints about the noise are better.' },
-  { id: 'doneTank', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'tank' }, text: 'The fuel tests are closed. Nobody has gone that far on one tank and come back to sign for it.' },
-  { id: 'doneCooling', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'cooling' }, text: 'The shield tests are done. Keep the thermometer. Nobody wants it back.' },
-  { id: 'doneBay', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'bay' }, text: 'The cargo jobs are done. The scale at the assay office needs a new spring.' },
-  { id: 'doneLamp', from: 'Bellwether', trigger: { kind: 'gearDone', part: 'lamp' }, text: 'The lamp jobs are done. The map office has run out of paper for everything you lit.' },
+  { id: 'doneJobs', from: 'Bellwether', trigger: { kind: 'jobsDone' }, text: 'That was the last job on the board. I turned the board around, and there is nothing on the back either. I am going to miss your handwriting.' },
   { id: 'wake', from: 'Quill', trigger: { kind: 'bossWakes' }, text: 'That is the Keeper. Land on its back and drill, and fly up when the spines glow.' },
   { id: 'half', from: 'Quill', trigger: { kind: 'bossHalf' }, text: 'I know that cabin. I know those rivets. Driller, that is my rig. Keep going. Get me out.' },
   { id: 'fall', from: 'Quill', trigger: { kind: 'bossFalls' }, text: 'The crystal is letting go. I can see your lamp.' },
@@ -103,16 +91,7 @@ const CHOIR: Readonly<Record<MessageId, Line>> = {
   d470: quill('They hang too high for your drill. Wait under one and it drops on you. Step aside, land on it, and drill. Tuning forks bring one down too. A white one is about to sing. Fall on its crown with my ballast and it comes down under you. Break all three and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...that was one of ours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That one knocked over my coffee. Old tunnels fall shut after a shake. One way up should hold, but do not count on the side tunnels.'),
-  doneDelivery: bellwether('No more deliveries. One of the buyers wrote to say thank you. We framed it.'),
-  doneSurvey: bellwether('Every marker is read. Quill is coloring in the map. They have run out of gray.'),
-  doneGallery: bellwether('The galleries are done. Somebody asked whether you do kitchens.'),
-  doneDrill: bellwether('The drill jobs are done. The Works has named a bit after you. It is the loud one.'),
-  doneHull: bellwether('The hull tests are done. Quill read the report and went for a walk.'),
-  doneEngine: bellwether('The engine tests are done. The town has asked for one quiet day. I said maybe.'),
-  doneTank: bellwether('The fuel tests are closed. You have burned more than this office costs. I looked it up.'),
-  doneCooling: bellwether('The shield tests are done. One side of your thermometer has melted. We hung it on the wall.'),
-  doneBay: bellwether('The cargo jobs are done. The assay office fixed its scale and weighed my desk to test it.'),
-  doneLamp: bellwether('The lamp jobs are done. The map office bought more paper, and then a cupboard for the paper.'),
+  doneJobs: bellwether('The board is empty. Quill dusted it and hung up a calendar. There are no jobs in that either.'),
   wake: quill('That is the Choir. A bell that turns white sings, and its notes leave one gap. Let a bell drop beside you, then land on it and drill. When the hum stops and the floor glows, be in the air.'),
   half: quill('One down. The others are faster now. And a bell in the floor is no safer than the floor, so get off it when the hum stops.'),
   fall: quill('It is quiet. I have been on this band for ten years, and I have never heard it quiet.'),
@@ -137,16 +116,7 @@ const LISTENER: Readonly<Record<MessageId, Line>> = {
   d470: quill('It is blind, and your lamp shows only 3 tiles. It comes for the last loud thing: your drill, your ballast, or a charge. Driving and flying are quiet. So make a noise and move away. In a hollow it gets stuck with its throat open, unless it came for a charge. Drill it then. A charge does a fifth more in there. If you are quiet for too long, it goes for your engine. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...keep it quiet. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it rolled over. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
-  doneDelivery: bellwether('No more deliveries. The buyers sent a cake. It was late.'),
-  doneSurvey: bellwether('Every marker is read. The map office has asked for a bigger wall.'),
-  doneGallery: bellwether('The galleries are done. Quill wants to rent one.'),
-  doneDrill: bellwether('The drill jobs are done. The Works has run out of names for the bits.'),
-  doneHull: bellwether('The hull tests are done. The form has a box for "again" now.'),
-  doneEngine: bellwether('The engine tests are done. The neighbors have stopped writing. I think they moved.'),
-  doneTank: bellwether('The fuel tests are closed. The depot has put up a plaque. It is a small one.'),
-  doneCooling: bellwether('The shield tests are done. You can keep the oven gloves.'),
-  doneBay: bellwether('The cargo jobs are done. The scale at the assay office has asked for a day off.'),
-  doneLamp: bellwether('The lamp jobs are done. Quill reads by the spare one. They say it is for work.'),
+  doneJobs: bellwether('No more jobs. The buyers sent a cake. It was late.'),
   wake: quill(LISTENER_WAKES),
   half: quill('Half of it is gone, and now it lies. It shows itself on one side and comes from another. The red arrow knows. And it comes after you more often now.'),
   fall: quill('It let go. I can hear my chair squeak again. I never thought I would miss that.'),
@@ -180,16 +150,7 @@ const VISE: Readonly<Record<MessageId, Line>> = {
   d470: quill('The left and the right wall down there are jaws, and they close on you. One tooth is missing. White light falls through there, and it is the only safe place. In most bites, one tooth is cracked and shines orange, and arrows in its light run to it. Use Short cut to break it when that jaw is close, and hold toward the hinge behind it to drill. Break both jaws and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...it bit that one off. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it is chewing. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
-  doneDelivery: bellwether('No more deliveries. The buyers have moved closer, to save us the trouble.'),
-  doneSurvey: bellwether('Every marker is read. The map office got its bigger wall. It is full.'),
-  doneGallery: bellwether('The galleries are done. Somebody has hung up a picture.'),
-  doneDrill: bellwether('The drill jobs are done. The Works has started to number the bits.'),
-  doneHull: bellwether('The hull tests are done. The form is one page now. It says "yes".'),
-  doneEngine: bellwether('The engine tests are done. The town sleeps in shifts.'),
-  doneTank: bellwether('The fuel tests are closed. The depot has named a pump after you.'),
-  doneCooling: bellwether('The shield tests are done. We ran out of thermometers.'),
-  doneBay: bellwether('The cargo jobs are done. The scale at the assay office goes up to two of you now.'),
-  doneLamp: bellwether('The lamp jobs are done. The map office works at night, by your light.'),
+  doneJobs: bellwether('That was the last job. Somebody has hung up a picture where the offers were. It is of you, parking.'),
   wake: quill(VISE_WAKES),
   half: quill(VISE_HURT),
   fall: quill('It stopped. I can see both walls, and they stay where they are.'),
@@ -216,16 +177,7 @@ const UNDERSTUDY: Readonly<Record<MessageId, Line>> = {
   d470: quill('It hangs from the ceiling, right above you. Nothing hurts it until it lies on its back. Turn over with Q or the second round button, and slam into its claws in the air. Or let it land on a charge that you left. Then drill until it rattles. Beat it and this run ends. It pays more echoes, so spend your cash first.'),
   echo: unknown('...that one is ours. And yours. Town pays nothing for it. If your drill cuts the rock down there, you get more out of each one. When this run is over, echoes buy augments and upgrades that last.'),
   tremor: quill('That was a tremor, or it is trying out your drill. Old tunnels fall shut either way. One way up should hold, but do not count on the side tunnels.'),
-  doneDelivery: bellwether('No more deliveries. The buyers in the other town pay in salt.'),
-  doneSurvey: bellwether('Every marker is read. The map office has drawn it twice, once the wrong way up. Both are right.'),
-  doneGallery: bellwether('The galleries are done. We hold the opening twice.'),
-  doneDrill: bellwether('The drill jobs are done. The Works hung your worn bits in the window. Now it looks like there are twice as many.'),
-  doneHull: bellwether('The hull tests are done. I signed the form for you. It was already signed.'),
-  doneEngine: bellwether('The engine tests are done. The noise comes back from above now. Nobody can sleep twice.'),
-  doneTank: bellwether('The fuel tests are closed. The pump attendant has started to look up when you leave.'),
-  doneCooling: bellwether('The shield tests are done. The thermometer reads the same from both ends.'),
-  doneBay: bellwether('The cargo jobs are done. The scale at the assay office has gone up, and stays there.'),
-  doneLamp: bellwether('The lamp jobs are done. The other town has its lights on too. We asked them to pay half.'),
+  doneJobs: bellwether('No more jobs. The other town has taken its board down too. It had the same ones.'),
   wake: quill(UNDERSTUDY_WAKES),
   half: quill(UNDERSTUDY_HALF),
   fall: quill('It stopped. There is nobody in it. I looked twice. Come home, driller.'),
@@ -244,16 +196,7 @@ const LATER: Readonly<Record<Exclude<MessageId, keyof (typeof RETURNS)['keeper']
   d400: quill('That hum again. My coffee makes rings before I even hear it. Here is the advance from head office. Put it into the shield, unless you want a real fight.'),
   echo: unknown('...another one. Keep it. After this run, echoes buy augments and upgrades that last.'),
   tremor: bellwether('That was a tremor. Old tunnels fall shut. Look before you fly home.'),
-  doneDelivery: bellwether('That was the last delivery. The phone is quiet again.'),
-  doneSurvey: bellwether('Every marker is read. The map goes in the drawer with the others.'),
-  doneGallery: bellwether('The galleries are done. Nobody has complained.'),
-  doneDrill: bellwether('The drill jobs are done. The window at the Works is full.'),
-  doneHull: bellwether('The hull tests are done. You signed the form again.'),
-  doneEngine: bellwether('The engine tests are done. The town has bought earplugs.'),
-  doneTank: bellwether('The fuel tests are closed. The pump attendant sends a card.'),
-  doneCooling: bellwether('The shield tests are done. Keep the thermometer. You have a set by now.'),
-  doneBay: bellwether('The cargo jobs are done. The scale has a new spring, and a spare.'),
-  doneLamp: bellwether('The lamp jobs are done. The map office waves when I walk past.'),
+  doneJobs: bellwether('That was the last job on the board. The phone is quiet again.'),
 };
 
 /** What depends on the boss that comes back. */

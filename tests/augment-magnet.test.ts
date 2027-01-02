@@ -11,9 +11,8 @@ import { bestOreFrom, MAGNET_RULES, REACH, type MagnetCue } from '../src/sim/aug
 import { columnsOf, type OrePlace } from '../src/sim/jobs';
 import { baySize, cargoUnits, createGame, maxFuel, maxHull, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell, relicCell, tileOf } from '../src/sim/tiles';
-import { startTrip } from '../src/sim/trip';
 import { getCell, setCell } from '../src/sim/world';
-import { bossAt, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, counterFor, deliveryJob, plainGame, putInCell, run, until, withAugment } from './helpers';
 import { makeContext, recordDrawing, type Call } from './recorder';
 
 recordDrawing();
@@ -71,21 +70,21 @@ describe('the Magnet', () => {
 
   it('leaves soil and no hole, so the rig stays where it is and no tile counts as dug', () => {
     const g = driver(3);
+    const drill = counterFor(g, 'drill', 1);
     ring(g, COBALT);
     const { y, hull } = g.rig;
     run(g, 4);
     expect(g.cargo[COBALT]).toBe(8);
     expect(at(g, X, Y + 1)).toBe(CELL.soil);
-    expect([g.rig.y, g.rig.hull, g.rig.grounded, g.stats.tilesDug, g.trip.tiles]).toEqual([y, hull, true, 0, 0]);
+    expect([g.rig.y, g.rig.hull, g.rig.grounded, g.stats.tilesDug, drill.count]).toEqual([y, hull, true, 0, 0]);
   });
 
-  it('counts what it pulls as ore from this trip, also for a delivery from one part of the map', () => {
+  it('counts what it pulls for a delivery from one part of the map', () => {
     const g = driver(3);
-    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: COBALT, units: 9, place: { fromRow: 50, side: null, found: [0, 0] }, pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, deliveryJob({ ore: COBALT, units: 9, place: { fromRow: 50, side: null } }));
     ring(g, COBALT);
     run(g, 4);
-    expect(g.trip.mined[COBALT]).toBe(8);
-    expect(g.jobs[0]).toMatchObject({ place: { found: [8, 0] } });
+    expect(g.jobs[0]).toMatchObject({ found: [8, 0] });
   });
 
   it('takes the best ore first, and the closer one if two are worth the same', () => {
@@ -138,7 +137,7 @@ describe('the Magnet', () => {
 
   it('keeps the ore of a delivery in a full bay', () => {
     const g = driver(3);
-    g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: RUST, units: 6, pay: 1, accepted: true });
+    g.jobs.splice(0, g.jobs.length, deliveryJob({ ore: RUST, units: 6, found: [8, 0] }));
     g.cargo[RUST] = 8;
     g.cargo[SALT] = baySize(g) - 8;
     ring(g, MILK);
@@ -150,7 +149,7 @@ describe('the Magnet', () => {
   it('takes what a delivery still needs before better ore, also into a full bay, and then goes on with the best', () => {
     for (const isFull of [false, true]) {
       const g = driver(3);
-      g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: SALT, units: 2, second: { ore: RUST, units: 1 }, pay: 1, accepted: true });
+      g.jobs.splice(0, g.jobs.length, deliveryJob({ ore: SALT, units: 2, second: { ore: RUST, units: 1 } }));
       if (isFull) g.cargo[COBALT] = baySize(g);
       for (const x of [X - 2, X - 1, X + 1]) ore(g, x, Y, SALT);
       ore(g, X + 1, Y + 1, RUST);
@@ -165,17 +164,17 @@ describe('the Magnet', () => {
   it('gives no such place to ore that the delivery does not count, or before the driver takes the job', () => {
     const first = (place: OrePlace, accepted = true): number | undefined => {
       const g = driver(3);
-      g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: SALT, units: 4, place, pay: 1, accepted });
+      g.jobs.splice(0, g.jobs.length, deliveryJob({ ore: SALT, units: 4, place, accepted }));
       ore(g, X + 1, Y, SALT);
       ore(g, X + 2, Y, MILK);
       return pulls(run(g, 1))[0]?.ore;
     };
     const [, lastLeft] = columnsOf('left');
     expect(X + 1).toBeGreaterThan(lastLeft);
-    expect(first({ fromRow: Y, side: null, found: [0, 0] })).toBe(SALT);
-    expect(first({ fromRow: Y, side: null, found: [0, 0] }, false)).toBe(MILK);
-    expect(first({ fromRow: Y + 1, side: null, found: [0, 0] })).toBe(MILK);
-    expect(first({ fromRow: 0, side: 'left', found: [0, 0] })).toBe(MILK);
+    expect(first({ fromRow: Y, side: null })).toBe(SALT);
+    expect(first({ fromRow: Y, side: null }, false)).toBe(MILK);
+    expect(first({ fromRow: Y + 1, side: null })).toBe(MILK);
+    expect(first({ fromRow: 0, side: 'left' })).toBe(MILK);
   });
 
   it('never turns ore from elsewhere into ore that a delivery counts', () => {
@@ -183,12 +182,12 @@ describe('the Magnet', () => {
     /** A full bay of Saltglass from elsewhere and Cobalt thread, one ore in the ground, and a delivery of Saltglass from this row on. */
     const play = (salt: number, beside: number, fromRow = Y, second?: { readonly ore: number; readonly units: number }): { readonly found: unknown; readonly beside: number } => {
       const g = driver(3);
-      g.jobs.splice(0, g.jobs.length, { kind: 'delivery', ore: SALT, units: 9, ...(second && { second }), place: { fromRow, side: null, found: [0, 0] }, pay: 1, accepted: true });
+      g.jobs.splice(0, g.jobs.length, deliveryJob({ ore: SALT, units: 9, ...(second && { second }), place: { fromRow, side: null } }));
       Object.assign(g.cargo, { [SALT]: salt, [COBALT]: full - salt });
       ore(g, X + 1, Y, beside);
       run(g, 4);
       const [job] = g.jobs;
-      return { found: job?.kind === 'delivery' ? job.place?.found : null, beside: at(g, X + 1, Y) };
+      return { found: job?.kind === 'delivery' ? job.found : null, beside: at(g, X + 1, Y) };
     };
     // There is nothing else to give for it.
     expect(play(full, SALT)).toEqual({ found: [0, 0], beside: oreCell(SALT) });
@@ -208,17 +207,6 @@ describe('the Magnet', () => {
     ore(g, X, Y + 1, MILK);
     until(g, () => g.stats.tilesDug === 1, { down: true });
     expect([g.cargo[RUST], g.cargo[MILK]]).toEqual([baySize(g) - 1, 1]);
-  });
-
-  it.each([['keeps the kinds of ore that finish the job for the bay', [7, 5, 12], [5, 5, 5, 9]], ['keeps none of them while the job needs more', [7, 4, 13], [0, 0, 12, 12]]])('%s', (_, bay, after) => {
-    const g = driver(3);
-    // This job asks for 5 units of 3 kinds.
-    g.gear.bay.step = 2;
-    startTrip(g);
-    bay.forEach((units, kind) => { g.cargo[kind] = units; g.trip.mined[kind] = units; });
-    for (const x of [X - 2, X - 1, X + 1, X + 2]) for (let y = Y - 1; y <= Y + 1; y++) ore(g, x, y, MILK);
-    run(g, 6);
-    expect(g.cargo.slice(0, 4)).toEqual(after);
   });
 
   it('loses no ore on its way through a real map, also with a full bay', () => {

@@ -132,14 +132,6 @@ describe('what the Pipeline does', () => {
     }
     expect(g.rig.fuel).toBeCloseTo(maxFuel(g), 1);
   });
-
-  it('is no help of the kind that spoils the job for a new tank', () => {
-    const g = plumber(3);
-    putInCell(g, X, ROW);
-    g.rig.fuel = 1;
-    run(g, 1);
-    expect([g.trip.jerrycan, g.trip.ride]).toEqual([false, false]);
-  });
 });
 
 describe('what the Pipeline says', () => {

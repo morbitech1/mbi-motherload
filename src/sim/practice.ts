@@ -1,9 +1,10 @@
 import { WORLD } from '../config';
-import { GEAR } from '../data/gear';
+import { BOARD } from '../data/jobs';
 import { PART_IDS } from '../data/parts';
 import { NO_PERKS, type PerkLevels } from '../data/perks';
 import { radioOf } from '../data/radio';
 import { newAugments } from './augments';
+import { openBoard } from './board';
 import type { Loadout } from './met';
 import { createGame, maxFuel, maxHull, type Game } from './state';
 import { CELL } from './tiles';
@@ -30,7 +31,7 @@ export function practiceGame(seed: number, bossNumber: number, rig: Loadout = TI
   const g = createGame(seed, perks, bossNumber);
   const x = WORLD.spawnX;
   equip(g, rig);
-  for (const id of PART_IDS) g.gear[id].step = GEAR[id].length; // Or their jobs would count the way down.
+  openBoard(g, BOARD.tiers + 1); // Nothing counts here, so there is no work either.
   Object.assign(g.items, { jerrycan: 2, foam: 3, cap: 5, breach: 2, slingshot: 0, recall: 0, outpost: 0, fork: g.boss.kind === 'choir' ? 3 : 0 });
   for (let row = CAVE.shaftTop; row < WORLD.soilRows; row++) {
     for (let column = CAVE.left; column <= CAVE.right; column++) {

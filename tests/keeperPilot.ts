@@ -9,7 +9,7 @@ import { createGame, maxFuel, maxHull, NO_INPUT, type Controls, type Game } from
 import { CELL } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { makeRng } from '../src/util';
-import { DT, keeperOf } from './helpers';
+import { DT, keeperOf, rollOn } from './helpers';
 import { fallBack, giveFlip, landSoftly, turnOver, type Turns } from './turned';
 
 /** How a simulated driver goes about the fight. */
@@ -121,7 +121,7 @@ export interface Fight {
  * whatever the rest has, because the numbers of the bosses are for that one.
  */
 export function enterKeeper(seed: number, tier: number, bossNumber = 0): Game {
-  const g = createGame(seed, undefined, bossNumber);
+  const g = rollOn(createGame(seed, undefined, bossNumber));
   for (const part of PART_IDS) g.upgrades[part] = part === 'cooling' ? 4 : tier;
   const x = 5 + ((seed * 7) % 30);
   for (let y = CEILING - 14; y < CEILING; y++) setCell(g.world, x, y, CELL.empty);

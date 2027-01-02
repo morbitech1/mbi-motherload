@@ -8,7 +8,7 @@ import { loadGame, saveGame, serialize } from '../src/sim/save';
 import { damageRig, maxHull, NO_INPUT, wreck, type Game } from '../src/sim/state';
 import { CELL } from '../src/sim/tiles';
 import { getCell, layFoundations, setCell } from '../src/sim/world';
-import { bossAt, comeHome, DT, makeStore, plainGame, putInCell, run, until, withAugment } from './helpers';
+import { bossAt, comeHome, DT, gearJob, makeStore, plainGame, putInCell, run, setJobs, surveyJob, until, withAugment } from './helpers';
 
 /** A run in town with a past. Every load lays the foundations, so without them a loaded world would differ. */
 function inTown(seed = 1, bossNumber = 0): Game {
@@ -86,11 +86,10 @@ describe('a rig that lands in town and starts to dig in the same step', () => {
     const g = inTown();
     g.rig.x = OPEN + 0.5;
     until(g, () => g.stats.tilesDug === 2, { down: true });
-    g.trip.tiles = 30; // Enough for the first job of the drill.
     Object.assign(g, { cash: 1_500, echoes: 7 });
     Object.assign(g.rig, { x: OPEN + 1.5, y: -2, vx: 0, vy: 0, grounded: false, action: { kind: 'free' } });
     until(g, () => g.rig.grounded, { down: true });
-    expect([g.rig.action.kind, g.trip.away, g.gear.drill.ready]).toEqual(['digging', false, true]);
+    expect([g.rig.action.kind, g.trip.away]).toEqual(['digging', false]);
     return g;
   }
 
@@ -100,7 +99,7 @@ describe('a rig that lands in town and starts to dig in the same step', () => {
     Object.assign(g, { cash: 9_999, echoes: 20 });
     wreck(g, 'gas');
     const back = respawn(g);
-    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, gear: { drill: { ready: true } } });
+    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 } });
     expect([getCell(back.world, OPEN, 1), getCell(back.world, OPEN + 1, 0)]).toEqual([CELL.empty, CELL.soil]);
   });
 
@@ -108,7 +107,7 @@ describe('a rig that lands in town and starts to dig in the same step', () => {
     const g = reload(landDigging());
     until(g, () => g.stats.tilesDug === 3, { down: true });
     wreck(g, 'gas');
-    expect(respawn(g)).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, gear: { drill: { ready: true } } });
+    expect(respawn(g)).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 } });
   });
 });
 
@@ -122,7 +121,6 @@ describe.each<[string, () => Game]>([
     g.rig.hull = maxHull(g);
     g.rig.x = OPEN + 0.5;
     until(g, () => g.stats.tilesDug === 2, { down: true });
-    g.trip.tiles = 30; // Enough for the first job of the drill.
     Object.assign(g, { cash: 1_500, echoes: 7 });
     Object.assign(g.rig, { x, y: -from, vx: 0, vy: 0, fallFrom: -from, grounded: false, action: { kind: 'free' } });
     run(g, 0.1);
@@ -133,11 +131,11 @@ describe.each<[string, () => Game]>([
     const g = slamAt(OPEN + 1.5, 6);
     let hasStood = false;
     until(g, () => { hasStood ||= g.rig.grounded && g.rig.y < 0; return g.rig.y > 0.5; }, { down: true });
-    expect([hasStood, getCell(g.world, OPEN + 1, 0), g.gear.drill.ready]).toEqual([false, CELL.empty, true]);
+    expect([hasStood, getCell(g.world, OPEN + 1, 0)]).toEqual([false, CELL.empty]);
     Object.assign(g, { cash: 9_999, echoes: 20 });
     wreck(g, 'gas');
     const back = respawn(g);
-    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, trip: { away: false, tiles: 30 }, gear: { drill: { ready: true } } });
+    expect(back).toMatchObject({ cash: 1_500, echoes: 7, stats: { tilesDug: 2 }, trip: { away: false } });
     expect([getCell(back.world, OPEN, 1), getCell(back.world, OPEN + 1, 0)]).toEqual([CELL.empty, CELL.soil]);
   });
 
@@ -146,9 +144,8 @@ describe.each<[string, () => Game]>([
     g.rig.hull = 1;
     until(g, () => g.status.kind === 'wrecked', { down: true });
     expect(g.rig.y).toBeLessThan(0);
-    // So the board does not call the job done either, just before the loss undoes it.
-    expect([g.trip.away, g.gear.drill.ready]).toEqual([true, false]);
-    expect(respawn(g)).toMatchObject({ cash: 900, echoes: 3, stats: { tilesDug: 0 }, gear: { drill: { ready: false } } });
+    expect(g.trip.away).toBe(true);
+    expect(respawn(g)).toMatchObject({ cash: 900, echoes: 3, stats: { tilesDug: 0 } });
   });
 });
 
@@ -210,16 +207,16 @@ describe('a lost rig', () => {
 
   it('undoes what the trip did for the jobs, and the jobs stay taken', () => {
     const g = inTown();
-    g.jobs.splice(0, 3, { kind: 'survey', markers: [{ x: 10, row: 20, reached: false }, { x: 1, row: 9, reached: true }], pay: 70, accepted: true });
-    g.gear.drill.count = 4;
+    const markers = [{ x: 10, row: 20, reached: false }, { x: 1, row: 9, reached: true }];
+    const before = [surveyJob([], { markers }), gearJob('drill', { count: 4 })];
+    const others = (['bay', 'hull', 'tank', 'engine'] as const).map((part) => gearJob(part, { accepted: false }));
+    setJobs(g, ...structuredClone([...before, ...others]));
     run(g, 0.3, { up: true });
     putInCell(g, 10, 20);
     until(g, () => g.jobs.some((job) => job.kind === 'survey' && job.markers.every(({ reached }) => reached)));
-    Object.assign(g.gear.drill, { count: 25, ready: true });
+    g.jobs.forEach((job) => { if (job.kind === 'gear' && job.accepted) Object.assign(job, { count: 25, ready: true }); });
     wreck(g, 'magma');
-    const back = respawn(g);
-    expect(back.jobs).toEqual([{ kind: 'survey', markers: [{ x: 10, row: 20, reached: false }, { x: 1, row: 9, reached: true }], pay: 70, accepted: true }]);
-    expect(back.gear.drill).toMatchObject({ count: 4, ready: false });
+    expect(respawn(g).jobs).toEqual([...before, ...others]);
   });
 
   it('forgets what it saw on the trip, or a job for the lamp would be done already', () => {
@@ -251,23 +248,22 @@ describe('a lost rig', () => {
     expect(getCell(back.world, 10, 41)).toBe(CELL.soil);
   });
 
-  it('that rode down to an outpost is back in town, with the numbers of the trip before', () => {
+  it('that rode down to an outpost is back in town', () => {
     const g = inTown();
     putInCell(g, 30, 50);
     buildOutpost(g);
     run(g, DT);
-    g.trip.tiles = 9; // The job board says how many tiles the last trip had.
     rideHome(g);
     until(g, () => g.departure === null);
     const before = contents(g);
-    expect(g.trip).toMatchObject({ away: false, tiles: 9 });
+    expect(g.trip.away).toBe(false);
     const [outpost] = g.outposts;
     expect(outpost && travel(g, outpost)).toBe(true);
     run(g, 0.5);
     g.echoes = 50;
     wreck(g, 'gas');
     const back = respawn(g);
-    expect(back).toMatchObject({ echoes: 3, outposts: [{ x: 30, row: 50 }], rig: { x: WORLD.spawnX, grounded: true }, trip: { tiles: 9 } });
+    expect(back).toMatchObject({ echoes: 3, outposts: [{ x: 30, row: 50 }], rig: { x: WORLD.spawnX, grounded: true }, trip: { away: false } });
     expect(contents(back)).toEqual(before);
   });
 

@@ -16,7 +16,7 @@ import { baySize, damageTaken, hitRig, isWaiting, maxFuel, maxHull, NO_INPUT, ty
 import { stickControls } from '../src/ui/stick';
 import { CELL, isDiggable, oreCell, relicCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { DT, plainGame, putInCell, run, until, viseOf } from './helpers';
+import { deliveryJob, DT, galleryJob, gearJob, plainGame, putInCell, run, setJobs, until, viseOf } from './helpers';
 
 const [COLUMN, ROW] = [15, 200];
 const X = COLUMN + 0.5;
@@ -343,17 +343,15 @@ describe('the rig on the ceiling', () => {
       setCell(g.world, COLUMN, ROW, CELL.soil);
       putInCell(g, COLUMN, isUp ? ROW + 1 : ROW - 1);
       setCell(g.world, COLUMN, ROW, cell);
-      const gallery = g.jobs.find((job) => job.kind === 'gallery');
-      if (gallery?.kind !== 'gallery') throw new Error('no gallery');
-      Object.assign(gallery, { accepted: true, fromRow: ROW - 1, width: 9, columns: [] });
+      g.jobTier = 3;
+      g.upgrades.cooling = 5;
+      setJobs(g, galleryJob(ROW - 1), deliveryJob({ ore: 2 }), gearJob('drill'), gearJob('cooling'));
       if (isUp) press(g);
       until(g, () => g.rig.grounded);
       until(g, () => g.stats.tilesDug === 1, { down: true }, 3);
       return g;
     };
-    const seen = ({ cargo, relics, echoes, stats, trip: { tiles, heat, mined }, jobs, rocksCut, gear: { drill, bay }, rig: { hull } }: Game): unknown =>
-      // The other lines count how deep the rig has been, and it starts one row deeper for a dig up.
-      structuredClone({ cargo, relics, echoes, stats, trip: { tiles, heat, mined }, jobs, rocksCut, drill, bay, hull });
+    const seen = ({ cargo, relics, echoes, stats, jobs, rig: { hull } }: Game): unknown => structuredClone({ cargo, relics, echoes, stats, jobs, hull });
     for (const cell of cells) expect(seen(tryOut(cell, true)), `cell ${cell}`).toEqual(seen(tryOut(cell, false)));
     expect(tryOut(oreCell(2), true).cargo[2]).toBe(1);
   });

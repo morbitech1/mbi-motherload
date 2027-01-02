@@ -18,7 +18,7 @@ import { createGame, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, oreCell } from '../src/sim/tiles';
 import { setCell } from '../src/sim/world';
 import { pick } from '../src/util';
-import { plainGame, putInCell, run, keeperOf } from './helpers';
+import { keeperOf, plainGame, putInCell, run, surveyJob } from './helpers';
 import { contextOf, makeContext, recordDrawing, type Call, type Recorded } from './recorder';
 
 recordDrawing();
@@ -703,10 +703,7 @@ describe('the scene', () => {
   });
 
   describe('over the fog', () => {
-    const survey = (row: number): Job => ({
-      kind: 'survey', pay: 100, accepted: true,
-      markers: [{ x: 14, row, reached: true }, { x: 17, row, reached: false }, { x: 26, row, reached: false }],
-    });
+    const survey = (row: number): Job => surveyJob([], { markers: [{ x: 14, row, reached: true }, { x: 17, row, reached: false }, { x: 26, row, reached: false }] });
     /** Things that can be on the screen, each around this row. */
     const THINGS: readonly (readonly [string, (g: Game, fx: Effects, row: number) => void])[] = [
       ['a survey', (g, _, row) => { g.jobs.push(survey(row)); }],
