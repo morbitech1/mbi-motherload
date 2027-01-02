@@ -181,15 +181,16 @@ small { display: block; font-size: 14px; color: var(--dim); }
 
 /* The Works has a row for each part. The details of one part open below its row.
    Its top edge stays in place meanwhile, so the button under the pointer does too. */
-.menu.works { --top: max(0px, 50vh - 450px); width: min(960px, 100%); align-self: start; margin-top: var(--top); }
+.menu.works { --top: max(0px, 50vh - 450px); width: min(1002px, 100%); align-self: start; margin-top: var(--top); }
 .works-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
 .works-top .balance { margin: 0; }
 #screen .works-top button { flex: 1 1 300px; width: auto; margin: 0; }
 .parts { display: grid; gap: 4px; margin-top: 8px; }
 .part { padding: 5px 10px; background: var(--panel-raised); border-radius: 5px; }
 .part.open { box-shadow: inset 4px 0 0 var(--cream); }
-.part-row { display: grid; grid-template: 'tier name augment buy' 'tier effect augment buy' / 30px minmax(0, 1fr) 56px 108px; align-items: center; gap: 0 12px; }
-.part-tier { grid-area: tier; font-size: 20px; line-height: 1; text-align: center; }
+.part-row { display: grid; grid-template: 'face name augment buy' 'face effect augment buy' / 72px minmax(0, 1fr) 56px 108px; align-items: center; gap: 0 12px; }
+.part-face { grid-area: face; display: flex; align-items: center; gap: 10px; }
+.part-tier { flex: 1; font-size: 20px; line-height: 1; text-align: center; }
 .part-tier small { margin-bottom: 2px; line-height: 1; }
 .part-name { grid-area: name; }
 .part-name > span { margin-left: 6px; }
@@ -658,12 +659,20 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
 .enter .icon { width: 28px; height: 28px; }
 .joypad-away .stick { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.4s, visibility 0.4s; }
 @keyframes appear { from { opacity: 0; } }
+/* The tier goes below the icon, so that the text keeps its width. */
+@media (max-width: 1040px) {
+  .part-row { grid-template-columns: 34px minmax(0, 1fr) 56px 108px; column-gap: 10px; }
+  .part-face { flex-direction: column; gap: 0; }
+  .part-face .icon { width: 28px; height: 28px; }
+  .part-tier { flex: none; font-size: 12px; white-space: nowrap; }
+  .part-tier small { display: inline; font-size: inherit; }
+}
 /* A row that is too narrow puts its price and button under its text. */
 @media (max-width: 480px) {
   .works :is(header, .menu-body) { padding-inline: 12px; }
   .works .menu-body { padding-bottom: 12px; }
   .part { padding-block: 4px; }
-  .part-row { grid-template: 'tier name augment buy' 'effect effect effect effect' / 28px minmax(0, 1fr) 48px 104px; gap: 2px 8px; }
+  .part-row { grid-template: 'face name augment buy' 'effect effect effect effect' / 34px minmax(0, 1fr) 48px 100px; gap: 2px 6px; }
   .part-details { margin-inline: -6px; padding: 1px 4px 4px; }
   /* The texts of an augment go below its name and its button. */
   .part-details .augment { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 0 12px; }
@@ -684,7 +693,7 @@ body:not(.touch):has(.boss.won) #banner { top: 152px; bottom: auto; left: auto; 
   .touch .keys dd { margin-bottom: 12px; }
 }
 @media (max-width: 359px) {
-  .part-row { grid-template: 'tier name name' 'effect effect effect' 'augment augment buy' / 28px minmax(0, 1fr) 104px; }
+  .part-row { grid-template: 'face name name' 'effect effect effect' 'augment augment buy' / 34px minmax(0, 1fr) 100px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   .board { display: grid; grid-template-columns: 200px 1fr; gap: 12px; align-items: start; }
