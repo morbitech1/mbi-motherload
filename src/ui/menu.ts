@@ -36,7 +36,7 @@ export class MenuHost {
   private readonly fresh = new Set<string>();
   private pressedAt = -Infinity;
   private spot: { readonly x: number; readonly y: number; readonly key: string | undefined } = { x: 0, y: 0, key: undefined };
-  /** Where something else has come under the pointer since the last click. A new page is new everywhere. */
+  /** Where something else has come under the pointer since the last click. A new page is new everywhere, unless whoever opens it says 'here'. */
   private isNew: false | 'here' | 'everywhere' = false;
   /** Where the player was in each menu since the last `open`, by title. A question and its way back change nothing there. */
   private readonly places = new Map<string, { readonly key: string | undefined; readonly scroll: number }>();
@@ -45,11 +45,12 @@ export class MenuHost {
     // The page starts listening before any button does.
     window.addEventListener('click', (e) => {
       if (e.detail === 0) return; // A key pressed the button.
-      const spot = { x: e.clientX, y: e.clientY, key: e.target instanceof Element ? e.target.closest('button')?.dataset['key'] : undefined };
-      // On a page that stays, a quick click somewhere else is one that the player means. The same button is never somewhere else.
+      const button = e.target instanceof Element ? e.target.closest('button') : null;
+      const spot = { x: e.clientX, y: e.clientY, key: button?.dataset['key'] };
+      // With 'here', a quick click somewhere else is one that the player means. The same button is never somewhere else.
       const isSameButton = spot.key !== undefined && spot.key === this.spot.key;
       const isElsewhere = this.isNew === 'here' && !isSameButton && Math.hypot(spot.x - this.spot.x, spot.y - this.spot.y) > SAME_SPOT;
-      if (!this.isSecondClick() || isElsewhere) {
+      if (!this.isSecondClick() || isElsewhere || button?.dataset['always'] !== undefined) {
         this.pressedAt = performance.now();
         this.spot = spot;
         this.isNew = false;
@@ -64,7 +65,7 @@ export class MenuHost {
 
   get isOpen(): boolean { return this.render !== null; }
 
-  /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything. */
+  /** Whether a click now is the second one of a double-click whose first one changed the screen. It must not press anything but a button with `always`. */
   isSecondClick(): boolean {
     return this.isNew !== false && performance.now() - this.pressedAt < DOUBLE_CLICK;
   }

@@ -240,7 +240,7 @@ interface Hooks {
   readonly isSecondClick: () => boolean;
   /** Whether a tap on the rig enters something here. */
   readonly canEnter: () => boolean;
-  readonly onTapRig: () => void;
+  readonly onTapRig: (at: Point) => void;
   /** Runs in every frame while a finger steers, once the player has done so for a while. */
   readonly onHabit: () => void;
 }
@@ -299,7 +299,7 @@ export class Steer {
       if (!press) return;
       follow(press, e);
       if (press.isMissed || (press.wasInPair && press.age < PINCH_WAIT) || (press.isSecondTap && press.age < SECOND_TAP)) this.release();
-      else if (this.isTapOnRig(press)) { this.release(); hooks.onTapRig(); }
+      else if (this.isTapOnRig(press)) { this.release(); hooks.onTapRig(press.at); }
       else if (press.isDone || press.age > MAX_TAP || press.dig.kind === 'down') this.release();
       else press.lifted = 0; // A tap goes on until it has done its part.
     });

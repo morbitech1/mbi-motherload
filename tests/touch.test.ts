@@ -18,7 +18,7 @@ import { getCell, setCell } from '../src/sim/world';
 import { stickControls } from '../src/ui/stick';
 import { coveredByControls, loadSide, panelsOnScreen, usesTouch } from '../src/ui/touch';
 import { finishGear, finishJob, listenerOf, plainGame, putInCell } from './helpers';
-import { begin, button, css, down, fitWindow, holdPhone, menuTitle, play, tap, up } from './page';
+import { begin, button, css, down, fitWindow, holdPhone, menuTitle, mouseClick, play, tap, up } from './page';
 
 let game: Game;
 /** The page's clock. It decides what counts as a double tap. */
@@ -431,14 +431,29 @@ describe('the middle of the joypad', () => {
   });
 
   it('does not let a second tap press something in the menu that opened', () => {
-    parkAt('depot');
-    game.rig.fuel = 1;
+    parkAt('supply');
     game.cash = 1000;
     tapMiddle();
-    lift(button('fill'), { after: 200 });
+    clock += 200;
+    mouseClick('item-foam', 80 + 10, 80 + 10); // The joypad is there.
     expect(game.cash).toBe(1000);
-    lift(button('fill'), { after: 600 });
+    clock += 600;
+    mouseClick('item-foam', 80 + 10, 80 + 10);
     expect(game.cash).toBeLessThan(1000);
+  });
+
+  it('counts the first tap on a button away from the joypad, however soon that comes after the one that entered', () => {
+    for (const after of [0, 50, 200, 450]) {
+      parkAt('supply');
+      game.cash = 1000;
+      tapMiddle();
+      clock += after;
+      mouseClick('item-foam', 80, 80 - 200);
+      expect(game.cash, `after ${after} ms`).toBeLessThan(1000);
+      clock += 1000;
+      lift(button('close'));
+      play(0.1);
+    }
   });
 
   it('does not enter again with the finger that closed the menu', () => {
@@ -487,6 +502,36 @@ describe('the middle of the joypad', () => {
     lift(button('outpost-4-60'));
     expect(menuTitle()).toBeNull();
     expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
+  });
+
+  it('goes to an outpost with a quick tap in the same spot, because on a phone one opens right there, and not back with a third', () => {
+    game = begin(plainGame());
+    game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
+    setCell(game.world, 4, 60, CELL.empty);
+    play(0.5);
+    tapMiddle();
+    clock += 100;
+    mouseClick('outpost-4-60', 80 + 10, 80 + 10);
+    expect(menuTitle()).toBeNull();
+    expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
+    play(0.1);
+    tapMiddle({ after: 100 });
+    expect(game.rig.y).toBeGreaterThan(50);
+    tapMiddle({ after: 600 });
+    expect(game.rig.y).toBeLessThan(0);
+  });
+
+  it('closes the list of outposts with a quick tap on Close, but not with a double tap on the joypad', () => {
+    game = begin(plainGame());
+    game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
+    play(0.5);
+    tapMiddle();
+    clock += 100;
+    mouseClick('close', 80 + 10, 80 + 10);
+    expect(menuTitle()).toBe('Outposts');
+    clock += 100;
+    mouseClick('close', 80, 80 - 200);
+    expect(menuTitle()).toBeNull();
   });
 });
 
@@ -562,14 +607,15 @@ describe('buttons on a touchscreen', () => {
   });
 
   it.each([
-    ['button of a shop', () => lift(find('.enter'))],
-    ['middle of the joypad', () => tapMiddle()],
-  ] as const)('do not let a double tap on the %s buy something in the shop', (_, enter) => {
+    ['button of a shop', () => lift(find('.enter')), { x: 50, y: 20 }],
+    ['middle of the joypad', () => tapMiddle(), { x: 80, y: 80 }],
+  ] as const)('do not let a double tap on the %s buy something in the shop', (_, enter, { x, y }) => {
     game.cash = 1e6;
     parkAt('works');
     enter();
     expect(menuTitle()).toBe('The Works');
-    lift(button('buy-drill'), { after: 150 });
+    clock += 150;
+    mouseClick('buy-drill', x + 10, y + 10); // A finger never lands on exactly the same spot.
     expect(game.upgrades.drill).toBe(0);
     lift(button('buy-drill'));
     expect(game.upgrades.drill).toBe(1);
