@@ -900,7 +900,10 @@ function useGate(gate: Gate): void {
   if (gate.kind === 'outpost') { travelTo(gate.outpost); return; }
   const [only, ...others] = game.outposts;
   if (only && others.length === 0) travelTo(only);
-  else openMenu(gateView);
+  else {
+    openMenu(gateView);
+    menu.ignoreSecondClick('here'); // As for a shop.
+  }
 }
 
 function gateEntry(gate: Gate): Entry {

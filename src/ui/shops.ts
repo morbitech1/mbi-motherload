@@ -57,7 +57,8 @@ function depot(k: ShopHooks): MenuView {
   const buy = (liters: number) => (): void => { buyFuel(g, liters); k.sound.buy(); k.refresh(); };
   const row = (label: string, liters: number, key: string, primary = false): HTMLElement => {
     const quote = quoteFuel(g, liters);
-    return h('button', { class: `wide ${primary ? 'primary' : ''}`, key, disabled: quote.amount < 0.05, onClick: buy(liters) },
+    // On a phone, the main one opens under the finger that tapped the rig.
+    return h('button', { class: `wide ${primary ? 'primary' : ''}`, key, always: primary, disabled: quote.amount < 0.05, onClick: buy(liters) },
       h('span', {}, label), h('span', { class: 'price' }, `${quote.amount.toFixed(1)} L for ${formatCash(quote.cost)}`));
   };
   return {
@@ -109,7 +110,7 @@ function assay(k: ShopHooks): MenuView {
       purse(g),
       cargoRows(g),
       held ? h('p', { class: 'dim' }, 'Ore for your delivery job stays in the bay. Drop the job at the board to sell it here.') : null,
-      h('button', { class: 'wide primary', key: 'sell', disabled: total === 0, onClick: () => { sellAll(g); k.sound.sell(); k.refresh(); } },
+      h('button', { class: 'wide primary', key: 'sell', always: true, disabled: total === 0, onClick: () => { sellAll(g); k.sound.sell(); k.refresh(); } },
         h('span', {}, 'Sell everything'), h('span', { class: 'price' }, formatCash(total))),
     ],
   };

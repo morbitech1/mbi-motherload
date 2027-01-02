@@ -2185,7 +2185,7 @@ describe('entering without the joypad', () => {
     }
   });
 
-  it('fills the tank with a click that comes soon after the one on the rig', () => {
+  it('counts a click on a button away from the rig, also soon after the one on the rig', () => {
     for (const who of [FINGER, MOUSE]) {
       parkAtDepot();
       game.rig.fuel = 1;
@@ -2193,10 +2193,29 @@ describe('entering without the joypad', () => {
       const { clientX = 0, clientY = 0 } = resting(0, 0);
       shortTap(0, 0, 0.08, who);
       clock += 120;
-      mouseClick('fill', clientX, clientY + 100);
+      mouseClick('five', clientX, clientY + 100);
       expect(game.cash).toBeLessThan(1000);
       clock += 1000;
       tap('Escape');
+    }
+  });
+
+  it('fills the tank and sells with a quick click in the same spot, because on a phone these buttons open right there', () => {
+    for (const who of [FINGER, MOUSE]) {
+      for (const [id, key] of [['depot', 'fill'], ['assay', 'sell']] as const) {
+        onTop((BUILDINGS.find((b) => b.id === id)?.x ?? 0) + 1.5);
+        Object.assign(game.rig, { fuel: 1 });
+        game.cash = 1000;
+        game.cargo[0] = 5;
+        const { clientX, clientY } = resting(0, 0);
+        shortTap(0, 0, 0.08, who);
+        expect(game.cash).toBe(1000);
+        clock += 120;
+        mouseClick(key, clientX, clientY);
+        expect(game.cash, key).not.toBe(1000);
+        clock += 1000;
+        tap('Escape');
+      }
     }
   });
 

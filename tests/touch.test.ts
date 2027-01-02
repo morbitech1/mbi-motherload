@@ -436,21 +436,21 @@ describe('the middle of the joypad', () => {
     game.cash = 1000;
     tapMiddle();
     clock += 200;
-    mouseClick('fill', 80 + 10, 80 + 10); // The joypad is there.
+    mouseClick('five', 80 + 10, 80 + 10); // The joypad is there.
     expect(game.cash).toBe(1000);
     clock += 600;
-    mouseClick('fill', 80 + 10, 80 + 10);
+    mouseClick('five', 80 + 10, 80 + 10);
     expect(game.cash).toBeLessThan(1000);
   });
 
-  it('fills the tank with the first tap, however soon that comes after the one that entered', () => {
+  it('counts the first tap on a button away from the joypad, however soon that comes after the one that entered', () => {
     for (const after of [0, 50, 200, 450]) {
       parkAt('depot');
       game.rig.fuel = 1;
       game.cash = 1000;
       tapMiddle();
       clock += after;
-      mouseClick('fill', 80, 80 - 200);
+      mouseClick('five', 80, 80 - 200);
       expect(game.cash, `after ${after} ms`).toBeLessThan(1000);
       clock += 1000;
       lift(button('close'));
@@ -502,6 +502,21 @@ describe('the middle of the joypad', () => {
     expect(menuTitle()).toBe('Outposts');
     expect(button('outpost-4-60').textContent).toContain('75\u00a0m left');
     lift(button('outpost-4-60'));
+    expect(menuTitle()).toBeNull();
+    expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
+  });
+
+  it('goes to an outpost with a quick tap on its button, but not with a double tap on the joypad', () => {
+    game = begin(plainGame());
+    game.outposts.push({ x: 30, row: 60 }, { x: 4, row: 60 });
+    play(0.5);
+    tapMiddle();
+    clock += 100;
+    mouseClick('outpost-4-60', 80 + 10, 80 + 10);
+    expect(menuTitle()).toBe('Outposts');
+    expect(game.rig.y).toBeLessThan(0);
+    clock += 100;
+    mouseClick('outpost-4-60', 80, 80 - 200);
     expect(menuTitle()).toBeNull();
     expect([Math.floor(game.rig.x), Math.floor(game.rig.y)]).toEqual([4, 60]);
   });
