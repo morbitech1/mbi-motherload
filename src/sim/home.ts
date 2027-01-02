@@ -61,7 +61,7 @@ function fuelAlong(g: Game, way: readonly Spot[], isLaunch: boolean): number {
     if (isLaunch) {
       const climb = down > 0 ? BURN.idle / RIG.terminalFall : (BURN.idle + BURN.thrust) / speeds.up;
       liters += isUpright ? climb : (BURN.idle + BURN.drive) / speeds.across;
-      return 1 / launchSpeed(g);
+      return 1 / (down > 0 ? RIG.terminalFall : launchSpeed(g));
     }
     if (isUpright && !isInShaft) { liters += TURN_BACK.bend; run = 0; }
     isInShaft = isUpright;
@@ -126,7 +126,9 @@ function wayHome(g: Game): WayHome {
   const below = landed(g);
   const from = below ?? g;
   const through = wayThroughGround(from);
-  const byRocket = through ? fuelAlong(from, through, true) + (from.rig.y - y) * (BURN.idle / RIG.terminalFall) : Infinity;
+  /** What a launch burns that goes this way from where the rig lands. In the fall before it, the Magnet already pulls in ore. */
+  const launchAlong = (way: readonly Spot[]): number => fuelAlong(g, [[x, from.rig.y], ...way], true);
+  const byRocket = through ? launchAlong(through) : Infinity;
   if (through && (!open || (isToTown && !below) || byRocket < byHand)) return { liters: byRocket * saved, news: 'launch' };
   if (!fliesToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
   if (!isToTown) {
@@ -136,7 +138,7 @@ function wayHome(g: Game): WayHome {
   if (!below || launchToTown(g)) return { liters: byHand * saved, news: 'turnBack' };
   // A driver who waits for the ground launches there. Through ground, that always takes more than flying up from here. Below tier 6,
   // a launch follows the open way. A long drop makes that longer, but the Rocket loses nothing in bends, so it can also take less.
-  const fromBelow = (through ? byRocket : fuelAlong(below, openFrom(below.rig.x, below.rig.y) ?? [], true)) * saved;
+  const fromBelow = (through ? byRocket : launchAlong(openFrom(x, below.rig.y) ?? [])) * saved;
   const hasToFlyUp = byHand * saved < fromBelow && rig.fuel < fromBelow * LAUNCH_SLACK;
   // If the fuel is enough for both, only the launch through ground still is when the rig has landed.
   return { liters: byHand * saved, news: hasToFlyUp ? 'flyUp' : through ? 'launch' : 'turnBack' };
@@ -156,9 +158,9 @@ export function fuelToTurnBack(g: Game, way = fuelHome(g)): number {
 
 /**
  * What the player hears about the fuel. All but `low` come when it is only just enough.
- * - `launch`: turn back, and only the Rocket is sure to make it.
+ * - `launch`: turn back, and a launch makes it. From the ground, the way up by hand may not.
  * - `outpost`: it is enough for an outpost, and maybe not for a launch past it to town.
- * - `flyUp`: it is enough from here, and maybe not for a launch from the ground below.
+ * - `flyUp`: a launch from the ground below may not make it, so fly up by hand at once.
  * - `flyOn`: a launch to town is on, and after a stop it may not be enough.
  */
 export type FuelNews = 'turnBack' | 'launch' | 'outpost' | 'flyUp' | 'flyOn' | 'low';

@@ -409,6 +409,45 @@ describe('the fuel for the way home of a Rocket in the air, which launches only 
     expectHomeWithoutReserve(g);
   });
 
+  /** A rig with the best parts and Magnet in this row of an open shaft with so many rows, in a world with ore. */
+  function withMagnet(tier: number, row: number, rows: number): Game {
+    const g = createGame(5);
+    Object.assign(g.upgrades, { engine: 5, tank: 5, bay: 5, drill: 5 });
+    withAugment(g, 'rocket', tier);
+    withAugment(g, 'magnet', 6);
+    g.tremorIn = 1e9;
+    open(g, 20, 0, 20, rows - 1);
+    setCell(g.world, 20, rows, CELL.soil);
+    putInCell(g, 20, row);
+    g.rig.grounded = false;
+    return g;
+  }
+  function fallAndLaunch(g: Game): void {
+    until(g, () => g.rig.grounded);
+    launch(g);
+    until(g, () => stateOf(g, 'rocket').flight === null);
+  }
+
+  it.each([[5, 'turnBack'], [6, 'launch']])('is a word to fly up at tier %i until the fuel is enough for a launch with what a Magnet pulls in during the fall', (tier, then) => {
+    let row = 150;
+    while (news(withMagnet(tier, row, 300)) === 'flyUp') row += 2;
+    const g = withMagnet(tier, row, 300);
+    expect(news(g)).toBe(then);
+    fallAndLaunch(g);
+    expectHomeWithoutReserve(g);
+  });
+
+  it('counts what a Magnet pulls in during the fall when the way up is closed', () => {
+    const g = withMagnet(6, 40, 200);
+    setCell(g.world, 20, 30, CELL.soil);
+    g.rig.fuel = maxFuel(g);
+    const [need, { fuel }] = [fuelHome(g), g.rig];
+    fallAndLaunch(g);
+    expect(g.rig.y).toBeLessThan(0);
+    expect(fuel - g.rig.fuel).toBeGreaterThan(need * 0.9);
+    expect(fuel - g.rig.fuel).toBeLessThan(need * 1.1);
+  });
+
   it('is no word for the Rocket after the one to fly up, until the rig stands', () => {
     const g = inTheAir(6, 100);
     g.tremorIn = 1e9;
