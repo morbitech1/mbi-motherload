@@ -233,7 +233,7 @@ function parseJob(value: unknown): Job {
       const part = PART_IDS.find((id) => id === value['part']);
       if (!part) throw new SaveError('a job for an unknown part');
       const times = list(value, 'times').filter((t): t is number => typeof t === 'number' && Number.isFinite(t));
-      return { ...base, kind: 'gear', part, count: num(value, 'count'), ready: value['ready'] === true, times, row: signed(value, 'row') };
+      return { ...base, kind: 'gear', part, count: num(value, 'count'), ready: value['ready'] === true, times, from: signed(value, 'from') };
     }
     default:
       throw new SaveError(`unknown job kind ${String(value['kind'])}`);

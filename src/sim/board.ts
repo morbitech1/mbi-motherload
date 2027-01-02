@@ -9,7 +9,7 @@ import { perkValue } from '../data/perks';
 import { clamp, lerp, makeRng, pick, type Rng } from '../util';
 import { startGear } from './gear';
 import { columnsOf, findJob, idOf, isJobReady, loadsOf, type Job, type Marker, type OreLoad, type OrePlace } from './jobs';
-import type { Game } from './state';
+import { baySize, type Game } from './state';
 import { CELL, isDiggable, tileOf } from './tiles';
 import { getCell, reachableCells } from './world';
 
@@ -86,7 +86,8 @@ function oresLeft(g: Game, place: OrePlace | null, reachable: ReadonlySet<number
 
 /** Any ore there is enough of. What there is more of comes up more often. */
 function offerDelivery(g: Game, dice: Rng, reachable: ReadonlySet<number>): Job | null {
-  const units = pick(DELIVERY.units, g.jobTier - 1);
+  // All of it has to be in the bay at once, and the bay can be older than the tier of the board.
+  const units = Math.min(pick(DELIVERY.units, g.jobTier - 1), baySize(g));
   const deep = g.jobTier < DELIVERY.twoOres ? 0 : Math.round(units * DELIVERY.deepShare);
   const [from, to] = fieldRows(g.jobTier);
   const fromRow = Math.round(lerp(from, to, DELIVERY.deepFrom));
@@ -228,7 +229,7 @@ function isPossible(g: Game, job: Job, reachable: ReadonlySet<number>): boolean 
 function gearJob(g: Game, part: PartId): Job {
   const isRisky = JOB_PAY.riskyParts.some((risky) => risky === part);
   return {
-    kind: 'gear', part, count: 0, ready: false, times: [], row: 0,
+    kind: 'gear', part, count: 0, ready: false, times: [], from: 0,
     pay: roundPay(tierPay(g, isRisky ? JOB_PAY.risky : JOB_PAY.gear)), accepted: false, paid: false,
   };
 }

@@ -13,7 +13,7 @@ import { partNeeded } from '../src/sim/gear';
 import { columnsOf, describeJob, describeProgress, heldForDelivery, idOf, isJobReady, jobProgress, loadsOf, type Delivery, type Job, type OrePlace } from '../src/sim/jobs';
 import { loadGame, serialize } from '../src/sim/save';
 import { sightAt } from '../src/sim/sight';
-import { createGame, maxFuel, type Game, type GameEvent } from '../src/sim/state';
+import { baySize, createGame, maxFuel, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, isDiggable, oreCell, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, reachableCells, setCell } from '../src/sim/world';
 import { deliveryJob, finishJob, finishTier, galleryJob, gearJob, offerOf, plainGame, putInCell, run, setJobs, surveyJob } from './helpers';
@@ -223,6 +223,13 @@ describe('field work', () => {
 
   it('fits into the bay of the tier before', () => {
     DELIVERY.units.forEach((units, i) => expect(units).toBeLessThan((PARTS.bay.tiers[Math.max(0, i - 1)]?.value ?? 0)));
+  });
+
+  it('never asks for more ore than the bay of the driver holds, however old that is', () => {
+    for (const tier of TIERS) for (let seed = 1; seed <= 6; seed++) {
+      const g = at(tier, seed, 1);
+      for (const job of g.jobs) if (job.kind === 'delivery') expect(loadsOf(job).reduce((sum, { units }) => sum + units, 0), `tier ${tier}`).toBeLessThanOrEqual(baySize(g));
+    }
   });
 
   it('leaves enough in the tank for the way home, for a rig that is a tier behind with half a load', () => {

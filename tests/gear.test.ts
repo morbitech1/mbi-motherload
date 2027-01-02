@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD } from '../src/config';
+import { RIG, WORLD } from '../src/config';
 import { GEAR, type GearGoal } from '../src/data/gear';
 import { BOARD } from '../src/data/jobs';
 import { ITEMS } from '../src/data/items';
@@ -15,7 +15,7 @@ import { loadGame, serialize } from '../src/sim/save';
 import { baySize, cargoUnits, createGame, damageRig, maxFuel, maxHull, wreck, type Game, type GameEvent } from '../src/sim/state';
 import { CELL, rockCell, tileOf } from '../src/sim/tiles';
 import { getCell, setCell } from '../src/sim/world';
-import { DT, finishJob, gearJob, offerOf, plainGame, putInCell, run, setJobs, takeJob } from './helpers';
+import { DT, finishJob, gearJob, offerOf, plainGame, putInCell, run, setJobs, takeJob, withAugment } from './helpers';
 
 const TIERS = Array.from({ length: BOARD.tiers }, (_, i) => i + 1);
 const CASES = TIERS.flatMap((tier) => PART_IDS.map((part) => [part, tier] as const));
@@ -141,7 +141,7 @@ describe('a job for a part of the rig', () => {
       const { g, job } = onJob(part, tier);
       job.accepted = false;
       const goal = gearGoal(g, part);
-      // These go by what the gauges show, so they count as soon as the driver is below ground with the job.
+      // The next test is about these.
       if (goal.kind === 'damage' || goal.kind === 'fuel' || goal.kind === 'units') continue;
       // Without the job, nothing ends the work.
       if (goal.kind === 'tiles') dig(g, job, 5, CELL.soil, goal.count);
@@ -153,15 +153,26 @@ describe('a job for a part of the rig', () => {
     }
   });
 
-  it('is not done in town, where a driver may take it with a hull, a tank, and a bay that fit already', () => {
-    for (const part of ['hull', 'tank', 'bay'] as const) {
-      const { g, job } = onJob(part, 2);
+  it('counts only what comes on top of the damage, the used fuel, and the ore from before the driver took it', () => {
+    for (const tier of TIERS) for (const part of ['hull', 'tank', 'bay'] as const) {
+      const { g, job } = onJob(part, tier);
+      const what = `${part} ${tier}`;
+      job.accepted = false;
       Object.assign(g.rig, { hull: 1, fuel: 1 });
-      g.cargo[0] = baySize(g);
-      run(g, 0.5);
-      expect(job.ready, part).toBe(false);
-      visit(g, 30);
-      expect(job.ready, part).toBe(true);
+      g.cargo[0] = baySize(g) - 1;
+      expect(acceptJob(g, part)).toBe(true);
+      visit(g, 400);
+      expect(job.ready, what).toBe(false);
+      expect(job.count, what).toBeLessThan(0.1);
+      g.cargo[0] += 1;
+      visit(g, 400);
+      if (part === 'bay') expect(job.count, what).toBe(1);
+      // With a repair, new fuel, and a sale, it can do the whole job.
+      Object.assign(g.rig, { hull: maxHull(g), fuel: maxFuel(g) });
+      g.cargo[0] = 0;
+      visit(g, 400);
+      work(g, job, false);
+      expect(job.ready, what).toBe(true);
     }
   });
 
@@ -238,6 +249,38 @@ describe('help that does not count', () => {
     climb(light.g, light.job, 40, 7);
     expect(light.job.ready).toBe(false);
     expect(describeGearProgress(light.g, light.job)).toBe('Ore weighs 7 of 8');
+  });
+
+  it('leaves the sky over the town out of a climb', () => {
+    for (const tier of TIERS) {
+      const { g, job } = onJob('engine', tier, 6);
+      const goal = gearGoal(g, 'engine');
+      if (goal.kind !== 'climb') throw new Error('no climb');
+      g.cargo[0] = goal.weight;
+      // From a few rows below the town, or from the landing pad.
+      for (const below of [goal.rows - 2, 0]) {
+        for (let y = 0; y <= below; y++) setCell(g.world, 20, y, CELL.empty);
+        if (below > 0) putInCell(g, 20, below);
+        else Object.assign(g.rig, { x: WORLD.spawnX, y: -RIG.halfHeight, vy: 0 });
+        for (let i = 0; i < 300; i++) { g.rig.fuel = maxFuel(g); run(g, 0.05, { up: true }); }
+        expect(g.rig.y).toBeLessThan(-8);
+        expect(job.ready, `tier ${tier} from ${below}`).toBe(false);
+      }
+    }
+  });
+
+  it('counts a tile that the Lens melts for the drill as long as the drill alone takes', () => {
+    for (const level of [3, 5, 6]) for (const perks of [NO_PERKS, ALL_PERKS]) {
+      const weak = onJob('drill', 2, 1, perks);
+      withAugment(weak.g, 'lens', level);
+      dig(weak.g, weak.job, 20, CELL.soil, 120);
+      expect(weak.g.stats.tilesDug).toBeGreaterThan(60);
+      expect(weak.job.ready, `Lens ${level}`).toBe(false);
+      const right = onJob('drill', 2, 2, perks);
+      withAugment(right.g, 'lens', level);
+      dig(right.g, right.job, 20, CELL.soil, 60);
+      expect(right.job.ready, `Lens ${level}`).toBe(true);
+    }
   });
 
   it('never counts ground for the lamp that the driver has seen before', () => {
@@ -329,7 +372,7 @@ describe('a job for the equipment in a save', () => {
     takeJob(g, 'drill');
     takeJob(g, 'engine');
     Object.assign(offerOf(g, 'drill'), { count: 3, times: [1, 2.5, 3] });
-    Object.assign(offerOf(g, 'engine'), { row: 14, ready: true });
+    Object.assign(offerOf(g, 'engine'), { from: 14, ready: true });
     const loaded = loadGame({ getItem: () => serialize(g), setItem: () => undefined, removeItem: () => undefined });
     if (loaded.kind !== 'loaded') throw new Error(loaded.kind);
     expect(loaded.game.jobs).toEqual(g.jobs);

@@ -92,7 +92,7 @@ export const surveyJob = (at: readonly (readonly [x: number, row: number])[], jo
 export const galleryJob = (fromRow: number, job: Partial<JobOf<'gallery'>> = {}): JobOf<'gallery'> =>
   ({ ...TAKEN, kind: 'gallery', fromRow, tiles: 9, dug: 0, width: 9, columns: [], ...job });
 export const gearJob = (part: PartId, job: Partial<GearJob> = {}): GearJob =>
-  ({ ...TAKEN, kind: 'gear', part, count: 0, ready: false, times: [], row: 0, ...job });
+  ({ ...TAKEN, kind: 'gear', part, count: 0, ready: false, times: [], from: 0, ...job });
 
 /** Puts these jobs on the board, and nothing else. */
 export function setJobs(g: Game, ...jobs: readonly Job[]): void { g.jobs.splice(0, g.jobs.length, ...jobs); }

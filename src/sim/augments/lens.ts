@@ -1,7 +1,8 @@
 import { RIG, TOWN_RESERVE } from '../../config';
 import type { ActiveLevel } from '../../data/augments';
 import { CEILING } from '../arena';
-import { finishDig } from '../rig';
+import { noteDrill } from '../gear';
+import { finishDig, soilSeconds } from '../rig';
 import type { Controls, Game, GameEvent } from '../state';
 import { CELL } from '../tiles';
 import { getCell } from '../world';
@@ -141,7 +142,11 @@ function burn(g: Game, level: ActiveLevel, input: Controls, dt: number): void {
   const isGone = (tile: HotTile): boolean => tile.heat >= 1 && !isDrilled(tile);
   lens.hot = hot.filter((tile) => !isGone(tile));
   const tiles = hot.filter(isGone).map(({ x, y }) => [x, y] as const);
-  for (const [x, y] of tiles) finishDig(g, x, y, true);
+  for (const [x, y] of tiles) {
+    // The lens leaves the drill little to do, and a job for the drill would never end.
+    noteDrill(g, y, soilSeconds(g, y));
+    finishDig(g, x, y, true);
+  }
   if (tiles.length === 0) return;
   g.events.push({ kind: 'augment', id: 'lens', cue: { tiles } });
   saw(g, input, tiles);

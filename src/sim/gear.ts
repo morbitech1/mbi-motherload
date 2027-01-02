@@ -56,9 +56,19 @@ export function goalAmount(goal: GearGoal): number {
 
 // ---- Counting -----------------------------------------------------------------
 
+/** What the hull or the tank lacks, or what the bay holds, for a goal that goes by one of these. */
+function gaugeFor(g: Game, { kind }: GearGoal): number | null {
+  switch (kind) {
+    case 'damage': return maxHull(g) - g.rig.hull;
+    case 'fuel': return maxFuel(g) - g.rig.fuel;
+    case 'units': return cargoUnits(g);
+    default: return null;
+  }
+}
+
 /** Starts to count for a job that the driver takes now. */
 export function startGear(g: Game, job: GearJob): void {
-  Object.assign(job, { count: 0, ready: false, row: rigRow(g), times: [] });
+  Object.assign(job, { count: 0, ready: false, from: gaugeFor(g, gearGoal(g, job.part)) ?? rigRow(g), times: [] });
 }
 
 /** The job for a part while it counts, with its goal. */
@@ -106,10 +116,17 @@ export function noteDug(g: Game, tile: Tile): void {
   if (!rock.job.ready && rock.job.count % 5 === 0) g.events.push({ kind: 'job', ready: false, text: describeGearProgress(g, rock.job) });
 }
 
-/** Counts a tile that the drill itself has worked on for so many seconds. */
+/**
+ * Counts a tile that takes the drill so many seconds. The Lens melts one sooner than that. Then the tiles before it move back
+ * in time, as if the drill had needed all of its seconds. So the Lens makes this goal neither easier nor harder.
+ */
 export function noteDrill(g: Game, row: number, seconds: number): void {
   const speed = openGear(g, 'drill', 'speed');
-  if (speed && row >= speed.goal.fromRow) addTime(g, speed.job, speed.goal, seconds);
+  if (!speed || row < speed.goal.fromRow) return;
+  const { times } = speed.job;
+  const saved = times.length === 0 ? 0 : Math.max(0, pick(times, times.length - 1) + seconds - g.playTime);
+  speed.job.times = times.map((time) => time - saved);
+  addTime(g, speed.job, speed.goal, seconds);
 }
 
 /** Counts a tile of magma that cost so much hull, or would have if it had not been frozen. */
@@ -127,20 +144,21 @@ export function noteLit(g: Game, tiles: number): void {
   if (light) add(g, light.job, light.goal, tiles);
 }
 
-/** Counts what the hull or the tank lacks, or what the bay holds. In town it only shows that, or a driver could take a job there that is done already. */
+/** Counts what a gauge shows on top of what it did when the driver took the job. A repair, fuel, or a sale takes from that first. */
 function followGauge(g: Game, job: GearJob, goal: GearGoal, now: number): void {
-  job.count = now;
+  job.from = Math.min(job.from, now);
+  job.count = now - job.from;
   if (rigRow(g) > 0) check(g, job, goal);
 }
 
-/** Counts the rows that the rig flies up. It starts over when the rig drops, is too light, or did not fly up on its own. */
+/** Counts the rows that the rig flies up, as far as the town. It starts over when the rig drops, is too light, or did not fly up on its own. */
 function followClimb(g: Game, job: GearJob, goal: Goal<'climb'>): void {
   const row = rigRow(g);
-  const rows = job.row - row;
-  job.row = row;
+  const rows = job.from - row;
+  job.from = row;
   const usual = 1 / climbSpeed(g);
   const isTooFast = rows > 0 && job.times.length > 0 && g.playTime - pick(job.times, job.times.length - 1) < usual * TOO_FAST;
-  if (rows < 0 || rows > 1 || isTooFast || cargoWeight(g) < goal.weight) job.times = [];
+  if (row < 0 || rows < 0 || rows > 1 || isTooFast || cargoWeight(g) < goal.weight) job.times = [];
   else if (rows === 1) { addTime(g, job, goal, usual); return; }
   countWithin(g, job, goal.seconds);
 }
@@ -151,9 +169,9 @@ export function stepGear(g: Game): void {
     if (job.kind !== 'gear' || !job.accepted || job.ready) continue;
     const goal = gearGoal(g, job.part);
     switch (goal.kind) {
-      case 'damage': followGauge(g, job, goal, maxHull(g) - g.rig.hull); break;
-      case 'fuel': followGauge(g, job, goal, maxFuel(g) - g.rig.fuel); break;
-      case 'units': followGauge(g, job, goal, cargoUnits(g)); break;
+      case 'damage':
+      case 'fuel':
+      case 'units': followGauge(g, job, goal, gaugeFor(g, goal) ?? 0); break;
       case 'depth':
         if (g.upgrades[job.part] < (goal.tier ?? 0)) break;
         job.count = Math.max(job.count, rigRow(g));
