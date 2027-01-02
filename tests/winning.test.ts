@@ -118,7 +118,7 @@ describe('beating the boss', () => {
     expect(currentGame().seed).not.toBe(1);
   });
 
-  it.each([['a win', () => beat(game)], ['a lost rig', () => wreck(game, 'fall')]])('takes the last message off the screen before the menus after %s', (_, end) => {
+  it.each([['a win', () => beat(game)], ['a scuttled rig', () => wreck(game, 'scuttle')]])('takes the last message off the screen before the menus after %s', (_, end) => {
     game.echoes = 9;
     end();
     startRadio(game);
@@ -334,9 +334,9 @@ describe('an ending that the page closed on', () => {
     paidOnce();
   });
 
-  it('does not come after a run that was lost', () => {
+  it('does not come after a run that was given up', () => {
     game.echoes = 4;
-    wreck(game, 'fall');
+    wreck(game, 'scuttle');
     play(1 / 60);
     reload();
     expect(menuTitle()).toBe('Gravelheart');
@@ -553,7 +553,7 @@ describe('a run that is won', () => {
 });
 
 describe('how many bosses a driver has beaten', () => {
-  it('decides the boss of the next run, and a lost run changes nothing', () => {
+  it('decides the boss of the next run, and a run that was given up changes nothing', () => {
     setProfile({ echoes: 0, perks: {}, runsEnded: 4, endedSeeds: [], bossesBeaten: 1 });
     tap('Escape');
     click('title');
@@ -561,7 +561,7 @@ describe('how many bosses a driver has beaten', () => {
     click('replace');
     game = currentGame();
     expect(game.boss.kind).toBe('choir');
-    wreck(game, 'fall');
+    wreck(game, 'scuttle');
     play(3);
     expect(profile()).toMatchObject({ bossesBeaten: 1, bosses: beatenInTurn(1) });
   });
@@ -638,8 +638,21 @@ describe('a run from before a win ended it', () => {
     expect(text('.menu-body')).not.toContain('You have beaten');
   });
 
+  it('does not pay for the loss of the rig, because it goes on with the reward still to come', () => {
+    game = openOldWin(77);
+    game.echoes = 3;
+    wreck(game, 'fall');
+    play(3);
+    click('continue');
+    game = currentGame();
+    expect(game).toMatchObject({ seed: 77, boss: { mode: 'fallen' }, status: { kind: 'active' } });
+    expect(profile()).toMatchObject({ echoes: 0, runsEnded: 0 });
+    tap('Escape');
+    click('scuttle', 'scuttle');
+    expect(profile()).toMatchObject({ echoes: 503, runsEnded: 1, endedSeeds: [77] });
+  });
+
   it.each<[string, () => void]>([
-    ['the loss of the rig', () => { wreck(game, 'fall'); play(3); }],
     ['scuttling', () => { tap('Escape'); click('scuttle', 'scuttle'); play(3); }],
     ['a new game over its save', () => { tap('Escape'); click('title'); newGame(); click('replace'); }],
   ])('pays its reward once with %s, and counts as beaten', (_, end) => {

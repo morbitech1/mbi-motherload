@@ -127,7 +127,7 @@ describe('a boss that the driver has met', () => {
     button('leave').click();
     expect(text()).toBe(lost);
     expect(stored()).toEqual(before);
-    expect(loadGame(localStorage).kind).toBe('none');
+    expect(loadGame(localStorage)).toMatchObject({ kind: 'loaded', game: { seed: 7, boss: { mode: 'asleep' } } });
   });
 });
 
@@ -626,9 +626,9 @@ describe('practice on the page of the real game', () => {
     expect(hasBanner()).toBe(true);
   });
 
-  it('shows the achievements of a lost run again when the driver comes back', () => {
+  it('shows the achievements of a run that is over again when the driver comes back', () => {
     meet();
-    lose();
+    lose('scuttle');
     expect(document.querySelector('#screen .notices')?.textContent).toContain('Sorry to wake you');
     button('practice').click();
     expect(document.querySelector('#screen .notices')).toBeNull();

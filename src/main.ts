@@ -15,6 +15,7 @@ import { rulesOf } from './sim/augments';
 import { canMove } from './sim/augments/level';
 import { canDrillBoss, isOverGlass } from './sim/boss';
 import { askCut } from './sim/cut';
+import { respawn } from './sim/departure';
 import { askFlip } from './sim/flip';
 import { heardRadio, newsInFight, resumeRadio, startRadio, step, useItem } from './sim/game';
 import { openGearJobs } from './sim/gear';
@@ -93,10 +94,10 @@ const FUEL_TEXT: Readonly<Record<FuelNews, string>> = {
   outpost: 'Turn back to your outpost now. The Rocket may need more fuel to reach town.',
   flyUp: 'Fly up now. From the ground below, the Rocket may need more fuel than you have.',
   flyOn: 'Do not stop the Rocket now. After a stop, you may not have enough fuel.',
-  low: 'Fuel is low. An empty tank below ground ends the run.',
+  low: 'Fuel is low. With an empty tank below ground, you lose the rig.',
 };
 
-/** After a win the rig still drives, but nothing counts anymore. */
+/** After a win the rig still drives, but nothing counts anymore. `wrecked` is also the menu after that, until the rig drives again. */
 type Phase = 'title' | 'playing' | 'won' | 'wrecked';
 
 const canvas = byId('game');
@@ -125,13 +126,15 @@ const banner = new AchievementBanner(() => sound.unlock());
 const titleGame = (kind: BossKind): Game => createGame(20260, undefined, numberOf(kind, 0));
 
 let game: Game = titleGame('keeper');
+/** The run as it goes on after the rig was lost, while the page still shows the wreck. This one gets stored. */
+let rescued: Game | null = null;
 let watch: Watch | null = null;
 let phase: Phase = 'title';
 /** Seconds until the menu opens that comes after a win or a lost rig, or after a win in a run that goes on. */
 let endTimer = 0;
 let afterEnd: () => void = showTitle;
 let saveIn = SAVE_EVERY;
-/** The last run that ended on this page. It goes nowhere but into a report, as a test save. */
+/** The last run that ended on this page, or the one whose rig was just lost. It goes nowhere but into a report, as a test save. */
 let lastEnded: EndedRun | null = null;
 /** Whether the player knows that the browser refuses to store the run. */
 let toldRefused = false;
@@ -150,7 +153,7 @@ const page = String(Math.random());
 
 const transfer: TransferHooks = {
   isTest, page, openMenu, refresh: () => menu.refresh(), watchMenu: () => menu.watch(),
-  onScreen: () => (phase === 'title' || isTaken() ? null : game),
+  onScreen: () => (phase === 'title' || isTaken() ? null : rescued ?? game),
   arrive: (toTest) => {
     lastEnded = null;
     if (practice === null && toTest === isTest) showStart();
@@ -220,6 +223,7 @@ const wins = (): number => Math.max(withWin(loadProfile(store), game).bossesBeat
 function begin(next: Game): void {
   if (next.seed !== game.seed) banner.empty();
   game = next;
+  rescued = null;
   takeSave(store, page);
   if (practice === null) {
     lastEnded = null;
@@ -251,7 +255,7 @@ const isTaken = (): boolean => hasEnded(store, game) || !holdsSave(store, page);
 
 function storeRun(): boolean {
   if (replaces) replaces = !leaveRun(store);
-  return saveGame(store, game);
+  return saveGame(store, rescued ?? game);
 }
 
 /** What happened since the last frame has to count first, or a reload would forget it. */
@@ -301,6 +305,7 @@ function toPractice(): readonly Met[] {
 /** Puts another game behind the menu. */
 function showBehind(next: Game): void {
   game = next;
+  rescued = null;
   fx.clear();
   scene.snapTo(game);
 }
@@ -416,13 +421,13 @@ function continueSaved(): void {
   }
 }
 
-/** For a run from when a lost rig came back. The next save has the new format, so this shows once. */
+/** For a run from when the game saved only in town. The next save has the new format, so this shows once. */
 function showNewRule(): void {
   openMenu(() => ({
     title: 'New rule', onClose: closeMenu,
     body: [
-      h('p', {}, 'Losing the rig now ends the run for good. You can no longer go back to your last save. Your echoes stay.'),
-      h('p', {}, 'In return, the game saves at every step. You can close the page anywhere and go on from there later.'),
+      h('p', {}, 'The game now saves at every step. You can close the page anywhere and go on from there later.'),
+      h('p', {}, 'You can no longer go back to your last save. If you lose the rig, you are back in town, and everything since you last left it is undone.'),
       h('button', { class: 'wide primary', key: 'ok', onClick: closeMenu }, 'Go on'),
     ],
   }));
@@ -680,23 +685,58 @@ function gearGoals(): readonly HTMLElement[] {
 }
 
 /**
- * The run ends at the moment the boss falls or the rig is lost, not when the menu about it opens. So nothing
- * is lost if the page closes before that.
+ * `keep` stores what comes of it at the moment the boss falls or the rig is lost, not when the menu about it opens. So nothing
+ * is lost if the page closes before that, and nobody gets around it that way.
  */
-function endRun(next: 'won' | 'wrecked', delay: number, then: () => void): void {
+function endRun(next: 'won' | 'wrecked', delay: number, then: () => void, keep: () => void = settle): void {
   phase = next;
   steer.release(); // The marks would stay on the screen until the menu opens.
   endTimer = delay;
   const taken = isTaken();
   afterEnd = taken ? showTaken : then;
-  if (!taken) settle();
+  if (!taken) keep();
+}
+
+/** The run goes on in town, as it was when the rig last left. */
+function loseRig(cause: WreckCause): void {
+  const lost = game;
+  const next = respawn(lost);
+  endRun('wrecked', WRECK_DELAY, () => {
+    showBehind(next);
+    showLoss(cause, lost);
+  }, () => {
+    const save = lastStored(store, lost); // A report gets the save from before this one takes its place.
+    rescued = next;
+    storeRun();
+    lastEnded = save && { save, profile: store.getItem(PROFILE_KEY), isLost: true };
+  });
+}
+
+/** The town is behind this menu already, and closing it lets the rig drive. */
+function showLoss(cause: WreckCause, lost: Game): void {
+  const goOn = (): void => {
+    if (isTaken()) showTaken();
+    else begin(game);
+  };
+  phase = 'wrecked'; // The driver can also come back to this menu from practice.
+  openMenu(() => ({
+    title: 'Rig lost', onClose: goOn,
+    body: [
+      h('p', {}, `${WRECK_TEXT[cause]}${shieldText(lost, cause)}`),
+      h('p', {}, 'You are back in town, and the run is as it was when you last left. All that you dug, found, used, and did for jobs since then is undone.'),
+      h('button', { class: 'wide primary', key: 'continue', onClick: goOn }, 'Go on'),
+      lost.boss.mode === 'fighting' ? practiceButton(lost, true, () => showLoss(cause, lost)) : null,
+      h('button', { class: 'wide', key: 'title', onClick: showTitle }, h('span', {}, 'Back to the title'), h('span', { class: 'dim' }, 'Your run waits for you')),
+      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showLoss(cause, lost), lastEnded !== null),
+    ],
+  }));
 }
 
 /** Puts the echoes of the run into the profile, unless they are there already. That erases the run, so a report gets it first. */
 function settle(): boolean {
   const save = practice === null ? lastStored(store, game) : null;
   const kept = cashIn(store, game);
-  if (save) lastEnded = { save, profile: store.getItem(PROFILE_KEY) };
+  if (save) lastEnded = { save, profile: store.getItem(PROFILE_KEY), isLost: false };
   return kept;
 }
 
@@ -721,22 +761,22 @@ function runStats(run: Win, found: string, forBoss: number): HTMLElement {
     forBoss > 0 ? h('dd', {}, formatInt(forBoss)) : null);
 }
 
-/** `seen` are the achievements of the run, for a driver who comes back to this menu. */
-function showWreck(cause: WreckCause, seen?: readonly Notice[]): void {
-  // This does nothing if the echoes went to the profile when the rig was lost.
-  if (!settle()) { showNotStored(game, () => showWreck(cause)); return; }
+/** The end of a run whose driver gave it up. `seen` are the achievements of the run, for a driver who comes back to this menu. */
+function showScuttled(seen?: readonly Notice[]): void {
+  // This does nothing if the echoes went to the profile when the rig blew up.
+  if (!settle()) { showNotStored(game, () => showScuttled()); return; }
   const canSpend = loadProfile(store).echoes > 0;
   const unseen = seen ?? banner.empty();
   openMenu(() => ({
-    title: 'Rig lost',
+    title: 'Run over',
     body: [
-      h('p', {}, `${WRECK_TEXT[cause]}${shieldText(game, cause)} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
+      h('p', {}, `${WRECK_TEXT.scuttle} This run is over. The cash, the equipment, and the cargo are gone. Your echoes stay.`),
       runStats(game, 'Echoes kept', bossEchoes(game)),
       canSpend ? h('button', { class: 'wide primary', key: 'perks', onClick: showPerks }, 'Permanent upgrades') : null,
-      game.boss.mode === 'fighting' ? practiceButton(game, true, () => showWreck(cause, unseen)) : null,
+      game.boss.mode === 'fighting' ? practiceButton(game, true, () => showScuttled(unseen)) : null,
       h('button', { class: canSpend ? 'wide' : 'wide primary', key: 'new', onClick: () => chooseMap() }, 'Start a new run'),
       h('button', { class: 'wide', key: 'title', onClick: showTitle }, 'Back to the title'),
-      feedbackButton(`Rig lost. ${WRECK_TEXT[cause]}`, () => showWreck(cause, unseen), true),
+      feedbackButton(`Run over. ${WRECK_TEXT.scuttle}`, () => showScuttled(unseen), true),
       // Last, because a small phone would scroll past the reason to get to the main button otherwise.
       noticesView(unseen),
     ],
@@ -964,7 +1004,7 @@ function landingAdvice(landing: Landed | null): string {
 /** Shows and plays what happened. Returns whether any of it has to be saved at once. */
 function drainEvents(): boolean {
   const tried = practice;
-  // First, because a lost rig ends the run below, and an ended run unlocks nothing more.
+  // First, because a win or a scuttled rig ends the run below, and an ended run unlocks nothing more.
   if (watch) banner.add(checkAchievements(store, game, watch));
   const changed = game.events.some((event) => SAVED_EVENTS.has(event.kind));
   let landing: Landed | null = null;
@@ -989,7 +1029,11 @@ function drainEvents(): boolean {
         if (tried === null) endRun('won', STORY_DELAY, () => showStory(game));
         else endRun('won', PRACTICE_DELAY, () => endTry(tried, `You beat the ${bossName(game.bossNumber, game.bossKinds)} in ${Math.round(game.playTime)} seconds.`));
         break;
-      case 'wrecked': endRun('wrecked', WRECK_DELAY, () => (tried === null ? showWreck(event.cause) : endTry(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`))); break;
+      case 'wrecked':
+        if (tried !== null) endRun('wrecked', WRECK_DELAY, () => endTry(tried, `${WRECK_TEXT[event.cause]}${shieldText(game, event.cause)}`));
+        else if (event.cause === 'scuttle') endRun('wrecked', WRECK_DELAY, () => showScuttled());
+        else loseRig(event.cause);
+        break;
       default: break;
     }
   }
@@ -1046,7 +1090,7 @@ function frame(now: number): void {
   toast.update(dt, menu.isOpen, radio.isOn);
 
   const near = running ? nearBuilding(game) : null;
-  scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase !== 'playing' && phase !== 'won');
+  scene.draw(game, fx, now / 1000, dt, near?.id ?? null, phase === 'title' || game.status.kind === 'wrecked');
   const gate = running ? gateAt(game) : null;
   const entry = gate ? gateEntry(gate) : near && buildingEntry(near);
   hud.update(game, entry, dt);
@@ -1081,7 +1125,7 @@ window.addEventListener('blur', leavePage);
 window.addEventListener('hashchange', () => {
   if (!hasLinkedSave()) return;
   // A run that has ended is in the profile, and one that another tab has taken is stored by that one.
-  if (phase === 'title' || (phase === 'playing' && save()) || isTaken()) showStart();
+  if (phase === 'title' || ((phase === 'playing' || phase === 'wrecked') && save()) || isTaken()) showStart();
   else confirmLink(takeLinkedSave() ?? '');
 });
 // Phones allow sound only once a finger lifts, and can stop it while the game is in the background.

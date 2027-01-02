@@ -55,7 +55,7 @@ function isEarned(goal: Goal, g: Game, w: Watch, news: News): boolean {
     case 'jobs': return g.stats.jobsDone >= goal.count;
     case 'everyJobReady': return JOB_KINDS.every((kind) => g.jobs.some((job) => job.kind === kind && isJobReady(g, job)));
     case 'outposts': return g.outposts.length > 0 && (!goal.all || (g.items.outpost === 0 && kitPrice(g) === null));
-    // Echoes get into the profile only when a run ends. Before the first win, each run ended with a lost rig, and each echo came from the ground.
+    // Echoes get into the profile only when a run ends. Before the first win, each run ended with a wrecked rig, and each echo came from the ground.
     case 'echo': return g.echoes > 0 || (w.keptEchoes && !w.hasWon);
     case 'rigLost': return g.status.kind === 'wrecked' || (w.runsEnded > 0 && !w.hasWon);
     case 'runEnded': return (g.status.kind !== 'active' && keptEchoes(g) > 0) || w.keptEchoes;

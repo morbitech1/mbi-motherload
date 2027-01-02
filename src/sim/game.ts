@@ -13,6 +13,7 @@ import { isGearDone, openGear, stepGear } from './gear';
 import { heldForDelivery, isLineDone, noteDepth, noteThrown, stepJobs } from './jobs';
 import { blastBoss, chargeLimit, chargePlatforms, hasGlass, isBossBait, isHalfBeaten, isOnLastJaw, makeNoise, stepBoss, wouldWasteCharge } from './boss';
 import { forkProblem, strikeFork } from './choir';
+import { followDeparture } from './departure';
 import { pullOn } from './flip';
 import { dropKeeper, READ_HALF, signOf } from './keeper';
 import { buildOutpost, isOutpostCell, kitPrice, outpostProblem } from './outposts';
@@ -193,7 +194,9 @@ export function step(g: Game, input: Controls, dt: number): void {
     return;
   }
   g.playTime += dt;
+  const { trip } = g;
   stepRig(g, input, dt);
+  followDeparture(g, trip);
   look(g);
   if (lampPower(g) < SIGHT.tellBelow && !inChamber(g)) sendRadio(g, (t) => t.kind === 'dark');
   if (g.echoes > 0) sendRadio(g, (t) => t.kind === 'echo');

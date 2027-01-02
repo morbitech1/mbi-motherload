@@ -552,7 +552,7 @@ describe('the text of an achievement', () => {
         const best = PARTS.drill.tiers.length - 1;
         return [`${goal.amount} echoes`, 'a single crystal', pays(best - 1) < 0 ? 'the last drill' : 'no word for it', `at ${meters(pays(best))} or deeper`];
       }
-      case 'runEnded': return ['won or lost', 'at least one echo'];
+      case 'runEnded': return ['beat its boss, or scuttle the rig', 'at least one echo'];
       case 'topPart': return ['last tier of any part'];
       case 'everyPart': return ['every part', `tier ${goal.tier + 1} or better`];
       case 'lowFuel': return ['to town', `from ${meters(goal.row)} or deeper`, `${word(goal.liters)} of fuel or less`];

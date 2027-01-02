@@ -15,6 +15,8 @@ export interface EndedRun {
   readonly save: Save;
   /** What was stored about the driver right after the end. */
   readonly profile: string | null;
+  /** Only the rig was lost, and the run goes on in town. */
+  readonly isLost: boolean;
 }
 
 export interface FeedbackOrigin {
@@ -22,9 +24,9 @@ export interface FeedbackOrigin {
   readonly place: string;
   /** What the player has chosen in practice, or null in the real game. */
   readonly practice: PracticeChoice | null;
-  /** Whether the menu shows the end of a run. */
+  /** Whether the menu shows the end of a run, or the loss of its rig. */
   readonly isEnd: boolean;
-  /** The last run that ended on this page. */
+  /** The last run that ended on this page, or that lost its rig. */
   readonly ended: EndedRun | null;
   readonly back: () => void;
 }
@@ -115,7 +117,7 @@ async function collectReport(k: TransferHooks, { place, practice, isEnd, ended }
   const isEnded = ended !== null && isOver && (isEnd || here.getItem(PROFILE_KEY) === ended.profile);
   const save = isEnded ? ended.save : now;
   const hasSave = !isEmpty(save) && canSeal();
-  const aboutRun = !hasSave || !isOver ? '' : isEnded ? 'The save is from just before the last run ended.'
+  const aboutRun = !hasSave || !isOver ? '' : isEnded ? `The save is from just before the ${ended.isLost ? 'rig was lost' : 'last run ended'}.`
     : loadProfile(here).runsEnded > 0 ? 'The last run has ended, and it is not in the save.' : '';
   const where = [
     place,

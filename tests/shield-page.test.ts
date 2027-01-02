@@ -92,19 +92,19 @@ describe('the menu after a lost rig', () => {
     play(0.1);
     wreck(game, cause);
     play(2.5);
-    expect(menuTitle()).toBe('Rig lost');
+    expect(menuTitle()).toBe(cause === 'scuttle' ? 'Run over' : 'Rig lost');
     return text();
   };
 
   it('says how much the shield blocked when a boss broke the rig, and that there is a better one', () => {
-    for (const cause of ['keeper', 'choir', 'listener', 'hum', 'vise', 'tooth', 'hinge'] as const) expect(lose(cause), cause).toContain(' Your shield blocked 0% of each hit, and the best one blocks 90%. This run is over.');
+    for (const cause of ['keeper', 'choir', 'listener', 'hum', 'vise', 'tooth', 'hinge'] as const) expect(lose(cause), cause).toContain(' Your shield blocked 0% of each hit, and the best one blocks 90%.You are back in town');
     expect(lose('keeper', 3)).toContain('Your shield blocked 48% of each hit, and the best one blocks 90%.');
-    expect(lose('keeper', 6)).toContain('Your shield blocked 90% of each hit. This run is over.');
+    expect(lose('keeper', 6)).toContain('Your shield blocked 90% of each hit.You are back in town');
   });
 
   it('names the shield after magma unless it is the best one, and says nothing about it where it does not help', () => {
-    for (const cooling of [0, 4, 5]) expect(lose('magma', cooling)).toContain('The magma ate through the hull. A better shield cuts the damage. This run is over.');
-    expect(lose('magma', 6)).toContain('The magma ate through the hull. This run is over.');
+    for (const cooling of [0, 4, 5]) expect(lose('magma', cooling)).toContain('The magma ate through the hull. A better shield cuts the damage.You are back in town');
+    expect(lose('magma', 6)).toContain('The magma ate through the hull.You are back in town');
     for (const cause of ['fuel', 'fall', 'gas', 'scuttle'] as const) expect(lose(cause), cause).not.toMatch(/shield/i);
   });
 
